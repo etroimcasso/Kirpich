@@ -1,6 +1,9 @@
 # Kirpich
 
-<p align="center"><img src="docs/media/gameplay-pal-1.png" width="560" alt="Kirpich — a round in progress, in the hardware greyscale"></p>
+<p align="center">
+  <img src="docs/media/gameplay-pal-1.png" width="400" alt="Kirpich — a round in progress, in the hardware greyscale">
+  <img src="docs/media/gameplay-palette-rotation.gif" width="400" alt="Kirpich — a line clear takes a round to level 3, and its palette changes with the level">
+</p>
 
 A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordinary desktop software on Windows, macOS, and Linux. Kirpich is built on the [Polyrhythm engine](https://github.com/RetroPlusPlus/Polyrhythm) and reproduces the original cartridge's observable behavior — the same game, given the same inputs — without emulating the hardware and without translating the assembly. The player's own cartridge supplies the graphics and the sound.
 
