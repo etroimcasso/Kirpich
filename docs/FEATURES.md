@@ -118,6 +118,7 @@ Game logic.
 |---|---|---|
 | Entry point and platform init | ✅ | [`features/background-rendering.md`](features/background-rendering.md) — the boot host: engine config, asset check, platform and renderer, the shared virtual machine, the art upload, every handler installed, and the startup that leaves the machine at the copyright screen ([`features/boot.md`](features/boot.md)) |
 | Bootstrap and main loop | ✅ | [`features/background-rendering.md`](features/background-rendering.md) — the two run-loop callbacks (advance the divider and run a game frame; compose and submit). The machine itself starts from the ported startup routine — see [`features/boot.md`](features/boot.md) |
+| Portable install | ✅ | [`features/portable-install.md`](features/portable-install.md) — an empty `portable.txt` beside the application keeps every file Kirpich writes in a `Kirpich` folder beside it instead of the per-user directory, first start included. The engine's portable install at its default; no Kirpich code of its own. |
 | Golden-frame test harness | ⬜ | `features/golden-frame-harness.md` |
 | Demo-replay integration test | ⬜ | `features/demo-replay-test.md` |
 | Tick scheduling | 🟫 | — (the engine run loop is the scheduler) |

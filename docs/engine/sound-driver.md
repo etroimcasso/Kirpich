@@ -22,8 +22,8 @@ driver's RAM window is [`../contracts/audio-state.md`](../contracts/audio-state.
 
 The driver's image is not in this repository, and it is never compiled into the binary: those bytes
 are the player's own cartridge content. It is extracted on first start to
-`assets/audio/default/sound_driver.bin` under the asset root — the player's per-user data directory,
-see [assets.md](assets.md) — and read from there at run time, which is what its `LoadFromPath` policy
+`assets/audio/default/sound_driver.bin` under the asset root — the player's directory, see
+[assets.md](assets.md) — and read from there at run time, which is what its `LoadFromPath` policy
 means.
 
 The startup routine registered alongside it is the opposite case. `src/vm/audio_boot.asm` is

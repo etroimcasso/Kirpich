@@ -119,10 +119,11 @@ constexpr retropp::ViewportResolution kViewport = retropp::ViewportResolution::G
 
 // Where LoadFromPath assets resolve from.
 //
-// A player's assets are their own files: extracted from their cartridge, belonging to them and to
-// this machine, and they live in the per-user data directory beside their save — the same place
-// UserFiles and SaveStore resolve. That is where the extractor writes and where the loaders read,
-// and it is the same directory wherever the binary itself happens to sit.
+// A player's assets are their own files: extracted from their cartridge, belonging to them, and they
+// live in the player's directory beside their save — the same place UserFiles and SaveStore resolve.
+// That is where the extractor writes and where the loaders read. Normally it is the per-user data
+// directory, the same wherever the binary sits; with a portable.txt beside the application it is the
+// Kirpich folder beside it, because the engine's default placement honors the file.
 //
 // A development build reads its project tree instead, so a developer who has run
 // scripts/setup-dev-assets exercises the shipped load path against the files in their checkout.
@@ -145,15 +146,16 @@ void configureAssetRoot() {
     }
 #endif
 
-    // The per-user directory. Resolving it creates it, so it is writable by the time the extractor
-    // needs it. It can still fail — an identity the engine never published, or a platform that
-    // cannot answer — and that is worth saying out loud rather than aborting on: the engine's own
-    // default still resolves, so the run continues with the files beside the program instead.
+    // The player's directory. Resolving it creates it, so it is writable by the time the extractor
+    // needs it. It can still fail — an identity the engine never published, or a platform that cannot
+    // answer — and that is logged rather than aborted on, leaving the engine's own default: the
+    // program's own directory. A portable folder that cannot be created never reaches here: the
+    // engine shows the player an error box and ends the run at the first resolution.
     try {
         retropp::setAssetRoot(retropp::UserFiles{}.root());
     } catch (const retropp::SaveStoreError& error) {
         spdlog::error(
-            "Could not resolve the per-user data directory ({}). Falling back to the program's own "
+            "Could not resolve the data directory ({}). Falling back to the program's own "
             "directory, which works but is not where your files belong.",
             error.what());
     }

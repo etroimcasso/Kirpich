@@ -102,7 +102,7 @@ then Type A's (270), then Type C's (1620).
 #include "state/high_score_persistence.h"
 #include <retropp/save_store.h>
 
-retropp::SaveStore store;   // resolves the per-user save directory from the app identity
+retropp::SaveStore store;   // resolves the player's directory from the app identity
 
 kirpich::saveTopScores(scores, store);   // write the three tables to the "topscores" document
 

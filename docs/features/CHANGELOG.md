@@ -8,6 +8,13 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-11-22
+
+- **Portable install** ⬜ → ✅ — the engine pin moves to its portable install, and Kirpich takes its
+  default: an empty `portable.txt` beside the application puts the saves, the settings, the extracted
+  assets and the log in a `Kirpich` folder beside it, and a portable first start never creates the
+  per-user directory.
+
 ## 2026-11-14
 
 - **Palette rotation** 🟡 → ✅ — the rotation screen and the rotation editor complete the feature. The

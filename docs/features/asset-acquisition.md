@@ -83,6 +83,26 @@ resolves to. That was rejected once the consequences were visible:
 The per-user directory answers all three, and it is the same path under a sandbox, where the platform
 redirects it into the application's container without the program knowing.
 
+**A portable install puts them beside the program after all — when the player asks for it.** A
+player asked for a copy of the game that keeps everything it writes in a folder beside itself, so it
+can run from a USB stick, and suggested a `portable.txt` beside the program as the switch. The
+engine provides exactly that (`EngineConfig::portable`, `retropp::PortableInstall`): with the file
+present, every directory the engine resolves for the player — the saves, the files beside them, and
+so Kirpich's extracted assets and log — is a `Kirpich` folder in the application's directory, beside
+the executable on Windows and Linux and beside the bundle on macOS. Kirpich keeps the engine's
+default, under which the file is honored, and adds nothing of its own.
+
+None of the three reasons above applies to it, because the player chose it:
+
+- **A moved binary keeps its assets** — the folder travels with it, which is the point.
+- **The location has to be writable**, and the player picked it. The folder sits beside a macOS
+  bundle, never inside it, so the signature is untouched.
+- **The files stay the player's** — in a folder they made portable, not mixed into the program.
+
+The file was chosen over a settings row. A row cannot be reached until after the first start, and by
+then the ROM prompt, the extraction and the log have all happened in the per-user directory; the file
+works before the first launch, and leaves that directory uncreated.
+
 The extractor writes through that store rather than opening files itself, which gets two properties
 for free: directories are created on the way, and each file lands atomically — a crash or a full disk
 mid-write leaves the previous file intact rather than a truncated one the loader would accept as
@@ -90,7 +110,7 @@ valid.
 
 **Development builds still read the project tree**, so a developer who has run the setup script
 exercises the shipped load path against their checkout. That applies only to a binary still inside
-that tree; a build copied elsewhere resolves the per-user directory like any other. Keeping the dev
+that tree; a build copied elsewhere resolves the player's directory like any other. Keeping the dev
 path was a deliberate call — the alternative, having developers extract into their own data directory
 like a player, removes the last difference between what a developer runs and what a player runs, but
 costs the convenience of editing assets in the checkout.

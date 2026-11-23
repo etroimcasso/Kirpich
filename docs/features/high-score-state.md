@@ -51,7 +51,8 @@ The modification guide is in [`../engine/high-score-state.md`](../engine/high-sc
   *Rejected:* tolerating a short payload and defaulting the missing tail — one version number would
   then mean two formats, which is the trap the settings document has its own migrations to avoid.
 - **Save identity `Kirpich` / `Kirpich` — locked permanently** (user-ruled 2026-08-14, one-way door).
-  The per-user save directory is `<platform data dir>/Kirpich/Kirpich/`; changing either string after
+  The per-user save directory is `<platform data dir>/Kirpich/Kirpich/` (a portable install's is
+  `Kirpich/` beside the application); changing either string after
   players have saves strands their documents. Named constants in `high_score_persistence.h`;
   `EngineConfig` wiring is later startup work.
 - **Load policy — corrupt is never silent.** Absent → boot zeros (first run); present → decode;
