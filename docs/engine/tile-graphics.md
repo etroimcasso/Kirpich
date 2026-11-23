@@ -41,7 +41,7 @@ verbatim into `assets/audio/default/sound_driver.bin` (see [sound-driver.md](sou
 five are relative to the current asset root, and they are the same paths the presence check requires.
 Every run rewrites all of them.
 
-The writes go through the engine's per-user file store, which makes the directories on the way and
+The writes go through the engine's user file store, which makes the directories on the way and
 puts each file down atomically — a crash or a full disk mid-write leaves the previous file intact
 rather than a truncated one the loader would accept as valid.
 

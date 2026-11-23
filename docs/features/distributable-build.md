@@ -91,12 +91,13 @@ its assets against the machine that built it passes every test, on that machine.
 A development build resolves the asset root to the project tree so a developer exercises the shipped
 load path against real files in their checkout. A distributable build turns `KIRPICH_DEV_ASSET_ROOT`
 **off** at configure time: `KIRPICH_PROJECT_ROOT` is then undefined, and every build resolves the
-per-user data directory — the same one the save file goes in, and where the runtime extractor writes
-on a player's machine.
+player's directory — the same one the save file goes in, and where the runtime extractor writes on a
+player's machine. That is the per-user data directory, or the `Kirpich` folder beside the application
+when the player has put a `portable.txt` there; no distributable ships that file.
 
 The option is the switch between the two postures, but it is not the only thing that decides: the
 project tree applies only to a binary still inside it, so even a development build that has been
-copied elsewhere resolves the per-user directory. There is no development branch in the load path
+copied elsewhere resolves the player's directory. There is no development branch in the load path
 itself. Full mechanics in [`asset-acquisition.md`](asset-acquisition.md).
 
 ### The binary is lean in every build that is not a Debug build
@@ -180,7 +181,7 @@ bundle.
 - `.github/workflows/release.yml` — a version tag builds, signs, notarizes, staples and publishes
   the macOS distributable on the trusted runner.
 - `KIRPICH_DEV_ASSET_ROOT` (in `src/CMakeLists.txt`) — off for a distributable; the asset root is
-  then the player's own per-user data directory, beside their save.
+  then the player's own directory, beside their save — per-user, or portable.
 - `.gitignore` ROM-extension bans — the backstop against committing ROM-derived bytes.
 
 **Not yet built:**

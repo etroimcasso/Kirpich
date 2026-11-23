@@ -8,8 +8,8 @@
 // loses them, while a soft reset deliberately skips that clear so scores survive it and nothing else.
 // The port persists them across launches - always on, no toggle - which strictly extends the
 // original's soft-reset survival; the in-sim table behaviour is unchanged. The engine owns the
-// storage primitive (retropp::SaveStore: named, schema-versioned, atomic byte documents in a
-// per-user directory), so the port adds only this codec and the two calls; no file I/O is invented
+// storage primitive (retropp::SaveStore: named, schema-versioned, atomic byte documents in the
+// player's directory), so the port adds only this codec and the two calls; no file I/O is invented
 // port-side. Wiring the calls into the game loop (load at startup, save on name-entry submit) is
 // later game-flow work - nothing can earn a score before the loop exists.
 //
@@ -32,7 +32,8 @@
 
 namespace kirpich {
 
-// The save identity - the per-user save directory is <platform data dir>/Kirpich/Kirpich/. Locked
+// The save identity - the per-user save directory is <platform data dir>/Kirpich/Kirpich/, and a
+// portable install's is Kirpich/ beside the application. Locked
 // permanently (a changed identity strands players' existing documents under the old directory); wired
 // into EngineConfig at startup (later game-flow work). These are identity facts, not engine-ingested
 // asset paths, so

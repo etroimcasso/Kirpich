@@ -26,12 +26,14 @@ code — there is no development branch in the load path, so a developer's daily
 exactly what a player's install does.
 
 What differs is the root those logical paths hang off, and only that: the development route
-writes into the project tree, and a player's extraction goes to their per-user data directory.
+writes into the project tree, and a player's extraction goes to the directory their saves are in —
+their per-user data directory, or the portable folder beside the application.
 [The asset root](#the-asset-root) is where that is decided.
 
 The two directories under `assets/` in the repository serve the development route. Each is
 committed as an empty placeholder (`.gitkeep`) and its contents are gitignored; a player's install
-never has them, because a player's files are not in the program's directory at all.
+never has them, because a player's files are never in the program's own directory — a portable
+install keeps them in a `Kirpich` folder beside it.
 
 ## Asset paths are literals at their use sites — there is no path constant anywhere
 
@@ -90,13 +92,32 @@ is about to ask for the ROM. It never tells the player to go and run a tool.
 Logical paths resolve against the engine's asset root, `retropp::assetRoot()`. Kirpich sets the
 root once, in `main()`'s `configureAssetRoot()`, and it resolves to one of two places.
 
-**A player's assets live in the per-user data directory** — `retropp::UserFiles{}.root()`, which
-is the same directory the save file goes in: `~/Library/Application Support/<org>/<app>` on
-macOS, `%APPDATA%\<org>\<app>` on Windows, `$XDG_DATA_HOME/<org>/<app>` on Linux. They are the
-player's own files, extracted from their own cartridge, and they belong with their save rather
-than with the program. It is the same directory wherever the binary itself sits, so a copy in a
-downloads folder and a copy in an applications folder read the same extracted assets, and a
-program installed somewhere read-only can still extract.
+**A player's assets live in the player's directory** — `retropp::UserFiles{}.root()`, which is
+the same directory the save file goes in. They are the player's own files, extracted from their own
+cartridge, and they belong with their save rather than with the program. Which directory that is,
+is the engine's to answer (`userDataDir()`), and Kirpich follows it at all three places it needs
+one — the log, the save store and the asset root — without naming either location itself:
+
+| | Directory |
+|---|---|
+| Normally | the per-user data directory: `~/Library/Application Support/Kirpich/Kirpich/` on macOS, `%APPDATA%\Kirpich\Kirpich\` on Windows, `$XDG_DATA_HOME/Kirpich/Kirpich/` on Linux |
+| With `portable.txt` beside the application | `Kirpich/` beside the application: beside the executable on Windows and Linux, beside `Kirpich.app` on macOS |
+
+The per-user directory is the same wherever the binary itself sits, so a copy in a downloads
+folder and a copy in an applications folder read the same extracted assets, and a program
+installed somewhere read-only can still extract.
+
+**A portable install is the player's choice, made with a file.** Kirpich takes the engine's
+default `EngineConfig::portable` (`retropp::PortableInstall` — `enabled` off, `allowFile` on), so
+an empty `portable.txt` in the application's directory moves every file Kirpich keeps into the
+`Kirpich` folder beside it. Only the file's presence is read. No release ships it, and Kirpich never
+writes it or moves files between the two locations. The settings document is read before
+`EngineConfig::setActive`, through `retropp::userDataDir(identity)`; that form follows the file too,
+because the engine's default placement allows it before the config is published.
+
+A portable run never asks the platform for the per-user directory, so it creates nothing there —
+which is what lets the first start of a portable install, ROM prompt and extraction included,
+happen entirely in the folder beside the application.
 
 **A development build reads its project tree instead**, so a developer who has run
 `scripts/setup-dev-assets` exercises the shipped load path against the files in their checkout.
@@ -115,14 +136,23 @@ if (const auto devRoot = kirpich::assets::developmentAssetRoot(here, root)) {
 `developmentAssetRoot` (`src/assets/asset_root.h`) answers the project root when the executable's
 directory is inside it, and nothing otherwise — compared per path component, so a sibling
 directory whose name merely begins with the project's does not count. A binary copied elsewhere
-falls through to the per-user directory like any other. Without that check a development build
+falls through to the player's directory like any other.
+
+The project tree decides the asset root only. A `portable.txt` beside a development build still
+moves its saves and its log into the `Kirpich` folder beside it, while its assets keep coming from
+the checkout. Without that check a development build
 carried its build machine's tree wherever it went, reading assets a player would never see and
 extracting into a directory unrelated to where it was running.
 
-If the per-user directory cannot be resolved — an identity the engine never published, or a
+If the player's directory cannot be resolved — an identity the engine never published, or a
 platform that cannot answer — `configureAssetRoot` logs it and leaves the engine's own default in
-place, which is the executable's directory. The run continues; the files just land somewhere less
-appropriate.
+place, which is the executable's directory.
+
+A portable folder that cannot be created — `portable.txt` on a read-only stick, or beside a macOS
+app still inside its disk image — ends the run before any of this. The engine refuses at the first
+resolution, which in Kirpich is the save store in `main()`: it shows the player an error box naming
+the folder and the operating system's reason, and exits with a failure status. It never falls back to
+the per-user directory.
 
 Call `setAssetRoot` from `main()` and nowhere else — not from library code, and never at
 namespace scope, where the ordering against the engine's own startup is not defined. The
