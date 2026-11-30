@@ -10,6 +10,11 @@
 // a sprite is placed in, so a screen built from these components lines up cell for cell with one
 // written into the map.
 //
+// A row has one of two shapes. OptionRow is the standard one. WideOptionRow is for a row whose
+// values run longer than the standard value field: a label of at most kWideOptionLabelWidth letters,
+// the left arrow at kWideOptionLeftArrowCol and a value of up to kWideOptionValueWidth cells from
+// kWideOptionValueCol, with the right arrow on the same column as every other row's.
+//
 // The text is the font's (render/components/glyphs.h): letters, digits, a period and a hyphen.
 
 #include <cstddef>
@@ -45,5 +50,27 @@ inline constexpr int kOptionCursorX  = optionPixels(systems::kCursorCol);
 // which arrows are drawn (render/components/scroller_arrows.h).
 [[nodiscard]] Sprites OptionRow(std::string_view label, std::string_view value, std::size_t line,
                                 bool left, bool right, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The same option, locked: its label and value at the same places, faded (DimGlyphs,
+// render/components/glyphs.h), and no arrows, because the value cannot move either way. The glyphs
+// are named as OptionRow's are, so a row that locks or unlocks keeps its identity.
+[[nodiscard]] Sprites DimOptionRow(std::string_view label, std::string_view value, std::size_t line,
+                                   const TileAtlas& atlas, std::uint8_t ramp);
+
+// The wide option on map row `line`: the label at kLabelCol, the value at kWideOptionValueCol, the
+// left arrow at kWideOptionLeftArrowCol when `left` is set and the right arrow at kOptionRightArrowCol
+// when `right` is set, both at depth 0. The arrows are named `scroller-<line>-left` and
+// `scroller-<line>-right`, as ScrollerArrows names a standard row's, so a row's arrows keep one naming
+// law whichever shape the row takes.
+[[nodiscard]] Sprites WideOptionRow(std::string_view label, std::string_view value,
+                                    std::size_t line, bool left, bool right,
+                                    const TileAtlas& atlas, std::uint8_t ramp);
+
+// The same wide option, locked: its label and value at the same places, faded (DimGlyphs,
+// render/components/glyphs.h), and no arrows, because the value cannot move either way. The glyphs
+// are named as WideOptionRow's are, so a row that locks or unlocks keeps its identity.
+[[nodiscard]] Sprites DimWideOptionRow(std::string_view label, std::string_view value,
+                                       std::size_t line, const TileAtlas& atlas,
+                                       std::uint8_t ramp);
 
 }  // namespace kirpich::render

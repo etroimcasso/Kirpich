@@ -94,8 +94,9 @@ as they stack, along with the falling piece, the next-piece preview, the menu cu
 the ending's dancers. The port keeps both background maps the hardware keeps, so the field
 wipe sweeps, the line-clear flash flashes, a Type B round starts under garbage that shows,
 and pausing shows the paused screen. The stats panel keeps score, level, line count and the
-Type B starting height. The player chooses fullscreen, the window size and one of eighty
-colour ramps, and those choices persist beside their scores.
+Type B starting height. The player chooses fullscreen, the window size, fit or integer
+fullscreen scaling, a square or wide picture, and one of eighty
+color ramps, and those choices persist beside their scores.
 
 Two things are not written. **Two-player play** — the link-cable protocol and every screen
 behind it. **The display filters** — pixel-art upscaling and the DMG-mimicking shader, which

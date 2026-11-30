@@ -30,8 +30,13 @@ void moveRow(GameContext& game, int delta) {
     game.audioCues.square    = SquareSfxId::TINK;
 }
 
-// Change the value on the row the cursor is on. Right turns fullscreen on and steps the size up;
-// left does the opposite.
+// Change the value on the row the cursor is on. Right turns fullscreen on, steps the size up, sets
+// the scaling to integer and the aspect to wide; left does the opposite.
+//
+// A locked row takes no change: the window size fullscreen, where there is no window; the scaling in
+// a window, which is sized to its picture; and the aspect fullscreen at integer, which draws square
+// pixels (windowScaleLocked, scalingLocked and aspectLocked, state/settings.h). Left and Right on a
+// locked row change nothing and cue nothing.
 void changeValue(GameContext& game, const SettingsWiring& wiring, int delta) {
     Settings next = wiring.current();
     switch (game.displaySettings.row) {
@@ -39,7 +44,22 @@ void changeValue(GameContext& game, const SettingsWiring& wiring, int delta) {
             next.fullscreen = delta > 0;
             break;
         case DisplaySettingsRow::WINDOW_SCALE:
+            if (windowScaleLocked(next)) {
+                return;
+            }
             next.windowScale = clampWindowScale(static_cast<int>(next.windowScale) + delta);
+            break;
+        case DisplaySettingsRow::SCALING:
+            if (scalingLocked(next)) {
+                return;
+            }
+            next.scaling = delta > 0 ? FullscreenScaling::INTEGER : FullscreenScaling::FIT;
+            break;
+        case DisplaySettingsRow::ASPECT:
+            if (aspectLocked(next)) {
+                return;
+            }
+            next.aspect = delta > 0 ? FullscreenAspect::WIDE : FullscreenAspect::SQUARE;
             break;
     }
     changeSettings(game, wiring, next);

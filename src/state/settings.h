@@ -3,7 +3,8 @@
 // The player's own options, and the two calls that keep them across launches: how the window is
 // opened, which shade ramp the game is drawn in - or that the player's own custom palette is -
 // whether a round's palette follows its level, whether the falling piece casts a shadow, whether a
-// top-score name can take digits, and the switches for what the cartridge never had.
+// top-score name can take digits, the switches for what the cartridge never had, and how a
+// fullscreen picture fills the screen.
 //
 // None of them belongs to the machine's state image. They survive the reset chord and they outlive a
 // launch, so they live outside GameContext and reach the screens through their wiring rather than
@@ -47,6 +48,34 @@ inline constexpr std::size_t kPaletteRotationCount =
 // cartridge drew it.
 [[nodiscard]] constexpr PaletteRotation paletteRotationOf(std::uint8_t byte) noexcept {
     return byte < kPaletteRotationCount ? static_cast<PaletteRotation>(byte) : PaletteRotation::OFF;
+}
+
+// How a fullscreen picture fills the screen (src/render/display_fill.h). FIT is the largest scale
+// that fits, whole or not; INTEGER the largest whole multiple. A window is sized to its picture, so
+// this reaches only fullscreen and is locked in a window (scalingLocked, below).
+enum class FullscreenScaling : std::uint8_t { FIT = 0, INTEGER = 1 };
+inline constexpr std::size_t kFullscreenScalingCount =
+    static_cast<std::size_t>(FullscreenScaling::INTEGER) + 1;
+
+// A stored scaling byte as a scaling: a value this build does not name reads as FIT, the default. A
+// file written by a build that offered more costs the player that one value.
+[[nodiscard]] constexpr FullscreenScaling fullscreenScalingOf(std::uint8_t byte) noexcept {
+    return byte < kFullscreenScalingCount ? static_cast<FullscreenScaling>(byte)
+                                          : FullscreenScaling::FIT;
+}
+
+// The shape of a Game Boy pixel in a window and on a fullscreen picture at FIT: SQUARE is the
+// handheld's own pixel, WIDE the pixel that makes the 160 x 144 picture 16:9. Fullscreen at INTEGER
+// it is locked (aspectLocked, below) and every pixel is square whatever this says.
+enum class FullscreenAspect : std::uint8_t { SQUARE = 0, WIDE = 1 };
+inline constexpr std::size_t kFullscreenAspectCount =
+    static_cast<std::size_t>(FullscreenAspect::WIDE) + 1;
+
+// A stored aspect byte as an aspect: a value this build does not name reads as SQUARE, the default. A
+// file written by a build that offered more costs the player that one value.
+[[nodiscard]] constexpr FullscreenAspect fullscreenAspectOf(std::uint8_t byte) noexcept {
+    return byte < kFullscreenAspectCount ? static_cast<FullscreenAspect>(byte)
+                                         : FullscreenAspect::SQUARE;
 }
 
 struct Settings {
@@ -99,8 +128,39 @@ struct Settings {
     // player gets the name entry they remember until they ask for more.
     bool nameDigits = false;
 
+    // How a fullscreen picture fills the screen. Fit by default: a fullscreen picture fills as much of
+    // the screen as the game's shape allows. Locked in a window, which is sized to its picture.
+    FullscreenScaling scaling = FullscreenScaling::FIT;
+
+    // The shape of a Game Boy pixel in a window and on a fullscreen picture at fit. Square by default,
+    // the handheld's own pixel. Locked fullscreen at integer scaling, where every pixel is square.
+    FullscreenAspect aspect = FullscreenAspect::SQUARE;
+
     friend bool operator==(const Settings&, const Settings&) = default;
 };
+
+// Whether the window size is locked: fullscreen, where there is no window to size. While it holds,
+// the size keeps the value it holds, the Display screen draws its row dimmed and takes no change on
+// it, and the window returns at that size when fullscreen is left.
+[[nodiscard]] constexpr bool windowScaleLocked(const Settings& settings) noexcept {
+    return settings.fullscreen;
+}
+
+// Whether the scaling is locked: a window is sized to its picture, so the scaling has nothing to
+// choose there. While it holds, the scaling keeps the value it holds, the Display screen draws its
+// row dimmed and takes no change on it, and the picture ignores it.
+[[nodiscard]] constexpr bool scalingLocked(const Settings& settings) noexcept {
+    return !settings.fullscreen;
+}
+
+// Whether the aspect is locked: fullscreen at integer scaling, where every pixel is square, so the
+// aspect has nothing to choose. In a window the scaling is locked and never reaches the aspect, so the
+// aspect is open there whatever the scaling holds. While it holds, the aspect keeps the value it holds,
+// the Display screen draws its row dimmed and takes no change on it, and the picture draws square
+// pixels whatever it says.
+[[nodiscard]] constexpr bool aspectLocked(const Settings& settings) noexcept {
+    return !scalingLocked(settings) && settings.scaling == FullscreenScaling::INTEGER;
+}
 
 // The palette index the frame draws through: render::kCustomRamp while the custom palette is in use,
 // the clamped built-in ramp otherwise. Every frame read goes through this rather than through
@@ -114,15 +174,16 @@ struct Settings {
 // flag to version 1's three bytes, version 3 adds the new-modes flag to version 2's four, version 4
 // adds the audio-fix flag to version 3's five, version 5 adds the show-stats flag to version 4's six,
 // version 6 adds the custom-palette flag to version 5's seven, version 7 adds the palette-rotation
-// mode to version 6's eight, and version 8 adds the name-digits flag to version 7's nine. An older
-// document is migrated on the way in, a step at a time, not read
-// short: two formats answering to one version number is what a schema version exists to prevent.
+// mode to version 6's eight, version 8 adds the name-digits flag to version 7's nine, and version 9
+// adds the fullscreen scaling and the fullscreen aspect to version 8's ten. An older document is
+// migrated on the way in, a step at a time, not read short: two formats answering to one version
+// number is what a schema version exists to prevent.
 //
 // A shorter image is still read as far as it goes and the values it does not carry keep their
 // defaults, which keeps a truncated file costing one setting rather than all of them. A longer image
 // is refused, since nothing can be said about bytes this build does not understand.
-inline constexpr std::uint32_t kSettingsSchemaVersion = 8;
-inline constexpr std::size_t   kSettingsImageBytes    = 10;
+inline constexpr std::uint32_t kSettingsSchemaVersion = 9;
+inline constexpr std::size_t   kSettingsImageBytes    = 12;
 
 // What each earlier version wrote. Named so each migration and its test say the same number.
 inline constexpr std::size_t kSettingsImageBytesV1 = 3;  // the flag, the scale, the ramp
@@ -132,6 +193,7 @@ inline constexpr std::size_t kSettingsImageBytesV4 = 6;  // and the audio-fix fl
 inline constexpr std::size_t kSettingsImageBytesV5 = 7;  // and the show-stats flag
 inline constexpr std::size_t kSettingsImageBytesV6 = 8;  // and the custom-palette flag
 inline constexpr std::size_t kSettingsImageBytesV7 = 9;  // and the palette-rotation mode
+inline constexpr std::size_t kSettingsImageBytesV8 = 10; // and the name-digits flag
 
 // Bring a scale into the range this build offers. Values below the floor come up to it and values
 // above the ceiling come down to it; the range itself is what a build changes when it offers more.
@@ -140,24 +202,29 @@ inline constexpr std::size_t kSettingsImageBytesV7 = 9;  // and the palette-rota
 // Encode the settings into the image: the fullscreen flag as 0 or 1, then the scale, then the ramp,
 // then the ghost-piece flag, then the new-modes flag, then the audio-fix flag, then the show-stats
 // flag, then the custom-palette flag, then the palette-rotation mode as its PaletteRotation value,
-// then the name-digits flag.
+// then the name-digits flag, then the fullscreen scaling as its FullscreenScaling value, then the
+// fullscreen aspect as its FullscreenAspect value.
 [[nodiscard]] std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& settings);
 
 // Decode an image into `settings`. Returns false and leaves `settings` untouched when the image is
 // empty or longer than this build writes; true otherwise, with any byte the image does not carry
 // left at its default. Any non-zero flag byte means on, both the scale and the ramp are clamped on
-// the way in, and the rotation mode goes through paletteRotationOf.
+// the way in, the rotation mode goes through paletteRotationOf, the scaling through
+// fullscreenScalingOf and the aspect through fullscreenAspectOf.
 [[nodiscard]] bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings);
 
 // Bring a version 1 image up to version 2 by appending the ghost-piece flag, off; a version 2 image
 // up to version 3 by appending the new-modes flag, off; a version 3 image up to version 4 by
 // appending the audio-fix flag, off; a version 4 image up to version 5 by appending the show-stats
 // flag, off; a version 5 image up to version 6 by appending the custom-palette flag, off; a version 6
-// image up to version 7 by appending the palette-rotation mode, OFF; and a version 7 image up to
-// version 8 by appending the name-digits flag, off. A document written before a setting existed
-// cannot say anything about it, and off is what it would have been.
+// image up to version 7 by appending the palette-rotation mode, OFF; a version 7 image up to version
+// 8 by appending the name-digits flag, off; and a version 8 image up to version 9 by appending the
+// fullscreen scaling, FIT, and the fullscreen aspect, SQUARE. A document written before a setting
+// existed cannot say anything about it: each flag and the rotation mode come up off, which is what
+// they would have been, and the scaling and aspect come up as the defaults this build offers a player
+// who has not chosen.
 //
-// The store runs them in sequence, so a version 1 document reaches version 8 through all seven.
+// The store runs them in sequence, so a version 1 document reaches version 9 through all eight.
 //
 // Exposed so each migration can be tested for what it does rather than only through a store.
 [[nodiscard]] std::vector<std::byte> migrateSettingsV1ToV2(std::vector<std::byte> payload);
@@ -167,6 +234,7 @@ inline constexpr std::size_t kSettingsImageBytesV7 = 9;  // and the palette-rota
 [[nodiscard]] std::vector<std::byte> migrateSettingsV5ToV6(std::vector<std::byte> payload);
 [[nodiscard]] std::vector<std::byte> migrateSettingsV6ToV7(std::vector<std::byte> payload);
 [[nodiscard]] std::vector<std::byte> migrateSettingsV7ToV8(std::vector<std::byte> payload);
+[[nodiscard]] std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload);
 
 // Persist the settings as document "settings" at the current schema version. Returns whatever the
 // atomic write reports.

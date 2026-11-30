@@ -21,15 +21,30 @@ Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirp
     // The palette the game is drawn in: the custom set while a custom palette is in use.
     const std::uint8_t index = kirpich::paletteIndexOf(s);
 
+    const bool fit    = s.scaling == kirpich::FullscreenScaling::FIT;
+    const bool square = s.aspect == kirpich::FullscreenAspect::SQUARE;
+
     return {
         BackgroundLayer("display-backdrop", 0, Backdrop(atlas, index)),
         SpriteLayer("display-content", kContentZ, {
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
             OptionRow("fullscreen", s.fullscreen ? "on" : "off", kFullscreenLine,
                       s.fullscreen, !s.fullscreen, atlas, index),
-            OptionRow("size", scaleText, kSizeLine,
-                      s.windowScale > kirpich::kMinWindowScale,
-                      s.windowScale < kirpich::kMaxWindowScale, atlas, index),
+            kirpich::windowScaleLocked(s)
+                ? DimOptionRow("wndw size", scaleText, kSizeLine, atlas, index)
+                : OptionRow("wndw size", scaleText, kSizeLine,
+                            s.windowScale > kirpich::kMinWindowScale,
+                            s.windowScale < kirpich::kMaxWindowScale, atlas, index),
+            kirpich::scalingLocked(s)
+                ? DimWideOptionRow(kScalingLabel, fit ? kFitValue : kIntegerValue, kScalingLine,
+                                   atlas, index)
+                : WideOptionRow(kScalingLabel, fit ? kFitValue : kIntegerValue, kScalingLine,
+                                !fit, fit, atlas, index),
+            kirpich::aspectLocked(s)
+                ? DimWideOptionRow(kAspectLabel, square ? kSquareValue : kWideValue, kAspectLine,
+                                   atlas, index)
+                : WideOptionRow(kAspectLabel, square ? kSquareValue : kWideValue, kAspectLine,
+                                !square, square, atlas, index),
             blinkOn ? Glyphs("-", kCursorX, cursorY(ui.row), kPitch, atlas, index) : Sprites{},
         }),
     };

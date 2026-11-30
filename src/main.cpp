@@ -56,6 +56,7 @@
 #include "assets/asset_root.h"
 #include "assets/first_start.h"
 #include "render/background.h"
+#include "render/display_fill.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
 #include "render/screens/achievements/notice.h"
@@ -241,13 +242,18 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::CustomRotations rotations;
     kirpich::loadCustomRotations(saves, rotations);
 
+    // How the picture fills the screen at launch, so the first frame is drawn the way the settings ask.
+    const kirpich::render::DisplayFill startupFill = kirpich::render::displayFillFor(settings);
+
     const retropp::EngineConfig config{
         .identity     = identity,
         .window       = {.title = "Kirpich"},
         .viewport     = kViewport,
         .timing       = retropp::TimingProfile::GameBoy,
         .enhancements = {.windowScale = settings.windowScale,
-                         .fullscreen  = settings.fullscreen},
+                         .fullscreen  = settings.fullscreen,
+                         .scale       = startupFill.scale,
+                         .pixelAspect = startupFill.aspect},
     };
     retropp::EngineConfig::setActive(config);
 
@@ -341,14 +347,31 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // the window back on; the size is applied only when windowed, where it is the only thing that
     // can be seen. The engine ignores a setter handed the value it already has, so this is also what
     // the startup config above did and repeating it costs nothing.
-    const auto applySettings = [&platform](const kirpich::Settings& current) {
+    //
+    // How the picture fills the screen goes with them, through applyFill: a window at whole multiples,
+    // fullscreen at the player's scaling and aspect (src/render/display_fill.h).
+    const auto applyFill = [&renderer](const kirpich::Settings& current) {
+        const kirpich::render::DisplayFill fill = kirpich::render::displayFillFor(current);
+        renderer.scaleMode(fill.scale);
+        renderer.pixelAspect(fill.aspect);
+    };
+    const auto applySettings = [&platform, &applyFill](const kirpich::Settings& current) {
         retropp::Window& window = platform.window();
         window.fullscreen(current.fullscreen);
         if (!current.fullscreen) {
-            window.size(retropp::PixelSize{kViewport.width * current.windowScale,
-                                           kViewport.height * current.windowScale});
+            // The window holds its picture exactly - 160 x 144 or, wide, 256 x 144, times the
+            // player's size - stepped down to the largest size that fits the display.
+            const retropp::PixelSize picture = kirpich::render::windowPictureFor(current);
+            const int scale = retropp::fitWindowScale(picture, platform.usableDisplaySize(),
+                                                      current.windowScale);
+            window.size(retropp::PixelSize{picture.width * scale, picture.height * scale});
         }
+        applyFill(current);
     };
+
+    // Once at launch: the engine config opens the window at square multiples, and a wide window is
+    // wider than that. For a square window this repeats what the config already did.
+    applySettings(settings);
 
     kirpich::systems::GameStateDispatcher dispatcher;
 
@@ -613,7 +636,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         // Adopt whatever the window last reported, rather than trusting the setting to be whatever
         // the game last set it to. Adopted rather than re-applied — the window is already in this
         // state — and written out, because a player who left fullscreen by hand meant it as much as
-        // one who used the settings row.
+        // one who used the settings row. The fill follows the adopted state, so leaving fullscreen
+        // through the system returns the picture to whole multiples.
         if (fullscreen.changed) {
             fullscreen.changed = false;
 
@@ -626,6 +650,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
             if (settings.fullscreen != fullscreen.observed) {
                 settings.fullscreen = fullscreen.observed;
+                applyFill(settings);
                 kirpich::saveSettings(settings, saves);
             }
         }

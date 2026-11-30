@@ -55,14 +55,19 @@ constexpr std::uint8_t kBlinkFrames = 16;
 
 // The first settings page's own cells, pinned here so the screen is held to them rather than to its
 // own layout header: the label on column 3, the value on column 15, the arrows on 13 and 19, the
-// rows on lines 5 and 8, the heading on line 2.
-constexpr int kLabelX      = 3 * 8;
-constexpr int kValueX      = 15 * 8;
-constexpr int kLeftArrowX  = 13 * 8;
-constexpr int kRightArrowX = 19 * 8;
-constexpr int kCursorX     = 1 * 8;
-constexpr int kFirstLineY  = 5 * 8;
-constexpr int kSecondLineY = 8 * 8;
+// rows on lines 5, 8, 11 and 14, the heading on line 2. The two wide rows put their value on column
+// 11 and their left arrow on column 10, the rotation editor's selector shape.
+constexpr int kLabelX         = 3 * 8;
+constexpr int kValueX         = 15 * 8;
+constexpr int kLeftArrowX     = 13 * 8;
+constexpr int kRightArrowX    = 19 * 8;
+constexpr int kWideValueX     = 11 * 8;
+constexpr int kWideLeftArrowX = 10 * 8;
+constexpr int kCursorX        = 1 * 8;
+constexpr int kFirstLineY     = 5 * 8;
+constexpr int kSecondLineY    = 8 * 8;
+constexpr int kThirdLineY     = 11 * 8;
+constexpr int kFourthLineY    = 14 * 8;
 constexpr int kHeadingY    = 2 * 8;
 constexpr int kHeadingX    = 6 * 8;  // "display" - seven cells, centered in twenty
 
@@ -192,9 +197,9 @@ TEST(DisplaySettingsScreen, OpeningResetsTheRowAndArmsTheBlink) {
     EXPECT_EQ(game.flow.gameState, GameState::DISPLAY_SETTINGS);
 }
 
-// The cursor walks the two rows and stops at both ends. A move cues the menu move; an end stop moves
+// The cursor walks the four rows and stops at both ends. A move cues the menu move; an end stop moves
 // nothing and says nothing.
-TEST(DisplaySettingsScreen, TheCursorWalksBothRowsAndStopsAtEachEnd) {
+TEST(DisplaySettingsScreen, TheCursorWalksEveryRowAndStopsAtEachEnd) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openDisplay(wiring);
@@ -204,20 +209,27 @@ TEST(DisplaySettingsScreen, TheCursorWalksBothRowsAndStopsAtEachEnd) {
     EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::FULLSCREEN);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << "the top is an end stop";
 
-    press(game, {Action::MenuDown});
-    kirpich::systems::displaySettingsScreen(game, wiring);
-    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
-    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    for (const DisplaySettingsRow row : {DisplaySettingsRow::WINDOW_SCALE,
+                                         DisplaySettingsRow::SCALING, DisplaySettingsRow::ASPECT}) {
+        press(game, {Action::MenuDown});
+        kirpich::systems::displaySettingsScreen(game, wiring);
+        EXPECT_EQ(game.displaySettings.row, row);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    }
 
     press(game, {Action::MenuDown});
     kirpich::systems::displaySettingsScreen(game, wiring);
-    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << "the bottom is an end stop";
 
-    press(game, {Action::MenuUp});
-    kirpich::systems::displaySettingsScreen(game, wiring);
-    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::FULLSCREEN);
-    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    for (const DisplaySettingsRow row : {DisplaySettingsRow::SCALING,
+                                         DisplaySettingsRow::WINDOW_SCALE,
+                                         DisplaySettingsRow::FULLSCREEN}) {
+        press(game, {Action::MenuUp});
+        kirpich::systems::displaySettingsScreen(game, wiring);
+        EXPECT_EQ(game.displaySettings.row, row);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    }
 
     EXPECT_EQ(probe.applied, 0) << "walking the rows changes no setting";
 }
@@ -286,6 +298,254 @@ TEST(DisplaySettingsScreen, SizeStepsEveryScaleAndStopsAtBothEnds) {
     EXPECT_EQ(probe.settings.windowScale, kirpich::kMinWindowScale);
     EXPECT_EQ(probe.applied, appliedAtFloor) << "the floor is an end stop";
     EXPECT_FALSE(probe.settings.fullscreen) << "the size row leaves fullscreen alone";
+
+    // Fullscreen the size is locked: neither direction changes it, nothing is cued, and neither seam
+    // fires.
+    probe.settings.fullscreen = true;
+    for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
+        press(game, {direction});
+        kirpich::systems::displaySettingsScreen(game, wiring);
+        EXPECT_EQ(probe.settings.windowScale, kirpich::kMinWindowScale)
+            << "the locked size does not move";
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+        EXPECT_EQ(probe.applied, appliedAtFloor) << "a locked row fires nothing";
+    }
+}
+
+namespace {
+
+// Walk the cursor down to `row` from the first row.
+void walkTo(GameContext& game, const SettingsWiring& wiring, DisplaySettingsRow row) {
+    while (game.displaySettings.row != row) {
+        press(game, {Action::MenuDown});
+        kirpich::systems::displaySettingsScreen(game, wiring);
+    }
+}
+
+}  // namespace
+
+// Fullscreen, Right sets the scaling to integer and left sets it back to fit, each change cued and
+// reaching both seams. Pressing into the value already held is an end stop and fires nothing. It
+// leaves the other three settings alone. In a window the scaling is locked and takes no change.
+TEST(DisplaySettingsScreen, ScalingTogglesAndFiresBothSeams) {
+    Probe       probe;
+    probe.settings.fullscreen = true;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    walkTo(game, wiring, DisplaySettingsRow::SCALING);
+    ASSERT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT);
+
+    press(game, {Action::MenuRight});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::INTEGER);
+    EXPECT_EQ(probe.lastApplied.scaling, kirpich::FullscreenScaling::INTEGER);
+    EXPECT_EQ(probe.applied, 1);
+    EXPECT_EQ(probe.saved, 1);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    press(game, {Action::MenuRight});  // already integer
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.applied, 1) << "an end stop must not re-apply";
+    EXPECT_EQ(probe.saved, 1) << "an end stop must not re-save";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    press(game, {Action::MenuLeft});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT);
+    EXPECT_EQ(probe.applied, 2);
+    EXPECT_EQ(probe.saved, 2);
+
+    EXPECT_TRUE(probe.settings.fullscreen) << "the scaling row leaves fullscreen alone";
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale);
+    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::SQUARE);
+
+    // Integer locks the aspect but does not change it: a wide aspect is still wide underneath, and fit
+    // brings it back.
+    probe.settings.aspect = kirpich::FullscreenAspect::WIDE;
+    press(game, {Action::MenuRight});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::INTEGER);
+    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::WIDE)
+        << "integer locks the aspect, it does not move it";
+    press(game, {Action::MenuLeft});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT);
+    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::WIDE);
+
+    // In a window the scaling is locked: neither direction changes it, nothing is cued, and neither
+    // seam fires.
+    probe.settings.fullscreen = false;
+    const int appliedBefore = probe.applied;
+    for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
+        press(game, {direction});
+        kirpich::systems::displaySettingsScreen(game, wiring);
+        EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT)
+            << "the locked scaling does not move";
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+        EXPECT_EQ(probe.applied, appliedBefore) << "a locked row fires nothing";
+    }
+}
+
+// Right sets the aspect to wide and left sets it back to square, the same way. It works windowed and
+// at fit alike, and it leaves the other three settings alone.
+TEST(DisplaySettingsScreen, AspectTogglesAndFiresBothSeams) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    walkTo(game, wiring, DisplaySettingsRow::ASPECT);
+    ASSERT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::SQUARE);
+
+    press(game, {Action::MenuRight});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::WIDE);
+    EXPECT_EQ(probe.lastApplied.aspect, kirpich::FullscreenAspect::WIDE);
+    EXPECT_EQ(probe.applied, 1);
+    EXPECT_EQ(probe.saved, 1);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    press(game, {Action::MenuRight});  // already wide
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.applied, 1) << "an end stop must not re-apply";
+    EXPECT_EQ(probe.saved, 1) << "an end stop must not re-save";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    press(game, {Action::MenuLeft});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::SQUARE);
+    EXPECT_EQ(probe.applied, 2);
+    EXPECT_EQ(probe.saved, 2);
+
+    EXPECT_FALSE(probe.settings.fullscreen) << "the aspect row leaves fullscreen alone";
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT);
+
+    // Fullscreen at integer the aspect is locked: neither direction changes it, nothing is cued, and
+    // neither seam fires.
+    probe.settings.fullscreen = true;
+    probe.settings.scaling    = kirpich::FullscreenScaling::INTEGER;
+    for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
+        for (const kirpich::FullscreenAspect held :
+             {kirpich::FullscreenAspect::SQUARE, kirpich::FullscreenAspect::WIDE}) {
+            probe.settings.aspect = held;
+            press(game, {direction});
+            kirpich::systems::displaySettingsScreen(game, wiring);
+            EXPECT_EQ(probe.settings.aspect, held) << "the locked aspect does not move";
+            EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::INTEGER);
+            EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+            EXPECT_EQ(probe.applied, 2) << "a locked row fires nothing";
+            EXPECT_EQ(probe.saved, 2);
+        }
+    }
+
+    // In a window the scaling is locked and never reaches the aspect, so the aspect is open even while
+    // the scaling holds integer.
+    probe.settings.fullscreen = false;
+    probe.settings.aspect     = kirpich::FullscreenAspect::SQUARE;
+    press(game, {Action::MenuRight});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::WIDE)
+        << "a window's aspect is open at integer";
+    EXPECT_EQ(probe.applied, 3);
+}
+
+// A locked row is drawn dimmed - its label and value faded, in the same places - with no arrows,
+// because its value cannot move. Fullscreen at integer that is the aspect row; in a window it is the
+// scaling row, and the aspect is drawn bright whatever the scaling holds.
+TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
+    using kirpich::FullscreenAspect;
+    using kirpich::FullscreenScaling;
+    for (const FullscreenAspect aspect : {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
+        const std::string_view word = aspect == FullscreenAspect::SQUARE ? "square" : "wide";
+
+        const auto locked = contentOf(draw(Settings{.fullscreen = true,
+                                                    .shadeRamp  = kPlayerRamp,
+                                                    .scaling    = FullscreenScaling::INTEGER,
+                                                    .aspect     = aspect}));
+        for (const auto& [text, x] : {std::pair{std::string_view{"aspect"}, kLabelX},
+                                      std::pair{word, kWideValueX}}) {
+            const kirpich::render::Sprites dim =
+                kirpich::render::DimGlyphs(text, x, kFourthLineY, 8, kAtlas, kPlayerRamp);
+            ASSERT_FALSE(dim.empty());
+            for (const retropp::Sprite& want : dim) {
+                const auto got = named(locked, want.key.value);
+                ASSERT_TRUE(got.has_value()) << text << " at " << want.x;
+                EXPECT_EQ(got->tile, want.tile) << text;
+                EXPECT_EQ(got->palette, kAtlas.palettes[kPlayerRamp].fontSpriteDim)
+                    << text << " is drawn faded";
+            }
+        }
+        EXPECT_FALSE(named(locked, "scroller-14-left")) << "a locked row has no arrows";
+        EXPECT_FALSE(named(locked, "scroller-14-right")) << "a locked row has no arrows";
+
+        const auto open = contentOf(draw(Settings{.fullscreen = true,
+                                                  .shadeRamp  = kPlayerRamp,
+                                                  .scaling    = FullscreenScaling::FIT,
+                                                  .aspect     = aspect}));
+        const auto label = named(open, "glyph-" + std::to_string(kLabelX) + "-" +
+                                           std::to_string(kFourthLineY));
+        ASSERT_TRUE(label.has_value());
+        EXPECT_EQ(label->palette, kAtlas.palettes[kPlayerRamp].fontSprite) << "fit draws it bright";
+        EXPECT_TRUE(named(open, aspect == FullscreenAspect::SQUARE ? "scroller-14-right"
+                                                                   : "scroller-14-left"));
+    }
+
+    // In a window: the scaling row dimmed and arrowless whatever it holds, the aspect row bright with
+    // its arrow even at integer.
+    for (const FullscreenScaling scaling : {FullscreenScaling::FIT, FullscreenScaling::INTEGER}) {
+        const std::string_view word = scaling == FullscreenScaling::FIT ? "fit" : "integer";
+        const auto windowed = contentOf(draw(Settings{.fullscreen = false,
+                                                      .shadeRamp  = kPlayerRamp,
+                                                      .scaling    = scaling,
+                                                      .aspect     = FullscreenAspect::SQUARE}));
+        for (const auto& [text, x] : {std::pair{std::string_view{"scaling"}, kLabelX},
+                                      std::pair{word, kWideValueX}}) {
+            for (const retropp::Sprite& want :
+                 kirpich::render::DimGlyphs(text, x, kThirdLineY, 8, kAtlas, kPlayerRamp)) {
+                const auto got = named(windowed, want.key.value);
+                ASSERT_TRUE(got.has_value()) << text << " at " << want.x;
+                EXPECT_EQ(got->palette, kAtlas.palettes[kPlayerRamp].fontSpriteDim)
+                    << text << " is drawn faded in a window";
+            }
+        }
+        EXPECT_FALSE(named(windowed, "scroller-11-left"));
+        EXPECT_FALSE(named(windowed, "scroller-11-right"));
+
+        const auto aspectLabel = named(windowed, "glyph-" + std::to_string(kLabelX) + "-" +
+                                                     std::to_string(kFourthLineY));
+        ASSERT_TRUE(aspectLabel.has_value());
+        EXPECT_EQ(aspectLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite)
+            << "a window's aspect is open at " << word;
+        EXPECT_TRUE(named(windowed, "scroller-14-right"));
+    }
+
+    // Fullscreen: the size row dimmed and arrowless; in a window it is bright with its arrows.
+    const Settings sized{.fullscreen  = true,
+                         .windowScale = kirpich::kMinWindowScale + 1,
+                         .shadeRamp   = kPlayerRamp};
+    const auto fullscreen = contentOf(draw(sized));
+    for (const auto& [text, x] : {std::pair{std::string_view{"wndw size"}, kLabelX},
+                                  std::pair{std::string_view{"2x"}, kValueX}}) {
+        for (const retropp::Sprite& want :
+             kirpich::render::DimGlyphs(text, x, kSecondLineY, 8, kAtlas, kPlayerRamp)) {
+            if (want.key.value.empty()) continue;
+            const auto got = named(fullscreen, want.key.value);
+            ASSERT_TRUE(got.has_value()) << text << " at " << want.x;
+            EXPECT_EQ(got->palette, kAtlas.palettes[kPlayerRamp].fontSpriteDim)
+                << text << " is drawn faded fullscreen";
+        }
+    }
+    EXPECT_FALSE(named(fullscreen, "scroller-8-left"));
+    EXPECT_FALSE(named(fullscreen, "scroller-8-right"));
+
+    Settings windowedSize = sized;
+    windowedSize.fullscreen = false;
+    const auto windowedContent = contentOf(draw(windowedSize));
+    const auto sizeLabel = named(windowedContent, "glyph-" + std::to_string(kLabelX) + "-" +
+                                                      std::to_string(kSecondLineY));
+    ASSERT_TRUE(sizeLabel.has_value());
+    EXPECT_EQ(sizeLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite);
+    EXPECT_TRUE(named(windowedContent, "scroller-8-left"));
+    EXPECT_TRUE(named(windowedContent, "scroller-8-right"));
 }
 
 // B goes back to the settings screen, painted again, with its cursor on the Display row.
@@ -332,8 +592,12 @@ TEST(DisplaySettingsScreen, TheTextStandsOnTheSettingsPagesCells) {
     expectText(content, "display", kHeadingX, kHeadingY);
     expectText(content, "fullscreen", kLabelX, kFirstLineY);
     expectText(content, "off", kValueX, kFirstLineY);
-    expectText(content, "size", kLabelX, kSecondLineY);
+    expectText(content, "wndw size", kLabelX, kSecondLineY);
     expectText(content, "4x", kValueX, kSecondLineY);
+    expectText(content, "scaling", kLabelX, kThirdLineY);
+    expectText(content, "fit", kWideValueX, kThirdLineY);
+    expectText(content, "aspect", kLabelX, kFourthLineY);
+    expectText(content, "square", kWideValueX, kFourthLineY);
 
     EXPECT_EQ(layout::kHeadingX, kHeadingX);
     EXPECT_EQ(layout::kHeadingY, kHeadingY);
@@ -382,6 +646,41 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
         Settings{.windowScale = kirpich::kMinWindowScale + 1, .shadeRamp = kPlayerRamp}, 8);
     EXPECT_TRUE(left);
     EXPECT_TRUE(right);
+
+    // The wide rows: the left arrow on column 10, the right arrow on the same column as every other
+    // row's.
+    using kirpich::FullscreenAspect;
+    using kirpich::FullscreenScaling;
+    for (const auto& [line, y] : {std::pair{11, kThirdLineY}, std::pair{14, kFourthLineY}}) {
+        const bool scalingRow = line == 11;
+        // Fullscreen, where the scaling row is open.
+        const Settings first =
+            scalingRow ? Settings{.fullscreen = true,
+                                  .shadeRamp  = kPlayerRamp,
+                                  .scaling    = FullscreenScaling::FIT}
+                       : Settings{.shadeRamp = kPlayerRamp, .aspect = FullscreenAspect::SQUARE};
+        const Settings second =
+            scalingRow ? Settings{.fullscreen = true,
+                                  .shadeRamp  = kPlayerRamp,
+                                  .scaling    = FullscreenScaling::INTEGER}
+                       : Settings{.shadeRamp = kPlayerRamp, .aspect = FullscreenAspect::WIDE};
+
+        std::tie(left, right) = arrows(first, line);
+        EXPECT_FALSE(left) << "line " << line << ": the first value cannot go further left";
+        ASSERT_TRUE(right) << "line " << line;
+        EXPECT_EQ(right->tile, selector.cell);
+        EXPECT_EQ(right->x, kRightArrowX) << "line " << line;
+        EXPECT_EQ(right->y, y);
+        EXPECT_FALSE(right->flipX);
+
+        std::tie(left, right) = arrows(second, line);
+        ASSERT_TRUE(left) << "line " << line;
+        EXPECT_FALSE(right) << "line " << line << ": the second value cannot go further right";
+        EXPECT_EQ(left->tile, selector.cell);
+        EXPECT_EQ(left->x, kWideLeftArrowX) << "line " << line;
+        EXPECT_EQ(left->y, y);
+        EXPECT_TRUE(left->flipX);
+    }
 }
 
 // The values are read from the settings the screen is handed each frame, so a change made from
@@ -392,6 +691,13 @@ TEST(DisplaySettingsScreen, TheScreenDrawsTheSettingsItIsHanded) {
 
     s.fullscreen = true;
     expectText(contentOf(draw(s)), "on", kValueX, kFirstLineY);
+
+    s.scaling = kirpich::FullscreenScaling::INTEGER;
+    expectText(contentOf(draw(s)), "integer", kWideValueX, kThirdLineY);
+
+    s.scaling = kirpich::FullscreenScaling::FIT;
+    s.aspect  = kirpich::FullscreenAspect::WIDE;
+    expectText(contentOf(draw(s)), "wide", kWideValueX, kFourthLineY);
 }
 
 // The screen is drawn in the palette the game is drawn in: the custom set while a custom palette is in
@@ -405,7 +711,9 @@ TEST(DisplaySettingsScreen, TheScreenDrawsThroughThePaletteInUse) {
         EXPECT_EQ(backdrop[0].palette, set.content) << what << ": the backdrop";
         for (const retropp::Sprite& sprite : contentOf(layers)) {
             if (sprite.key.value.starts_with("glyph-")) {
-                EXPECT_EQ(sprite.palette, set.fontSprite) << what << ": " << sprite.key.value;
+                // A locked row's glyphs are faded through the same set's dim palette.
+                EXPECT_TRUE(sprite.palette == set.fontSprite || sprite.palette == set.fontSpriteDim)
+                    << what << ": " << sprite.key.value;
             } else {
                 EXPECT_EQ(sprite.palette, set.sprite0) << what << ": " << sprite.key.value;
             }
@@ -436,27 +744,48 @@ TEST(DisplaySettingsScreen, TheCursorMarksItsRowAndIsGoneWithTheBlinkOff) {
     EXPECT_FALSE(cursorAt(on, kFirstLineY));
     EXPECT_TRUE(cursorAt(on, kSecondLineY));
 
-    const auto off = draw(s, DisplaySettingsRow::WINDOW_SCALE, false);
+    on = draw(s, DisplaySettingsRow::SCALING, true);
+    EXPECT_FALSE(cursorAt(on, kSecondLineY));
+    EXPECT_TRUE(cursorAt(on, kThirdLineY));
+    EXPECT_FALSE(cursorAt(on, kFourthLineY));
+
+    on = draw(s, DisplaySettingsRow::ASPECT, true);
+    EXPECT_FALSE(cursorAt(on, kThirdLineY));
+    EXPECT_TRUE(cursorAt(on, kFourthLineY));
+
+    const auto off = draw(s, DisplaySettingsRow::ASPECT, false);
     EXPECT_FALSE(cursorAt(off, kFirstLineY));
     EXPECT_FALSE(cursorAt(off, kSecondLineY));
+    EXPECT_FALSE(cursorAt(off, kThirdLineY));
+    EXPECT_FALSE(cursorAt(off, kFourthLineY));
 }
 
 // Within one frame no two objects share a name, which is what the renderer requires.
 TEST(DisplaySettingsScreen, NoTwoObjectsInAFrameShareAName) {
+    using kirpich::FullscreenAspect;
+    using kirpich::FullscreenScaling;
     for (const bool fullscreen : {false, true}) {
-        for (const DisplaySettingsRow row :
-             {DisplaySettingsRow::FULLSCREEN, DisplaySettingsRow::WINDOW_SCALE}) {
-            const auto layers = draw(Settings{.fullscreen  = fullscreen,
-                                              .windowScale = kirpich::kMinWindowScale + 1,
-                                              .shadeRamp   = kPlayerRamp},
-                                     row, true);
-            std::vector<std::string> keys;
-            for (const retropp::Sprite& s : contentOf(layers)) {
-                keys.push_back(s.key.value);
-            }
-            for (std::size_t i = 0; i < keys.size(); ++i) {
-                for (std::size_t j = i + 1; j < keys.size(); ++j) {
-                    EXPECT_NE(keys[i], keys[j]) << "two objects are named " << keys[i];
+        for (const FullscreenScaling scaling : {FullscreenScaling::FIT, FullscreenScaling::INTEGER}) {
+            for (const FullscreenAspect aspect :
+                 {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
+                for (const DisplaySettingsRow row :
+                     {DisplaySettingsRow::FULLSCREEN, DisplaySettingsRow::WINDOW_SCALE,
+                      DisplaySettingsRow::SCALING, DisplaySettingsRow::ASPECT}) {
+                    const auto layers = draw(Settings{.fullscreen  = fullscreen,
+                                                      .windowScale = kirpich::kMinWindowScale + 1,
+                                                      .shadeRamp   = kPlayerRamp,
+                                                      .scaling     = scaling,
+                                                      .aspect      = aspect},
+                                             row, true);
+                    std::vector<std::string> keys;
+                    for (const retropp::Sprite& s : contentOf(layers)) {
+                        keys.push_back(s.key.value);
+                    }
+                    for (std::size_t i = 0; i < keys.size(); ++i) {
+                        for (std::size_t j = i + 1; j < keys.size(); ++j) {
+                            EXPECT_NE(keys[i], keys[j]) << "two objects are named " << keys[i];
+                        }
+                    }
                 }
             }
         }

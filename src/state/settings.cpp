@@ -28,7 +28,9 @@ std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& set
             static_cast<std::uint8_t>(settings.showStats ? 1 : 0),
             static_cast<std::uint8_t>(settings.customPalette ? 1 : 0),
             static_cast<std::uint8_t>(settings.paletteRotation),
-            static_cast<std::uint8_t>(settings.nameDigits ? 1 : 0)};
+            static_cast<std::uint8_t>(settings.nameDigits ? 1 : 0),
+            static_cast<std::uint8_t>(settings.scaling),
+            static_cast<std::uint8_t>(settings.aspect)};
 }
 
 bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
@@ -46,6 +48,8 @@ bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
     if (image.size() > 7) settings.customPalette = image[7] != 0;
     if (image.size() > 8) settings.paletteRotation = paletteRotationOf(image[8]);
     if (image.size() > 9) settings.nameDigits = image[9] != 0;
+    if (image.size() > 10) settings.scaling = fullscreenScalingOf(image[10]);
+    if (image.size() > 11) settings.aspect = fullscreenAspectOf(image[11]);
     return true;
 }
 
@@ -102,6 +106,15 @@ std::vector<std::byte> migrateSettingsV7ToV8(std::vector<std::byte> payload) {
     return payload;
 }
 
+std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload) {
+    // Two bytes this time: version 9 carries the fullscreen scaling and the fullscreen aspect. A
+    // document written before either choice existed says nothing about them, so it gets what this
+    // build offers a player who has not chosen - fit, with the handheld's square pixel.
+    payload.push_back(std::byte{static_cast<std::uint8_t>(FullscreenScaling::FIT)});
+    payload.push_back(std::byte{static_cast<std::uint8_t>(FullscreenAspect::SQUARE)});
+    return payload;
+}
+
 bool saveSettings(const Settings& settings, retropp::SaveStore& store) {
     const auto image = encodeSettings(settings);
     return store.write("settings", kSettingsSchemaVersion,
@@ -120,6 +133,7 @@ bool loadSettings(retropp::SaveStore& store, Settings& settings) {
     store.registerMigration(5, migrateSettingsV5ToV6);
     store.registerMigration(6, migrateSettingsV6ToV7);
     store.registerMigration(7, migrateSettingsV7ToV8);
+    store.registerMigration(8, migrateSettingsV8ToV9);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {

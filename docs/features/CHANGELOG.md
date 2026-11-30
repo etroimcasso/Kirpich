@@ -8,6 +8,13 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-11-30
+
+- **Fullscreen scaling** ⬜ → 🟡 — fullscreen fills the screen at `fit` or `integer`; a `square` or
+  `wide` pixel in a window and fullscreen at `fit`; fit and square by default, two rows on the Display
+  screen, the settings document at twelve bytes. The Display screen's size row reads `wndw size`, and a
+  row that cannot mean anything is dimmed and locked.
+
 ## 2026-11-22
 
 - **Portable install** ⬜ → ✅ — the engine pin moves to its portable install, and Kirpich takes its

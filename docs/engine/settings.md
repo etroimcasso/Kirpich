@@ -5,6 +5,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 | Piece | Where |
 |---|---|
 | The values and their save document | `src/state/settings.h` / `.cpp` |
+| How the picture fills the screen, from the settings | `src/render/display_fill.h` |
 | The player's custom palettes and their document | `src/state/custom_palettes.h` / `.cpp` |
 | The player's custom rotations and their document | `src/state/custom_rotations.h` / `.cpp` |
 | The shipped rotation presets | `src/render/rotation_presets.h` |
@@ -37,6 +38,8 @@ struct Settings {
     bool         customPalette = false;              // the player's custom palette is in use
     PaletteRotation paletteRotation = PaletteRotation::OFF;  // a round's palette follows its level
     bool         nameDigits  = false;                // the top-score name wheel carries 0 to 9
+    FullscreenScaling scaling = FullscreenScaling::FIT;      // how a fullscreen picture fills the screen
+    FullscreenAspect  aspect  = FullscreenAspect::SQUARE;    // a Game Boy pixel's shape at fit
 };
 
 std::uint8_t paletteIndexOf(const Settings&);
@@ -45,6 +48,16 @@ enum class PaletteRotation : std::uint8_t { OFF = 0, HOTTER = 1, COLDER = 2, RAI
 inline constexpr std::size_t kPaletteRotationCount =
     static_cast<std::size_t>(PaletteRotation::CUSTOM) + 1;   // 5
 constexpr PaletteRotation paletteRotationOf(std::uint8_t byte) noexcept;
+
+enum class FullscreenScaling : std::uint8_t { FIT = 0, INTEGER = 1 };
+inline constexpr std::size_t kFullscreenScalingCount =
+    static_cast<std::size_t>(FullscreenScaling::INTEGER) + 1;   // 2
+constexpr FullscreenScaling fullscreenScalingOf(std::uint8_t byte) noexcept;
+
+enum class FullscreenAspect : std::uint8_t { SQUARE = 0, WIDE = 1 };
+inline constexpr std::size_t kFullscreenAspectCount =
+    static_cast<std::size_t>(FullscreenAspect::WIDE) + 1;       // 2
+constexpr FullscreenAspect fullscreenAspectOf(std::uint8_t byte) noexcept;
 ```
 
 `paletteRotation` says whether a round is drawn through its level's palette and through which ten:
@@ -58,6 +71,26 @@ one value.
 `nameDigits` puts the digits `0` to `9` on the top-score name entry's letter wheel, after its symbols
 and ahead of the space ([high-score-state.md](high-score-state.md)). It is off by default, so the wheel is the
 cartridge's until the player turns it on.
+
+`scaling` says how a fullscreen picture fills the screen: `FIT`, the default, is the largest scale
+that fits, whole or not; `INTEGER` is the largest whole multiple. `aspect` is the shape of a Game Boy
+pixel: `SQUARE`, the default, is the handheld's own pixel, and `WIDE` is the 8:5 pixel that makes the
+160 × 144 picture 16:9. A window is sized to its picture — 160 × 144 or, wide, 256 × 144, times
+`windowScale` — so the scaling does not reach it and the aspect does. `fullscreenScalingOf` and
+`fullscreenAspectOf` turn a stored byte into a value: 0 and 1 name the two, and any other value reads
+as the default (`FIT`, `SQUARE`).
+
+Three settings lock while another makes them meaningless:
+
+```cpp
+constexpr bool windowScaleLocked(const Settings&) noexcept;   // fullscreen: there is no window
+constexpr bool scalingLocked(const Settings&) noexcept;       // windowed: the window fits its picture
+constexpr bool aspectLocked(const Settings&) noexcept;        // fullscreen at INTEGER: square pixels
+```
+
+A locked setting keeps its value, the Display screen draws its row dimmed and takes no change on it,
+and the picture ignores it. In a window the scaling is locked, so it never locks the aspect: a window
+can be wide whatever the scaling holds. [How the host applies them](#applying-a-change) is below.
 
 `Settings` is not game state and is not on `GameContext`: it outlives a round and a reset, and it is
 saved to disk. The host owns one and hands the screen a pointer to it.
@@ -82,20 +115,23 @@ offers. Both are applied on the way in from disk, so a stored value can never na
 
 ### The save document
 
-`"settings"`, **version 8**, ten bytes: the fullscreen flag as 0 or 1, the window scale, the ramp,
+`"settings"`, **version 9**, twelve bytes: the fullscreen flag as 0 or 1, the window scale, the ramp,
 then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1, then
 the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`, then
-the name-digits flag as 0 or 1.
+the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and the
+fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and
+`fullscreenAspectOf`.
 
-Each earlier version was one byte shorter — version 1 stopped after the ramp, version 2 added the
-ghost-piece flag, version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats
-flag, version 6 the custom-palette flag, version 7 the palette-rotation mode — and each step's
-migration (`migrateSettingsV1ToV2` / `V2ToV3` / `V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` /
-`V7ToV8`) appends its byte as 0, which is off for a flag and `OFF` for the mode. `loadSettings`
-registers all seven on the store before reading, so a document written at any earlier version reaches
-the decoder at version 8's length.
+Each earlier version is shorter: version 1 stops after the ramp, version 2 adds the ghost-piece flag,
+version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats flag, version 6
+the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, and
+version 9 the scaling and the aspect. Each step's migration (`migrateSettingsV1ToV2` / `V2ToV3` /
+`V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9`) appends what its version adds at its
+default: one 0 byte up to version 8, which is off for a flag and `OFF` for the mode, and two bytes for
+version 9, `FIT` then `SQUARE` (both 0). `loadSettings` registers all eight on the store before
+reading, so a document written at any earlier version reaches the decoder at version 9's length.
 
-`decodeSettings` accepts an image **shorter** than ten bytes and leaves every value the image does not
+`decodeSettings` accepts an image **shorter** than twelve bytes and leaves every value the image does not
 carry at its default, which keeps a truncated file costing one setting rather than all of them. It
 refuses an empty image and one longer than this build writes.
 
@@ -120,7 +156,7 @@ rotations, the top scores, the statistics and the achievements. Declaring one ve
 changes the terms every document in that store is read under.
 
 What keeps them apart is that each loader names its own version immediately before its own read —
-`loadSettings` sets 8 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1,
+`loadSettings` sets 9 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1,
 `loadCustomRotations` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's
 version. Any new document type in this store follows the same rule.
 
@@ -689,7 +725,7 @@ of its own small state, called every frame, and returns its layers.
 
 | Screen | Holds | Logic | Components |
 |---|---|---|---|
-| Display | fullscreen and the window size | `src/systems/display_settings_screen.h` | `src/render/screens/display_settings/` |
+| Display | fullscreen, the window size, and the fullscreen scaling and aspect | `src/systems/display_settings_screen.h` | `src/render/screens/display_settings/` |
 | Palette | the palette selector — the eighty ramps, then every saved custom palette — a swatch of the chosen one's four colors, and the seven pieces drawn in it | `src/systems/palette_settings_screen.h` | `src/render/screens/palette_settings/` |
 
 ### Opening and leaving
@@ -714,7 +750,7 @@ Each screen's logic is a dispatch table mapping an action to what it does, run a
 
 | Screen | MenuUp / MenuDown | MenuLeft / MenuRight | Back |
 |---|---|---|---|
-| Display | move between the two rows, with end stops | change the row's value | return |
+| Display | move between the four rows, with end stops | change the row's value | return |
 | Palette | Up opens the rotation screen and Down the palette editor, each with the screen-change cue | step the palette: the ramps, then the saved custom slots, repeating while held | return |
 
 The Palette screen reads Left and Right held, ahead of its table, through `keyRepeatFire` on
@@ -726,8 +762,14 @@ waits out the whole repeat rather than stepping at once.
 A move cues TINK; an end stop moves nothing and makes no sound. A value change goes through
 `changeSettings(game, wiring, next)` (`src/systems/settings_screen.h`), which stores the settings,
 cues TINK and fires `apply` then `save`. A change that lands on the value already held is an end stop:
-nothing is written, nothing is cued, and neither seam fires. Right turns fullscreen on and steps the
-size up; Left does the opposite. The size is clamped by `clampWindowScale`.
+nothing is written, nothing is cued, and neither seam fires. Right turns fullscreen on, steps the
+size up, sets the scaling to `INTEGER` and sets the aspect to `WIDE`; Left does the opposite. The size
+is clamped by `clampWindowScale`.
+
+Every Display row stays in the walk. A locked row — the size fullscreen, the scaling in a window, the
+aspect fullscreen at `INTEGER` (`windowScaleLocked`, `scalingLocked`, `aspectLocked`) — takes no
+change: Left and Right on it change nothing, cue nothing and fire neither seam. It unlocks the moment
+the row that locks it changes, at the value it held.
 
 The Display screen's cursor position is `DisplaySettingsState` (`src/state/display_settings_state.h`),
 a `GameContext` member of its own: it is the screen's state, not the player's and not the game's. The
@@ -796,8 +838,10 @@ Layers PaletteSettingsScreen(const Settings& s, const CustomPalettes& palettes, 
 ```
 
 Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The
-Display screen's sprite layer holds the `display` heading, the `fullscreen` and `size` rows, and the
-cursor. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece
+Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling`
+and `aspect` rows on map rows 5, 8, 11 and 14, and the cursor. The first two are `OptionRow`s; the
+scaling and aspect rows are `WideOptionRow`s, because `integer` and `square` are longer than the
+standard value field. A locked row is drawn as its dimmed form, `DimOptionRow` or `DimWideOptionRow`. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece
 preview and both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the
 rotation screen is above and the down arrow that the palette editor is below — and carries the swatch
 as its `regions`.
@@ -807,15 +851,32 @@ They are built from shared components, each returning the primitives it is:
 | Component | Returns |
 |---|---|
 | `OptionRow(label, value, line, left, right, atlas, ramp)` (`render/components/option_row.h`) | the label at `kLabelCol`, the value at `kOptionValueCol` and the row's `ScrollerArrows`, on map row `line` |
+| `WideOptionRow(label, value, line, left, right, atlas, ramp)` (`render/components/option_row.h`) | the label at `kLabelCol`, the value at `kWideOptionValueCol`, the selector tile at `kWideOptionLeftArrowCol`, flipped, when `left` is set, and at `kOptionRightArrowCol` when `right` is set, on map row `line`; the arrows are named `scroller-<line>-left` and `scroller-<line>-right`, as `ScrollerArrows` names a standard row's |
+| `DimOptionRow(label, value, line, atlas, ramp)`, `DimWideOptionRow(label, value, line, atlas, ramp)` (`render/components/option_row.h`) | the same row locked: its label and value at the same places through `DimGlyphs` (the ramp's dim object palette), and no arrows; the glyphs are named as the bright row's, so a row that locks keeps its identity |
 | `ScrollerArrows(line, left, right, atlas, ramp)` (`render/components/scroller_arrows.h`) | the selector tile at `kOptionLeftArrowCol`, flipped, when `left` is set, and at `kOptionRightArrowCol` when `right` is set |
 | `PieceShape(kind, x, y, z, keyStem, atlas, ramp)` (`render/components/piece_shape.h`) | one piece at its spawn orientation, its top-left pixel at (x, y), each part named `keyStem` plus `-` and its index |
 | `RampSwatch(atlas, ramp)` (`render/screens/palette_settings/ramp_swatch.h`) | `ColorSwatch("palette-swatch", shadesOf(atlas, ramp), …)`: four opaque squares, darkest to lightest, abutting, centered on the line under the palette row, in the colors `shadesOf` gives the index |
 | `ColorSwatch(keyStem, colors, x, y, square)` (`render/components/color_swatch.h`) | four opaque `ColorFill` squares of `square` pixels, `colors[0]` leftmost, abutting from (x, y); square `i` is named `<keyStem>-<i>`, and each color is drawn with alpha 255 |
 | `PiecePreview(keyStem, atlas, ramp)` (`render/components/piece_preview.h`) | the seven shapes in two rows, L J I O over S Z T, each row centered from the shapes' own widths, at a fixed place (`kPiecePreviewFirstRowY`, `kPiecePreviewSecondRowY`); each part is named `<keyStem>-<kind>-<part>`, and the Palette screen's stem is `palette-piece` |
 
-An arrow is drawn only where the value can still move that way: no left arrow when fullscreen is off
-or at the smallest size or the first palette, no right arrow at the largest size or at the end of the
-palette walk. The palette number is counted from one and starts on the value column, one or two
+An arrow is drawn only where the value can still move that way: no left arrow when fullscreen is off,
+at the smallest size, at `fit`, at `square` or at the first palette, no right arrow when fullscreen is
+on, at the largest size, at `integer`, at `wide` or at the end of the palette walk, and none on a
+locked row.
+
+A wide row is the rotation editor's selector shape on the settings grid (`systems/settings_screen.h`):
+
+| Constant | Value | |
+|---|---|---|
+| `kWideOptionLeftArrowCol` | 10 | the left arrow |
+| `kWideOptionValueCol` | 11 | the value's first cell |
+| `kWideOptionValueWidth` | 7 | the longest value, `integer` |
+| `kWideOptionLabelWidth` | 7 | `kWideOptionLeftArrowCol - kLabelCol`: the longest label, `scaling` |
+
+The right arrow stays on `kOptionRightArrowCol` (19), so it lines up with every other row's. The
+Display screen's `layout.h` names each wide row's words (`kScalingLabel`, `kFitValue`,
+`kIntegerValue`, `kAspectLabel`, `kSquareValue`, `kWideValue`) and checks each against these widths
+with a `static_assert`, so a word that does not fit fails the build. The palette number is counted from one and starts on the value column, one or two
 digits; a saved custom palette reads `C` and its slot as two digits (`C01`, `C47`), and a custom
 palette saved in no slot reads `C` — three cells at most, which is the value field's width. Every part
 of the Palette screen draws through `paletteIndexOf(s)`, the custom set included.
@@ -1655,21 +1716,83 @@ the down arrow below the description; with one option neither is drawn.
 `apply` is the host's, because what a setting means is the host's business. In this port:
 
 ```cpp
-retropp::Window& window = platform.window();
-window.fullscreen(current.fullscreen);
-if (!current.fullscreen) {
-    window.size(retropp::PixelSize{kViewport.width * current.windowScale,
-                                   kViewport.height * current.windowScale});
-}
+const auto applyFill = [&renderer](const kirpich::Settings& current) {
+    const kirpich::render::DisplayFill fill = kirpich::render::displayFillFor(current);
+    renderer.scaleMode(fill.scale);
+    renderer.pixelAspect(fill.aspect);
+};
+const auto applySettings = [&platform, &applyFill](const kirpich::Settings& current) {
+    retropp::Window& window = platform.window();
+    window.fullscreen(current.fullscreen);
+    if (!current.fullscreen) {
+        const retropp::PixelSize picture = kirpich::render::windowPictureFor(current);
+        const int scale = retropp::fitWindowScale(picture, platform.usableDisplaySize(),
+                                                  current.windowScale);
+        window.size(retropp::PixelSize{picture.width * scale, picture.height * scale});
+    }
+    applyFill(current);
+};
+
+applySettings(settings);   // once at launch: the engine config opens square multiples only
 ```
 
-The size is applied only when windowed, where it is the only thing that can be seen.
+The size is applied only when windowed, where it is the only thing that can be seen. The window holds
+its picture exactly: `windowPictureFor(settings)` is 160 × 144 with square pixels and 256 × 144 with
+wide ones, times `windowScale`, stepped down by the engine's `fitWindowScale` to the largest size that
+fits the display (`4x` wide is 1024 × 576).
+
+How the picture fills the screen is `displayFillFor(settings)` (`src/render/display_fill.h`), a pure
+`constexpr` function that returns the renderer's two fill values:
+
+```cpp
+struct DisplayFill {
+    retropp::ScaleMode   scale  = retropp::ScaleMode::Integer;
+    retropp::PixelAspect aspect = retropp::PixelAspect::GameBoy;
+};
+inline constexpr retropp::PixelAspect kWidePixelAspect{8, 5};
+constexpr bool              drawsWide(const Settings&) noexcept;         // WIDE and not aspectLocked
+constexpr DisplayFill       displayFillFor(const Settings&) noexcept;
+constexpr retropp::PixelSize windowPictureFor(const Settings&) noexcept; // 160 × 144 or 256 × 144
+```
+
+| Settings | `scale` | `aspect` |
+|---|---|---|
+| windowed, `SQUARE`, any scaling | `Integer` | `PixelAspect::GameBoy` |
+| windowed, `WIDE`, any scaling | `Fractional` | `kWidePixelAspect` (8:5) |
+| fullscreen, `INTEGER`, any aspect | `Integer` | `PixelAspect::GameBoy` |
+| fullscreen, `FIT`, `SQUARE` | `Fractional` | `PixelAspect::GameBoy` |
+| fullscreen, `FIT`, `WIDE` | `Fractional` | `kWidePixelAspect` (8:5) |
+
+The engine ignores the pixel aspect at whole multiples, so under `Integer` it is set to the Game Boy's
+own and the state stays definite. A wide window is sized to its picture, so the fractional fit fills
+it exactly: the height a whole multiple, the width 1.6 times that. On a 1920 × 1080 screen, `integer` draws 1120 × 1008 with bars on
+all four sides, `fit` with `square` draws 1200 × 1080 with bars of 360 pixels at each side, and `fit`
+with `wide` fills the whole screen. A 16:10 screen gets bars above and below at `wide`, and an
+ultrawide one bars at the sides.
+
+The fill reaches the renderer at three points, and is never set per frame:
+
+- **At launch**, through the engine config, which `EngineConfig::setActive` turns into the renderer's
+  defaults, so the first frame is drawn the way the settings ask — and then through the launch call to
+  `applySettings`, which also sizes a wide window:
+  ```cpp
+  const kirpich::render::DisplayFill startupFill = kirpich::render::displayFillFor(settings);
+  // …
+  .enhancements = {.windowScale = settings.windowScale,
+                   .fullscreen  = settings.fullscreen,
+                   .scale       = startupFill.scale,
+                   .pixelAspect = startupFill.aspect},
+  ```
+- **On every change made in the game**, through `applySettings` above: the Display screen's rows and
+  the fullscreen shortcut both call it.
+- **When fullscreen changes outside the game**, below.
 
 ## Fullscreen from outside the game
 
 A player can leave fullscreen without the game's involvement. The host listens for the platform's
-`ENTER_FULLSCREEN` / `LEAVE_FULLSCREEN` reports, adopts the value, and writes it out. It listens
-rather than asking each frame, because the state changes a handful of times in a session.
+`ENTER_FULLSCREEN` / `LEAVE_FULLSCREEN` reports, adopts the value, applies the fill for it with
+`applyFill(settings)`, and writes it out. It listens rather than asking each frame, because the state
+changes a handful of times in a session.
 
 The fullscreen shortcut (Alt+Enter or Cmd+Enter) sets the same setting. The Display screen
 reads `settings` every frame, so its `fullscreen` row says what the player is looking at whichever way

@@ -116,7 +116,9 @@ discovery.
 ## 7. Options (user opt-in, off by default)
 
 These are the port's departures from the original beyond the display and speaker boundary. The
-Display and Audio entries are user-facing options, opt-in and off by default, and compose at runtime —
+Display and Audio entries are user-facing options, opt-in and off by default — with one exception,
+fullscreen fit, which is on by default because it changes only how large the unchanged picture is
+drawn — and compose at runtime —
 none is mutually exclusive with any other within its category. The Persistence entry is the one
 exception: it is always-on, not a toggle.
 
@@ -124,18 +126,19 @@ exception: it is always-on, not a toggle.
 
 | Option | Description |
 |---|---|
-| Integer scale | Render the 160×144 framebuffer at integer multiples (×1, ×2, ×3, …). Preserves pixel-perfect geometry. |
-| Free-aspect output | Non-integer scaling and stretching to fit arbitrary window sizes. Cohabits with integer scale; one is active at a time. |
+| Fullscreen scaling | Fullscreen draws the 160×144 framebuffer at the largest scale that fits the screen, whole or not (`fit`, the default), or at the largest integer multiple (`integer`). A window is sized to its picture at the player's chosen size (×1, ×2, ×3, …), so it has no scaling to choose. No stretch to an arbitrary shape is offered. |
+| Aspect | Each Game Boy pixel is square (`square`, the default — the handheld's own) or 8:5 (`wide`, which makes the picture 16:9), in a window and fullscreen at `fit`. A wide window is 256×144 per step of its size. Fullscreen `integer` always draws square pixels. |
 | DMG display shader | Reproduces the original LCD's optical character — greenish tint, ghosting, dot grid. DMG only, since the ROM is DMG only. |
 
 **CRT shaders are explicitly not offered.** The Game Boy was never displayed on a CRT.
 
 **Pixel-art upscaling shaders are not offered either** — the HQ, EQ, xBRZ and ScaleNx families. The
-engine already presents the 160×144 framebuffer at integer multiples with no interpolation, which is
-what keeps the art crisp; those families exist to smooth pixel art, which is the opposite of what
-this game wants.
+engine draws each Game Boy pixel as a solid block, at integer multiples and at `fit` alike, with no
+smoothing, which is what keeps the art crisp; those families exist to smooth pixel art, which is the
+opposite of what this game wants.
 
-Composition order: render 160×144 → integer or free-aspect scale → DMG shader → present.
+Composition order: render 160×144 → integer or fit scale, at the chosen pixel aspect → DMG shader →
+present.
 
 ### Audio
 
