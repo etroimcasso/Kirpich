@@ -115,8 +115,7 @@ std::string_view labelFor(SettingsRow row) {
         case SettingsRow::DISPLAY:      return "display";
         case SettingsRow::PALETTE:      return "palette";
         case SettingsRow::CONTROLS:     return "controls";
-        // "ghost", not "ghost piece": the labels are terse, as the Display screen's size row is
-        // "size", not "window scale".
+        // "ghost", not "ghost piece": the labels are terse.
         case SettingsRow::GHOST_PIECE:  return "ghost";
         case SettingsRow::NEW_MODES:    return "new modes";
         case SettingsRow::FIXES:        return "fixes";

@@ -6,7 +6,7 @@
 
 A settings screen, drawn with the game's own tiles and operated like the game-selection screen, where
 a player chooses how the game is shown, what it is drawn in, and what it offers. It holds fullscreen,
-the window size, a colour palette, the ghost piece, the extra game types, an erase of the high-score
+the window size, how a fullscreen picture fills the screen, a color palette, the ghost piece, the extra game types, an erase of the high-score
 tables, and a way to quit. Every choice is the player's own rather than the game's, so all of them
 outlive a round, a reset and the program itself.
 
@@ -55,7 +55,9 @@ rows open:
 | Screen | Row | Values |
 |---|---|---|
 | Display | `fullscreen` | `on` / `off` |
-| Display | `size` | `1x` – `8x`, screen pixels per Game Boy pixel |
+| Display | `wndw size` | `1x` – `8x`, screen pixels per Game Boy pixel; dimmed and locked fullscreen |
+| Display | `scaling` | `fit` / `integer`, how a fullscreen picture fills the screen ([`fullscreen-scaling.md`](fullscreen-scaling.md)); dimmed and locked in a window |
+| Display | `aspect` | `square` / `wide`, a Game Boy pixel's shape, in a window and fullscreen at `fit`; dimmed and locked fullscreen at `integer` |
 | Palette | `palette` | `◄ n ►`, eighty color ramps and then every custom palette the player has saved, read as `C` and its slot number ([`custom-palette.md`](custom-palette.md)), Left and Right repeating while held; a swatch of the chosen one's four colors beneath the row and the seven pieces drawn in it below that |
 
 Each of the two is headed by its own name, lays its rows on the same lines and columns as the
@@ -136,10 +138,12 @@ That is what makes returning to a paused round exact: nothing has to know how to
 screen, because the paused screen was never lost. It paints on whichever map is being displayed,
 which is also the one nothing else is writing — during a round the game keeps drawing into the other.
 
-**The window's size is editable while fullscreen is on.** It has no visible effect there, and it takes
-effect the moment fullscreen is turned off. The alternative — greying the row out or skipping it in
-the cursor's walk — makes the cursor behave differently depending on an unrelated row's value, and
-hides a setting that is still perfectly meaningful.
+**A Display row that cannot mean anything is dimmed and locked.** The window's size is locked while
+fullscreen is on, the scaling in a window, and the aspect fullscreen at `integer`. A locked row stays in
+the cursor's walk, is drawn faded with no arrows, does not respond, and keeps its value, so it unlocks
+at what it held: leaving fullscreen brings the window back at its size. Leaving such a row editable was
+tried first and left settings on screen that disagreed with what was drawn
+([`fullscreen-scaling.md`](fullscreen-scaling.md)).
 
 **Confirming an exit does not go back to the settings screen first.** The confirm stays up until the
 run ends. Returning first would show the player a screen they have just left, and then quit out of it.
@@ -149,7 +153,7 @@ player who changes something and quits comes back to it.
 
 ## Persistence
 
-The settings live in their own save document beside the top scores, under the same identity: ten
+The settings live in their own save document beside the top scores, under the same identity: twelve
 bytes, one per setting. An absent document is an ordinary first run and leaves the defaults; a damaged
 one is reported, leaves the defaults, and is left on disk rather than overwritten. The player's custom
 palettes are a document of their own ([`custom-palette.md`](custom-palette.md)), and so are their
