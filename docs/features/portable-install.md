@@ -9,7 +9,7 @@ A copy of Kirpich that keeps everything it writes in a folder beside itself, so 
 or any folder it was unpacked to and takes its saves with it. The player turns it on by placing an empty
 file named `portable.txt` beside the application. With the file there, the saves, the settings, the
 controls, the custom palettes and rotations, the statistics and achievements, the extracted assets and
-the log all go in a `Kirpich` folder beside the application instead of the per-user data directory.
+the log all go in a `Kirpich_data` folder beside the application instead of the per-user data directory.
 
 ## Design decisions
 
@@ -36,9 +36,11 @@ Only the file's presence is read; its contents never are.
 
 ### Where the folder goes
 
-Beside the application, named for it: beside the executable on Windows and Linux, beside `Kirpich.app`
+Beside the application, named `Kirpich_data`: beside the executable on Windows and Linux, beside `Kirpich.app`
 on macOS. A macOS bundle is signed as a whole, so the folder sits next to it and never inside it, and the
 signature is untouched. `portable.txt` goes in the same directory the folder does.
+
+The `_data` suffix is there because the Linux executable is itself named `Kirpich`: a folder with the bare name would have to stand where the executable already is, so it could never be made and every portable run on Linux would stop at startup. The engine names the folder the same way on every platform.
 
 ### A location that cannot take the folder stops the game, and says why
 

@@ -171,13 +171,14 @@ returns Kirpich to a first launch: the ROM prompt reappears and the high-score t
 ### A portable install
 
 Put an empty file named `portable.txt` beside the application, and Kirpich keeps all of those files in
-a `Kirpich` folder beside it instead — on a USB stick, or in whatever folder you unpacked it to — so the
+a `Kirpich_data` folder beside it instead — on a USB stick, or in whatever folder you unpacked it to — so the
 whole game travels as one folder:
 
 | Platform | `portable.txt` goes | Your files go |
 |---|---|---|
-| Windows, Linux | beside `Kirpich.exe` / `Kirpich` | `Kirpich\` beside it |
-| macOS | beside `Kirpich.app` | `Kirpich/` beside the app |
+| Windows | beside `Kirpich.exe` | `Kirpich_data\` beside it |
+| Linux | beside `Kirpich` | `Kirpich_data/` beside it |
+| macOS | beside `Kirpich.app` | `Kirpich_data/` beside the app |
 
 Do it before the first launch and the ROM prompt, the extraction and every save happen in that
 folder; Kirpich never creates your per-user directory. Only the file's name matters — its contents are
@@ -185,7 +186,7 @@ never read. The location has to be writable — on macOS, move the app out of th
 If Kirpich cannot create the folder there, it says so and names the folder rather than starting.
 
 Kirpich does not move anything between the two locations. To take an existing install portable, copy
-the contents of your per-user directory into the new `Kirpich` folder; to go back, delete
+the contents of your per-user directory into the new `Kirpich_data` folder; to go back, delete
 `portable.txt`. Your operating system may still keep files of its own about the application, such as
 saved window positions.
 

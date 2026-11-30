@@ -33,7 +33,7 @@
 namespace kirpich {
 
 // The save identity - the per-user save directory is <platform data dir>/Kirpich/Kirpich/, and a
-// portable install's is Kirpich/ beside the application. Locked
+// portable install's is Kirpich_data/ beside the application. Locked
 // permanently (a changed identity strands players' existing documents under the old directory); wired
 // into EngineConfig at startup (later game-flow work). These are identity facts, not engine-ingested
 // asset paths, so
