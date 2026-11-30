@@ -14,8 +14,10 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
 **Contents**
 
 - [Features](#features)
+- [Screenshots](#screenshots)
 - [Download](#download)
   - [Where your files live](#where-your-files-live)
+  - [A portable install](#a-portable-install)
 - [Content and licensing posture](#content-and-licensing-posture)
 - [Roadmap](#roadmap)
 - [Architecture](#architecture)
@@ -85,13 +87,19 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
   button of your choosing, rebound in-game by pressing the one you want. The game's actions follow
   their button, so moving A moves both the clockwise rotation and the menu's confirm. Controller
   buttons are bound by where they sit on the pad, and named as your pad prints them.
-- **A settings screen** for fullscreen (Alt+Enter / Cmd+Enter also toggles it), window scaling, the
-  palette selection, the palette editor and palette rotation, the controls, the ghost piece, the extra
+- **A settings screen** for fullscreen (Alt+Enter / Cmd+Enter also toggles it), window scaling,
+  fit or integer fullscreen scaling, a square or wide picture, the palette selection, the palette editor and palette rotation, the controls, the ghost piece, the extra
   game types, the statistics, digits on the high-score name wheel, and a fixes screen that
   offers the cartridge's own quirks back — off by default, fidelity until you ask otherwise. A page of
   its own holds the four resets: the high scores, the statistics, the achievements, or all three, each
   asking before it acts and each leaving the other two alone. Settings persist alongside the score
   tables and apply before the window opens.
+- **A portable install.** Drop a file named `portable.txt` beside the application and everything
+  Kirpich keeps — saves, settings, the extracted assets, the log — goes in a folder beside it instead
+  of your user directory, so the game runs from a USB stick and leaves nothing of its own on the
+  machine. See [A portable install](#a-portable-install).
+
+## Screenshots
 
 <p align="center">
   <img src="docs/media/title-with-stats/title-pal-2.png" width="270" alt="Title screen — the original handheld's green">
@@ -149,7 +157,7 @@ the entire setup; subsequent launches start directly.
 ### Where your files live
 
 Everything Kirpich keeps for you — high scores, settings, controls, your palettes, the extracted assets, and the log — lives
-in one per-user directory, independent of where the application itself sits:
+in one directory. Normally that is your per-user directory, independent of where the application itself sits:
 
 | Platform | Location |
 |---|---|
@@ -160,12 +168,33 @@ in one per-user directory, independent of where the application itself sits:
 Moving or updating the application leaves your scores and settings in place. Deleting this directory
 returns Kirpich to a first launch: the ROM prompt reappears and the high-score tables start empty.
 
+### A portable install
+
+Put an empty file named `portable.txt` beside the application, and Kirpich keeps all of those files in
+a `Kirpich` folder beside it instead — on a USB stick, or in whatever folder you unpacked it to — so the
+whole game travels as one folder:
+
+| Platform | `portable.txt` goes | Your files go |
+|---|---|---|
+| Windows, Linux | beside `Kirpich.exe` / `Kirpich` | `Kirpich\` beside it |
+| macOS | beside `Kirpich.app` | `Kirpich/` beside the app |
+
+Do it before the first launch and the ROM prompt, the extraction and every save happen in that
+folder; Kirpich never creates your per-user directory. Only the file's name matters — its contents are
+never read. The location has to be writable — on macOS, move the app out of the disk image first.
+If Kirpich cannot create the folder there, it says so and names the folder rather than starting.
+
+Kirpich does not move anything between the two locations. To take an existing install portable, copy
+the contents of your per-user directory into the new `Kirpich` folder; to go back, delete
+`portable.txt`. Your operating system may still keep files of its own about the application, such as
+saved window positions.
+
 ## Content and licensing posture
 
 Kirpich distributes no playable copyrighted content: no ROM data, no extracted assets, nothing in
 any build artifact. The graphics and sound-driver bytes are extracted locally from a Tetris
-(World, Rev 1) ROM the player legitimately owns, into the player's own user directory, where they
-remain. `.gitignore` bans ROM extensions and extracted content tree-wide, and the packaging step
+(World, Rev 1) ROM the player legitimately owns, into the player's own directory — their user
+directory, or their portable folder — where they remain. `.gitignore` bans ROM extensions and extracted content tree-wide, and the packaging step
 verifies the shipped artifact carries neither. The screenshots above depict the game running
 against the author's own cartridge and are included for identification. See
 [`docs/features/asset-acquisition.md`](docs/features/asset-acquisition.md).
@@ -201,7 +230,8 @@ These are the engine surfaces it uses:
 |---|---|
 | Run loop and timing profile — `RunLoop`, `TimingProfile::GameBoy`, separate simulation and render callbacks, interpolation between ticks | The DMG's 59.7275 Hz simulation rate, decoupled from the display's refresh rate |
 | Exit handling — `exitAction` / `exitRequest` | The window's close button, the platform's quit, and the game's own quit all pass through one guard, so quitting mid-round still records the round |
-| Platform and windowing — `SdlPlatform`, `WindowedHost`, `EngineConfig`, `Window` | The window's title, scale and fullscreen state, presented at the Game Boy's 160 × 144 |
+| Platform and windowing — `SdlPlatform`, `WindowedHost`, `EngineConfig`, `Window` | The window's title, size and fullscreen state |
+| Display fill — `ScaleMode`, `PixelAspect`, the renderer's `scaleMode` / `pixelAspect`, `fitWindowScale` | Fullscreen at the largest fit or the largest whole multiple, with the handheld's square pixel or a wide one that makes the picture 16:9, applied when the player changes it; a window sized to its picture and stepped down to fit the display |
 | Injectable clock — `Clock`, `SteadyClock` | Play time and session time for the statistics, testable against a clock the tests control |
 | Declarative renderer — `FrameDrawState`, tile and sprite `DrawLayer`s, `ObjectKey` | Every screen, submitted whole each frame; the cartridge's screens through the two background maps and the object layer, the port's own screens as layers built from components |
 | Sprite transforms — flips, quarter-turn `Rotation`, `Transform` | The game's own selector arrow, flipped for a left arrow and stood on end for a page arrow; the ghost piece moved down to where the piece would land |
@@ -210,6 +240,7 @@ These are the engine surfaces it uses:
 | Atlases and palettes — `loadAtlas`, `uploadPalette`, `updatePalette`, indexed tilesets, object palettes with a see-through entry | The cartridge's art as decoded from the player's ROM, with all eighty color ramps resident at once so switching palettes selects between uploaded handles, and one more set for the player's own palette, recolored in place as they edit it |
 | Asset registry and policies — `assetRoot`, `AssetPolicy::Embed` / `LoadFromPath`, build-time embedding | Kirpich's own routines baked into the binary; the player's extracted assets read from disk |
 | Application identity and per-user files — `AppIdentity`, `userDataDir`, `UserFiles` | Extracted assets, saves and the log, in the player's own data directory wherever the binary sits |
+| Portable install — `PortableInstall`, `portable.txt` | The same files in a folder beside the application when the player places `portable.txt` there |
 | Versioned save store — `SaveStore` documents with schema migration | Settings, controls, top scores, statistics and achievements, each its own document at its own version, migrated forward across releases |
 | Conductor, the SM83 virtual machine — `Vm`, routine registration and bindings, `advanceClock` | The piece randomizer and the procedural garbage fill — B-Type's starting rows and C-Type's rising floor — sharing one machine, so the round init's piece draws advance the divider its garbage fill then reads |
 | Hosted audio drivers — `AudioLibrary::registerDriver`, `HostedDriverBinding`, `AudioSystem::GB`, `HostedDriver` | The cartridge's own sound driver, running at its original addresses on an emulated audio unit, started by a small routine of Kirpich's own; music and effects are cued through its shared bytes |
@@ -224,7 +255,7 @@ These are the engine surfaces it uses:
 | `src/`, `include/kirpich/` | Port source and public headers |
 | `tests/` | GoogleTest suite |
 | `engine/` | [Polyrhythm](https://github.com/RetroPlusPlus/Polyrhythm) engine submodule — brings SDL3 and SameBoy with it |
-| `assets/gfx/default/`, `assets/audio/default/` | Where a development build reads its extracted assets; contents are generated locally and never committed. A player's extraction goes to the per-user data directory beside their save, not here |
+| `assets/gfx/default/`, `assets/audio/default/` | Where a development build reads its extracted assets; contents are generated locally and never committed. A player's extraction goes to the directory beside their save — the per-user one, or the portable folder — not here |
 | `docs/` | Design context and feature documentation |
 | `tools/` | Development tooling |
 
