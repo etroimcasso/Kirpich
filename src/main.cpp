@@ -124,7 +124,7 @@ constexpr retropp::ViewportResolution kViewport = retropp::ViewportResolution::G
 // live in the player's directory beside their save — the same place UserFiles and SaveStore resolve.
 // That is where the extractor writes and where the loaders read. Normally it is the per-user data
 // directory, the same wherever the binary sits; with a portable.txt beside the application it is the
-// Kirpich folder beside it, because the engine's default placement honors the file.
+// Kirpich_data folder beside it, because the engine's default placement honors the file.
 //
 // A development build reads its project tree instead, so a developer who has run
 // scripts/setup-dev-assets exercises the shipped load path against the files in their checkout.

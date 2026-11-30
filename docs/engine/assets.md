@@ -33,7 +33,7 @@ their per-user data directory, or the portable folder beside the application.
 The two directories under `assets/` in the repository serve the development route. Each is
 committed as an empty placeholder (`.gitkeep`) and its contents are gitignored; a player's install
 never has them, because a player's files are never in the program's own directory — a portable
-install keeps them in a `Kirpich` folder beside it.
+install keeps them in a `Kirpich_data` folder beside it.
 
 ## Asset paths are literals at their use sites — there is no path constant anywhere
 
@@ -101,7 +101,7 @@ one — the log, the save store and the asset root — without naming either loc
 | | Directory |
 |---|---|
 | Normally | the per-user data directory: `~/Library/Application Support/Kirpich/Kirpich/` on macOS, `%APPDATA%\Kirpich\Kirpich\` on Windows, `$XDG_DATA_HOME/Kirpich/Kirpich/` on Linux |
-| With `portable.txt` beside the application | `Kirpich/` beside the application: beside the executable on Windows and Linux, beside `Kirpich.app` on macOS |
+| With `portable.txt` beside the application | `Kirpich_data/` beside the application: beside the executable on Windows and Linux, beside `Kirpich.app` on macOS |
 
 The per-user directory is the same wherever the binary itself sits, so a copy in a downloads
 folder and a copy in an applications folder read the same extracted assets, and a program
@@ -110,7 +110,7 @@ installed somewhere read-only can still extract.
 **A portable install is the player's choice, made with a file.** Kirpich takes the engine's
 default `EngineConfig::portable` (`retropp::PortableInstall` — `enabled` off, `allowFile` on), so
 an empty `portable.txt` in the application's directory moves every file Kirpich keeps into the
-`Kirpich` folder beside it. Only the file's presence is read. No release ships it, and Kirpich never
+`Kirpich_data` folder beside it. The `_data` keeps the folder's name apart from the Linux executable, which is named `Kirpich` and sits in the same directory. Only the file's presence is read. No release ships it, and Kirpich never
 writes it or moves files between the two locations. The settings document is read before
 `EngineConfig::setActive`, through `retropp::userDataDir(identity)`; that form follows the file too,
 because the engine's default placement allows it before the config is published.
@@ -139,7 +139,7 @@ directory whose name merely begins with the project's does not count. A binary c
 falls through to the player's directory like any other.
 
 The project tree decides the asset root only. A `portable.txt` beside a development build still
-moves its saves and its log into the `Kirpich` folder beside it, while its assets keep coming from
+moves its saves and its log into the `Kirpich_data` folder beside it, while its assets keep coming from
 the checkout. Without that check a development build
 carried its build machine's tree wherever it went, reading assets a player would never see and
 extracting into a directory unrelated to where it was running.

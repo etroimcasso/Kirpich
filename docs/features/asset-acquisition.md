@@ -88,7 +88,7 @@ player asked for a copy of the game that keeps everything it writes in a folder 
 can run from a USB stick, and suggested a `portable.txt` beside the program as the switch. The
 engine provides exactly that (`EngineConfig::portable`, `retropp::PortableInstall`): with the file
 present, every directory the engine resolves for the player — the saves, the files beside them, and
-so Kirpich's extracted assets and log — is a `Kirpich` folder in the application's directory, beside
+so Kirpich's extracted assets and log — is a `Kirpich_data` folder in the application's directory, beside
 the executable on Windows and Linux and beside the bundle on macOS. Kirpich keeps the engine's
 default, under which the file is honored, and adds nothing of its own.
 

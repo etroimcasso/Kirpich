@@ -157,9 +157,9 @@ preserved.
 | Aspect | Value |
 |---|---|
 | What persists | The two top-score tables only (Type B and Type A). In-session score-entry state does not persist. |
-| Storage | The engine's durable save store — one named, schema-versioned document, written atomically to the player's directory: the per-user one, or with `portable.txt` beside the application a `Kirpich` folder beside it (the engine's portable install, at its default). No file I/O is written port-side. |
+| Storage | The engine's durable save store — one named, schema-versioned document, written atomically to the player's directory: the per-user one, or with `portable.txt` beside the application a `Kirpich_data` folder beside it (the engine's portable install, at its default). No file I/O is written port-side. |
 | Format | The exact top-score table image (1890 bytes), schema version 1. |
-| Save identity | `Kirpich` / `Kirpich` — the per-user directory is `<platform data dir>/Kirpich/Kirpich/`, and a portable install's is `Kirpich/` beside the application. Locked permanently (a changed identity strands players' existing saves). |
+| Save identity | `Kirpich` / `Kirpich` — the per-user directory is `<platform data dir>/Kirpich/Kirpich/`, and a portable install's is `Kirpich_data/` beside the application. Locked permanently (a changed identity strands players' existing saves). |
 | Corrupt-save policy | A corrupt or wrong-length save is never treated as absent and never silently overwritten: the game runs with no saved scores and leaves the damaged file in place until a new top score is earned. |
 
 See [`features/high-score-state.md`](features/high-score-state.md) and

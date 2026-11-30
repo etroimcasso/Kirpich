@@ -92,7 +92,7 @@ A development build resolves the asset root to the project tree so a developer e
 load path against real files in their checkout. A distributable build turns `KIRPICH_DEV_ASSET_ROOT`
 **off** at configure time: `KIRPICH_PROJECT_ROOT` is then undefined, and every build resolves the
 player's directory — the same one the save file goes in, and where the runtime extractor writes on a
-player's machine. That is the per-user data directory, or the `Kirpich` folder beside the application
+player's machine. That is the per-user data directory, or the `Kirpich_data` folder beside the application
 when the player has put a `portable.txt` there; no distributable ships that file.
 
 The option is the switch between the two postures, but it is not the only thing that decides: the
