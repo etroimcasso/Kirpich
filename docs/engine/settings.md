@@ -17,7 +17,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 | The Display and Palette screens' logic | `src/systems/display_settings_screen.h`, `src/systems/palette_settings_screen.h` (and `.cpp`) |
 | The Display and Palette screens' components | `src/render/screens/display_settings/`, `src/render/screens/palette_settings/`, and the shared `src/render/components/option_row.h`, `scroller_arrows.h`, `piece_shape.h` |
 | The Controls screen | `src/systems/controls_screen.h` / `.cpp`, `src/state/controls_screen_state.h`, `src/render/screens/controls/` |
-| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its row and preview-look components and its screen function; the slider it moves is `src/render/components/slider.h` |
+| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its row and preview-look components and its screen function; the piece it slides is `src/render/components/sliding_piece.h` |
 | The palette editor | `src/render/screens/palette_editor/` — its state, its logic, its layout and its screen function |
 | The rotation screen | `src/render/screens/palette_rotation/` — its state, its logic, its layout, its grid components and its screen function |
 | The rotation editor | `src/render/screens/rotation_editor/` — its state, its logic, its layout, its grid and backdrop components and its screen function |
@@ -45,11 +45,19 @@ struct Settings {
     DmgMode           dmg;                                   // the original handheld's look
 };
 
-struct DmgMode {
-    bool on    = false;   // the mode's switch
+enum class DmgEnabled : std::uint8_t { OFF = 0, ALL = 1, CUSTOM = 2 };
+constexpr DmgEnabled dmgEnabledOf(std::uint8_t byte) noexcept;   // past CUSTOM reads as OFF
+
+struct DmgParts {
     bool tint  = true;    // the handheld's green
     bool ghost = true;    // the LCD's lag
     bool grid  = true;    // the dot matrix
+};
+
+struct DmgMode {
+    DmgEnabled   enabled  = DmgEnabled::OFF;  // which parts are drawn: none, every one, or custom
+    DmgParts     custom;                      // the player's own parts, drawn at CUSTOM
+    std::uint8_t contrast = 5;                // the wheel, 0-10 (kDmgContrastMin/Max/Neutral)
 };
 
 std::uint8_t paletteIndexOf(const Settings&);
@@ -90,10 +98,7 @@ pixel: `SQUARE`, the default, is the handheld's own pixel, and `WIDE` is the 8:5
 `fullscreenAspectOf` turn a stored byte into a value: 0 and 1 name the two, and any other value reads
 as the default (`FIT`, `SQUARE`).
 
-`dmg` is the DMG look ([dmg-mode.md](dmg-mode.md)): `on` switches the mode, and `tint`, `ghost` and
-`grid` say which of its three effects it draws while it is on. While `on` is false the parts mean
-nothing and the picture is the one the port has always drawn. The mode is off by default and its parts
-are on, so turning the mode on gives the whole look at once. `DmgMode` has a defaulted `==`.
+`dmg` is the DMG look ([dmg-mode.md](dmg-mode.md)): `enabled` says whether it is drawn and which parts — none at `OFF`, every part at `ALL`, the parts in `custom` at `CUSTOM` — and `contrast` is the handheld's contrast wheel, 0 to 10, clamped on the way in by `clampDmgContrast`. `custom` is kept while the look is `OFF` or `ALL`, and `CUSTOM` is offered only while it differs from every part on (`dmgCustomOffered`). The look is `OFF` by default, with every custom part on and the contrast at 5. `DmgParts` and `DmgMode` have a defaulted `==`.
 
 Three settings lock while another makes them meaningless:
 
@@ -107,22 +112,19 @@ A locked setting keeps its value, the Display screen draws its row dimmed and ta
 and the picture ignores it. In a window the scaling is locked, so it never locks the aspect: a window
 can be wide whatever the scaling holds. [How the host applies them](#applying-a-change) is below.
 
-The DMG look's three parts lock the same way while the mode is off:
+The DMG look's three parts and its contrast lock the same way while the look is `OFF`, and the palette locks while the look draws its tint:
 
 ```cpp
-constexpr bool dmgPartsLocked(const Settings&) noexcept;      // !dmg.on: the parts have nothing to say
+constexpr bool dmgPartsLocked(const Settings&) noexcept;      // dmg.enabled == OFF: nothing to say
+constexpr bool paletteLocked(const Settings&) noexcept;       // the tint drawn: the handheld's green
 ```
 
-Each part keeps its value, the DMG screen draws its row dimmed and takes no change on it, and the frame
-carries no stage whatever the parts say.
+A locked DMG setting keeps its value, the DMG screen draws its row dimmed and takes no change on it, and the frame carries no stage. While the palette is locked, `shadeRamp` and `customPalette` keep their values, the settings screen's palette row is dimmed and opens nothing, and the frame draws in the handheld's green ([dmg-mode.md](dmg-mode.md#the-palette-lock)).
 
 `Settings` is not game state and is not on `GameContext`: it outlives a round and a reset, and it is
 saved to disk. The host owns one and hands the screen a pointer to it.
 
-`paletteIndexOf` is the one derivation of which palette the frame draws through:
-`render::kCustomRamp` while `customPalette` is set, the clamped `shadeRamp` otherwise. `shadeRamp`
-keeps its value underneath, so a player stepping back off the custom palette lands on the ramp they
-left. Every frame read in the host goes through it rather than through `shadeRamp` directly.
+`paletteIndexOf` is the one derivation of which palette the frame draws through: `render::kDmgGreenRampIndex` while the palette is locked, `render::kCustomRamp` while `customPalette` is set, the clamped `shadeRamp` otherwise. `shadeRamp` keeps its value underneath, so a player stepping back off the custom palette lands on the ramp they left. Every frame read in the host goes through it rather than through `shadeRamp` directly.
 
 ```cpp
 retropp::SaveStore saves = retropp::SaveStore::atPath(retropp::userDataDir(identity));
@@ -139,29 +141,11 @@ offers. Both are applied on the way in from disk, so a stored value can never na
 
 ### The save document
 
-`"settings"`, **version 10**, sixteen bytes: the fullscreen flag as 0 or 1, the window scale, the
-ramp, then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1,
-then the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`,
-then the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and
-the fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and
-`fullscreenAspectOf`, then the DMG mode's `on`, `tint`, `ghost` and `grid` flags, each as 0 or 1.
-Every flag reads back as on for any non-zero byte.
+`"settings"`, **version 10**, seventeen bytes: the fullscreen flag as 0 or 1, the window scale, the ramp, then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1, then the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`, then the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and the fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and `fullscreenAspectOf`, then the DMG look's `enabled` as its `DmgEnabled` value, read back through `dmgEnabledOf`, its custom `tint`, `ghost` and `grid` flags, each as 0 or 1, and its contrast as itself, read back through `clampDmgContrast`. Every flag reads back as on for any non-zero byte.
 
-Each earlier version is shorter: version 1 stops after the ramp, version 2 adds the ghost-piece flag,
-version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats flag, version 6
-the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, version 9
-the scaling and the aspect, and version 10 the DMG mode's four flags. Each step's migration
-(`migrateSettingsV1ToV2` / `V2ToV3` / `V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9` /
-`V9ToV10`) appends what its version adds at its default: one 0 byte up to version 8, which is off for a
-flag and `OFF` for the mode; two bytes for version 9, `FIT` then `SQUARE` (both 0); and four for
-version 10, `0, 1, 1, 1` — the mode off, its three parts on. `loadSettings` registers all nine on the
-store before reading, so a document written at any earlier version reaches the decoder at version 10's
-length. Each version's length is named: `kSettingsImageBytesV1` (3) to `kSettingsImageBytesV9` (12),
-and `kSettingsImageBytes` (16) for the current one.
+Each earlier version is shorter: version 1 stops after the ramp, version 2 adds the ghost-piece flag, version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats flag, version 6 the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, version 9 the scaling and the aspect, and version 10 the DMG look's five bytes. Each step's migration (`migrateSettingsV1ToV2` / `V2ToV3` / `V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9` / `V9ToV10`) appends what its version adds at its default: one 0 byte up to version 8, which is off for a flag and `OFF` for the mode; two bytes for version 9, `FIT` then `SQUARE` (both 0); and five for version 10, `0, 1, 1, 1, 5` — the look `OFF`, its three custom parts on, the contrast at its middle. `loadSettings` registers all nine on the store before reading, so a document written at any earlier version reaches the decoder at version 10's length. Each version's length is named: `kSettingsImageBytesV1` (3) to `kSettingsImageBytesV9` (12), and `kSettingsImageBytes` (17) for the current one.
 
-`decodeSettings` accepts an image **shorter** than sixteen bytes and leaves every value the image does not
-carry at its default, which keeps a truncated file costing one setting rather than all of them. It
-refuses an empty image and one longer than this build writes.
+`decodeSettings` accepts an image **shorter** than seventeen bytes and leaves every value the image does not carry at its default, which keeps a truncated file costing one setting rather than all of them. It refuses an empty image and one longer than this build writes.
 
 **To add a setting:**
 
@@ -728,25 +712,22 @@ if (game.flow.gameState == kirpich::GameState::SETTINGS) {
 }
 ```
 
-`settingsRotationNote(ui, settings, ramp, atlas)` returns the settings screen's rotation note:
-`RotationNote` (`src/render/components/rotation_note.h`), the words `(rotating)` in `DimGlyphs`, from
-the label column on the empty line under the palette row (`kSettingsRotationNoteX`,
-`kSettingsRotationNoteY` in `src/render/settings_overlay.h`). The palette row's label and its arrow
-leave nine cells between them and the note takes ten, so it stands on the next line. It is drawn while
-the page shown holds the palette row and `Settings::paletteRotation` is not `OFF`, and is empty
-otherwise. Append it beside the page arrows:
+`settingsRotationNote(ui, settings, ramp, atlas)` returns the settings screen's rotation note: `RotationNote` (`src/render/components/rotation_note.h`), the words `(rotating)` in `DimGlyphs`, from the label column on the empty line under the palette row (`kSettingsRotationNoteX`, `kSettingsRotationNoteY` in `src/render/settings_overlay.h`). The palette row's label and its arrow leave nine cells between them and the note takes ten, so it stands on the next line. It is drawn while the page shown holds the palette row and `Settings::paletteRotation` is not `OFF`, and is empty otherwise — and while the palette is locked, when the DMG tint note stands there instead. Append it beside the page arrows:
 
 ```cpp
 const auto note = kirpich::render::settingsRotationNote(game.screens, settings, paletteIndex, tiles);
 sprites.insert(sprites.end(), note.begin(), note.end());
 ```
 
-`settingsDmgNote(ui, settings, ramp, atlas)` is its twin for the DMG look: `DmgNote`
-(`src/render/components/dmg_note.h`), the words `(dmg mode)` in `DimGlyphs`, from the label column on
-the empty line under the display row (`kSettingsDmgNoteX`, `kSettingsDmgNoteY`), drawn while the page
-shown holds the display row and `Settings::dmg.on` is set ([dmg-mode.md](dmg-mode.md#the-note)). The
-host appends it the same way, ahead of the rotation note; the two stand on different lines and can
-show at once.
+Three more parts are drawn the same way for the DMG look ([dmg-mode.md](dmg-mode.md#the-notes)), each in `DimGlyphs` and each only while the page shown holds its row:
+
+| Part | Shown | Where |
+|---|---|---|
+| `settingsDmgNote` — `(dmg mode)` (`render/components/dmg_note.h`) | while the look is not `OFF` | under the display row (`kSettingsDmgNoteX`, `kSettingsDmgNoteY`) |
+| `settingsDmgTintNote` — `(dmg tint)` (`render/components/dmg_tint_note.h`) | while the palette is locked (`paletteLocked`) | under the palette row, in the rotation note's place |
+| `settingsLockedPaletteLabel` — the palette row's label (`settingsRowLabel`) | while the palette is locked | on the palette row |
+
+While the palette is locked the settings screen leaves the palette row's label out of the map, because a cell of the map has no dimmed form, and the locked label is that label, drawn dimmed. The row carries no arrow and opens nothing on Right, Confirm or Start; the cursor still walks onto it. The host appends the three beside the page arrows and the rotation note.
 
 The arrow on a row that opens a screen is the same selector tile, unturned, placed in the object
 buffer by `drawValueArrows`. An arrow is emitted only where there is somewhere to go: none above the
@@ -765,12 +746,7 @@ of its own small state, called every frame, and returns its layers.
 
 ### Opening and leaving
 
-`openDisplaySettings(GameContext&, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN)` puts the
-Display screen's cursor on `row`, shows the cursor, arms the shared blink and enters
-`GameState::DISPLAY_SETTINGS`. `openPaletteSettings` does the same for `GameState::PALETTE_SETTINGS`,
-which has one row and so no cursor position to reset. The settings screen calls them from its rows, on
-Right, Confirm or Start, with the screen-change cue, and opens the Display screen on its first row. The
-DMG screen returns to it on `ASPECT`, the row that opened it.
+`openDisplaySettings(GameContext&, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN)` puts the Display screen's cursor on `row`, shows the cursor, arms the shared blink and enters `GameState::DISPLAY_SETTINGS`. `openPaletteSettings` does the same for `GameState::PALETTE_SETTINGS`, which has one row and so no cursor position to reset. The settings screen calls them from its rows, on Right, Confirm or Start, with the screen-change cue, and opens the Display screen on its first row. The DMG screen returns to it on `ASPECT`, the row that opened it.
 
 Neither screen writes the background map, touches the object buffer, or saves and restores the
 caller's picture: the settings screen saved that when it opened, and still holds it. B on either
@@ -874,15 +850,7 @@ Layers PaletteSettingsScreen(const Settings& s, const CustomPalettes& palettes, 
                              const TileAtlas& atlas);
 ```
 
-Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The
-Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling`
-and `aspect` rows on map rows 5, 8, 11 and 14, the cursor, and the down page arrow — `PageArrows`
-named `display`, always shown, saying the DMG screen is below. The first two are `OptionRow`s; the
-scaling and aspect rows are `WideOptionRow`s, because `integer` and `square` are longer than the
-standard value field. A locked row is drawn as its dimmed form, `DimOptionRow` or `DimWideOptionRow`. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece
-preview and both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the
-rotation screen is above and the down arrow that the palette editor is below — and carries the swatch
-as its `regions`.
+Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling` and `aspect` rows on map rows 5, 8, 11 and 14, the cursor, and the down page arrow — `PageArrows` named `display`, always shown, saying the DMG screen is below. The first two are `OptionRow`s; the scaling and aspect rows are `WideOptionRow`s, because `integer` and `square` are longer than the standard value field. A locked row is drawn as its dimmed form, `DimOptionRow` or `DimWideOptionRow`. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece preview and both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the rotation screen is above and the down arrow that the palette editor is below — and carries the swatch as its `regions`.
 
 They are built from shared components, each returning the primitives it is:
 
@@ -911,13 +879,7 @@ A wide row is the rotation editor's selector shape on the settings grid (`system
 | `kWideOptionValueWidth` | 7 | the longest value, `integer` |
 | `kWideOptionLabelWidth` | 7 | `kWideOptionLeftArrowCol - kLabelCol`: the longest label, `scaling` |
 
-The right arrow stays on `kOptionRightArrowCol` (19), so it lines up with every other row's. The
-Display screen's `layout.h` names each wide row's words (`kScalingLabel`, `kFitValue`,
-`kIntegerValue`, `kAspectLabel`, `kSquareValue`, `kWideValue`) and checks each against these widths
-with a `static_assert`, so a word that does not fit fails the build. The palette number is counted from one and starts on the value column, one or two
-digits; a saved custom palette reads `C` and its slot as two digits (`C01`, `C47`), and a custom
-palette saved in no slot reads `C` — three cells at most, which is the value field's width. Every part
-of the Palette screen draws through `paletteIndexOf(s)`, the custom set included.
+The right arrow stays on `kOptionRightArrowCol` (19), so it lines up with every other row's. The Display screen's `layout.h` names each wide row's words (`kScalingLabel`, `kFitValue`, `kIntegerValue`, `kAspectLabel`, `kSquareValue`, `kWideValue`) and checks each against these widths with a `static_assert`, so a word that does not fit fails the build. The palette number is counted from one and starts on the value column, one or two digits; a saved custom palette reads `C` and its slot as two digits (`C01`, `C47`), and a custom palette saved in no slot reads `C` — three cells at most, which is the value field's width. Every part of the Palette screen draws through `paletteIndexOf(s)`, the custom set included. While the DMG look holds the palette (`paletteLocked`) the row reads `dmg` (`kLockedValue`), drawn as `DimOptionRow` with no arrows, and Left and Right change nothing and cue nothing; the settings screen's palette row does not open the screen then, so this is the screen's own guard rather than a state a player reaches.
 
 `option_row.h` also converts the shared cell grid to pixels — `optionPixels`, `optionHeadingX`,
 `kOptionHeadingY`, `kOptionCursorX` — and each screen's `layout.h` names its own positions from those,
@@ -949,8 +911,7 @@ switch (game.flow.gameState) {
 }
 ```
 
-`submit` adds the DMG look to the frame while the mode is on and renders it
-([dmg-mode.md](dmg-mode.md#how-the-host-uses-it--srcmaincpp)).
+`submit` adds the DMG look to the frame while it is not `OFF` and renders it ([dmg-mode.md](dmg-mode.md#how-the-host-uses-it--srcmaincpp)).
 
 The palette each screen draws through is `paletteIndexOf(settings)`, read once per frame, so the whole
 Palette screen recolors the frame the palette steps — onto a saved custom palette as much as onto a
@@ -962,63 +923,50 @@ with a `layout.h` derived from the shared grid; and add a case to the render cal
 
 ## The DMG screen
 
-Down from the Display screen's last row opens the screen that switches the DMG look
-([dmg-mode.md](dmg-mode.md)): the mode, its three parts, and a preview carrying the look. Everything it
-has lives in `src/render/screens/dmg_screen/`:
+Down from the Display screen's last row opens the screen that sets the DMG look ([dmg-mode.md](dmg-mode.md)): its selection, its three parts and its contrast, over a preview carrying the look. Everything it has lives in `src/render/screens/dmg_screen/`:
 
 | File | Holds |
 |---|---|
-| `dmg_screen_state.h` | `DmgScreenState` — the row the cursor is on, and where the preview's slider is on its travel and which way it is going — with `DmgScreenRow`, `kDmgScreenRowCount` and `kDmgSlideSpan` |
+| `dmg_screen_state.h` | `DmgScreenState` — the row the cursor is on, and where the preview's sliding piece is on its track and which way it is going — with `DmgScreenRow`, `kDmgScreenRowCount` and `kDmgSlideSpan` |
 | `dmg_screen.h` / `.cpp` | the logic: opening, the frame handler and its input table, the installer |
 | `layout.h` | every position, in viewport pixels, and the checks that keep the parts clear of the walls and of each other |
-| `switch_row.h` / `.cpp` | `SwitchRow`, one row |
+| `selector_row.h` / `.cpp` | `SelectorRow`, one row: a label, a value and its arrows |
 | `preview_look.h` / `.cpp` | `PreviewLook`, the look confined to the preview |
 | `screen.h` / `.cpp` | `DmgScreen`, the layers, and `dmgScreenShown` |
 
-The slider the preview moves is the shared `Slider` (`src/render/components/slider.h`).
+The piece the preview slides is the shared `SlidingPiece` (`src/render/components/sliding_piece.h`).
 
 ### The rows
 
 | Row | Left / Right |
 |---|---|
-| `all` | turn the mode off / on (`DmgMode::on`) |
+| `enabled` | step `DmgMode::enabled` along `off`, `all`, `custom` — `custom` only while it is offered (`dmgCustomOffered`) |
 | `tint` | turn the handheld's green off / on |
 | `ghost` | turn the trail off / on |
 | `grid` | turn the dot grid off / on |
+| `contrast` | step the wheel down / up, 0 to 10 |
 
-Each reads `on` or `off`. While the mode is off the three part rows are locked (`dmgPartsLocked`): each
-keeps its value, is drawn dimmed, and takes no change. `all` never locks.
+A part row reads `on` or `off`: every part on at `all`, the custom parts otherwise (`dmgPartsSelected`). Turning a part off or on copies what the three rows read into `DmgMode::custom` with that one changed, and selects `custom` — or `all`, when that leaves every part on, which also takes `custom` off the walk. The contrast never changes the selection. While the look is `off` the part rows and the contrast row are locked (`dmgPartsLocked`): each keeps its value, is drawn dimmed, and takes no change. `enabled` never locks.
 
 ### Opening and leaving
 
-`openDmgScreen(GameContext&)` resets `DmgScreenState` — the cursor on `all`, the slider at the start of
-its travel going right — shows the cursor, arms the shared blink and enters `GameState::DMG_SCREEN`. The
-Display screen calls it on Down from its last row, with the screen-change cue. There is no initializing
-state.
+`openDmgScreen(GameContext&)` resets `DmgScreenState` — the cursor on `enabled`, the sliding piece at the start of its track going right — shows the cursor, arms the shared blink and enters `GameState::DMG_SCREEN`. The Display screen calls it on Down from its last row, with the screen-change cue. There is no initializing state.
 
-Up on `all` and B both leave: the screen-change cue, then `openDisplaySettings(game,
-DisplaySettingsRow::ASPECT)`, so the Display screen comes back with its cursor on the row that opened
-this one.
+Up on `enabled` and B both leave: the screen-change cue, then `openDisplaySettings(game, DisplaySettingsRow::ASPECT)`, so the Display screen comes back with its cursor on the row that opened this one.
 
 ### Input
 
-`dmgScreen(game, wiring)` runs once a frame: `blinkScreenCursor`, then one pixel of the slider, then the
-table.
+`dmgScreen(game, wiring)` runs once a frame: `blinkScreenCursor`, then one pixel of the sliding piece, then the table.
 
 | Action | Does |
 |---|---|
-| MenuUp / MenuDown | move between the four rows with TINK; Up on `all` leaves; Down on `grid` is an end stop |
-| MenuLeft / MenuRight | turn the row off / on through `changeSettings` |
+| MenuUp / MenuDown | move between the five rows with TINK; Up on `enabled` leaves; Down on `contrast` is an end stop |
+| MenuLeft / MenuRight | step or turn the row's value through `changeSettings` |
 | Back | leave |
 
-A change that lands on the value already held is an end stop: nothing is written, nothing is cued, and
-neither seam fires. Left and Right on a locked part row change nothing and cue nothing. A change reaches
-the wiring's `apply` and `save`, exactly as one made on any other settings screen, so the look on every
-other screen follows it.
+A change that lands on the value already held, or steps past either end, is an end stop: nothing is written, nothing is cued, and neither seam fires. Left and Right on a locked row change nothing and cue nothing. A change reaches the wiring's `apply` and `save`, exactly as one made on any other settings screen, so the look on every other screen follows it.
 
-The slider moves one pixel every frame the screen is up, pressed or not, across `kDmgSlideSpan` (128)
-pixels, and turns at either end: at the end the offset holds and the direction flips, and the next frame
-moves back. It advances in the handler, never in the render callback.
+The sliding piece moves one pixel every frame the screen is up, pressed or not, across `kDmgSlideSpan` (128) pixels, and turns at either end: at the end the direction flips, and the next frame moves back. It advances in the handler, never in the render callback.
 
 `installDmgScreen(dispatcher, settingsWiring)` installs the handler into the `DMG_SCREEN` slot.
 
@@ -1029,24 +977,18 @@ Layers DmgScreen(const DmgScreenState& ui, const Settings& s, bool blinkOn, cons
                  retropp::PostProcessStageId stage);
 ```
 
-Two layers: `dmg-backdrop`, `PreviewBackdrop` — the backdrop with a brick wall down each edge — and
-`dmg-content` at z 10:
+Two layers: `dmg-backdrop`, `PreviewBackdrop` — the backdrop with a brick wall down each edge — and `dmg-content` at z 10:
 
 | Part | Where |
 |---|---|
 | the up page arrow, `dmg-up` | the shared page-arrow place, above the heading |
 | the heading `dmg mode` | x 48, y 16 |
-| the rows, `SwitchRow` | y 32, 40, 48, 56; the label at x 24, the value at x 112, the left arrow at x 96 while the value is on and the right arrow at x 144 while it is off; dimmed and arrowless while locked |
+| the rows, `SelectorRow` | y 32, 40, 48, 56, 64; the label at x 24, the value at x 96, the left arrow at x 88 and the right arrow at x 144, each where the value can step that way; dimmed and arrowless while locked |
 | the cursor, a hyphen | x 8, on the row it is on, while the blink is on |
 | the seven pieces, `PiecePreview("dmg-preview", …)` | the place every screen draws them |
-| the slider, `Slider("dmg-slider", PieceKind::O, …)` | a track from x 8 at y 120, `slideOffset` along it |
+| the sliding piece, `SlidingPiece("dmg-sliding-piece", PieceKind::O, …)` | a track from x 8 at y 120, `slideOffset` along it |
 
-While the mode is on the content layer carries `PreviewLook(s, stage)` as its `regions`: one region over
-the preview band, x 8 to 152 and y 72 to 136, holding the frame's own DMG effect at `Below` scope, so the
-walls, the pieces and the slider take the look and the rows above it are read plain. While the mode is
-off there is no region. The host leaves the frame's own look off while this screen is up. Every part
-draws through `paletteIndexOf(s)`. The details of the region, the slider component and the host's
-exception are in [dmg-mode.md](dmg-mode.md#the-screen).
+While the look is `all` or `custom` the content layer carries `PreviewLook(s, stage)` as its `regions`: one region over the preview band, x 8 to 152 and y 72 to 136, holding the frame's own DMG effect at `Below` scope, so the walls, the pieces and the sliding piece take the look and the rows above it are read plain. While the look is `off` there is no region. The host leaves the frame's own look off while this screen is up. Every part draws through `paletteIndexOf(s)`. The details of the region, the sliding piece and the host's exception are in [dmg-mode.md](dmg-mode.md#the-screen).
 
 The host hands it the frame from the render callback's switch:
 
@@ -1929,12 +1871,7 @@ The fill reaches the renderer at three points, and is never set per frame:
   the fullscreen shortcut both call it.
 - **When fullscreen changes outside the game**, below.
 
-The grid the renderer evaluates on goes the same way, from `evaluationGridFor(settings)`
-(`src/render/dmg_mode.h`): `retropp::EvaluationGrid::Output` while the DMG look draws its dot grid —
-`dmg.on` and `dmg.grid` both set — and `retropp::EvaluationGrid::Viewport`, the engine's default,
-otherwise. It reaches the renderer at launch through the engine config and then in `applySettings`,
-last; it does not depend on fullscreen, so the fullscreen adoption below leaves it alone. Setting it
-is a plain store, so handing the renderer the value it already holds costs nothing.
+The grid the renderer evaluates on goes the same way, from `evaluationGridFor(settings)` (`src/render/dmg_mode.h`): `retropp::EvaluationGrid::Output` while the DMG look draws its dot grid — `dmgPartsDrawn(settings).grid`, at `ALL` or at `CUSTOM` with the grid part on — and `retropp::EvaluationGrid::Viewport`, the engine's default, otherwise. It reaches the renderer at launch through the engine config and then in `applySettings`, last; it does not depend on fullscreen, so the fullscreen adoption below leaves it alone. Setting it is a plain store, so handing the renderer the value it already holds costs nothing.
 
 ```cpp
 .evaluationGrid = kirpich::render::evaluationGridFor(settings),   // in the startup EngineConfig, after .enhancements
