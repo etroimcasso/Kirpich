@@ -81,13 +81,37 @@ void setPart(GameContext& game, const SettingsWiring& wiring, int delta) {
     changeSettings(game, wiring, next);
 }
 
-// Left and Right: the selection on its row, the part on a part row.
-void sideways(GameContext& game, const SettingsWiring& wiring, int delta) {
-    if (game.dmgScreen.row == DmgScreenRow::ENABLED) {
-        stepEnabled(game, wiring, delta);
-    } else {
-        setPart(game, wiring, delta);
+// Step the contrast one along the wheel, 0 to 10; either end is an end stop, and while the look is OFF
+// the contrast takes no change. It is no part of the choice between ALL and CUSTOM, so the selection is
+// left as it is.
+void stepContrast(GameContext& game, const SettingsWiring& wiring, int delta) {
+    Settings next = wiring.current();
+    if (dmgPartsLocked(next)) {
+        return;
     }
+    const int to = static_cast<int>(next.dmg.contrast) + delta;
+    if (to < static_cast<int>(kDmgContrastMin) || to > static_cast<int>(kDmgContrastMax)) {
+        return;
+    }
+    next.dmg.contrast = static_cast<std::uint8_t>(to);
+    changeSettings(game, wiring, next);
+}
+
+// Left and Right: the selection on its row, the part on a part row, the contrast on its row.
+void sideways(GameContext& game, const SettingsWiring& wiring, int delta) {
+    switch (game.dmgScreen.row) {
+        case DmgScreenRow::ENABLED:
+            stepEnabled(game, wiring, delta);
+            return;
+        case DmgScreenRow::CONTRAST:
+            stepContrast(game, wiring, delta);
+            return;
+        case DmgScreenRow::TINT:
+        case DmgScreenRow::GHOST:
+        case DmgScreenRow::GRID:
+            break;
+    }
+    setPart(game, wiring, delta);
 }
 
 // One pixel along the sliding piece's track. At either end the direction turns, so the next frame

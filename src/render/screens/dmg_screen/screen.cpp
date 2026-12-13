@@ -1,5 +1,6 @@
 #include "render/screens/dmg_screen/screen.h"
 
+#include <string>
 #include <string_view>
 
 #include "render/components/background_layer.h"
@@ -66,6 +67,9 @@ Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s, 
             PartRow(DmgScreenRow::TINT, kTintLabel, parts.tint, locked, atlas, index),
             PartRow(DmgScreenRow::GHOST, kGhostLabel, parts.ghost, locked, atlas, index),
             PartRow(DmgScreenRow::GRID, kGridLabel, parts.grid, locked, atlas, index),
+            SelectorRow(DmgScreenRow::CONTRAST, kContrastLabel, std::to_string(s.dmg.contrast),
+                        /*left=*/s.dmg.contrast > kirpich::kDmgContrastMin,
+                        /*right=*/s.dmg.contrast < kirpich::kDmgContrastMax, locked, atlas, index),
             blinkOn ? Glyphs("-", kCursorX, rowY(ui.row), kGlyph, atlas, index) : Sprites{},
             PiecePreview("dmg-preview", atlas, index),
             SlidingPiece("dmg-sliding-piece", kSlidingPieceKind, kSlidingPieceTrackX,

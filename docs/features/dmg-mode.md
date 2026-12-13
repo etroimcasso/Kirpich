@@ -141,7 +141,7 @@ there is nothing in the renderer to keep in step with it.
 |---|---|
 | The switches | `src/state/settings.h` — `DmgMode { on, tint, ghost, grid }` and `Settings::dmg`, the settings document's thirteenth to sixteenth bytes |
 | The stage | `src/shaders/dmg_mode.frag.hlsl` — the ghosting kept as the stage's history, the tint and the grid drawn over it |
-| The effect and the grid | `src/render/dmg_mode.h` / `.cpp` — `registerDmgModeStage`, `dmgModeEffect`, `evaluationGridFor`, `dmgGridShown`, `kDmgGreenRamp`, and the two strengths `kDmgGhostPersistence` (0.6) and `kDmgGridStrength` (0.35) |
+| The effect and the grid | `src/render/dmg_mode.h` / `.cpp` — `registerDmgModeStage`, `dmgModeEffect`, `evaluationGridFor`, `dmgGridShown`, `kDmgGreenRamp`, and the two strengths `kDmgGhostPersistence` (0.8) and `kDmgGridStrength` (0.35) |
 | The host | `src/main.cpp` — the stage registered after the art upload, every frame submitted through one closure that appends the effect while the mode is on and the DMG screen is not up, the grid in the startup configuration and in `applySettings`, the DMG screen's handler installed and its frame drawn, and the note appended on the settings screen |
 | The lock | `src/state/settings.h` — `dmgPartsLocked`, true while the mode is off |
 | The screen | `src/render/screens/dmg_screen/` — its state (`DmgScreenState`: the row and the slider's offset and direction), its logic (`openDmgScreen`, `dmgScreen`, `installDmgScreen`), its layout, `SwitchRow`, `PreviewLook` and `DmgScreen`; `GameState::DMG_SCREEN` (`0x61`) |
@@ -159,4 +159,4 @@ screen's picture and the preview's region — is in [`../engine/dmg-mode.md`](..
 
 ## Open questions / future work
 
-None. The trail's and the grid's strengths are 0.6 and 0.35, judged by eye.
+None. The trail's and the grid's strengths are 0.8 and 0.35, judged by eye. The trail started at 0.6, which faded within about three ticks and read as a single frame of ghosting; at 0.8 a frame's share falls 80%, 64%, 51%, 41% and 33% over the five ticks after it and is near gone after about ten - the original panel's lag, just slow enough to be on the edge of getting in the way.

@@ -20,6 +20,7 @@
 // swatches on the palette screens) resolve per output pixel rather than per Game Boy pixel, so their
 // edges come out smooth rather than stepped. That holds only while the grid is shown.
 
+#include <cstdint>
 #include <optional>
 
 #include <retropp/draw_state.h>  // PostProcessStageId, ScreenSpaceEffect
@@ -36,8 +37,22 @@ namespace kirpich::render {
 
 // How much of last tick's picture a ghosted frame carries, and how dark the gaps of the grid are drawn.
 // Both are the look's, not the player's: the settings switch a part on and off, these say what on is.
-inline constexpr float kDmgGhostPersistence = 0.6f;
+inline constexpr float kDmgGhostPersistence = 0.8f;
 inline constexpr float kDmgGridStrength     = 0.35f;
+
+// How far the contrast wheel moves the picture at either end of its range: at 0 the picture is this
+// share of the way to its lightest tone, at 10 this share of the way to its darkest. The setting picks
+// a step on the wheel; this says how far the wheel turns.
+inline constexpr float kDmgContrastReach = 0.6f;
+
+// The shader's contrast for a setting on the wheel: 0 at kDmgContrastNeutral, -kDmgContrastReach at the
+// bottom, kDmgContrastReach at the top, in even steps between.
+[[nodiscard]] constexpr float dmgContrastShift(std::uint8_t contrast) noexcept {
+    return (static_cast<float>(kirpich::clampDmgContrast(contrast)) -
+            static_cast<float>(kirpich::kDmgContrastNeutral)) /
+           static_cast<float>(kirpich::kDmgContrastMax - kirpich::kDmgContrastNeutral) *
+           kDmgContrastReach;
+}
 
 // The green the tint maps onto: the catalog's own, so the shader and the Palette screen agree on what
 // the handheld's green is. Pinned to its lightest shade so a reordered catalog is caught here.
@@ -64,7 +79,8 @@ static_assert(kDmgGreenRamp.lightest == retropp::Rgba8{.r = 155, .g = 188, .b = 
 [[nodiscard]] retropp::PostProcessStageId registerDmgModeStage(retropp::Renderer& renderer);
 
 // The effect the frame carries while the look is ALL or CUSTOM - the stage with each part's parameter
-// set from dmgPartsDrawn - and nothing while it is OFF. Pure: the same settings give the same effect.
+// set from dmgPartsDrawn and its contrast from the wheel (dmgContrastShift) - and nothing while it is
+// OFF. Pure: the same settings give the same effect.
 [[nodiscard]] std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(
     const kirpich::Settings& s, retropp::PostProcessStageId stage);
 

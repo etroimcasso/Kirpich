@@ -47,7 +47,7 @@ TEST(SettingsValue, ClampBringsAScaleIntoRange) {
 // the fullscreen aspect as their own values, then the DMG look's selection as its own value and its
 // custom tint, ghost and grid flags.
 TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
-    EXPECT_EQ(kirpich::kSettingsImageBytes, 16u);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, 17u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV1, 3u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, 4u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, 5u);
@@ -58,11 +58,11 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, 10u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV9, 12u);
     EXPECT_EQ(kirpich::kSettingsSchemaVersion, 10u)
-        << "the thirteenth to sixteenth bytes are a new format, so they are a new version rather than "
+        << "the thirteenth to seventeenth bytes are a new format, so they are a new version rather than "
            "a longer version 9";
 
     // Each version's length is one more than the one before it up to version 8, which is what makes
-    // each of those migrations a single appended byte. Version 9 adds two, and version 10 four.
+    // each of those migrations a single appended byte. Version 9 adds two, and version 10 five.
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, kirpich::kSettingsImageBytesV1 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, kirpich::kSettingsImageBytesV2 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV4, kirpich::kSettingsImageBytesV3 + 1);
@@ -71,7 +71,7 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV7, kirpich::kSettingsImageBytesV6 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, kirpich::kSettingsImageBytesV7 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV9, kirpich::kSettingsImageBytesV8 + 2);
-    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV9 + 4);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV9 + 5);
 
     const auto off = kirpich::encodeSettings(Settings{.fullscreen = false,
                                                       .windowScale = 3,
@@ -88,7 +88,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                       .dmg = {.enabled = kirpich::DmgEnabled::OFF,
                                                               .custom = {.tint = true,
                                                                          .ghost = true,
-                                                                         .grid = true}}});
+                                                                         .grid = true},
+                                                              .contrast = 5}});
     EXPECT_EQ(off[0], 0u);
     EXPECT_EQ(off[1], 3u);
     EXPECT_EQ(off[2], 0u);
@@ -105,6 +106,7 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(off[13], 1u);
     EXPECT_EQ(off[14], 1u);
     EXPECT_EQ(off[15], 1u);
+    EXPECT_EQ(off[16], 5u) << "the contrast as itself";
 
     const auto on = kirpich::encodeSettings(Settings{.fullscreen = true,
                                                      .windowScale = 6,
@@ -121,7 +123,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                      .dmg = {.enabled = kirpich::DmgEnabled::CUSTOM,
                                                              .custom = {.tint = false,
                                                                         .ghost = false,
-                                                                        .grid = false}}});
+                                                                        .grid = false},
+                                                             .contrast = 9}});
     EXPECT_EQ(on[0], 1u);
     EXPECT_EQ(on[1], 6u);
     EXPECT_EQ(on[2], 2u);
@@ -138,6 +141,7 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(on[13], 0u);
     EXPECT_EQ(on[14], 0u);
     EXPECT_EQ(on[15], 0u);
+    EXPECT_EQ(on[16], 9u);
 }
 
 // (3) Encode and decode are inverse over every value the screen can produce.
@@ -158,7 +162,7 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                          shape < kirpich::kFullscreenAspectCount; ++shape) {
                                     // The DMG look, every combination: each of the three
                                     // selections with each set of custom parts - the tint, the
-                                    // ghost and the grid.
+                                    // ghost and the grid - and the contrast running through 0-10.
                                     for (unsigned look = 0; look < 24; ++look) {
                                     const unsigned bits = look / 3;
                                     const Settings source{
@@ -175,7 +179,8 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                         .dmg     = {.enabled = static_cast<kirpich::DmgEnabled>(look % 3),
                                                     .custom  = {.tint  = (bits & 1u) != 0,
                                                                 .ghost = (bits & 2u) != 0,
-                                                                .grid  = (bits & 4u) != 0}}};
+                                                                .grid  = (bits & 4u) != 0},
+                                                    .contrast = static_cast<std::uint8_t>(look % 11)}};
                                     const auto image = kirpich::encodeSettings(source);
 
                                     Settings decoded{};
@@ -955,9 +960,9 @@ TEST(SettingsValue, AFullscreenByteThisBuildDoesNotNameReadsAsTheDefault) {
 }
 
 // (18) The V9 -> V10 step on its own, against a version 9 image that carries every switch on, integer
-// scaling and the wide pixel. It appends the DMG look's four bytes - the selection OFF, then the tint,
-// the ghost and the grid on - and touches nothing else, and the image it makes decodes to the look
-// OFF with every custom part on.
+// scaling and the wide pixel. It appends the DMG look's five bytes - the selection OFF, then the tint,
+// the ghost and the grid on, then the contrast at 5 - and touches nothing else, and the image it makes
+// decodes to the look OFF with every custom part on and the contrast at its middle.
 TEST(SettingsValue, TheV9ToV10StepAppendsTheModeOffAndItsPartsOn) {
     const std::vector<std::byte> v9{std::byte{1}, std::byte{6}, std::byte{2}, std::byte{1},
                                     std::byte{1}, std::byte{1}, std::byte{1}, std::byte{1},
@@ -974,10 +979,12 @@ TEST(SettingsValue, TheV9ToV10StepAppendsTheModeOffAndItsPartsOn) {
     EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 1], std::byte{1}) << "the tint on";
     EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 2], std::byte{1}) << "the ghost on";
     EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 3], std::byte{1}) << "the grid on";
+    EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 4], std::byte{5}) << "the contrast at its middle";
 
     // Started from the opposite of each, so a decode that wrote nothing cannot pass.
-    Settings decoded{.dmg = {.enabled = kirpich::DmgEnabled::ALL,
-                             .custom  = {.tint = false, .ghost = false, .grid = false}}};
+    Settings decoded{.dmg = {.enabled  = kirpich::DmgEnabled::ALL,
+                             .custom   = {.tint = false, .ghost = false, .grid = false},
+                             .contrast = 0}};
     const std::span<const std::uint8_t> image(
         reinterpret_cast<const std::uint8_t*>(v10.data()), v10.size());
     ASSERT_TRUE(kirpich::decodeSettings(image, decoded));
@@ -990,6 +997,25 @@ TEST(SettingsValue, TheV9ToV10StepAppendsTheModeOffAndItsPartsOn) {
     EXPECT_TRUE(decoded.dmg.custom.tint);
     EXPECT_TRUE(decoded.dmg.custom.ghost);
     EXPECT_TRUE(decoded.dmg.custom.grid);
+    EXPECT_EQ(decoded.dmg.contrast, kirpich::kDmgContrastNeutral);
+}
+
+// (18b) The contrast byte reads as itself from 0 to 10, and a value past the top this build offers is
+// clamped to it rather than refused; a sixteen-byte image, written before the contrast was carried,
+// leaves the contrast at its default.
+TEST(SettingsValue, TheContrastByteReadsAsItselfAndClamps) {
+    for (int byte = 0; byte < 256; ++byte) {
+        auto image = kirpich::encodeSettings(Settings{});
+        image[16]  = static_cast<std::uint8_t>(byte);
+        Settings decoded{};
+        ASSERT_TRUE(kirpich::decodeSettings(image, decoded));
+        EXPECT_EQ(decoded.dmg.contrast, byte <= 10 ? byte : 10) << "byte " << byte;
+    }
+
+    const auto full = kirpich::encodeSettings(Settings{.dmg = {.contrast = 2}});
+    Settings   shorter{.dmg = {.contrast = 7}};
+    ASSERT_TRUE(kirpich::decodeSettings(std::span<const std::uint8_t>{full.data(), 16}, shorter));
+    EXPECT_EQ(shorter.dmg.contrast, 7) << "a byte the image does not carry keeps its value";
 }
 
 // (19) A settings document written by the shipped 0.10.4 build - version 9, twelve bytes - loads

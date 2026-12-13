@@ -9,7 +9,7 @@
 // bottom keep the heading, the rows, the band and the sliding piece clear of them and of each other.
 // Shared by the screen function and by the tests that read it back.
 //
-// The four rows stand kRowPitch apart from kFirstRowY, each a label and a selector - the left arrow,
+// The five rows stand kRowPitch apart from kFirstRowY, each a label and a selector - the left arrow,
 // the value, the right arrow - in the same columns on every row; the band is the walls' interior below
 // them; the sliding piece runs along the band's bottom edge.
 
@@ -35,16 +35,17 @@ inline constexpr std::string_view kHeading  = "dmg mode";
 inline constexpr int              kHeadingX = 48;
 inline constexpr int              kHeadingY = 16;
 
-// The rows' words: the selection row's label and its three values, then the three parts' labels and
-// their two values.
-inline constexpr std::string_view kEnabledLabel = "enabled";
-inline constexpr std::string_view kOffValue     = "off";
-inline constexpr std::string_view kAllValue     = "all";
-inline constexpr std::string_view kCustomValue  = "custom";
-inline constexpr std::string_view kTintLabel    = "tint";
-inline constexpr std::string_view kGhostLabel   = "ghost";
-inline constexpr std::string_view kGridLabel    = "grid";
-inline constexpr std::string_view kOnValue      = "on";
+// The rows' words: the selection row's label and its three values, the three parts' labels and their
+// two values, and the contrast row's label; the contrast reads its number, 0 to 10.
+inline constexpr std::string_view kEnabledLabel  = "enabled";
+inline constexpr std::string_view kOffValue      = "off";
+inline constexpr std::string_view kAllValue      = "all";
+inline constexpr std::string_view kCustomValue   = "custom";
+inline constexpr std::string_view kTintLabel     = "tint";
+inline constexpr std::string_view kGhostLabel    = "ghost";
+inline constexpr std::string_view kGridLabel     = "grid";
+inline constexpr std::string_view kContrastLabel = "contrast";
+inline constexpr std::string_view kOnValue       = "on";
 
 // The rows: a label from kLabelX, the cursor before it, and the selector, placed so the right arrow
 // ends at the right wall and the longest value, `custom`, fills the space between the arrows.
@@ -84,12 +85,13 @@ static_assert(kHeadingX + static_cast<int>(kHeading.size()) * kGlyph <= kBandRig
               "the heading runs into the right wall");
 static_assert(kLabelX >= kBandLeft, "a label runs into the left wall");
 static_assert(kRightArrowX + kGlyph <= kPreviewWallRightX, "the right arrow stands on the wall");
-static_assert(kLabelX + static_cast<int>(kEnabledLabel.size()) * kGlyph <= kLeftArrowX,
+static_assert(kLabelX + static_cast<int>(kContrastLabel.size()) * kGlyph <= kLeftArrowX,
               "the longest label runs into the left arrow");
+static_assert(kEnabledLabel.size() <= kContrastLabel.size(), "contrast is the longest label");
 static_assert(kLeftArrowX + kGlyph <= kValueX, "the left arrow runs into the value");
 static_assert(kValueX + static_cast<int>(kCustomValue.size()) * kGlyph <= kRightArrowX,
               "the longest value runs into the right arrow");
-static_assert(rowY(kirpich::DmgScreenRow::GRID) + kGlyph <= kBandTop,
+static_assert(rowY(kirpich::DmgScreenRow::CONTRAST) + kGlyph <= kBandTop,
               "the last row runs into the band");
 static_assert(kPiecePreviewFirstRowY >= kBandTop, "the pieces stand above the band");
 static_assert(kPiecePreviewSecondRowY + kPiecePreviewShapeSpan <= kSlidingPieceY,

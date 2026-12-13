@@ -245,25 +245,27 @@ TEST(DmgScreen, OpeningResetsTheStateAndArmsTheBlink) {
     EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
 }
 
-// (2) The cursor walks the four rows down with a menu-move cue each, stops silently at the bottom, and
+// (2) The cursor walks the five rows down with a menu-move cue each, stops silently at the bottom, and
 // walks back up to `enabled`. Walking changes no setting.
-TEST(DmgScreen, TheCursorWalksTheFourRowsAndStopsAtTheBottom) {
+TEST(DmgScreen, TheCursorWalksTheFiveRowsAndStopsAtTheBottom) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openScreen();
 
-    for (const DmgScreenRow row : {DmgScreenRow::TINT, DmgScreenRow::GHOST, DmgScreenRow::GRID}) {
+    for (const DmgScreenRow row : {DmgScreenRow::TINT, DmgScreenRow::GHOST, DmgScreenRow::GRID,
+                                   DmgScreenRow::CONTRAST}) {
         frame(game, wiring, {Action::MenuDown});
         EXPECT_EQ(game.dmgScreen.row, row);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
     }
 
     frame(game, wiring, {Action::MenuDown});
-    EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::GRID);
+    EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::CONTRAST);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << "the bottom is an end stop";
     EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
 
-    for (const DmgScreenRow row : {DmgScreenRow::GHOST, DmgScreenRow::TINT, DmgScreenRow::ENABLED}) {
+    for (const DmgScreenRow row : {DmgScreenRow::GRID, DmgScreenRow::GHOST, DmgScreenRow::TINT,
+                                   DmgScreenRow::ENABLED}) {
         frame(game, wiring, {Action::MenuUp});
         EXPECT_EQ(game.dmgScreen.row, row);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
@@ -291,7 +293,7 @@ TEST(DmgScreen, BackReturnsToTheDisplayScreenOnAspect) {
     Probe      probe;
     const auto wiring = probe.wiring();
     for (const DmgScreenRow row : {DmgScreenRow::ENABLED, DmgScreenRow::TINT, DmgScreenRow::GHOST,
-                                   DmgScreenRow::GRID}) {
+                                   DmgScreenRow::GRID, DmgScreenRow::CONTRAST}) {
         GameContext game = openScreen();
         walkTo(game, wiring, row);
 
@@ -489,6 +491,52 @@ TEST(DmgScreen, ThePartRowsTakeNoChangeWhileTheLookIsOff) {
     EXPECT_EQ(probe.settings.dmg, look(DmgEnabled::OFF, true, false, true));
 }
 
+// (8b) The contrast steps by one along 0 to 10 with a menu-move cue, each change reaching both seams,
+// with an end stop at either end; it leaves the selection and the parts alone, so `all` stays `all`.
+// While the look is `off` it is locked and changes nothing.
+TEST(DmgScreen, TheContrastStepsAndLeavesTheSelectionAlone) {
+    Probe probe;
+    probe.settings.dmg = look(DmgEnabled::ALL);
+    const auto  wiring = probe.wiring();
+    GameContext game   = openScreen();
+    walkTo(game, wiring, DmgScreenRow::CONTRAST);
+    ASSERT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastNeutral);
+
+    int changes = 0;
+    for (int to = kirpich::kDmgContrastNeutral + 1; to <= kirpich::kDmgContrastMax; ++to) {
+        frame(game, wiring, {Action::MenuRight});
+        ++changes;
+        EXPECT_EQ(probe.settings.dmg.contrast, to);
+        EXPECT_EQ(probe.applied, changes);
+        EXPECT_EQ(probe.saved, changes);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    }
+    frame(game, wiring, {Action::MenuRight});
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMax) << "10 is the top";
+    EXPECT_EQ(probe.applied, changes);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    for (int to = kirpich::kDmgContrastMax - 1; to >= kirpich::kDmgContrastMin; --to) {
+        frame(game, wiring, {Action::MenuLeft});
+        ++changes;
+        EXPECT_EQ(probe.settings.dmg.contrast, to);
+    }
+    frame(game, wiring, {Action::MenuLeft});
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin) << "0 is the bottom";
+    EXPECT_EQ(probe.applied, changes);
+
+    EXPECT_EQ(probe.settings.dmg.enabled, DmgEnabled::ALL) << "the contrast is no part of all or custom";
+    EXPECT_EQ(probe.settings.dmg.custom, DmgParts{});
+
+    probe.settings.dmg.enabled = DmgEnabled::OFF;
+    for (const Action direction : {Action::MenuLeft, Action::MenuRight}) {
+        frame(game, wiring, {direction});
+        EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin) << "locked while off";
+        EXPECT_EQ(probe.applied, changes);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    }
+}
+
 // (9) The sliding piece moves one pixel a frame, turns at either end of its track, and moves whether
 // or not anything is pressed - the slide is the frame's, not the input's.
 TEST(DmgScreen, TheSlidingPieceMovesOnePixelATickAndTurnsAtTheEnds) {
@@ -548,8 +596,9 @@ TEST(DmgScreen, TheScreenIsTheWallsAndItsContent) {
 }
 
 // (11) At `all`: the up arrow, the heading, `enabled` reading `all` with an arrow each side, the three
-// parts each reading `on` with its left arrow and no right arrow, the cursor on `enabled`, the seven
-// pieces, the sliding piece at the start of its track - and nothing else.
+// parts each reading `on` with its left arrow and no right arrow, `contrast` reading 5 with an arrow
+// each side, the cursor on `enabled`, the seven pieces, the sliding piece at the start of its track -
+// and nothing else.
 TEST(DmgScreen, ThePictureAtAll) {
     using namespace kirpich::render;
     const Settings     s       = dmg(DmgEnabled::ALL, false, false, false);
@@ -594,6 +643,19 @@ TEST(DmgScreen, ThePictureAtAll) {
         EXPECT_FALSE(named(content, label + "-right")) << label << " cannot go further on";
         parts += text.size() + value.size() + arrow.size();
     }
+
+    const int     contrastY     = rowY(DmgScreenRow::CONTRAST);
+    const Sprites contrast      = Glyphs("contrast", kLabelX, contrastY, 8, kAtlas, ink);
+    const Sprites contrastValue = Glyphs("5", kValueX, contrastY, 8, kAtlas, ink);
+    const Sprites contrastLeft =
+        Arrow("contrast-left", kLeftArrowX, contrastY, ArrowDirection::LEFT, 30, kAtlas, ink);
+    const Sprites contrastRight =
+        Arrow("contrast-right", kRightArrowX, contrastY, ArrowDirection::RIGHT, 30, kAtlas, ink);
+    expectDrawn(content, contrast, "contrast");
+    expectDrawn(content, contrastValue, "contrast's value, the wheel's middle");
+    expectDrawn(content, contrastLeft, "contrast's left arrow");
+    expectDrawn(content, contrastRight, "contrast's right arrow");
+    parts += contrast.size() + contrastValue.size() + contrastLeft.size() + contrastRight.size();
 
     const Sprites cursor = Glyphs("-", kCursorX, enabledY, 8, kAtlas, ink);
     expectDrawn(content, cursor, "the cursor");
@@ -648,8 +710,8 @@ TEST(DmgScreen, TheRowsReadTheSelectionAndTheCustomParts) {
     EXPECT_EQ(named(c, "grid-right")->x, kRightArrowX);
 }
 
-// (13) While the look is `off` the three part rows are dimmed - label and value alike, reading the
-// custom parts - with no arrow either side; `enabled` stays bright.
+// (13) While the look is `off` the three part rows and the contrast row are dimmed - label and value
+// alike, the parts reading the custom parts - with no arrow either side; `enabled` stays bright.
 TEST(DmgScreen, ThePartRowsAreDimmedAndArrowlessWhileTheLookIsOff) {
     using namespace kirpich::render;
     const Settings s      = dmg(DmgEnabled::OFF, true, false, true);
@@ -671,6 +733,12 @@ TEST(DmgScreen, ThePartRowsAreDimmedAndArrowlessWhileTheLookIsOff) {
         EXPECT_FALSE(named(locked, label + "-left")) << "a locked row has no arrows";
         EXPECT_FALSE(named(locked, label + "-right")) << "a locked row has no arrows";
     }
+
+    const int contrastY = rowY(DmgScreenRow::CONTRAST);
+    expectDrawn(locked, DimGlyphs("contrast", kLabelX, contrastY, 8, kAtlas, ink), "contrast");
+    expectDrawn(locked, DimGlyphs("5", kValueX, contrastY, 8, kAtlas, ink), "contrast's value");
+    EXPECT_FALSE(named(locked, "contrast-left"));
+    EXPECT_FALSE(named(locked, "contrast-right"));
 }
 
 // (14) While the look is on, the content layer carries it in one region over the preview band, at
@@ -759,7 +827,8 @@ TEST(DmgScreen, NoTwoObjectsInAFrameShareAName) {
         for (int bits = 0; bits < 8; ++bits) {
             const Settings s = dmg(enabled, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0);
             for (const DmgScreenRow row : {DmgScreenRow::ENABLED, DmgScreenRow::TINT,
-                                           DmgScreenRow::GHOST, DmgScreenRow::GRID}) {
+                                           DmgScreenRow::GHOST, DmgScreenRow::GRID,
+                                           DmgScreenRow::CONTRAST}) {
                 for (const std::uint8_t offset : {std::uint8_t{0}, std::uint8_t{kSlideSpan}}) {
                     const auto            layers = draw(s, row, true, offset);
                     std::set<std::string> keys;

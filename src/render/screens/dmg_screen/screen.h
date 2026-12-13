@@ -3,14 +3,15 @@
 // The DMG screen, as the layers it is.
 //
 // Two layers: the walls - the backdrop with a brick wall down each edge of the screen
-// (PreviewBackdrop) - and the content. The content is the up arrow; the "dmg mode" heading; the four
+// (PreviewBackdrop) - and the content. The content is the up arrow; the "dmg mode" heading; the five
 // rows (SelectorRow): `enabled`, reading `off`, `all` or `custom` - with no right arrow at `all` while
 // `custom` is not offered (dmgCustomOffered, state/settings.h) - then `tint`, `ghost` and `grid`, each
-// reading `on` or `off`, with an arrow on each side the value can still step to; the blinking
+// reading `on` or `off`, and `contrast`, reading its number 0 to 10, each with an arrow on each side
+// the value can still step to; the blinking
 // cursor before the row it is on; the seven pieces (PiecePreview); and the square sliding along the
 // bottom of the preview (SlidingPiece). The part rows read every part on at ALL and the player's
-// custom parts otherwise (dmgPartsSelected, state/settings.h); while the look is OFF they are drawn
-// dimmed and with no arrows (dmgPartsLocked).
+// custom parts otherwise (dmgPartsSelected, state/settings.h); while the look is OFF they and the
+// contrast row are drawn dimmed and with no arrows (dmgPartsLocked).
 //
 // The preview is the walls' interior below the rows. While the look is ALL or CUSTOM, the content
 // layer carries it in one region over that rectangle, at Below scope (PreviewLook), so the walls, the

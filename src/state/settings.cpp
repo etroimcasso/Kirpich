@@ -35,7 +35,8 @@ std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& set
             static_cast<std::uint8_t>(settings.dmg.enabled),
             static_cast<std::uint8_t>(settings.dmg.custom.tint ? 1 : 0),
             static_cast<std::uint8_t>(settings.dmg.custom.ghost ? 1 : 0),
-            static_cast<std::uint8_t>(settings.dmg.custom.grid ? 1 : 0)};
+            static_cast<std::uint8_t>(settings.dmg.custom.grid ? 1 : 0),
+            settings.dmg.contrast};
 }
 
 bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
@@ -59,6 +60,7 @@ bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
     if (image.size() > 13) settings.dmg.custom.tint = image[13] != 0;
     if (image.size() > 14) settings.dmg.custom.ghost = image[14] != 0;
     if (image.size() > 15) settings.dmg.custom.grid = image[15] != 0;
+    if (image.size() > 16) settings.dmg.contrast = clampDmgContrast(image[16]);
     return true;
 }
 
@@ -125,13 +127,15 @@ std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload) {
 }
 
 std::vector<std::byte> migrateSettingsV9ToV10(std::vector<std::byte> payload) {
-    // Four bytes: version 10 carries the DMG look's selection and its custom tint, ghost and grid
-    // parts. A document written before the look existed says nothing about it, so it gets what this
-    // build offers a player who has not chosen - the look OFF, every custom part on.
+    // Five bytes: version 10 carries the DMG look's selection, its custom tint, ghost and grid parts,
+    // and its contrast. A document written before the look existed says nothing about it, so it gets
+    // what this build offers a player who has not chosen - the look OFF, every custom part on, the
+    // contrast at its middle.
     payload.push_back(std::byte{static_cast<std::uint8_t>(DmgEnabled::OFF)});
     payload.push_back(std::byte{1});
     payload.push_back(std::byte{1});
     payload.push_back(std::byte{1});
+    payload.push_back(std::byte{kDmgContrastNeutral});
     return payload;
 }
 

@@ -31,6 +31,7 @@ std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(const kirpich::Settings&
         .tintOn           = parts.tint ? 1.0f : 0.0f,
         .ghostPersistence = parts.ghost ? kDmgGhostPersistence : 0.0f,
         .gridStrength     = parts.grid ? kDmgGridStrength : 0.0f,
+        .contrast         = dmgContrastShift(s.dmg.contrast),
         .tintDarkest      = shaderColor(kDmgGreenRamp.darkest),
         .tintDark         = shaderColor(kDmgGreenRamp.dark),
         .tintLight        = shaderColor(kDmgGreenRamp.light),

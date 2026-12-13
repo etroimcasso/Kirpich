@@ -90,6 +90,36 @@ TEST(DmgMode, CustomCarriesTheStageWithEachPartAsItsSwitch) {
     EXPECT_GT(kirpich::render::kDmgGridStrength, 0.0f) << "on must draw something";
 }
 
+// (3b) The contrast wheel: the shader's contrast is 0 at the middle, the reach toward the lightest tone
+// at 0 and toward the darkest at 10, in even steps, and a setting past the top reads as the top. The
+// effect carries it at ALL and CUSTOM alike.
+TEST(DmgMode, TheContrastWheelSetsTheStagesContrast) {
+    using kirpich::render::dmgContrastShift;
+    using kirpich::render::kDmgContrastReach;
+    EXPECT_EQ(dmgContrastShift(kirpich::kDmgContrastNeutral), 0.0f);
+    EXPECT_FLOAT_EQ(dmgContrastShift(kirpich::kDmgContrastMin), -kDmgContrastReach);
+    EXPECT_FLOAT_EQ(dmgContrastShift(kirpich::kDmgContrastMax), kDmgContrastReach);
+    for (int c = kirpich::kDmgContrastMin; c < kirpich::kDmgContrastMax; ++c) {
+        EXPECT_FLOAT_EQ(dmgContrastShift(static_cast<std::uint8_t>(c + 1)) -
+                            dmgContrastShift(static_cast<std::uint8_t>(c)),
+                        kDmgContrastReach / 5.0f)
+            << "step " << c;
+    }
+    EXPECT_FLOAT_EQ(dmgContrastShift(200), kDmgContrastReach) << "past the top reads as the top";
+    EXPECT_GT(kDmgContrastReach, 0.0f);
+    EXPECT_LE(kDmgContrastReach, 1.0f);
+
+    for (const DmgEnabled enabled : {DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
+        for (std::uint8_t c = kirpich::kDmgContrastMin; c <= kirpich::kDmgContrastMax; ++c) {
+            Settings s = look(enabled, {.tint = false});
+            s.dmg.contrast = c;
+            const auto effect = dmgModeEffect(s, kStage);
+            ASSERT_TRUE(effect.has_value());
+            EXPECT_EQ(effect->contrast, dmgContrastShift(c)) << "contrast " << +c;
+        }
+    }
+}
+
 // (4) A stored selection byte reads as its value, and a byte this build does not name reads as OFF.
 TEST(DmgMode, AStoredSelectionReadsAsItsValue) {
     EXPECT_EQ(kirpich::dmgEnabledOf(0), DmgEnabled::OFF);
