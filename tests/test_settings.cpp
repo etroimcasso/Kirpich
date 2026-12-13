@@ -44,10 +44,10 @@ TEST(SettingsValue, ClampBringsAScaleIntoRange) {
 // the scale as itself, then the shade ramp as itself, then the ghost-piece flag, then the new-modes
 // flag, then the audio-fix flag, then the show-stats flag, then the custom-palette flag, then the
 // palette-rotation mode as its own value, then the name-digits flag, then the fullscreen scaling and
-// the fullscreen aspect as their own values, then the DMG look's selection as its own value and its
-// custom tint, ghost and grid flags.
+// the fullscreen aspect as their own values, then the DMG look's selection as its own value, its
+// custom tint, ghost and grid flags, its contrast as itself, and its custom shadow and texture flags.
 TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
-    EXPECT_EQ(kirpich::kSettingsImageBytes, 17u);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, 19u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV1, 3u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, 4u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, 5u);
@@ -57,12 +57,14 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV7, 9u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, 10u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV9, 12u);
-    EXPECT_EQ(kirpich::kSettingsSchemaVersion, 10u)
-        << "the thirteenth to seventeenth bytes are a new format, so they are a new version rather than "
-           "a longer version 9";
+    EXPECT_EQ(kirpich::kSettingsImageBytesV10, 17u);
+    EXPECT_EQ(kirpich::kSettingsSchemaVersion, 11u)
+        << "the eighteenth and nineteenth bytes are a new format, so they are a new version rather than "
+           "a longer version 10";
 
     // Each version's length is one more than the one before it up to version 8, which is what makes
-    // each of those migrations a single appended byte. Version 9 adds two, and version 10 five.
+    // each of those migrations a single appended byte. Version 9 adds two, version 10 five, and
+    // version 11 two.
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, kirpich::kSettingsImageBytesV1 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, kirpich::kSettingsImageBytesV2 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV4, kirpich::kSettingsImageBytesV3 + 1);
@@ -71,7 +73,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV7, kirpich::kSettingsImageBytesV6 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, kirpich::kSettingsImageBytesV7 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV9, kirpich::kSettingsImageBytesV8 + 2);
-    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV9 + 5);
+    EXPECT_EQ(kirpich::kSettingsImageBytesV10, kirpich::kSettingsImageBytesV9 + 5);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV10 + 2);
 
     const auto off = kirpich::encodeSettings(Settings{.fullscreen = false,
                                                       .windowScale = 3,
@@ -88,7 +91,9 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                       .dmg = {.enabled = kirpich::DmgEnabled::OFF,
                                                               .custom = {.tint = true,
                                                                          .ghost = true,
-                                                                         .grid = true},
+                                                                         .grid = true,
+                                                                         .shadow = true,
+                                                                         .texture = true},
                                                               .contrast = 5}});
     EXPECT_EQ(off[0], 0u);
     EXPECT_EQ(off[1], 3u);
@@ -107,6 +112,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(off[14], 1u);
     EXPECT_EQ(off[15], 1u);
     EXPECT_EQ(off[16], 5u) << "the contrast as itself";
+    EXPECT_EQ(off[17], 1u) << "the shadow after the contrast";
+    EXPECT_EQ(off[18], 1u) << "the texture after the shadow";
 
     const auto on = kirpich::encodeSettings(Settings{.fullscreen = true,
                                                      .windowScale = 6,
@@ -123,7 +130,9 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                      .dmg = {.enabled = kirpich::DmgEnabled::CUSTOM,
                                                              .custom = {.tint = false,
                                                                         .ghost = false,
-                                                                        .grid = false},
+                                                                        .grid = false,
+                                                                        .shadow = false,
+                                                                        .texture = false},
                                                              .contrast = 9}});
     EXPECT_EQ(on[0], 1u);
     EXPECT_EQ(on[1], 6u);
@@ -142,6 +151,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(on[14], 0u);
     EXPECT_EQ(on[15], 0u);
     EXPECT_EQ(on[16], 9u);
+    EXPECT_EQ(on[17], 0u);
+    EXPECT_EQ(on[18], 0u);
 }
 
 // (3) Encode and decode are inverse over every value the screen can produce.
@@ -162,8 +173,9 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                          shape < kirpich::kFullscreenAspectCount; ++shape) {
                                     // The DMG look, every combination: each of the three
                                     // selections with each set of custom parts - the tint, the
-                                    // ghost and the grid - and the contrast running through 0-10.
-                                    for (unsigned look = 0; look < 24; ++look) {
+                                    // ghost, the grid, the shadow and the texture - and the
+                                    // contrast running through 0-10.
+                                    for (unsigned look = 0; look < 96; ++look) {
                                     const unsigned bits = look / 3;
                                     const Settings source{
                                         .fullscreen      = fullscreen,
@@ -179,7 +191,9 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                         .dmg     = {.enabled = static_cast<kirpich::DmgEnabled>(look % 3),
                                                     .custom  = {.tint  = (bits & 1u) != 0,
                                                                 .ghost = (bits & 2u) != 0,
-                                                                .grid  = (bits & 4u) != 0},
+                                                                .grid   = (bits & 4u) != 0,
+                                                                .shadow = (bits & 8u) != 0,
+                                                                .texture = (bits & 16u) != 0},
                                                     .contrast = static_cast<std::uint8_t>(look % 11)}};
                                     const auto image = kirpich::encodeSettings(source);
 
@@ -284,7 +298,8 @@ TEST(SettingsValue, StoreRoundTrip) {
                              .windowScale = 2,
                              .shadeRamp   = 2,
                              .dmg = {.enabled = kirpich::DmgEnabled::CUSTOM,
-                                     .custom  = {.tint = false, .ghost = true, .grid = false}}};
+                                     .custom  = {.tint = false, .ghost = true, .grid = false,
+                                                 .shadow = true, .texture = false}}};
         ASSERT_TRUE(kirpich::saveSettings(saved, store));
 
         Settings loaded{};
@@ -331,8 +346,8 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
     EXPECT_EQ(v2[2], v1[2]);
     EXPECT_EQ(v2[3], std::byte{0});
 
-    // The next steps have the same shape, and the nine compose: a version 1 document reaches
-    // version 10 through all of them, with everything it did carry surviving and everything it
+    // The next steps have the same shape, and the ten compose: a version 1 document reaches
+    // version 11 through all of them, with everything it did carry surviving and everything it
     // predates coming up as its default - off, fit and square for the fullscreen pair, and the DMG
     // mode off with its parts on.
     const std::vector<std::byte> v3 = kirpich::migrateSettingsV2ToV3(v2);
@@ -411,7 +426,7 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
 
     const std::vector<std::byte> v10 = kirpich::migrateSettingsV9ToV10(v9);
 
-    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytes);
+    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytesV10);
     for (std::size_t i = 0; i < kirpich::kSettingsImageBytesV9; ++i) {
         EXPECT_EQ(v10[i], v9[i]) << "byte " << i;
     }
@@ -419,6 +434,16 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
     EXPECT_EQ(v10[13], std::byte{1}) << "its tint on";
     EXPECT_EQ(v10[14], std::byte{1}) << "its ghost on";
     EXPECT_EQ(v10[15], std::byte{1}) << "its grid on";
+    EXPECT_EQ(v10[16], std::byte{5}) << "its contrast at its middle";
+
+    const std::vector<std::byte> v11 = kirpich::migrateSettingsV10ToV11(v10);
+
+    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytes);
+    for (std::size_t i = 0; i < kirpich::kSettingsImageBytesV10; ++i) {
+        EXPECT_EQ(v11[i], v10[i]) << "byte " << i;
+    }
+    EXPECT_EQ(v11[17], std::byte{1}) << "its shadow on";
+    EXPECT_EQ(v11[18], std::byte{1}) << "its texture on";
 }
 
 // (7b) The newest step on its own, against a version 5 image that carries every switch ON. It has to
@@ -971,7 +996,7 @@ TEST(SettingsValue, TheV9ToV10StepAppendsTheModeOffAndItsPartsOn) {
 
     const std::vector<std::byte> v10 = kirpich::migrateSettingsV9ToV10(v9);
 
-    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytes);
+    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytesV10);
     for (std::size_t i = 0; i < v9.size(); ++i) {
         EXPECT_EQ(v10[i], v9[i]) << "byte " << i << " belonged to version 9 and must survive";
     }
@@ -1019,8 +1044,8 @@ TEST(SettingsValue, TheContrastByteReadsAsItselfAndClamps) {
 }
 
 // (19) A settings document written by the shipped 0.10.4 build - version 9, twelve bytes - loads
-// through the shipped loader with its twelve values intact, the DMG look OFF with its custom parts on, and the
-// payload arriving at the current length: migrated, not read short.
+// through the shipped loader with its twelve values intact, the DMG look OFF with its custom parts on,
+// and the payload arriving at the current length: migrated, not read short.
 TEST(SettingsValue, AVersionNineDocumentFromZeroTenPointFourMigratesForward) {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / "kirpich_settings_v9_migration";
@@ -1039,7 +1064,8 @@ TEST(SettingsValue, AVersionNineDocumentFromZeroTenPointFourMigratesForward) {
     {
         auto     store = retropp::SaveStore::atPath(root);
         Settings loaded{.dmg = {.enabled = kirpich::DmgEnabled::ALL,
-                                .custom  = {.tint = false, .ghost = false, .grid = false}}};
+                                .custom  = {.tint = false, .ghost = false, .grid = false,
+                                            .shadow = false, .texture = false}}};
         ASSERT_TRUE(kirpich::loadSettings(store, loaded))
             << "a document from the last release must still load";
         EXPECT_FALSE(loaded.fullscreen);
@@ -1065,6 +1091,41 @@ TEST(SettingsValue, AVersionNineDocumentFromZeroTenPointFourMigratesForward) {
     }
 
     std::filesystem::remove_all(root);
+}
+
+// (20) The V10 -> V11 step on its own, against a version 10 image with the look CUSTOM, every custom
+// part off and the contrast at 9. It appends the shadow and the texture parts on and touches nothing
+// else, and the image it makes decodes to both on with the rest as the version 10 image said.
+TEST(SettingsValue, TheV10ToV11StepAppendsTheShadowAndTheTextureOn) {
+    const std::vector<std::byte> v10{std::byte{1}, std::byte{6}, std::byte{2}, std::byte{1},
+                                     std::byte{1}, std::byte{1}, std::byte{1}, std::byte{1},
+                                     std::byte{4}, std::byte{1}, std::byte{1}, std::byte{1},
+                                     std::byte{2}, std::byte{0}, std::byte{0}, std::byte{0},
+                                     std::byte{9}};
+    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytesV10);
+
+    const std::vector<std::byte> v11 = kirpich::migrateSettingsV10ToV11(v10);
+
+    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytes);
+    for (std::size_t i = 0; i < v10.size(); ++i) {
+        EXPECT_EQ(v11[i], v10[i]) << "byte " << i << " belonged to version 10 and must survive";
+    }
+    EXPECT_EQ(v11[kirpich::kSettingsImageBytesV10], std::byte{1}) << "the shadow on";
+    EXPECT_EQ(v11[kirpich::kSettingsImageBytesV10 + 1], std::byte{1}) << "the texture on";
+
+    // Started from both off, so a decode that wrote nothing cannot pass.
+    Settings decoded{.dmg = {.custom = {.shadow = false, .texture = false}}};
+    const std::span<const std::uint8_t> image(
+        reinterpret_cast<const std::uint8_t*>(v11.data()), v11.size());
+    ASSERT_TRUE(kirpich::decodeSettings(image, decoded));
+    EXPECT_EQ(decoded.dmg.enabled, kirpich::DmgEnabled::CUSTOM);
+    EXPECT_FALSE(decoded.dmg.custom.tint);
+    EXPECT_FALSE(decoded.dmg.custom.ghost);
+    EXPECT_FALSE(decoded.dmg.custom.grid);
+    EXPECT_TRUE(decoded.dmg.custom.shadow);
+    EXPECT_TRUE(decoded.dmg.custom.texture);
+    EXPECT_EQ(decoded.dmg.contrast, 9);
+    EXPECT_EQ(decoded.aspect, kirpich::FullscreenAspect::WIDE);
 }
 
 }  // namespace

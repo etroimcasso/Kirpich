@@ -71,7 +71,9 @@ void setPart(GameContext& game, const SettingsWiring& wiring, int delta) {
     const bool on    = delta > 0;
     bool&      part  = game.dmgScreen.row == DmgScreenRow::TINT    ? parts.tint
                        : game.dmgScreen.row == DmgScreenRow::GHOST ? parts.ghost
-                                                                   : parts.grid;
+                       : game.dmgScreen.row == DmgScreenRow::SHADOW ? parts.shadow
+                       : game.dmgScreen.row == DmgScreenRow::TEXTURE  ? parts.texture
+                                                                    : parts.grid;
     if (part == on) {
         return;
     }
@@ -109,6 +111,8 @@ void sideways(GameContext& game, const SettingsWiring& wiring, int delta) {
         case DmgScreenRow::TINT:
         case DmgScreenRow::GHOST:
         case DmgScreenRow::GRID:
+        case DmgScreenRow::SHADOW:
+        case DmgScreenRow::TEXTURE:
             break;
     }
     setPart(game, wiring, delta);

@@ -9,9 +9,9 @@
 // bottom keep the heading, the rows, the band and the sliding piece clear of them and of each other.
 // Shared by the screen function and by the tests that read it back.
 //
-// The five rows stand kRowPitch apart from kFirstRowY, each a label and a selector - the left arrow,
-// the value, the right arrow - in the same columns on every row; the band is the walls' interior below
-// them; the sliding piece runs along the band's bottom edge.
+// The seven rows stand kRowPitch apart from kFirstRowY, directly under the heading, each a label and a
+// selector - the left arrow, the value, the right arrow - in the same columns on every row; the band
+// is the walls' interior below them; the sliding piece runs along the band's bottom edge.
 
 #include <cstdint>
 #include <string_view>
@@ -35,7 +35,7 @@ inline constexpr std::string_view kHeading  = "dmg mode";
 inline constexpr int              kHeadingX = 48;
 inline constexpr int              kHeadingY = 16;
 
-// The rows' words: the selection row's label and its three values, the three parts' labels and their
+// The rows' words: the selection row's label and its three values, the five parts' labels and their
 // two values, and the contrast row's label; the contrast reads its number, 0 to 10.
 inline constexpr std::string_view kEnabledLabel  = "enabled";
 inline constexpr std::string_view kOffValue      = "off";
@@ -44,6 +44,8 @@ inline constexpr std::string_view kCustomValue   = "custom";
 inline constexpr std::string_view kTintLabel     = "tint";
 inline constexpr std::string_view kGhostLabel    = "ghost";
 inline constexpr std::string_view kGridLabel     = "grid";
+inline constexpr std::string_view kShadowLabel   = "shadow";
+inline constexpr std::string_view kTextureLabel  = "texture";
 inline constexpr std::string_view kContrastLabel = "contrast";
 inline constexpr std::string_view kOnValue       = "on";
 
@@ -51,17 +53,17 @@ inline constexpr std::string_view kOnValue       = "on";
 // ends at the right wall and the longest value, `custom`, fills the space between the arrows.
 inline constexpr int kLabelX      = 24;
 inline constexpr int kCursorX     = 8;
-inline constexpr int kFirstRowY   = 32;
+inline constexpr int kFirstRowY   = 24;
 inline constexpr int kRowPitch    = 8;
 inline constexpr int kLeftArrowX  = 88;
 inline constexpr int kValueX      = 96;
 inline constexpr int kRightArrowX = 144;
 
-// The preview band: the walls' interior from under the rows to above the foot. The look is
-// confined to this rectangle.
+// The preview band: the walls' interior from under the rows to above the screen's bottom row. The
+// pieces and the sliding piece stand inside it.
 inline constexpr int kBandLeft   = kPreviewWallLeftX + kPreviewBrickSide;
 inline constexpr int kBandRight  = kPreviewWallRightX;
-inline constexpr int kBandTop    = 72;
+inline constexpr int kBandTop    = 80;
 inline constexpr int kBandBottom = 136;
 
 // The sliding piece (render/components/sliding_piece.h): the square along the band's bottom edge, its
@@ -88,6 +90,9 @@ static_assert(kRightArrowX + kGlyph <= kPreviewWallRightX, "the right arrow stan
 static_assert(kLabelX + static_cast<int>(kContrastLabel.size()) * kGlyph <= kLeftArrowX,
               "the longest label runs into the left arrow");
 static_assert(kEnabledLabel.size() <= kContrastLabel.size(), "contrast is the longest label");
+static_assert(kTextureLabel.size() <= kContrastLabel.size(), "contrast is the longest label");
+static_assert(kShadowLabel.size() <= kContrastLabel.size(), "contrast is the longest label");
+static_assert(kHeadingY + kGlyph <= kFirstRowY, "the first row runs into the heading");
 static_assert(kLeftArrowX + kGlyph <= kValueX, "the left arrow runs into the value");
 static_assert(kValueX + static_cast<int>(kCustomValue.size()) * kGlyph <= kRightArrowX,
               "the longest value runs into the right arrow");

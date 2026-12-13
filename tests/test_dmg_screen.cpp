@@ -3,8 +3,7 @@
 //
 // Device-free. The logic is pure state over the game aggregate and the wiring's seams, and the
 // components are pure functions returning primitives, so the atlas here is a plain value with
-// distinguishable handles rather than anything uploaded, and the look's stage is a cast value. The
-// screen is the port's own, so every asserted value comes from its stated contract rather than from
+// distinguishable handles rather than anything uploaded. The screen is the port's own, so every asserted value comes from its stated contract rather than from
 // tetris.asm.
 
 #include <gtest/gtest.h>
@@ -32,7 +31,6 @@
 #include "render/components/piece_shape.h"
 #include "render/components/preview_backdrop.h"
 #include "render/components/sliding_piece.h"
-#include "render/dmg_mode.h"
 #include "render/palettes.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "render/screens/dmg_screen/screen.h"
@@ -55,15 +53,14 @@ using kirpich::systems::GameContext;
 using kirpich::systems::SettingsWiring;
 
 constexpr std::uint8_t kPlayerRamp = 7;
-constexpr auto         kStage      = static_cast<retropp::PostProcessStageId>(7);
 
 // The interval the game's own selection screens blink their cursors on (tetris.asm:3597-3608).
 constexpr std::uint8_t kBlinkFrames = 16;
 
 // The screen's own pixels, pinned here so the screen is held to them rather than to its own layout
-// header: the heading at (48, 16); the four rows from y 32, 8 apart; the label at x 24, the cursor at
-// x 8, the value at x 96, the arrows at x 88 and 144; the preview band x 8-152, y 72-136; the sliding
-// piece on the band's bottom edge, 16 high, its track 128 long from x 8.
+// header: the heading at (48, 16); the seven rows from y 24, 8 apart; the label at x 24, the cursor at
+// x 8, the value at x 96, the arrows at x 88 and 144; the sliding piece 16 high at y 120, its track
+// 128 long from x 8.
 constexpr int kHeadingX    = 48;
 constexpr int kHeadingY    = 16;
 constexpr int kLabelX      = 24;
@@ -71,21 +68,18 @@ constexpr int kCursorX     = 8;
 constexpr int kValueX      = 96;
 constexpr int kLeftArrowX  = 88;
 constexpr int kRightArrowX = 144;
-constexpr int kBandLeft    = 8;
-constexpr int kBandRight   = 152;
-constexpr int kBandTop     = 72;
-constexpr int kBandBottom  = 136;
 constexpr int kTrackX      = 8;
 constexpr int kPieceY      = 120;
 constexpr int kSlideSpan   = 128;
 
 constexpr int rowY(DmgScreenRow row) {
-    return 32 + 8 * static_cast<int>(row);
+    return 24 + 8 * static_cast<int>(row);
 }
 
-// The three part rows, top to bottom, and what each reads.
-constexpr std::array kParts{DmgScreenRow::TINT, DmgScreenRow::GHOST, DmgScreenRow::GRID};
-constexpr std::array<std::string_view, 3> kPartLabels{"tint", "ghost", "grid"};
+// The five part rows, top to bottom, and what each reads.
+constexpr std::array kParts{DmgScreenRow::TINT, DmgScreenRow::GHOST, DmgScreenRow::GRID,
+                            DmgScreenRow::SHADOW, DmgScreenRow::TEXTURE};
+constexpr std::array<std::string_view, 5> kPartLabels{"tint", "ghost", "grid", "shadow", "texture"};
 
 TileAtlas makeAtlas() {
     TileAtlas atlas{
@@ -166,25 +160,43 @@ void walkTo(GameContext& game, const SettingsWiring& wiring, DmgScreenRow row) {
     }
 }
 
-kirpich::DmgMode look(DmgEnabled enabled, bool tint = true, bool ghost = true, bool grid = true) {
-    return kirpich::DmgMode{.enabled = enabled, .custom = {.tint = tint, .ghost = ghost, .grid = grid}};
+kirpich::DmgMode look(DmgEnabled enabled, bool tint = true, bool ghost = true, bool grid = true,
+                      bool shadow = true, bool texture = true) {
+    return kirpich::DmgMode{
+        .enabled = enabled,
+        .custom  = {.tint = tint, .ghost = ghost, .grid = grid, .shadow = shadow, .texture = texture}};
 }
 
-Settings dmg(DmgEnabled enabled, bool tint = true, bool ghost = true, bool grid = true) {
+Settings dmg(DmgEnabled enabled, bool tint = true, bool ghost = true, bool grid = true,
+             bool shadow = true, bool texture = true) {
     Settings s{.shadeRamp = kPlayerRamp};
-    s.dmg = look(enabled, tint, ghost, grid);
+    s.dmg = look(enabled, tint, ghost, grid, shadow, texture);
     return s;
 }
 
 // A part's field in a set of parts.
 bool& partOf(DmgParts& parts, DmgScreenRow row) {
-    return row == DmgScreenRow::TINT ? parts.tint : row == DmgScreenRow::GHOST ? parts.ghost : parts.grid;
+    switch (row) {
+        case DmgScreenRow::TINT:
+            return parts.tint;
+        case DmgScreenRow::GHOST:
+            return parts.ghost;
+        case DmgScreenRow::SHADOW:
+            return parts.shadow;
+        case DmgScreenRow::TEXTURE:
+            return parts.texture;
+        case DmgScreenRow::GRID:
+        case DmgScreenRow::ENABLED:
+        case DmgScreenRow::CONTRAST:
+            break;
+    }
+    return parts.grid;
 }
 
 kirpich::render::Layers draw(const Settings& s, DmgScreenRow row = DmgScreenRow::ENABLED,
                              bool blinkOn = true, std::uint8_t offset = 0) {
     const kirpich::DmgScreenState ui{.row = row, .slideOffset = offset};
-    return kirpich::render::DmgScreen(ui, s, blinkOn, kAtlas, kStage);
+    return kirpich::render::DmgScreen(ui, s, blinkOn, kAtlas);
 }
 
 std::span<const retropp::Sprite> contentOf(const kirpich::render::Layers& layers) {
@@ -245,15 +257,15 @@ TEST(DmgScreen, OpeningResetsTheStateAndArmsTheBlink) {
     EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
 }
 
-// (2) The cursor walks the five rows down with a menu-move cue each, stops silently at the bottom, and
+// (2) The cursor walks the seven rows down with a menu-move cue each, stops silently at the bottom, and
 // walks back up to `enabled`. Walking changes no setting.
-TEST(DmgScreen, TheCursorWalksTheFiveRowsAndStopsAtTheBottom) {
+TEST(DmgScreen, TheCursorWalksTheSevenRowsAndStopsAtTheBottom) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openScreen();
 
     for (const DmgScreenRow row : {DmgScreenRow::TINT, DmgScreenRow::GHOST, DmgScreenRow::GRID,
-                                   DmgScreenRow::CONTRAST}) {
+                                   DmgScreenRow::SHADOW, DmgScreenRow::TEXTURE, DmgScreenRow::CONTRAST}) {
         frame(game, wiring, {Action::MenuDown});
         EXPECT_EQ(game.dmgScreen.row, row);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
@@ -264,8 +276,8 @@ TEST(DmgScreen, TheCursorWalksTheFiveRowsAndStopsAtTheBottom) {
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << "the bottom is an end stop";
     EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
 
-    for (const DmgScreenRow row : {DmgScreenRow::GRID, DmgScreenRow::GHOST, DmgScreenRow::TINT,
-                                   DmgScreenRow::ENABLED}) {
+    for (const DmgScreenRow row : {DmgScreenRow::TEXTURE, DmgScreenRow::SHADOW, DmgScreenRow::GRID,
+                                   DmgScreenRow::GHOST, DmgScreenRow::TINT, DmgScreenRow::ENABLED}) {
         frame(game, wiring, {Action::MenuUp});
         EXPECT_EQ(game.dmgScreen.row, row);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
@@ -293,7 +305,8 @@ TEST(DmgScreen, BackReturnsToTheDisplayScreenOnAspect) {
     Probe      probe;
     const auto wiring = probe.wiring();
     for (const DmgScreenRow row : {DmgScreenRow::ENABLED, DmgScreenRow::TINT, DmgScreenRow::GHOST,
-                                   DmgScreenRow::GRID, DmgScreenRow::CONTRAST}) {
+                                   DmgScreenRow::GRID, DmgScreenRow::SHADOW, DmgScreenRow::TEXTURE,
+                                   DmgScreenRow::CONTRAST}) {
         GameContext game = openScreen();
         walkTo(game, wiring, row);
 
@@ -469,7 +482,7 @@ TEST(DmgScreen, ChangingAPartUnderAllSelectsCustom) {
     }
 }
 
-// (8) While the look is `off` the three parts are locked: Left and Right on their rows change nothing,
+// (8) While the look is `off` the five parts are locked: Left and Right on their rows change nothing,
 // cue nothing and fire neither seam, and the custom parts keep their values.
 TEST(DmgScreen, ThePartRowsTakeNoChangeWhileTheLookIsOff) {
     Probe probe;
@@ -595,13 +608,13 @@ TEST(DmgScreen, TheScreenIsTheWallsAndItsContent) {
     }
 }
 
-// (11) At `all`: the up arrow, the heading, `enabled` reading `all` with an arrow each side, the three
+// (11) At `all`: the up arrow, the heading, `enabled` reading `all` with an arrow each side, the five
 // parts each reading `on` with its left arrow and no right arrow, `contrast` reading 5 with an arrow
 // each side, the cursor on `enabled`, the seven pieces, the sliding piece at the start of its track -
 // and nothing else.
 TEST(DmgScreen, ThePictureAtAll) {
     using namespace kirpich::render;
-    const Settings     s       = dmg(DmgEnabled::ALL, false, false, false);
+    const Settings     s       = dmg(DmgEnabled::ALL, false, false, false, false, false);
     const std::uint8_t ink     = inkOf(s);
     const auto         content = contentOf(draw(s));
 
@@ -710,18 +723,18 @@ TEST(DmgScreen, TheRowsReadTheSelectionAndTheCustomParts) {
     EXPECT_EQ(named(c, "grid-right")->x, kRightArrowX);
 }
 
-// (13) While the look is `off` the three part rows and the contrast row are dimmed - label and value
+// (13) While the look is `off` the five part rows and the contrast row are dimmed - label and value
 // alike, the parts reading the custom parts - with no arrow either side; `enabled` stays bright.
 TEST(DmgScreen, ThePartRowsAreDimmedAndArrowlessWhileTheLookIsOff) {
     using namespace kirpich::render;
-    const Settings s      = dmg(DmgEnabled::OFF, true, false, true);
+    const Settings s      = dmg(DmgEnabled::OFF, true, false, true, false, true);
     const auto     ink    = inkOf(s);
     const auto     locked = contentOf(draw(s));
 
     expectDrawn(locked, Glyphs("enabled", kLabelX, rowY(DmgScreenRow::ENABLED), 8, kAtlas, ink),
                 "enabled");
 
-    const std::array<std::string_view, 3> values{"on", "off", "on"};
+    const std::array<std::string_view, 5> values{"on", "off", "on", "off", "on"};
     for (std::size_t i = 0; i < kParts.size(); ++i) {
         const int         y = rowY(kParts[i]);
         const std::string label{kPartLabels[i]};
@@ -741,51 +754,22 @@ TEST(DmgScreen, ThePartRowsAreDimmedAndArrowlessWhileTheLookIsOff) {
     EXPECT_FALSE(named(locked, "contrast-right"));
 }
 
-// (14) While the look is on, the content layer carries it in one region over the preview band, at
-// Below scope so the walls beneath take it too; the walls' own layer carries nothing, and neither layer
-// carries a whole-layer effect. The region's effect is the frame's own, part for part. While the look
-// is `off` there is no region at all.
-TEST(DmgScreen, ThePreviewCarriesTheLookBelowTheRowsAndNothingElse) {
-    for (const DmgEnabled enabled : {DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
-        for (int bits = 0; bits < 8; ++bits) {
-            const Settings s =
-                dmg(enabled, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0);
+// (14) The screen carries no look of its own: the frame carries the DMG look over the whole screen,
+// as it does on every other screen. Whatever the selection and the parts, neither layer carries a
+// region or an effect.
+TEST(DmgScreen, TheScreenCarriesNoLookOfItsOwn) {
+    for (const DmgEnabled enabled : {DmgEnabled::OFF, DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
+        for (int bits = 0; bits < 32; ++bits) {
+            const Settings s = dmg(enabled, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
+                                   (bits & 8) != 0, (bits & 16) != 0);
             const auto layers = draw(s);
             const int  e      = static_cast<int>(enabled);
-
-            ASSERT_EQ(layers[1].regions.size(), 1u) << "enabled " << e << " parts " << bits;
-            const retropp::Region& region = layers[1].regions[0];
-            EXPECT_EQ(region.key.value, "dmg-preview-look");
-            const std::vector<retropp::Point> band{
-                {static_cast<float>(kBandLeft), static_cast<float>(kBandTop)},
-                {static_cast<float>(kBandRight), static_cast<float>(kBandTop)},
-                {static_cast<float>(kBandRight), static_cast<float>(kBandBottom)},
-                {static_cast<float>(kBandLeft), static_cast<float>(kBandBottom)}};
-            EXPECT_EQ(region.shape.points, band);
-
-            ASSERT_EQ(region.effects.size(), 1u);
-            const retropp::ScreenSpaceEffect& got   = region.effects[0];
-            const retropp::ScreenSpaceEffect  frame = *kirpich::render::dmgModeEffect(s, kStage);
-            EXPECT_EQ(got.scope, retropp::ScreenSpaceEffectScope::Below);
-            EXPECT_EQ(got.kind, frame.kind);
-            EXPECT_EQ(got.customShader, frame.customShader);
-            EXPECT_EQ(got.tintOn, frame.tintOn) << "enabled " << e << " parts " << bits;
-            EXPECT_EQ(got.ghostPersistence, frame.ghostPersistence) << "enabled " << e << " parts " << bits;
-            EXPECT_EQ(got.gridStrength, frame.gridStrength) << "enabled " << e << " parts " << bits;
-            EXPECT_EQ(got.tintDarkest, frame.tintDarkest);
-            EXPECT_EQ(got.tintDark, frame.tintDark);
-            EXPECT_EQ(got.tintLight, frame.tintLight);
-            EXPECT_EQ(got.tintLightest, frame.tintLightest);
-
-            EXPECT_TRUE(layers[0].regions.empty());
-            EXPECT_TRUE(layers[0].effects.empty());
-            EXPECT_TRUE(layers[1].effects.empty());
+            for (const auto& layer : layers) {
+                EXPECT_TRUE(layer.regions.empty()) << "enabled " << e << " parts " << bits;
+                EXPECT_TRUE(layer.effects.empty()) << "enabled " << e << " parts " << bits;
+            }
         }
     }
-
-    const auto off = draw(dmg(DmgEnabled::OFF));
-    EXPECT_TRUE(off[0].regions.empty());
-    EXPECT_TRUE(off[1].regions.empty()) << "the look off, the preview is the plain picture";
 }
 
 // (15) The screen draws through the palette the frame draws in: the chosen ramp's or the custom set
@@ -824,10 +808,12 @@ TEST(DmgScreen, TheScreenDrawsThroughThePaletteInUse) {
 // selection and set of custom parts, every row, and the sliding piece at either end of its track.
 TEST(DmgScreen, NoTwoObjectsInAFrameShareAName) {
     for (const DmgEnabled enabled : {DmgEnabled::OFF, DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
-        for (int bits = 0; bits < 8; ++bits) {
-            const Settings s = dmg(enabled, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0);
+        for (int bits = 0; bits < 32; ++bits) {
+            const Settings s = dmg(enabled, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
+                                   (bits & 8) != 0, (bits & 16) != 0);
             for (const DmgScreenRow row : {DmgScreenRow::ENABLED, DmgScreenRow::TINT,
                                            DmgScreenRow::GHOST, DmgScreenRow::GRID,
+                                           DmgScreenRow::SHADOW, DmgScreenRow::TEXTURE,
                                            DmgScreenRow::CONTRAST}) {
                 for (const std::uint8_t offset : {std::uint8_t{0}, std::uint8_t{kSlideSpan}}) {
                     const auto            layers = draw(s, row, true, offset);

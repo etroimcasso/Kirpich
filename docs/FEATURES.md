@@ -110,7 +110,7 @@ Game logic.
 | Presentation framework | ⬜ | `features/presentation-framework.md` |
 | Integer-scale output | ⬜ | `features/presentation-integer-scale.md` |
 | Free-aspect output | ⬜ | `features/presentation-free-aspect.md` |
-| DMG mode | 🟡 | [`features/dmg-mode.md`](features/dmg-mode.md) — the original handheld's screen over the whole picture: its green, its ghosting, its contrast and its dot grid, as one post-process stage; `off`, `all` or `custom` parts, and a contrast wheel; off by default. Set from the DMG screen below the Display screen, over a preview carrying the look; the palette held to the handheld's green while the tint is drawn. More of the handheld's feel is still to come |
+| DMG mode | 🟡 | [`features/dmg-mode.md`](features/dmg-mode.md) — the original handheld's screen over the whole picture: its green, its ghosting, its dot grid, each pixel's shadow and the room's light on the unlit panel, as one post-process stage; `off`, `all` or `custom` parts, and a contrast wheel; off by default. Set from the DMG screen below the Display screen, which shows the look over the whole screen while it is set; the palette held to the handheld's green while the tint is drawn |
 
 ## Entry and integration
 

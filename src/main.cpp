@@ -742,14 +742,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
     std::vector<retropp::TileCell> cells;
     std::vector<retropp::Sprite>   sprites;
 
-    // Every frame goes out through here, so the DMG look is on every screen or on none - except the
-    // DMG screen itself, which confines the look to its preview (render/screens/dmg_screen/screen.h)
-    // so its rows are read plain and the preview is not processed twice.
-    const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
-        if (!kirpich::render::dmgScreenShown(game.flow.gameState)) {
-            if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-                frame.postEffects.push_back(*look);
-            }
+    // Every frame goes out through here, so the DMG look is on every screen or on none, the DMG screen
+    // included.
+    const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
+        if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
+            frame.postEffects.push_back(*look);
         }
         renderer.renderFrame(frame);
     };
@@ -797,7 +794,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             case kirpich::GameState::DMG_SCREEN: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::DmgScreen(
-                    game.dmgScreen, settings, game.screens.cursorVisible, tiles, dmgStage);
+                    game.dmgScreen, settings, game.screens.cursorVisible, tiles);
                 submit(screen);
                 return;
             }

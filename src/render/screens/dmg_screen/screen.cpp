@@ -11,7 +11,6 @@
 #include "render/components/sliding_piece.h"
 #include "render/components/sprite_layer.h"
 #include "render/screens/dmg_screen/layout.h"
-#include "render/screens/dmg_screen/preview_look.h"
 #include "render/screens/dmg_screen/selector_row.h"
 
 namespace kirpich::render {
@@ -46,7 +45,7 @@ Sprites PartRow(DmgScreenRow row, std::string_view label, bool on, bool locked,
 }  // namespace
 
 Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s, bool blinkOn,
-                 const TileAtlas& atlas, retropp::PostProcessStageId stage) {
+                 const TileAtlas& atlas) {
     // The palette the game is drawn in: the custom set while a custom palette is in use.
     const std::uint8_t index = kirpich::paletteIndexOf(s);
     // The parts read every part on at ALL and the custom parts otherwise, and lock while OFF.
@@ -67,6 +66,8 @@ Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s, 
             PartRow(DmgScreenRow::TINT, kTintLabel, parts.tint, locked, atlas, index),
             PartRow(DmgScreenRow::GHOST, kGhostLabel, parts.ghost, locked, atlas, index),
             PartRow(DmgScreenRow::GRID, kGridLabel, parts.grid, locked, atlas, index),
+            PartRow(DmgScreenRow::SHADOW, kShadowLabel, parts.shadow, locked, atlas, index),
+            PartRow(DmgScreenRow::TEXTURE, kTextureLabel, parts.texture, locked, atlas, index),
             SelectorRow(DmgScreenRow::CONTRAST, kContrastLabel, std::to_string(s.dmg.contrast),
                         /*left=*/s.dmg.contrast > kirpich::kDmgContrastMin,
                         /*right=*/s.dmg.contrast < kirpich::kDmgContrastMax, locked, atlas, index),
@@ -74,7 +75,7 @@ Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s, 
             PiecePreview("dmg-preview", atlas, index),
             SlidingPiece("dmg-sliding-piece", kSlidingPieceKind, kSlidingPieceTrackX,
                          kSlidingPieceY, ui.slideOffset, kPiecePreviewZ, atlas, index),
-        }, LayerOptions{.regions = PreviewLook(s, stage)}),
+        }),
     };
 }
 

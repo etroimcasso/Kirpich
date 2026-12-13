@@ -1,6 +1,6 @@
 #pragma once
 
-// The DMG screen's logic: which of its five rows the cursor is on, what a press does to that and to
+// The DMG screen's logic: which of its seven rows the cursor is on, what a press does to that and to
 // the player's DMG settings, and where the preview's sliding piece is. It draws nothing and names no
 // drawing type - the picture is a function of the screen's state and the settings, built by DmgScreen
 // (screen.h beside this file).
@@ -14,6 +14,8 @@
 //   tint      the handheld's green, a part of the look.
 //   ghost     the trail behind whatever moves, a part of the look.
 //   grid      the dot grid between the Game Boy's pixels, a part of the look.
+//   shadow    each pixel's shadow a pixel down and to the right, a part of the look.
+//   texture   the room's light on an unlit panel, with the backing's grain, a part of the look.
 //   contrast  the wheel (DmgMode::contrast), 0 to 10: Left and Right step it by one, stopping at either
 //             end. It applies at `all` and `custom` alike and never changes the selection.
 //
@@ -49,8 +51,8 @@ void openDmgScreen(GameContext& game);
 // move and nothing on an end stop; Up on the first row leaves. MenuLeft and MenuRight step the
 // selection on its row, turn a part off and on on a part row, and step the contrast on its row, through
 // changeSettings - so a press that lands on the value already held is an end stop. A part row or the
-// contrast row while the look is off changes nothing and cues nothing. Back leaves. Leaving returns to the Display screen with its cursor on
-// `aspect`, with the screen-change cue.
+// contrast row while the look is off changes nothing and cues nothing. Back leaves. Leaving returns
+// to the Display screen with its cursor on `aspect`, with the screen-change cue.
 void dmgScreen(GameContext& game, const SettingsWiring& wiring);
 
 // Install the screen's one handler into the DMG_SCREEN slot.

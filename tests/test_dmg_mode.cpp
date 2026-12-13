@@ -33,9 +33,13 @@ using kirpich::render::dmgModeEffect;
 
 constexpr auto kStage = static_cast<retropp::PostProcessStageId>(7);
 
-// Every combination of the three custom parts, for the selection to be held against.
+// Every combination of the five custom parts, for the selection to be held against.
 DmgParts parts(unsigned bits) {
-    return {.tint = (bits & 1u) != 0, .ghost = (bits & 2u) != 0, .grid = (bits & 4u) != 0};
+    return {.tint   = (bits & 1u) != 0,
+            .ghost  = (bits & 2u) != 0,
+            .grid   = (bits & 4u) != 0,
+            .shadow = (bits & 8u) != 0,
+            .texture = (bits & 16u) != 0};
 }
 
 Settings look(DmgEnabled enabled, DmgParts custom = {}) {
@@ -44,50 +48,113 @@ Settings look(DmgEnabled enabled, DmgParts custom = {}) {
 
 // (1) OFF is off: whatever the custom parts say, the frame carries no stage and draws no part.
 TEST(DmgMode, OffCarriesNoEffectWhateverThePartsSay) {
-    for (unsigned bits = 0; bits < 8; ++bits) {
+    for (unsigned bits = 0; bits < 32; ++bits) {
         const Settings s = look(DmgEnabled::OFF, parts(bits));
         EXPECT_FALSE(dmgModeEffect(s, kStage).has_value()) << "parts " << bits;
-        EXPECT_EQ(kirpich::dmgPartsDrawn(s), (DmgParts{.tint = false, .ghost = false, .grid = false}));
+        EXPECT_EQ(kirpich::dmgPartsDrawn(s),
+                  (DmgParts{
+                      .tint = false, .ghost = false, .grid = false, .shadow = false, .texture = false}));
         EXPECT_TRUE(kirpich::dmgPartsLocked(s));
     }
 }
 
 // (2) ALL draws every part, whatever the custom parts say, and leaves them as they are.
 TEST(DmgMode, AllDrawsEveryPartWhateverTheCustomPartsSay) {
-    for (unsigned bits = 0; bits < 8; ++bits) {
+    using namespace kirpich::render;
+    for (unsigned bits = 0; bits < 32; ++bits) {
         const Settings s = look(DmgEnabled::ALL, parts(bits));
         const auto     effect = dmgModeEffect(s, kStage);
         ASSERT_TRUE(effect.has_value()) << "parts " << bits;
         EXPECT_EQ(effect->kind, retropp::ScreenSpaceEffectKind::Custom);
         EXPECT_EQ(effect->customShader, kStage);
         EXPECT_EQ(effect->tintOn, 1.0f) << "parts " << bits;
-        EXPECT_EQ(effect->ghostPersistence, kirpich::render::kDmgGhostPersistence) << "parts " << bits;
-        EXPECT_EQ(effect->gridStrength, kirpich::render::kDmgGridStrength) << "parts " << bits;
+        EXPECT_EQ(effect->ghostLightening, kDmgGhostLightening) << "parts " << bits;
+        EXPECT_EQ(effect->ghostDarkening, kDmgGhostDarkening) << "parts " << bits;
+        EXPECT_EQ(effect->gridStrength, kDmgGridStrength) << "parts " << bits;
+        EXPECT_EQ(effect->shadowStrength, kDmgShadowStrength) << "parts " << bits;
+        EXPECT_EQ(effect->lightFalloff, kDmgLightFalloff) << "parts " << bits;
+        EXPECT_EQ(effect->lightGrain, kDmgLightGrain) << "parts " << bits;
         EXPECT_EQ(kirpich::dmgPartsSelected(s), DmgParts{}) << "every part reads on";
         EXPECT_EQ(s.dmg.custom, parts(bits)) << "the custom parts are kept";
         EXPECT_FALSE(kirpich::dmgPartsLocked(s));
     }
 }
 
-// (3) CUSTOM carries the stage, and each part's parameter is its custom switch: the tint 1 or 0, the
-// ghosting and the grid at their strengths or 0. Turning one part off zeroes its own parameter and no
-// other.
+// (3) CUSTOM carries the stage, and each part's parameters are its custom switch: the tint 1 or 0, the
+// ghosting's two shares, the grid, the shadow, and the texture's falloff and grain at their strengths
+// or 0. Turning one part off zeroes its own parameters and no other.
 TEST(DmgMode, CustomCarriesTheStageWithEachPartAsItsSwitch) {
-    for (unsigned bits = 0; bits < 8; ++bits) {
+    using namespace kirpich::render;
+    for (unsigned bits = 0; bits < 32; ++bits) {
         const DmgParts custom = parts(bits);
         const Settings s      = look(DmgEnabled::CUSTOM, custom);
         const auto     effect = dmgModeEffect(s, kStage);
         ASSERT_TRUE(effect.has_value()) << "parts " << bits;
         EXPECT_EQ(effect->tintOn, custom.tint ? 1.0f : 0.0f) << "parts " << bits;
-        EXPECT_EQ(effect->ghostPersistence, custom.ghost ? kirpich::render::kDmgGhostPersistence : 0.0f)
-            << "parts " << bits;
-        EXPECT_EQ(effect->gridStrength, custom.grid ? kirpich::render::kDmgGridStrength : 0.0f)
-            << "parts " << bits;
+        EXPECT_EQ(effect->ghostLightening, custom.ghost ? kDmgGhostLightening : 0.0f) << "parts " << bits;
+        EXPECT_EQ(effect->ghostDarkening, custom.ghost ? kDmgGhostDarkening : 0.0f) << "parts " << bits;
+        EXPECT_EQ(effect->gridStrength, custom.grid ? kDmgGridStrength : 0.0f) << "parts " << bits;
+        EXPECT_EQ(effect->shadowStrength, custom.shadow ? kDmgShadowStrength : 0.0f) << "parts " << bits;
+        EXPECT_EQ(effect->lightFalloff, custom.texture ? kDmgLightFalloff : 0.0f) << "parts " << bits;
+        EXPECT_EQ(effect->lightGrain, custom.texture ? kDmgLightGrain : 0.0f) << "parts " << bits;
         EXPECT_EQ(kirpich::dmgPartsSelected(s), custom);
         EXPECT_EQ(kirpich::dmgPartsDrawn(s), custom);
     }
-    EXPECT_GT(kirpich::render::kDmgGhostPersistence, 0.0f) << "on must draw something";
-    EXPECT_GT(kirpich::render::kDmgGridStrength, 0.0f) << "on must draw something";
+    EXPECT_GT(kDmgGhostLightening, 0.0f) << "on must draw something";
+    EXPECT_GT(kDmgGhostDarkening, 0.0f) << "on must draw something";
+    EXPECT_GT(kDmgGridStrength, 0.0f) << "on must draw something";
+    EXPECT_GT(kDmgShadowStrength, 0.0f) << "on must draw something";
+    EXPECT_GT(kDmgLightFalloff, 0.0f) << "on must draw something";
+    EXPECT_GT(kDmgLightGrain, 0.0f) << "on must draw something";
+    EXPECT_LT(kDmgGhostDarkening, kDmgGhostLightening) << "the crystal darkens quickly";
+}
+
+// (3c) The grid, the shadow and the texture are each a part of its own. With every part on, turning
+// the grid off zeroes the grid and nothing else, turning the shadow off zeroes the shadow and nothing
+// else, and turning the texture off zeroes its falloff and its grain and nothing else. The shadow and
+// the texture are on by default.
+TEST(DmgMode, TheGridTheShadowAndTheTextureArePartsOfTheirOwn) {
+    EXPECT_TRUE(DmgParts{}.shadow);
+    EXPECT_TRUE(DmgParts{}.texture);
+
+    // The stage's parameters, field by field: the effect type has no equality of its own.
+    const auto expectSame = [](const retropp::ScreenSpaceEffect& got,
+                               const retropp::ScreenSpaceEffect& want, const char* what) {
+        EXPECT_EQ(got.tintOn, want.tintOn) << what;
+        EXPECT_EQ(got.ghostLightening, want.ghostLightening) << what;
+        EXPECT_EQ(got.ghostDarkening, want.ghostDarkening) << what;
+        EXPECT_EQ(got.gridStrength, want.gridStrength) << what;
+        EXPECT_EQ(got.contrast, want.contrast) << what;
+        EXPECT_EQ(got.shadowStrength, want.shadowStrength) << what;
+        EXPECT_EQ(got.lightFalloff, want.lightFalloff) << what;
+        EXPECT_EQ(got.lightGrain, want.lightGrain) << what;
+        EXPECT_EQ(got.tintDarkest, want.tintDarkest) << what;
+        EXPECT_EQ(got.tintDark, want.tintDark) << what;
+        EXPECT_EQ(got.tintLight, want.tintLight) << what;
+        EXPECT_EQ(got.tintLightest, want.tintLightest) << what;
+    };
+
+    const auto every = dmgModeEffect(look(DmgEnabled::CUSTOM, DmgParts{}), kStage);
+    ASSERT_TRUE(every.has_value());
+
+    const auto noGrid = dmgModeEffect(look(DmgEnabled::CUSTOM, {.grid = false}), kStage);
+    ASSERT_TRUE(noGrid.has_value());
+    retropp::ScreenSpaceEffect expected = *every;
+    expected.gridStrength = 0.0f;
+    expectSame(*noGrid, expected, "the grid off takes the grid, and nothing else");
+
+    const auto noShadow = dmgModeEffect(look(DmgEnabled::CUSTOM, {.shadow = false}), kStage);
+    ASSERT_TRUE(noShadow.has_value());
+    expected                = *every;
+    expected.shadowStrength = 0.0f;
+    expectSame(*noShadow, expected, "the shadow off takes the shadow, and nothing else");
+
+    const auto noTexture = dmgModeEffect(look(DmgEnabled::CUSTOM, {.texture = false}), kStage);
+    ASSERT_TRUE(noTexture.has_value());
+    expected              = *every;
+    expected.lightFalloff = 0.0f;
+    expected.lightGrain   = 0.0f;
+    expectSame(*noTexture, expected, "the texture off takes its falloff and grain, and nothing else");
 }
 
 // (3b) The contrast wheel: the shader's contrast is 0 at the middle, the reach toward the lightest tone
@@ -153,18 +220,24 @@ TEST(DmgMode, TheTintIsTheHandheldsGreen) {
     }
 }
 
-// (6) The renderer evaluates on the output grid only while the look draws its dot grid - ALL, or
-// CUSTOM with the grid part on - and on the viewport grid, the engine's default, otherwise.
-TEST(DmgMode, TheRendererEvaluatesOnTheOutputGridOnlyWhileTheGridIsShown) {
+// (6) The renderer evaluates on the output grid only while the look draws a part that reads inside a
+// Game Boy pixel - ALL, or CUSTOM with the grid or the texture on - and on the viewport grid, the
+// engine's default, otherwise.
+TEST(DmgMode, TheRendererEvaluatesOnTheOutputGridOnlyWhileTheGridOrTheTextureIsDrawn) {
     for (const DmgEnabled enabled : {DmgEnabled::OFF, DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
         for (const bool grid : {false, true}) {
-            const Settings s     = look(enabled, {.tint = true, .ghost = true, .grid = grid});
-            const bool     shown = enabled == DmgEnabled::ALL || (enabled == DmgEnabled::CUSTOM && grid);
-            const int      e     = static_cast<int>(enabled);
-            EXPECT_EQ(kirpich::render::dmgGridShown(s), shown) << "enabled " << e << " grid " << grid;
-            EXPECT_EQ(kirpich::render::evaluationGridFor(s),
-                      shown ? retropp::EvaluationGrid::Output : retropp::EvaluationGrid::Viewport)
-                << "enabled " << e << " grid " << grid;
+            for (const bool texture : {false, true}) {
+                const Settings s =
+                    look(enabled, {.tint = true, .ghost = true, .grid = grid, .texture = texture});
+                const bool inside =
+                    enabled == DmgEnabled::ALL || (enabled == DmgEnabled::CUSTOM && (grid || texture));
+                const int e = static_cast<int>(enabled);
+                EXPECT_EQ(kirpich::render::dmgDrawsInsidePixels(s), inside)
+                    << "enabled " << e << " grid " << grid << " texture " << texture;
+                EXPECT_EQ(kirpich::render::evaluationGridFor(s),
+                          inside ? retropp::EvaluationGrid::Output : retropp::EvaluationGrid::Viewport)
+                    << "enabled " << e << " grid " << grid << " texture " << texture;
+            }
         }
     }
 }

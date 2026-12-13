@@ -59,8 +59,8 @@ rows open:
 | Display | `scaling` | `fit` / `integer`, how a fullscreen picture fills the screen ([`fullscreen-scaling.md`](fullscreen-scaling.md)); dimmed and locked in a window |
 | Display | `aspect` | `square` / `wide`, a Game Boy pixel's shape, in a window and fullscreen at `fit`; dimmed and locked fullscreen at `integer` |
 | Display | Down from `aspect` | opens the DMG screen |
-| DMG | `enabled` | `off` / `all` / `custom`, the DMG look over a preview carrying it ([`dmg-mode.md`](dmg-mode.md)); `custom` offered only while the parts differ from all on |
-| DMG | `tint` / `ghost` / `grid` | `on` / `off`, the look's three parts; changing one selects `custom`, or `all` once every part is on |
+| DMG | `enabled` | `off` / `all` / `custom`, the DMG look, drawn over the whole DMG screen while it is set ([`dmg-mode.md`](dmg-mode.md)); `custom` offered only while the parts differ from all on |
+| DMG | `tint` / `ghost` / `grid` / `shadow` / `texture` | `on` / `off`, the look's five parts; changing one selects `custom`, or `all` once every part is on |
 | DMG | `contrast` | `0` – `10` from `5`, the handheld's contrast wheel; the parts and the contrast dimmed and locked while `enabled` is `off` |
 | Palette | `palette` | `◄ n ►`, eighty color ramps and then every custom palette the player has saved, read as `C` and its slot number ([`custom-palette.md`](custom-palette.md)), Left and Right repeating while held; a swatch of the chosen one's four colors beneath the row and the seven pieces drawn in it below that |
 
@@ -153,7 +153,7 @@ player who changes something and quits comes back to it.
 
 ## Persistence
 
-The settings live in their own save document beside the top scores, under the same identity: seventeen bytes, one per setting — the last five the DMG look's selection, its three parts and its contrast ([`dmg-mode.md`](dmg-mode.md)). An absent document is an ordinary first run and leaves the defaults; a damaged one is reported, leaves the defaults, and is left on disk rather than overwritten. The player's custom palettes are a document of their own ([`custom-palette.md`](custom-palette.md)), and so are their custom palette rotations ([`palette-rotation.md`](palette-rotation.md)); the settings carry only whether a custom palette is in use and which rotation, if any, a round follows.
+The settings live in their own save document beside the top scores, under the same identity: nineteen bytes, one per setting — the last seven the DMG look's selection, its five parts and its contrast ([`dmg-mode.md`](dmg-mode.md)). An absent document is an ordinary first run and leaves the defaults; a damaged one is reported, leaves the defaults, and is left on disk rather than overwritten. The player's custom palettes are a document of their own ([`custom-palette.md`](custom-palette.md)), and so are their custom palette rotations ([`palette-rotation.md`](palette-rotation.md)); the settings carry only whether a custom palette is in use and which rotation, if any, a round follows.
 
 A **shorter** document is read as far as it goes and every setting it does not carry keeps its default,
 so a document written before a setting existed costs the player that one setting rather than all of
