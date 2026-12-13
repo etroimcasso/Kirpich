@@ -3,8 +3,8 @@
 // The player's own options, and the two calls that keep them across launches: how the window is
 // opened, which shade ramp the game is drawn in - or that the player's own custom palette is -
 // whether a round's palette follows its level, whether the falling piece casts a shadow, whether a
-// top-score name can take digits, the switches for what the cartridge never had, and how a
-// fullscreen picture fills the screen.
+// top-score name can take digits, the switches for what the cartridge never had, how a fullscreen
+// picture fills the screen, and whether the picture takes the original handheld's look.
 //
 // None of them belongs to the machine's state image. They survive the reset chord and they outlive a
 // launch, so they live outside GameContext and reach the screens through their wiring rather than
@@ -78,6 +78,20 @@ inline constexpr std::size_t kFullscreenAspectCount =
                                          : FullscreenAspect::SQUARE;
 }
 
+// The DMG look (src/render/dmg_mode.h): the original LCD's green, its ghosting and its dot grid, as a
+// post-process stage over the whole picture. `on` is the switch for the mode; the three parts say
+// which of its effects the mode applies while it is on, and mean nothing while it is off. Off by
+// default, so a player gets the picture the port has always drawn until they ask for the handheld's;
+// every part on by default, so turning the mode on gives the whole look at once.
+struct DmgMode {
+    bool on    = false;
+    bool tint  = true;
+    bool ghost = true;
+    bool grid  = true;
+
+    friend constexpr bool operator==(const DmgMode&, const DmgMode&) = default;
+};
+
 struct Settings {
     bool         fullscreen  = false;
     std::uint8_t windowScale = kDefaultWindowScale;
@@ -136,6 +150,9 @@ struct Settings {
     // the handheld's own pixel. Locked fullscreen at integer scaling, where every pixel is square.
     FullscreenAspect aspect = FullscreenAspect::SQUARE;
 
+    // Whether the picture takes the original handheld's look, and which of its parts (DmgMode, above).
+    DmgMode dmg;
+
     friend bool operator==(const Settings&, const Settings&) = default;
 };
 
@@ -174,16 +191,17 @@ struct Settings {
 // flag to version 1's three bytes, version 3 adds the new-modes flag to version 2's four, version 4
 // adds the audio-fix flag to version 3's five, version 5 adds the show-stats flag to version 4's six,
 // version 6 adds the custom-palette flag to version 5's seven, version 7 adds the palette-rotation
-// mode to version 6's eight, version 8 adds the name-digits flag to version 7's nine, and version 9
-// adds the fullscreen scaling and the fullscreen aspect to version 8's ten. An older document is
+// mode to version 6's eight, version 8 adds the name-digits flag to version 7's nine, version 9 adds
+// the fullscreen scaling and the fullscreen aspect to version 8's ten, and version 10 adds the DMG
+// mode's switch and its three parts to version 9's twelve. An older document is
 // migrated on the way in, a step at a time, not read short: two formats answering to one version
 // number is what a schema version exists to prevent.
 //
 // A shorter image is still read as far as it goes and the values it does not carry keep their
 // defaults, which keeps a truncated file costing one setting rather than all of them. A longer image
 // is refused, since nothing can be said about bytes this build does not understand.
-inline constexpr std::uint32_t kSettingsSchemaVersion = 9;
-inline constexpr std::size_t   kSettingsImageBytes    = 12;
+inline constexpr std::uint32_t kSettingsSchemaVersion = 10;
+inline constexpr std::size_t   kSettingsImageBytes    = 16;
 
 // What each earlier version wrote. Named so each migration and its test say the same number.
 inline constexpr std::size_t kSettingsImageBytesV1 = 3;  // the flag, the scale, the ramp
@@ -194,6 +212,7 @@ inline constexpr std::size_t kSettingsImageBytesV5 = 7;  // and the show-stats f
 inline constexpr std::size_t kSettingsImageBytesV6 = 8;  // and the custom-palette flag
 inline constexpr std::size_t kSettingsImageBytesV7 = 9;  // and the palette-rotation mode
 inline constexpr std::size_t kSettingsImageBytesV8 = 10; // and the name-digits flag
+inline constexpr std::size_t kSettingsImageBytesV9 = 12; // and the fullscreen scaling and the fullscreen aspect
 
 // Bring a scale into the range this build offers. Values below the floor come up to it and values
 // above the ceiling come down to it; the range itself is what a build changes when it offers more.
@@ -203,7 +222,8 @@ inline constexpr std::size_t kSettingsImageBytesV8 = 10; // and the name-digits 
 // then the ghost-piece flag, then the new-modes flag, then the audio-fix flag, then the show-stats
 // flag, then the custom-palette flag, then the palette-rotation mode as its PaletteRotation value,
 // then the name-digits flag, then the fullscreen scaling as its FullscreenScaling value, then the
-// fullscreen aspect as its FullscreenAspect value.
+// fullscreen aspect as its FullscreenAspect value, then the DMG mode's switch, tint, ghost and grid
+// flags.
 [[nodiscard]] std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& settings);
 
 // Decode an image into `settings`. Returns false and leaves `settings` untouched when the image is
@@ -218,13 +238,14 @@ inline constexpr std::size_t kSettingsImageBytesV8 = 10; // and the name-digits 
 // appending the audio-fix flag, off; a version 4 image up to version 5 by appending the show-stats
 // flag, off; a version 5 image up to version 6 by appending the custom-palette flag, off; a version 6
 // image up to version 7 by appending the palette-rotation mode, OFF; a version 7 image up to version
-// 8 by appending the name-digits flag, off; and a version 8 image up to version 9 by appending the
-// fullscreen scaling, FIT, and the fullscreen aspect, SQUARE. A document written before a setting
-// existed cannot say anything about it: each flag and the rotation mode come up off, which is what
-// they would have been, and the scaling and aspect come up as the defaults this build offers a player
-// who has not chosen.
+// 8 by appending the name-digits flag, off; a version 8 image up to version 9 by appending the
+// fullscreen scaling, FIT, and the fullscreen aspect, SQUARE; and a version 9 image up to version 10
+// by appending the DMG mode's switch, off, and its three parts, on. A document written before a
+// setting existed cannot say anything about it: each flag and the rotation mode come up off, which is
+// what they would have been, and the scaling, the aspect and the DMG mode come up as the defaults this
+// build offers a player who has not chosen.
 //
-// The store runs them in sequence, so a version 1 document reaches version 9 through all eight.
+// The store runs them in sequence, so a version 1 document reaches version 10 through all nine.
 //
 // Exposed so each migration can be tested for what it does rather than only through a store.
 [[nodiscard]] std::vector<std::byte> migrateSettingsV1ToV2(std::vector<std::byte> payload);
@@ -235,6 +256,7 @@ inline constexpr std::size_t kSettingsImageBytesV8 = 10; // and the name-digits 
 [[nodiscard]] std::vector<std::byte> migrateSettingsV6ToV7(std::vector<std::byte> payload);
 [[nodiscard]] std::vector<std::byte> migrateSettingsV7ToV8(std::vector<std::byte> payload);
 [[nodiscard]] std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload);
+[[nodiscard]] std::vector<std::byte> migrateSettingsV9ToV10(std::vector<std::byte> payload);
 
 // Persist the settings as document "settings" at the current schema version. Returns whatever the
 // atomic write reports.

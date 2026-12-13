@@ -110,7 +110,7 @@ Game logic.
 | Presentation framework | ⬜ | `features/presentation-framework.md` |
 | Integer-scale output | ⬜ | `features/presentation-integer-scale.md` |
 | Free-aspect output | ⬜ | `features/presentation-free-aspect.md` |
-| DMG display shader | ⬜ | `features/presentation-dmg-shader.md` |
+| DMG mode | 🟡 | [`features/dmg-mode.md`](features/dmg-mode.md) — the original handheld's screen over the whole picture: its green, its ghosting and its dot grid, as one post-process stage with a switch for the mode and one for each part; off by default. The look and its saved switches are in; the screen that offers them is not yet |
 
 ## Entry and integration
 

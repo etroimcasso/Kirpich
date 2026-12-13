@@ -6,6 +6,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 |---|---|
 | The values and their save document | `src/state/settings.h` / `.cpp` |
 | How the picture fills the screen, from the settings | `src/render/display_fill.h` |
+| The DMG look, and the evaluation grid it needs, from the settings | `src/render/dmg_mode.h` — see [dmg-mode.md](dmg-mode.md) |
 | The player's custom palettes and their document | `src/state/custom_palettes.h` / `.cpp` |
 | The player's custom rotations and their document | `src/state/custom_rotations.h` / `.cpp` |
 | The shipped rotation presets | `src/render/rotation_presets.h` |
@@ -40,6 +41,14 @@ struct Settings {
     bool         nameDigits  = false;                // the top-score name wheel carries 0 to 9
     FullscreenScaling scaling = FullscreenScaling::FIT;      // how a fullscreen picture fills the screen
     FullscreenAspect  aspect  = FullscreenAspect::SQUARE;    // a Game Boy pixel's shape at fit
+    DmgMode           dmg;                                   // the original handheld's look
+};
+
+struct DmgMode {
+    bool on    = false;   // the mode's switch
+    bool tint  = true;    // the handheld's green
+    bool ghost = true;    // the LCD's lag
+    bool grid  = true;    // the dot matrix
 };
 
 std::uint8_t paletteIndexOf(const Settings&);
@@ -80,6 +89,11 @@ pixel: `SQUARE`, the default, is the handheld's own pixel, and `WIDE` is the 8:5
 `fullscreenAspectOf` turn a stored byte into a value: 0 and 1 name the two, and any other value reads
 as the default (`FIT`, `SQUARE`).
 
+`dmg` is the DMG look ([dmg-mode.md](dmg-mode.md)): `on` switches the mode, and `tint`, `ghost` and
+`grid` say which of its three effects it draws while it is on. While `on` is false the parts mean
+nothing and the picture is the one the port has always drawn. The mode is off by default and its parts
+are on, so turning the mode on gives the whole look at once. `DmgMode` has a defaulted `==`.
+
 Three settings lock while another makes them meaningless:
 
 ```cpp
@@ -115,23 +129,27 @@ offers. Both are applied on the way in from disk, so a stored value can never na
 
 ### The save document
 
-`"settings"`, **version 9**, twelve bytes: the fullscreen flag as 0 or 1, the window scale, the ramp,
-then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1, then
-the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`, then
-the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and the
-fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and
-`fullscreenAspectOf`.
+`"settings"`, **version 10**, sixteen bytes: the fullscreen flag as 0 or 1, the window scale, the
+ramp, then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1,
+then the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`,
+then the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and
+the fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and
+`fullscreenAspectOf`, then the DMG mode's `on`, `tint`, `ghost` and `grid` flags, each as 0 or 1.
+Every flag reads back as on for any non-zero byte.
 
 Each earlier version is shorter: version 1 stops after the ramp, version 2 adds the ghost-piece flag,
 version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats flag, version 6
-the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, and
-version 9 the scaling and the aspect. Each step's migration (`migrateSettingsV1ToV2` / `V2ToV3` /
-`V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9`) appends what its version adds at its
-default: one 0 byte up to version 8, which is off for a flag and `OFF` for the mode, and two bytes for
-version 9, `FIT` then `SQUARE` (both 0). `loadSettings` registers all eight on the store before
-reading, so a document written at any earlier version reaches the decoder at version 9's length.
+the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, version 9
+the scaling and the aspect, and version 10 the DMG mode's four flags. Each step's migration
+(`migrateSettingsV1ToV2` / `V2ToV3` / `V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9` /
+`V9ToV10`) appends what its version adds at its default: one 0 byte up to version 8, which is off for a
+flag and `OFF` for the mode; two bytes for version 9, `FIT` then `SQUARE` (both 0); and four for
+version 10, `0, 1, 1, 1` — the mode off, its three parts on. `loadSettings` registers all nine on the
+store before reading, so a document written at any earlier version reaches the decoder at version 10's
+length. Each version's length is named: `kSettingsImageBytesV1` (3) to `kSettingsImageBytesV9` (12),
+and `kSettingsImageBytes` (16) for the current one.
 
-`decodeSettings` accepts an image **shorter** than twelve bytes and leaves every value the image does not
+`decodeSettings` accepts an image **shorter** than sixteen bytes and leaves every value the image does not
 carry at its default, which keeps a truncated file costing one setting rather than all of them. It
 refuses an empty image and one longer than this build writes.
 
@@ -156,7 +174,7 @@ rotations, the top scores, the statistics and the achievements. Declaring one ve
 changes the terms every document in that store is read under.
 
 What keeps them apart is that each loader names its own version immediately before its own read —
-`loadSettings` sets 9 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1,
+`loadSettings` sets 10 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1,
 `loadCustomRotations` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's
 version. Any new document type in this store follows the same rule.
 
@@ -1721,7 +1739,7 @@ const auto applyFill = [&renderer](const kirpich::Settings& current) {
     renderer.scaleMode(fill.scale);
     renderer.pixelAspect(fill.aspect);
 };
-const auto applySettings = [&platform, &applyFill](const kirpich::Settings& current) {
+const auto applySettings = [&platform, &renderer, &applyFill](const kirpich::Settings& current) {
     retropp::Window& window = platform.window();
     window.fullscreen(current.fullscreen);
     if (!current.fullscreen) {
@@ -1731,6 +1749,7 @@ const auto applySettings = [&platform, &applyFill](const kirpich::Settings& curr
         window.size(retropp::PixelSize{picture.width * scale, picture.height * scale});
     }
     applyFill(current);
+    renderer.evaluationGrid(kirpich::render::evaluationGridFor(current));
 };
 
 applySettings(settings);   // once at launch: the engine config opens square multiples only
@@ -1786,6 +1805,20 @@ The fill reaches the renderer at three points, and is never set per frame:
 - **On every change made in the game**, through `applySettings` above: the Display screen's rows and
   the fullscreen shortcut both call it.
 - **When fullscreen changes outside the game**, below.
+
+The grid the renderer evaluates on goes the same way, from `evaluationGridFor(settings)`
+(`src/render/dmg_mode.h`): `retropp::EvaluationGrid::Output` while the DMG look draws its dot grid —
+`dmg.on` and `dmg.grid` both set — and `retropp::EvaluationGrid::Viewport`, the engine's default,
+otherwise. It reaches the renderer at launch through the engine config and then in `applySettings`,
+last; it does not depend on fullscreen, so the fullscreen adoption below leaves it alone. Setting it
+is a plain store, so handing the renderer the value it already holds costs nothing.
+
+```cpp
+.evaluationGrid = kirpich::render::evaluationGridFor(settings),   // in the startup EngineConfig, after .enhancements
+```
+
+Why the dot grid needs the output grid, and what else that grid changes while it is set, is in
+[dmg-mode.md](dmg-mode.md#the-evaluation-grid).
 
 ## Fullscreen from outside the game
 

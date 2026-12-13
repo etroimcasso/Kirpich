@@ -153,8 +153,9 @@ player who changes something and quits comes back to it.
 
 ## Persistence
 
-The settings live in their own save document beside the top scores, under the same identity: twelve
-bytes, one per setting. An absent document is an ordinary first run and leaves the defaults; a damaged
+The settings live in their own save document beside the top scores, under the same identity: sixteen
+bytes, one per setting — the last four the DMG mode's switch and its three parts
+([`dmg-mode.md`](dmg-mode.md)), which no screen offers yet. An absent document is an ordinary first run and leaves the defaults; a damaged
 one is reported, leaves the defaults, and is left on disk rather than overwritten. The player's custom
 palettes are a document of their own ([`custom-palette.md`](custom-palette.md)), and so are their
 custom palette rotations ([`palette-rotation.md`](palette-rotation.md)); the settings carry only

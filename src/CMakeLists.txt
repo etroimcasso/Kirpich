@@ -100,6 +100,7 @@ add_library(kirpich-lib STATIC
     render/settings_overlay.cpp
     render/stats_pages.cpp
     render/config_section.cpp
+    render/dmg_mode.cpp
     render/ghost_piece.cpp
     render/heart_indicator.cpp
     render/type_c_difficulty.cpp
@@ -133,6 +134,13 @@ target_compile_features(kirpich-lib PUBLIC cxx_std_20)
 # subdirectory, which the engine's own auto-scan (retropp_finalize_assets, top-level only) does not
 # reach.
 retropp_autoembed_routines(kirpich-lib)
+
+# The DMG look is a custom post-process stage registered from src/render/dmg_mode.cpp by the path of
+# its .hlsl, which lives in src/shaders/. This scans the target's sources for that registration,
+# compiles the shader to this platform's GPU bytecode and bakes it into a generated registry, so it
+# ships in the binary with no shader file beside it. Re-run CMake after adding a registration: the
+# scan is a configure-time read.
+retropp_autocompile_shaders(kirpich-lib)
 
 # Port binary
 #

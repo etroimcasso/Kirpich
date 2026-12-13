@@ -44,9 +44,9 @@ TEST(SettingsValue, ClampBringsAScaleIntoRange) {
 // the scale as itself, then the shade ramp as itself, then the ghost-piece flag, then the new-modes
 // flag, then the audio-fix flag, then the show-stats flag, then the custom-palette flag, then the
 // palette-rotation mode as its own value, then the name-digits flag, then the fullscreen scaling and
-// the fullscreen aspect as their own values.
+// the fullscreen aspect as their own values, then the DMG mode's switch, tint, ghost and grid flags.
 TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
-    EXPECT_EQ(kirpich::kSettingsImageBytes, 12u);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, 16u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV1, 3u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, 4u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, 5u);
@@ -55,12 +55,13 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV6, 8u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV7, 9u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, 10u);
-    EXPECT_EQ(kirpich::kSettingsSchemaVersion, 9u)
-        << "the eleventh and twelfth bytes are a new format, so they are a new version rather than a "
-           "longer version 8";
+    EXPECT_EQ(kirpich::kSettingsImageBytesV9, 12u);
+    EXPECT_EQ(kirpich::kSettingsSchemaVersion, 10u)
+        << "the thirteenth to sixteenth bytes are a new format, so they are a new version rather than "
+           "a longer version 9";
 
     // Each version's length is one more than the one before it up to version 8, which is what makes
-    // each of those migrations a single appended byte. Version 9 adds two.
+    // each of those migrations a single appended byte. Version 9 adds two, and version 10 four.
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, kirpich::kSettingsImageBytesV1 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, kirpich::kSettingsImageBytesV2 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV4, kirpich::kSettingsImageBytesV3 + 1);
@@ -68,7 +69,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV6, kirpich::kSettingsImageBytesV5 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV7, kirpich::kSettingsImageBytesV6 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, kirpich::kSettingsImageBytesV7 + 1);
-    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV8 + 2);
+    EXPECT_EQ(kirpich::kSettingsImageBytesV9, kirpich::kSettingsImageBytesV8 + 2);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV9 + 4);
 
     const auto off = kirpich::encodeSettings(Settings{.fullscreen = false,
                                                       .windowScale = 3,
@@ -81,7 +83,11 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                       .paletteRotation = kirpich::PaletteRotation::OFF,
                                                       .nameDigits = false,
                                                       .scaling = kirpich::FullscreenScaling::FIT,
-                                                      .aspect = kirpich::FullscreenAspect::SQUARE});
+                                                      .aspect = kirpich::FullscreenAspect::SQUARE,
+                                                      .dmg = {.on = false,
+                                                              .tint = true,
+                                                              .ghost = true,
+                                                              .grid = true}});
     EXPECT_EQ(off[0], 0u);
     EXPECT_EQ(off[1], 3u);
     EXPECT_EQ(off[2], 0u);
@@ -94,6 +100,10 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(off[9], 0u);
     EXPECT_EQ(off[10], 0u);
     EXPECT_EQ(off[11], 0u);
+    EXPECT_EQ(off[12], 0u);
+    EXPECT_EQ(off[13], 1u);
+    EXPECT_EQ(off[14], 1u);
+    EXPECT_EQ(off[15], 1u);
 
     const auto on = kirpich::encodeSettings(Settings{.fullscreen = true,
                                                      .windowScale = 6,
@@ -106,7 +116,11 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                      .paletteRotation = kirpich::PaletteRotation::CUSTOM,
                                                      .nameDigits = true,
                                                      .scaling = kirpich::FullscreenScaling::INTEGER,
-                                                     .aspect = kirpich::FullscreenAspect::WIDE});
+                                                     .aspect = kirpich::FullscreenAspect::WIDE,
+                                                     .dmg = {.on = true,
+                                                             .tint = false,
+                                                             .ghost = false,
+                                                             .grid = false}});
     EXPECT_EQ(on[0], 1u);
     EXPECT_EQ(on[1], 6u);
     EXPECT_EQ(on[2], 2u);
@@ -119,6 +133,10 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(on[9], 1u);
     EXPECT_EQ(on[10], 1u);
     EXPECT_EQ(on[11], 1u);
+    EXPECT_EQ(on[12], 1u);
+    EXPECT_EQ(on[13], 0u);
+    EXPECT_EQ(on[14], 0u);
+    EXPECT_EQ(on[15], 0u);
 }
 
 // (3) Encode and decode are inverse over every value the screen can produce.
@@ -137,6 +155,9 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                        ++fill) {
                                     for (std::size_t shape = 0;
                                          shape < kirpich::kFullscreenAspectCount; ++shape) {
+                                    // The DMG mode's four flags, every combination: bit 0 the
+                                    // switch, then the tint, the ghost and the grid.
+                                    for (unsigned look = 0; look < 16; ++look) {
                                     const Settings source{
                                         .fullscreen      = fullscreen,
                                         .windowScale     = scale,
@@ -147,7 +168,11 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                         .paletteRotation = static_cast<kirpich::PaletteRotation>(mode),
                                         .nameDigits      = digits,
                                         .scaling = static_cast<kirpich::FullscreenScaling>(fill),
-                                        .aspect  = static_cast<kirpich::FullscreenAspect>(shape)};
+                                        .aspect  = static_cast<kirpich::FullscreenAspect>(shape),
+                                        .dmg     = {.on    = (look & 1u) != 0,
+                                                    .tint  = (look & 2u) != 0,
+                                                    .ghost = (look & 4u) != 0,
+                                                    .grid  = (look & 8u) != 0}};
                                     const auto image = kirpich::encodeSettings(source);
 
                                     Settings decoded{};
@@ -157,7 +182,8 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                         << " ramp " << +ramp << " ghost " << ghost << " fix " << fix
                                         << " custom " << custom << " rotation " << mode
                                         << " digits " << digits << " scaling " << fill
-                                        << " aspect " << shape;
+                                        << " aspect " << shape << " dmg " << look;
+                                    }
                                     }
                                   }
                                 }
@@ -246,7 +272,10 @@ TEST(SettingsValue, StoreRoundTrip) {
     // Written, then read back.
     {
         auto           store = retropp::SaveStore::atPath(root);
-        const Settings saved{.fullscreen = true, .windowScale = 2, .shadeRamp = 2};
+        const Settings saved{.fullscreen  = true,
+                             .windowScale = 2,
+                             .shadeRamp   = 2,
+                             .dmg = {.on = true, .tint = false, .ghost = true, .grid = false}};
         ASSERT_TRUE(kirpich::saveSettings(saved, store));
 
         Settings loaded{};
@@ -293,9 +322,10 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
     EXPECT_EQ(v2[2], v1[2]);
     EXPECT_EQ(v2[3], std::byte{0});
 
-    // The next steps have the same shape, and the eight compose: a version 1 document reaches
-    // version 9 through all of them, with everything it did carry surviving and everything it
-    // predates coming up as its default - off, or fit and square for the last two.
+    // The next steps have the same shape, and the nine compose: a version 1 document reaches
+    // version 10 through all of them, with everything it did carry surviving and everything it
+    // predates coming up as its default - off, fit and square for the fullscreen pair, and the DMG
+    // mode off with its parts on.
     const std::vector<std::byte> v3 = kirpich::migrateSettingsV2ToV3(v2);
 
     ASSERT_EQ(v3.size(), kirpich::kSettingsImageBytesV3);
@@ -360,7 +390,7 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
 
     const std::vector<std::byte> v9 = kirpich::migrateSettingsV8ToV9(v8);
 
-    ASSERT_EQ(v9.size(), kirpich::kSettingsImageBytes);
+    ASSERT_EQ(v9.size(), kirpich::kSettingsImageBytesV9);
     EXPECT_EQ(v9[0], v1[0]);
     EXPECT_EQ(v9[1], v1[1]);
     EXPECT_EQ(v9[2], v1[2]);
@@ -369,6 +399,17 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
     }
     EXPECT_EQ(v9[10], std::byte{static_cast<std::uint8_t>(kirpich::FullscreenScaling::FIT)});
     EXPECT_EQ(v9[11], std::byte{static_cast<std::uint8_t>(kirpich::FullscreenAspect::SQUARE)});
+
+    const std::vector<std::byte> v10 = kirpich::migrateSettingsV9ToV10(v9);
+
+    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytes);
+    for (std::size_t i = 0; i < kirpich::kSettingsImageBytesV9; ++i) {
+        EXPECT_EQ(v10[i], v9[i]) << "byte " << i;
+    }
+    EXPECT_EQ(v10[12], std::byte{0}) << "the DMG mode off";
+    EXPECT_EQ(v10[13], std::byte{1}) << "its tint on";
+    EXPECT_EQ(v10[14], std::byte{1}) << "its ghost on";
+    EXPECT_EQ(v10[15], std::byte{1}) << "its grid on";
 }
 
 // (7b) The newest step on its own, against a version 5 image that carries every switch ON. It has to
@@ -447,6 +488,7 @@ TEST(SettingsValue, AVersionFourDocumentFromZeroNinePointFiveMigratesForward) {
             << "a version 4 document must reach the decoder at the current length";
         EXPECT_EQ(loaded.scaling, kirpich::FullscreenScaling::FIT);
         EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::SQUARE);
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{}) << "the DMG mode off, its parts on";
     }
 
     std::filesystem::remove_all(root);
@@ -492,6 +534,7 @@ TEST(SettingsValue, AVersionFiveDocumentFromZeroTenMigratesForward) {
             << "a setting the document predates takes its default";
         EXPECT_EQ(loaded.scaling, kirpich::FullscreenScaling::FIT);
         EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::SQUARE);
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{}) << "the DMG mode off, its parts on";
     }
 
     std::filesystem::remove_all(root);
@@ -538,6 +581,7 @@ TEST(SettingsValue, AVersionOneDocumentFromAReleasedBuildMigratesForward) {
             << "a version 1 document must reach the decoder at the current length";
         EXPECT_EQ(loaded.scaling, kirpich::FullscreenScaling::FIT);
         EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::SQUARE);
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{}) << "the DMG mode off, its parts on";
     }
 
     // Saved again, it is written at the current version and reads back without migrating.
@@ -612,6 +656,11 @@ TEST(SettingsValue, DefaultsAreWindowedAtTheEngineScale) {
     EXPECT_FALSE(defaults.customPalette);
     EXPECT_EQ(defaults.scaling, kirpich::FullscreenScaling::FIT);
     EXPECT_EQ(defaults.aspect, kirpich::FullscreenAspect::SQUARE);
+    EXPECT_TRUE(defaults.dmg == kirpich::DmgMode{});
+    EXPECT_FALSE(defaults.dmg.on) << "the DMG mode is off until a player asks for it";
+    EXPECT_TRUE(defaults.dmg.tint);
+    EXPECT_TRUE(defaults.dmg.ghost);
+    EXPECT_TRUE(defaults.dmg.grid);
 }
 
 // (10) The palette index the frame draws through: the custom set while the flag is set, whatever the
@@ -705,6 +754,7 @@ TEST(SettingsValue, AVersionSixDocumentFromZeroTenPointTwoMigratesForward) {
             << "a version 6 document must reach the decoder at the current length";
         EXPECT_EQ(loaded.scaling, kirpich::FullscreenScaling::FIT);
         EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::SQUARE);
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{}) << "the DMG mode off, its parts on";
     }
 
     std::filesystem::remove_all(root);
@@ -774,6 +824,7 @@ TEST(SettingsValue, TheV7ToV8StepAppendsTheNameDigitsFlagOff) {
         EXPECT_FALSE(loaded.nameDigits);
         EXPECT_EQ(loaded.scaling, kirpich::FullscreenScaling::FIT);
         EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::SQUARE);
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{}) << "the DMG mode off, its parts on";
         const auto migrated = store.read("settings");
         ASSERT_TRUE(migrated.has_value());
         EXPECT_EQ(migrated->schemaVersion, kirpich::kSettingsSchemaVersion);
@@ -793,7 +844,7 @@ TEST(SettingsValue, TheV8ToV9StepAppendsFitAndSquare) {
 
     const std::vector<std::byte> v9 = kirpich::migrateSettingsV8ToV9(v8);
 
-    ASSERT_EQ(v9.size(), kirpich::kSettingsImageBytes);
+    ASSERT_EQ(v9.size(), kirpich::kSettingsImageBytesV9);
     for (std::size_t i = 0; i < v8.size(); ++i) {
         EXPECT_EQ(v9[i], v8[i]) << "byte " << i << " belonged to version 8 and must survive";
     }
@@ -849,6 +900,7 @@ TEST(SettingsValue, AVersionEightDocumentFromZeroTenPointThreeMigratesForward) {
             << "a setting the document predates takes its default";
         EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::SQUARE)
             << "a setting the document predates takes its default";
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{}) << "the DMG mode off, its parts on";
 
         const auto migrated = store.read("settings");
         ASSERT_TRUE(migrated.has_value());
@@ -895,6 +947,91 @@ TEST(SettingsValue, AFullscreenByteThisBuildDoesNotNameReadsAsTheDefault) {
         EXPECT_EQ(decoded.scaling, c.scaling) << "byte " << +c.scalingByte;
         EXPECT_EQ(decoded.aspect, c.aspect) << "byte " << +c.aspectByte;
     }
+}
+
+// (18) The V9 -> V10 step on its own, against a version 9 image that carries every switch on, integer
+// scaling and the wide pixel. It appends the DMG mode's four bytes - the switch off, then the tint,
+// the ghost and the grid on - and touches nothing else, and the image it makes decodes to the mode
+// off with every part on.
+TEST(SettingsValue, TheV9ToV10StepAppendsTheModeOffAndItsPartsOn) {
+    const std::vector<std::byte> v9{std::byte{1}, std::byte{6}, std::byte{2}, std::byte{1},
+                                    std::byte{1}, std::byte{1}, std::byte{1}, std::byte{1},
+                                    std::byte{4}, std::byte{1}, std::byte{1}, std::byte{1}};
+    ASSERT_EQ(v9.size(), kirpich::kSettingsImageBytesV9);
+
+    const std::vector<std::byte> v10 = kirpich::migrateSettingsV9ToV10(v9);
+
+    ASSERT_EQ(v10.size(), kirpich::kSettingsImageBytes);
+    for (std::size_t i = 0; i < v9.size(); ++i) {
+        EXPECT_EQ(v10[i], v9[i]) << "byte " << i << " belonged to version 9 and must survive";
+    }
+    EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9], std::byte{0}) << "the switch off";
+    EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 1], std::byte{1}) << "the tint on";
+    EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 2], std::byte{1}) << "the ghost on";
+    EXPECT_EQ(v10[kirpich::kSettingsImageBytesV9 + 3], std::byte{1}) << "the grid on";
+
+    // Started from the opposite of each, so a decode that wrote nothing cannot pass.
+    Settings decoded{.dmg = {.on = true, .tint = false, .ghost = false, .grid = false}};
+    const std::span<const std::uint8_t> image(
+        reinterpret_cast<const std::uint8_t*>(v10.data()), v10.size());
+    ASSERT_TRUE(kirpich::decodeSettings(image, decoded));
+    EXPECT_TRUE(decoded.fullscreen);
+    EXPECT_EQ(decoded.paletteRotation, kirpich::PaletteRotation::CUSTOM);
+    EXPECT_TRUE(decoded.nameDigits);
+    EXPECT_EQ(decoded.scaling, kirpich::FullscreenScaling::INTEGER);
+    EXPECT_EQ(decoded.aspect, kirpich::FullscreenAspect::WIDE);
+    EXPECT_FALSE(decoded.dmg.on);
+    EXPECT_TRUE(decoded.dmg.tint);
+    EXPECT_TRUE(decoded.dmg.ghost);
+    EXPECT_TRUE(decoded.dmg.grid);
+}
+
+// (19) A settings document written by the shipped 0.10.4 build - version 9, twelve bytes - loads
+// through the shipped loader with its twelve values intact, the DMG mode off with its parts on, and the
+// payload arriving at the current length: migrated, not read short.
+TEST(SettingsValue, AVersionNineDocumentFromZeroTenPointFourMigratesForward) {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "kirpich_settings_v9_migration";
+    std::filesystem::remove_all(root);
+
+    {
+        auto store = retropp::SaveStore::atPath(root);
+        // Windowed, scale 5, ramp 23, ghost on, new modes on, the audio fix off, the statistics on, no
+        // custom palette, the colder rotation, digits off, integer scaling, the wide pixel - and no
+        // thirteenth byte.
+        const std::array<std::uint8_t, kirpich::kSettingsImageBytesV9> v9{0, 5, 23, 1, 1, 0,
+                                                                          1, 0, 2, 0, 1, 1};
+        ASSERT_TRUE(store.write("settings", 9, std::as_bytes(std::span<const std::uint8_t>(v9))));
+    }
+
+    {
+        auto     store = retropp::SaveStore::atPath(root);
+        Settings loaded{.dmg = {.on = true, .tint = false, .ghost = false, .grid = false}};
+        ASSERT_TRUE(kirpich::loadSettings(store, loaded))
+            << "a document from the last release must still load";
+        EXPECT_FALSE(loaded.fullscreen);
+        EXPECT_EQ(loaded.windowScale, 5);
+        EXPECT_EQ(loaded.shadeRamp, 23);
+        EXPECT_TRUE(loaded.ghostPiece);
+        EXPECT_TRUE(loaded.newModes);
+        EXPECT_FALSE(loaded.fixAudio);
+        EXPECT_TRUE(loaded.showStats);
+        EXPECT_FALSE(loaded.customPalette);
+        EXPECT_EQ(loaded.paletteRotation, kirpich::PaletteRotation::COLDER);
+        EXPECT_FALSE(loaded.nameDigits);
+        EXPECT_EQ(loaded.scaling, kirpich::FullscreenScaling::INTEGER);
+        EXPECT_EQ(loaded.aspect, kirpich::FullscreenAspect::WIDE);
+        EXPECT_TRUE(loaded.dmg == kirpich::DmgMode{})
+            << "a setting the document predates takes its default";
+
+        const auto migrated = store.read("settings");
+        ASSERT_TRUE(migrated.has_value());
+        EXPECT_EQ(migrated->schemaVersion, kirpich::kSettingsSchemaVersion);
+        EXPECT_EQ(migrated->payload.size(), kirpich::kSettingsImageBytes)
+            << "a version 9 document must reach the decoder at the current length";
+    }
+
+    std::filesystem::remove_all(root);
 }
 
 }  // namespace

@@ -320,7 +320,8 @@ regime carries over from the copyright-and-title art, so it resolves to that she
 ## The host — `src/main.cpp`
 
 The program: configure the engine, make sure the assets exist, build the platform and renderer,
-register the two virtual-machine routines, upload the art, install every state handler, and run.
+register the two virtual-machine routines, upload the art, register the DMG look's post-process stage,
+install every state handler, and run.
 
 The frame is two callbacks on the engine's run loop:
 
@@ -331,6 +332,23 @@ The frame is two callbacks on the engine's run loop:
   there is something to do. Without them a round stops after its first lock and a finished Type B
   round tallies in silence.
 - `renderLoop` composes both layers and submits them.
+
+Every frame the render callback submits — the two layers above, or a screen the port builds from its
+own components ([declarative-screens.md](declarative-screens.md)) — goes out through one closure rather
+than through `renderer.renderFrame` directly:
+
+```cpp
+const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
+    if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
+        frame.postEffects.push_back(*look);
+    }
+    renderer.renderFrame(frame);
+};
+```
+
+It appends the DMG look's effect to the frame's post-process chain while the player has the mode on,
+so the look covers every screen or none ([dmg-mode.md](dmg-mode.md)). A new submission site calls
+`submit`, not `renderFrame`.
 
 The engine's run loop owns pacing at the true Game Boy rate; the port sets no rate of its own. See
 [dispatcher.md](dispatcher.md) for what one game frame is.
@@ -386,5 +404,7 @@ and left-to-right priority — and are recorded in
 | how objects are named, placed, or ordered | `src/render/sprites.{h,cpp}` |
 | the landing shadow's colour, opacity, or when it shows | `src/render/ghost_piece.{h,cpp}` |
 | where the heart-mode heart sits, or which screens show it | `src/render/heart_indicator.{h,cpp}` |
+| the DMG look — its green, its ghosting, its dot grid | `src/shaders/dmg_mode.frag.hlsl` and `src/render/dmg_mode.{h,cpp}` — see [dmg-mode.md](dmg-mode.md) |
+| what every submitted frame carries | the `submit` closure in `src/main.cpp` |
 | what the program does at startup | `src/main.cpp` |
 | the backdrop data itself | regenerate the tilemaps — see [tilemaps.md](tilemaps.md) |

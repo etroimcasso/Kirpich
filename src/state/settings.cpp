@@ -30,7 +30,11 @@ std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& set
             static_cast<std::uint8_t>(settings.paletteRotation),
             static_cast<std::uint8_t>(settings.nameDigits ? 1 : 0),
             static_cast<std::uint8_t>(settings.scaling),
-            static_cast<std::uint8_t>(settings.aspect)};
+            static_cast<std::uint8_t>(settings.aspect),
+            static_cast<std::uint8_t>(settings.dmg.on ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.tint ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.ghost ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.grid ? 1 : 0)};
 }
 
 bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
@@ -50,6 +54,10 @@ bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
     if (image.size() > 9) settings.nameDigits = image[9] != 0;
     if (image.size() > 10) settings.scaling = fullscreenScalingOf(image[10]);
     if (image.size() > 11) settings.aspect = fullscreenAspectOf(image[11]);
+    if (image.size() > 12) settings.dmg.on = image[12] != 0;
+    if (image.size() > 13) settings.dmg.tint = image[13] != 0;
+    if (image.size() > 14) settings.dmg.ghost = image[14] != 0;
+    if (image.size() > 15) settings.dmg.grid = image[15] != 0;
     return true;
 }
 
@@ -115,6 +123,17 @@ std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload) {
     return payload;
 }
 
+std::vector<std::byte> migrateSettingsV9ToV10(std::vector<std::byte> payload) {
+    // Four bytes: version 10 carries the DMG mode's switch and its tint, ghost and grid parts. A
+    // document written before the mode existed says nothing about it, so it gets what this build
+    // offers a player who has not chosen - the mode off, every part ready for when it is turned on.
+    payload.push_back(std::byte{0});
+    payload.push_back(std::byte{1});
+    payload.push_back(std::byte{1});
+    payload.push_back(std::byte{1});
+    return payload;
+}
+
 bool saveSettings(const Settings& settings, retropp::SaveStore& store) {
     const auto image = encodeSettings(settings);
     return store.write("settings", kSettingsSchemaVersion,
@@ -134,6 +153,7 @@ bool loadSettings(retropp::SaveStore& store, Settings& settings) {
     store.registerMigration(6, migrateSettingsV6ToV7);
     store.registerMigration(7, migrateSettingsV7ToV8);
     store.registerMigration(8, migrateSettingsV8ToV9);
+    store.registerMigration(9, migrateSettingsV9ToV10);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {

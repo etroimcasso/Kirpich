@@ -57,6 +57,7 @@
 #include "assets/first_start.h"
 #include "render/background.h"
 #include "render/display_fill.h"
+#include "render/dmg_mode.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
 #include "render/screens/achievements/notice.h"
@@ -254,6 +255,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
                          .fullscreen  = settings.fullscreen,
                          .scale       = startupFill.scale,
                          .pixelAspect = startupFill.aspect},
+        // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid,
+        // the viewport grid otherwise (src/render/dmg_mode.h).
+        .evaluationGrid = kirpich::render::evaluationGridFor(settings),
     };
     retropp::EngineConfig::setActive(config);
 
@@ -339,6 +343,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::render::TileAtlas tiles = kirpich::render::uploadTileAtlas(renderer);
     kirpich::render::updateCustomPalette(renderer, tiles, palettes.working);
 
+    // The DMG look, when the player has asked for it: one post-process stage over the composited frame,
+    // registered once. Which of its parts the frame carries is read from the settings at each submission
+    // (dmgModeEffect), the way the ghost piece is - the effect is content the frame declares, not state
+    // the renderer keeps - and the grid it needs is set when the settings change (applySettings).
+    const retropp::PostProcessStageId dmgStage = kirpich::render::registerDmgModeStage(renderer);
+
     // ── The game ─────────────────────────────────────────────────────────────
     kirpich::systems::GameContext game;
 
@@ -349,13 +359,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // the startup config above did and repeating it costs nothing.
     //
     // How the picture fills the screen goes with them, through applyFill: a window at whole multiples,
-    // fullscreen at the player's scaling and aspect (src/render/display_fill.h).
+    // fullscreen at the player's scaling and aspect (src/render/display_fill.h). The grid the renderer
+    // evaluates on goes last, outside applyFill because it does not depend on fullscreen: the output
+    // grid while the DMG look draws its dot grid, the viewport grid otherwise (src/render/dmg_mode.h).
+    // Setting it is a plain store, so handing it the value it already holds costs nothing.
     const auto applyFill = [&renderer](const kirpich::Settings& current) {
         const kirpich::render::DisplayFill fill = kirpich::render::displayFillFor(current);
         renderer.scaleMode(fill.scale);
         renderer.pixelAspect(fill.aspect);
     };
-    const auto applySettings = [&platform, &applyFill](const kirpich::Settings& current) {
+    const auto applySettings = [&platform, &renderer, &applyFill](const kirpich::Settings& current) {
         retropp::Window& window = platform.window();
         window.fullscreen(current.fullscreen);
         if (!current.fullscreen) {
@@ -367,6 +380,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             window.size(retropp::PixelSize{picture.width * scale, picture.height * scale});
         }
         applyFill(current);
+        renderer.evaluationGrid(kirpich::render::evaluationGridFor(current));
     };
 
     // Once at launch: the engine config opens the window at square multiples, and a wide window is
@@ -724,6 +738,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
     std::vector<retropp::TileCell> cells;
     std::vector<retropp::Sprite>   sprites;
 
+    // Every frame goes out through here, so the DMG look is on every screen or on none.
+    const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
+        if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
+            frame.postEffects.push_back(*look);
+        }
+        renderer.renderFrame(frame);
+    };
+
     loop.renderLoop([&] {
         // The palette this frame draws through: the level's, through the atlas's rotation set, while
         // a round is up and its palette follows the level; otherwise the player's own - the built-in
@@ -740,7 +762,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             screen.layers = kirpich::render::AchievementsScreen(
                 game.achievementScreen, game.achievements, game.screens.cursorVisible, tiles,
                 paletteIndex);
-            renderer.renderFrame(screen);
+            submit(screen);
             return;
         }
 
@@ -749,7 +771,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::AchievementNotice(
                 kirpich::systems::achievementOnNotice(game), tiles, paletteIndex);
-            renderer.renderFrame(screen);
+            submit(screen);
             return;
         }
 
@@ -761,28 +783,28 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::DisplaySettingsScreen(
                     game.displaySettings, settings, game.screens.cursorVisible, tiles);
-                renderer.renderFrame(screen);
+                submit(screen);
                 return;
             }
             case kirpich::GameState::PALETTE_SETTINGS: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::PaletteSettingsScreen(
                     settings, palettes, game.screens.cursorVisible, tiles);
-                renderer.renderFrame(screen);
+                submit(screen);
                 return;
             }
             case kirpich::GameState::PALETTE_EDITOR: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::PaletteEditorScreen(
                     game.paletteEditor, settings, palettes, game.screens.cursorVisible, tiles);
-                renderer.renderFrame(screen);
+                submit(screen);
                 return;
             }
             case kirpich::GameState::PALETTE_ROTATION: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::PaletteRotationScreen(
                     game.rotationScreen, settings, rotations, game.screens.cursorVisible, tiles);
-                renderer.renderFrame(screen);
+                submit(screen);
                 return;
             }
             case kirpich::GameState::ROTATION_EDITOR: {
@@ -790,7 +812,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 screen.layers = kirpich::render::RotationEditorScreen(
                     game.rotationEditor, settings, rotations, palettes, game.screens.cursorVisible,
                     tiles);
-                renderer.renderFrame(screen);
+                submit(screen);
                 return;
             }
             case kirpich::GameState::CONTROLS_SETTINGS: {
@@ -805,7 +827,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 screen.layers = kirpich::render::ControlsScreen(
                     game.controlsScreen, controls, padFamily, game.screens.cursorVisible, tiles,
                     paletteIndex);
-                renderer.renderFrame(screen);
+                submit(screen);
                 return;
             }
             default:
@@ -911,7 +933,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
         frame.layers.push_back(std::move(background));
         frame.layers.push_back(kirpich::render::spriteLayer(sprites, kViewport));
-        renderer.renderFrame(frame);
+        submit(frame);
     });
 
     retropp::WindowedHost{loop, platform}.run();
