@@ -97,6 +97,8 @@ Sprites Arrow(std::string key, int x, int y, ArrowDirection direction, std::int3
 Sprites PageArrows(std::string_view keyStem, bool up, bool down,
                    const TileAtlas& atlas, std::uint8_t ramp);
 Sprites PiecePreview(std::string_view keyStem, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites Slider(std::string_view keyStem, kirpich::PieceKind kind, int trackX, int y, int offset,
+               std::int32_t z, const TileAtlas& atlas, std::uint8_t ramp);
 Sprites PalettePreview(const TileAtlas& atlas, std::uint8_t ramp);
 Cells   PreviewBackdrop(const TileAtlas& atlas, std::uint8_t ramp);
 Regions ColorSwatch(std::string_view keyStem, const std::array<retropp::Rgba8, 4>& colors,
@@ -131,6 +133,11 @@ only while its flag is set, at `kPageArrowZ` (100).
 `PiecePreview` is the seven pieces at their spawn orientation in two centered rows, L J I O over S Z
 T, at a fixed place every screen shares (`kPiecePreviewFirstRowY`, `kPiecePreviewSecondRowY`), each
 part named `<keyStem>-<kind>-<part>`.
+
+`Slider` is one piece sliding along a track: the shape of `kind` at `(trackX + offset, y)`, each part
+named `<keyStem>-<part>`, so it keeps its identity as it moves. The caller owns the offset and moves it
+in its logic on the tick; the component only places the piece where the offset says. The DMG screen
+slides the square along the foot of its preview so the ghosting has something to trail behind.
 
 `PalettePreview` is what a palette looks like in use: the words `selected`, `unselected` and `dimmed`,
 each through the ink it names and centered, then `PiecePreview("preview-piece", …)`. `PreviewBackdrop`
@@ -265,8 +272,10 @@ The palette editor keeps every file it has in its own folder, `src/render/screen
 its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen
 function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two
 grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its
-two grid components and its preview backdrop; the held preview all three draw and the text input
-screen the editor raises are in `src/render/components/`.
+two grid components and its preview backdrop; the DMG screen does the same in
+`src/render/screens/dmg_screen/`, with its row and preview-look components. The held preview all three
+palette screens draw, the text input screen the rotation editor raises, the slider the DMG screen moves
+and the note it places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise
    `kGameStateCount`.

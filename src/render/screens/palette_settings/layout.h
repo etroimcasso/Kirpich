@@ -29,6 +29,11 @@ inline constexpr int kCursorX  = kOptionCursorX;
 inline constexpr std::size_t kPaletteLine = systems::kSettingsFirstRow;
 inline constexpr int         kCursorY     = optionPixels(kPaletteLine);
 
+// What the palette row reads while the DMG look holds the palette (paletteLocked, state/settings.h).
+inline constexpr std::string_view kLockedValue = "dmg";
+static_assert(kLockedValue.size() <= systems::kOptionValueWidth,
+              "the locked value runs past the value field");
+
 inline constexpr int kScreenWidth  = optionPixels(kVisibleCols);
 inline constexpr int kScreenHeight = optionPixels(kVisibleRows);
 

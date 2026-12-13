@@ -6,7 +6,7 @@
 
 #include <spdlog/spdlog.h>
 
-#include "render/palettes.h"  // clampShadeRamp, kCustomRamp
+#include "render/palettes.h"  // clampShadeRamp, kCustomRamp, kDmgGreenRampIndex
 
 namespace kirpich {
 
@@ -17,6 +17,7 @@ std::uint8_t clampWindowScale(int scale) {
 }
 
 std::uint8_t paletteIndexOf(const Settings& settings) noexcept {
+    if (paletteLocked(settings)) return render::kDmgGreenRampIndex;
     return settings.customPalette ? render::kCustomRamp : render::clampShadeRamp(settings.shadeRamp);
 }
 
@@ -31,10 +32,10 @@ std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& set
             static_cast<std::uint8_t>(settings.nameDigits ? 1 : 0),
             static_cast<std::uint8_t>(settings.scaling),
             static_cast<std::uint8_t>(settings.aspect),
-            static_cast<std::uint8_t>(settings.dmg.on ? 1 : 0),
-            static_cast<std::uint8_t>(settings.dmg.tint ? 1 : 0),
-            static_cast<std::uint8_t>(settings.dmg.ghost ? 1 : 0),
-            static_cast<std::uint8_t>(settings.dmg.grid ? 1 : 0)};
+            static_cast<std::uint8_t>(settings.dmg.enabled),
+            static_cast<std::uint8_t>(settings.dmg.custom.tint ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.custom.ghost ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.custom.grid ? 1 : 0)};
 }
 
 bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
@@ -54,10 +55,10 @@ bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
     if (image.size() > 9) settings.nameDigits = image[9] != 0;
     if (image.size() > 10) settings.scaling = fullscreenScalingOf(image[10]);
     if (image.size() > 11) settings.aspect = fullscreenAspectOf(image[11]);
-    if (image.size() > 12) settings.dmg.on = image[12] != 0;
-    if (image.size() > 13) settings.dmg.tint = image[13] != 0;
-    if (image.size() > 14) settings.dmg.ghost = image[14] != 0;
-    if (image.size() > 15) settings.dmg.grid = image[15] != 0;
+    if (image.size() > 12) settings.dmg.enabled = dmgEnabledOf(image[12]);
+    if (image.size() > 13) settings.dmg.custom.tint = image[13] != 0;
+    if (image.size() > 14) settings.dmg.custom.ghost = image[14] != 0;
+    if (image.size() > 15) settings.dmg.custom.grid = image[15] != 0;
     return true;
 }
 
@@ -124,10 +125,10 @@ std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload) {
 }
 
 std::vector<std::byte> migrateSettingsV9ToV10(std::vector<std::byte> payload) {
-    // Four bytes: version 10 carries the DMG mode's switch and its tint, ghost and grid parts. A
-    // document written before the mode existed says nothing about it, so it gets what this build
-    // offers a player who has not chosen - the mode off, every part ready for when it is turned on.
-    payload.push_back(std::byte{0});
+    // Four bytes: version 10 carries the DMG look's selection and its custom tint, ghost and grid
+    // parts. A document written before the look existed says nothing about it, so it gets what this
+    // build offers a player who has not chosen - the look OFF, every custom part on.
+    payload.push_back(std::byte{static_cast<std::uint8_t>(DmgEnabled::OFF)});
     payload.push_back(std::byte{1});
     payload.push_back(std::byte{1});
     payload.push_back(std::byte{1});

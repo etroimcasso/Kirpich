@@ -1,5 +1,5 @@
-// The shade ramps, the page arrows of the screens drawn into the map, and the settings screen's
-// rotation note with its parentheses — behavioral tests over src/render/palettes.h,
+// The shade ramps, the page arrows of the screens drawn into the map, and the settings screen's two
+// notes with their parentheses — behavioral tests over src/render/palettes.h,
 // src/render/settings_overlay.h and src/render/glyph_extras.h.
 //
 // Device-free: the arrows are a pure function from the screen's state to a list of sprites, with no
@@ -259,6 +259,137 @@ TEST(SettingsOverlay, TheRotationNoteStandsUnderThePaletteRow) {
     // The line it takes is empty: the palette row is on line 8 and the next row three lines on.
     EXPECT_EQ(kirpich::systems::settingsRowLine(SettingsRow::PALETTE), 8u);
     EXPECT_EQ(kirpich::systems::settingsRowLine(SettingsRow::CONTROLS), 11u);
+}
+
+// (3a-iii-b) The DMG note: "(dmg mode)" on the empty line under the display row, from the label
+// column, dimmed through the ramp in use - drawn exactly while the display row's page is shown and the
+// DMG look is not OFF. It stands on a line of its own beside the rotation note, so both can show at
+// once.
+TEST(SettingsOverlay, TheDmgNoteStandsUnderTheDisplayRow) {
+    constexpr std::string_view kNote  = "(dmg mode)";
+    constexpr int              kNoteX = 24;  // column 3
+    constexpr int              kNoteY = 48;  // line 6, under the display row on line 5
+
+    TileAtlas atlas;
+    atlas.glyphExtras = static_cast<retropp::AtlasId>(55);
+    for (std::size_t ramp = 0; ramp < kShadeRampCount; ++ramp) {
+        atlas.palettes[ramp].fontSprite    = static_cast<retropp::PaletteId>(100 + ramp);
+        atlas.palettes[ramp].fontSpriteDim = static_cast<retropp::PaletteId>(300 + ramp);
+    }
+    constexpr std::uint8_t kRamp = 5;
+
+    // The note is the run drawn dimmed from (24, 48): every glyph it spells, the space drawing nothing.
+    const kirpich::render::Sprites expected =
+        kirpich::render::DimGlyphs(kNote, kNoteX, kNoteY, 8, atlas, kRamp);
+    ASSERT_EQ(expected.size(), kNote.size() - 1) << "the space keeps its place and draws nothing";
+
+    for (const bool modeOn : {false, true}) {
+        kirpich::Settings s;
+        s.dmg.enabled = modeOn ? kirpich::DmgEnabled::CUSTOM : kirpich::DmgEnabled::OFF;
+
+        // The display row's own page, with the cursor on any of its rows.
+        for (const SettingsRow row : {SettingsRow::DISPLAY, SettingsRow::PALETTE,
+                                      SettingsRow::CONTROLS}) {
+            const auto note = kirpich::render::settingsDmgNote(on(row), s, kRamp, atlas);
+            ASSERT_EQ(note.size(), modeOn ? expected.size() : 0u);
+            for (std::size_t i = 0; i < note.size(); ++i) {
+                EXPECT_EQ(note[i].key.value, expected[i].key.value) << "glyph " << i;
+                EXPECT_EQ(note[i].tile, expected[i].tile) << "glyph " << i;
+                EXPECT_EQ(note[i].y, kNoteY) << "glyph " << i;
+                EXPECT_EQ(note[i].palette, static_cast<retropp::PaletteId>(300 + kRamp))
+                    << "glyph " << i;
+            }
+            if (modeOn) {
+                EXPECT_EQ(note.front().x, kNoteX);
+                EXPECT_EQ(note.back().x, kNoteX + static_cast<int>(kNote.size() - 1) * 8);
+                EXPECT_EQ(note.front().atlas, atlas.glyphExtras);
+                EXPECT_EQ(note.front().tile, kirpich::render::kOpenParenCell);
+                EXPECT_EQ(note.back().tile, kirpich::render::kCloseParenCell);
+            }
+        }
+
+        // Any other page draws nothing, whatever the mode.
+        for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::NAME_DIGITS,
+                                      SettingsRow::RESET_SCORES}) {
+            EXPECT_TRUE(kirpich::render::settingsDmgNote(on(row), s, kRamp, atlas).empty());
+        }
+    }
+
+    // The line it takes is empty: the display row is on line 5 and the palette row on line 8.
+    EXPECT_EQ(kirpich::systems::settingsRowLine(SettingsRow::DISPLAY), 5u);
+    EXPECT_EQ(kirpich::systems::settingsRowLine(SettingsRow::PALETTE), 8u);
+
+    // With the look on, its tint off, and a rotation running, both notes stand, on different lines.
+    kirpich::Settings both{.paletteRotation = kirpich::PaletteRotation::HOTTER};
+    both.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM, .custom = {.tint = false}};
+    const auto dmgNote =
+        kirpich::render::settingsDmgNote(on(SettingsRow::PALETTE), both, kRamp, atlas);
+    const auto rotation =
+        kirpich::render::settingsRotationNote(on(SettingsRow::PALETTE), both, kRamp, atlas);
+    ASSERT_FALSE(dmgNote.empty());
+    ASSERT_FALSE(rotation.empty());
+    EXPECT_NE(dmgNote.front().y, rotation.front().y);
+}
+
+// (3a-iii-c) While the DMG look's tint holds the palette, "(dmg tint)" stands where "(rotating)" would,
+// on the line under the palette row, and the rotation note is not drawn whatever the rotation; the
+// palette row's label is drawn dimmed in its place on the row. Neither is drawn on any other page, nor
+// while the tint is not drawn.
+TEST(SettingsOverlay, TheDmgTintNoteTakesTheRotationNotesPlace) {
+    constexpr std::string_view kNote  = "(dmg tint)";
+    constexpr int              kNoteX = 24;  // column 3
+    constexpr int              kNoteY = 72;  // line 9, under the palette row on line 8
+    constexpr int              kRowY  = 64;  // line 8, the palette row
+
+    TileAtlas atlas;
+    atlas.glyphExtras = static_cast<retropp::AtlasId>(55);
+    for (std::size_t ramp = 0; ramp < kShadeRampCount; ++ramp) {
+        atlas.palettes[ramp].fontSprite    = static_cast<retropp::PaletteId>(100 + ramp);
+        atlas.palettes[ramp].fontSpriteDim = static_cast<retropp::PaletteId>(300 + ramp);
+    }
+    constexpr std::uint8_t kRamp = 5;
+
+    kirpich::Settings locked{.paletteRotation = kirpich::PaletteRotation::HOTTER};
+    locked.dmg.enabled = kirpich::DmgEnabled::ALL;
+
+    for (const SettingsRow row : {SettingsRow::DISPLAY, SettingsRow::PALETTE, SettingsRow::CONTROLS}) {
+        const auto note = kirpich::render::settingsDmgTintNote(on(row), locked, kRamp, atlas);
+        const kirpich::render::Sprites expected =
+            kirpich::render::DimGlyphs(kNote, kNoteX, kNoteY, 8, atlas, kRamp);
+        ASSERT_EQ(note.size(), expected.size());
+        for (std::size_t i = 0; i < note.size(); ++i) {
+            EXPECT_EQ(note[i].key.value, expected[i].key.value) << "glyph " << i;
+            EXPECT_EQ(note[i].tile, expected[i].tile) << "glyph " << i;
+            EXPECT_EQ(note[i].y, kNoteY);
+            EXPECT_EQ(note[i].palette, static_cast<retropp::PaletteId>(300 + kRamp));
+        }
+        EXPECT_TRUE(kirpich::render::settingsRotationNote(on(row), locked, kRamp, atlas).empty())
+            << "the rotation note gives way to the tint note";
+
+        const auto label = kirpich::render::settingsLockedPaletteLabel(on(row), locked, kRamp, atlas);
+        const kirpich::render::Sprites dimLabel =
+            kirpich::render::DimGlyphs("palette", kNoteX, kRowY, 8, atlas, kRamp);
+        ASSERT_EQ(label.size(), dimLabel.size());
+        for (std::size_t i = 0; i < label.size(); ++i) {
+            EXPECT_EQ(label[i].key.value, dimLabel[i].key.value);
+            EXPECT_EQ(label[i].tile, dimLabel[i].tile);
+            EXPECT_EQ(label[i].palette, static_cast<retropp::PaletteId>(300 + kRamp)) << "dimmed";
+        }
+    }
+
+    for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::RESET_SCORES}) {
+        EXPECT_TRUE(kirpich::render::settingsDmgTintNote(on(row), locked, kRamp, atlas).empty());
+        EXPECT_TRUE(kirpich::render::settingsLockedPaletteLabel(on(row), locked, kRamp, atlas).empty());
+    }
+
+    // The tint not drawn: no tint note, no dimmed label, and the rotation note is back.
+    kirpich::Settings open = locked;
+    open.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM, .custom = {.tint = false}};
+    EXPECT_TRUE(kirpich::render::settingsDmgTintNote(on(SettingsRow::PALETTE), open, kRamp, atlas).empty());
+    EXPECT_TRUE(
+        kirpich::render::settingsLockedPaletteLabel(on(SettingsRow::PALETTE), open, kRamp, atlas).empty());
+    EXPECT_FALSE(
+        kirpich::render::settingsRotationNote(on(SettingsRow::PALETTE), open, kRamp, atlas).empty());
 }
 
 // (3a-iv) The note's parentheses: each plane against its art, both in the extras sheet after the

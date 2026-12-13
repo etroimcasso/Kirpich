@@ -13,6 +13,9 @@
 // (render/screens/palette_rotation/), Down opens
 // the palette editor (render/screens/palette_editor/), and B goes back to the settings screen with its
 // cursor still on the Palette row.
+// While the DMG look draws its tint the selector is locked (paletteLocked, state/settings.h): the row
+// reads `dmg`, Left and Right change nothing and cue nothing, and the palette the player chose is kept
+// underneath for when the tint is not drawn.
 // The screen keeps no state of its own: the row is the only one, and the palette is the player's
 // setting.
 //

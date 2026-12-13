@@ -37,9 +37,11 @@ Layers PaletteSettingsScreen(const kirpich::Settings& s, const kirpich::CustomPa
         BackgroundLayer("palette-backdrop", 0, Backdrop(atlas, index)),
         SpriteLayer("palette-content", kContentZ, {
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
-            OptionRow("palette", value, kPaletteLine,
-                      systems::paletteCanStep(s, &palettes, -1),
-                      systems::paletteCanStep(s, &palettes, +1), atlas, index),
+            kirpich::paletteLocked(s)
+                ? DimOptionRow("palette", kLockedValue, kPaletteLine, atlas, index)
+                : OptionRow("palette", value, kPaletteLine,
+                            systems::paletteCanStep(s, &palettes, -1),
+                            systems::paletteCanStep(s, &palettes, +1), atlas, index),
             blinkOn ? Glyphs("-", kCursorX, kCursorY, kPitch, atlas, index) : Sprites{},
             PiecePreview("palette-piece", atlas, index),
             PageArrows("palette", /*up=*/true, /*down=*/true, atlas, index),

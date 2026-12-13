@@ -51,10 +51,13 @@ struct Reach {
     bool right = false;
 };
 
-Reach reachOf(SettingsRow row) {
+// The palette row opens nothing while the DMG look holds the palette (paletteLocked,
+// state/settings.h), so it carries no arrow then.
+Reach reachOf(SettingsRow row, const Settings& settings) {
     switch (row) {
-        case SettingsRow::DISPLAY:
         case SettingsRow::PALETTE:
+            return {.left = false, .right = !paletteLocked(settings)};
+        case SettingsRow::DISPLAY:
         case SettingsRow::CONTROLS:
         case SettingsRow::GHOST_PIECE:
         case SettingsRow::NEW_MODES:
@@ -74,10 +77,10 @@ Reach reachOf(SettingsRow row) {
 
 // Place every row's arrows, or take them away. Rows off the current page have none, and neither does
 // a row that opens nothing.
-void drawValueArrows(GameContext& game, std::uint8_t page) {
+void drawValueArrows(GameContext& game, std::uint8_t page, const Settings& settings) {
     for (std::uint8_t i = 0; i < kSettingsRowCount; ++i) {
         const auto row = static_cast<SettingsRow>(i);
-        const Reach reach = settingsPageOf(row) == page ? reachOf(row) : Reach{};
+        const Reach reach = settingsPageOf(row) == page ? reachOf(row, settings) : Reach{};
         placeScrollerArrows(game, kFirstArrowObject + std::size_t{2} * i, settingsRowLine(row),
                             reach.left, reach.right);
     }
@@ -153,7 +156,10 @@ std::string_view pageTitle(std::uint8_t page) {
     }
 }
 
-void paintSettings(BackgroundMap& map, const ScreenUiState& ui) {
+// The page's heading and its rows' labels. The palette row's label is left out of the map while the
+// DMG look holds the palette: it is drawn dimmed instead, as a sprite (settingsLockedPaletteLabel,
+// src/render/settings_overlay.h), because a cell of the map has no dimmed form.
+void paintSettings(BackgroundMap& map, const ScreenUiState& ui, const Settings& settings) {
     const std::uint8_t page = settingsPageOf(ui.settingsRow);
 
     clearVisibleRegion(map);
@@ -162,6 +168,9 @@ void paintSettings(BackgroundMap& map, const ScreenUiState& ui) {
     writeMapText(map, kScreenTitleRow, centred(title.size()), title);
 
     for (const SettingsRow row : rowsOnPage(page)) {
+        if (row == SettingsRow::PALETTE && paletteLocked(settings)) {
+            continue;
+        }
         writeMapText(map, settingsRowLine(row), kLabelCol, labelFor(row));
     }
 }
@@ -381,6 +390,10 @@ bool moveCursor(GameContext& game, int delta) {
 
 }  // namespace
 
+std::string_view settingsRowLabel(SettingsRow row) {
+    return labelFor(row);
+}
+
 void placeScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
                          bool right) {
     const auto arrow = [line](std::size_t col, bool flip) {
@@ -453,11 +466,12 @@ void restoreCallerScreen(GameContext& game) {
     game.demo.activeDemo = ui.savedActiveDemo;
 }
 
-void returnToSettings(GameContext& game, const SettingsWiring& /*wiring*/) {
-    BackgroundMap& map = game.display.displayedMap();
-    paintSettings(map, game.screens);
+void returnToSettings(GameContext& game, const SettingsWiring& wiring) {
+    BackgroundMap& map      = game.display.displayedMap();
+    const Settings settings = wiring.current();
+    paintSettings(map, game.screens, settings);
     game.screens.cursorVisible = true;
-    drawValueArrows(game, settingsPageOf(game.screens.settingsRow));
+    drawValueArrows(game, settingsPageOf(game.screens.settingsRow), settings);
     drawSettingsCursor(map, game.screens);
 
     game.flow.timer1      = kScreenBlinkFrames;
@@ -471,18 +485,19 @@ void openSettings(GameContext& game) {
     game.audioCues.square       = SquareSfxId::CHANGE_SCREEN;
 }
 
-void initSettingsScreen(GameContext& game, const SettingsWiring& /*wiring*/) {
+void initSettingsScreen(GameContext& game, const SettingsWiring& wiring) {
     ScreenUiState& ui = game.screens;
 
     saveCallerScreen(game);
-    BackgroundMap& map = game.display.displayedMap();
+    BackgroundMap& map      = game.display.displayedMap();
+    const Settings settings = wiring.current();
 
     ui.settingsRow   = SettingsRow::DISPLAY;
     ui.cursorVisible = true;
 
-    paintSettings(map, game.screens);
+    paintSettings(map, game.screens, settings);
     drawSettingsCursor(map, ui);
-    drawValueArrows(game, settingsPageOf(ui.settingsRow));
+    drawValueArrows(game, settingsPageOf(ui.settingsRow), settings);
 
     game.flow.timer1    = kScreenBlinkFrames;
     game.flow.gameState = GameState::SETTINGS;
@@ -523,6 +538,11 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
                 openDisplaySettings(game);
                 return;
             case SettingsRow::PALETTE:
+                // Locked while the DMG look holds the palette: the press does nothing and says
+                // nothing.
+                if (paletteLocked(wiring.current())) {
+                    return;
+                }
                 game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
                 openPaletteSettings(game);
                 return;
@@ -561,10 +581,11 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
 
     // A page turn changes which labels are on screen, so the whole screen is laid out again rather
     // than only the cursor being moved.
+    const Settings settings = wiring.current();
     if (turnedPage) {
-        paintSettings(map, game.screens);
+        paintSettings(map, game.screens, settings);
     }
-    drawValueArrows(game, settingsPageOf(game.screens.settingsRow));
+    drawValueArrows(game, settingsPageOf(game.screens.settingsRow), settings);
     drawSettingsCursor(map, game.screens);
 }
 
@@ -582,7 +603,7 @@ void initResetConfirmScreen(GameContext& game) {
         confirmContentFor(ui.pendingConfirm, offersReturnToTitle(ui));
     const ConfirmChoiceColumns cols = choiceColumns(content);
 
-    drawValueArrows(game, kSettingsPageCount);  // the confirm has no scrollers
+    drawValueArrows(game, kSettingsPageCount, Settings{});  // the confirm has no scrollers
     clearVisibleRegion(map);
     writeMapText(map, kScreenTitleRow, centred(content.title.size()), content.title);
     // A question can be one line or two; an empty line is a row left blank rather than a row of

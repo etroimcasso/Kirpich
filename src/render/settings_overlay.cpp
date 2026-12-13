@@ -1,5 +1,8 @@
 #include "render/settings_overlay.h"
 
+#include "render/components/dmg_note.h"
+#include "render/components/dmg_tint_note.h"
+#include "render/components/glyphs.h"  // DimGlyphs
 #include "render/components/page_arrows.h"
 #include "render/components/rotation_note.h"
 #include "state/screen_ui_state.h"  // settingsPageOf, kSettingsPageCount
@@ -7,14 +10,54 @@
 
 namespace kirpich::render {
 
+namespace {
+
+// Whether the page shown is the one holding the palette row.
+bool paletteRowShown(const kirpich::ScreenUiState& ui) {
+    return kirpich::settingsPageOf(ui.settingsRow) ==
+           kirpich::settingsPageOf(kirpich::SettingsRow::PALETTE);
+}
+
+}  // namespace
+
+std::vector<retropp::Sprite> settingsDmgNote(const kirpich::ScreenUiState& ui,
+                                             const kirpich::Settings& s, std::uint8_t ramp,
+                                             const TileAtlas& atlas) {
+    if (kirpich::settingsPageOf(ui.settingsRow) !=
+        kirpich::settingsPageOf(kirpich::SettingsRow::DISPLAY)) {
+        return {};
+    }
+    return DmgNote(s, kSettingsDmgNoteX, kSettingsDmgNoteY, kOptionCell, atlas, ramp);
+}
+
 std::vector<retropp::Sprite> settingsRotationNote(const kirpich::ScreenUiState& ui,
                                                   const kirpich::Settings& s, std::uint8_t ramp,
                                                   const TileAtlas& atlas) {
-    if (kirpich::settingsPageOf(ui.settingsRow) !=
-        kirpich::settingsPageOf(kirpich::SettingsRow::PALETTE)) {
+    if (!paletteRowShown(ui) || kirpich::paletteLocked(s)) {
         return {};
     }
     return RotationNote(s, kSettingsRotationNoteX, kSettingsRotationNoteY, kOptionCell, atlas, ramp);
+}
+
+std::vector<retropp::Sprite> settingsDmgTintNote(const kirpich::ScreenUiState& ui,
+                                                 const kirpich::Settings& s, std::uint8_t ramp,
+                                                 const TileAtlas& atlas) {
+    if (!paletteRowShown(ui)) {
+        return {};
+    }
+    return DmgTintNote(s, kSettingsRotationNoteX, kSettingsRotationNoteY, kOptionCell, atlas, ramp);
+}
+
+std::vector<retropp::Sprite> settingsLockedPaletteLabel(const kirpich::ScreenUiState& ui,
+                                                        const kirpich::Settings& s,
+                                                        std::uint8_t ramp, const TileAtlas& atlas) {
+    if (!paletteRowShown(ui) || !kirpich::paletteLocked(s)) {
+        return {};
+    }
+    return DimGlyphs(systems::settingsRowLabel(kirpich::SettingsRow::PALETTE),
+                     optionPixels(systems::kLabelCol),
+                     optionPixels(systems::settingsRowLine(kirpich::SettingsRow::PALETTE)),
+                     kOptionCell, atlas, ramp);
 }
 
 std::vector<retropp::Sprite> settingsPageArrows(const kirpich::ScreenUiState& ui, std::uint8_t ramp,

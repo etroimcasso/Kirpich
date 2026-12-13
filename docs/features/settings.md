@@ -35,7 +35,7 @@ page says another one is there. Each family's header counts from one: `settings 
 
 | Page | Row | Values |
 |---|---|---|
-| settings 1 | `display` | `►`, opens the Display screen |
+| settings 1 | `display` | `►`, opens the Display screen, with the DMG screen below it; while the DMG mode is on, `(dmg mode)` stands under it |
 | settings 1 | `palette` | `►`, opens the Palette screen |
 | settings 1 | `controls` | opens the controls screen: a key and a controller button for each of the Game Boy's eight buttons ([`controls.md`](controls.md)) |
 | settings 1 | `exit game` | asks first |
@@ -58,10 +58,14 @@ rows open:
 | Display | `wndw size` | `1x` – `8x`, screen pixels per Game Boy pixel; dimmed and locked fullscreen |
 | Display | `scaling` | `fit` / `integer`, how a fullscreen picture fills the screen ([`fullscreen-scaling.md`](fullscreen-scaling.md)); dimmed and locked in a window |
 | Display | `aspect` | `square` / `wide`, a Game Boy pixel's shape, in a window and fullscreen at `fit`; dimmed and locked fullscreen at `integer` |
+| Display | Down from `aspect` | opens the DMG screen |
+| DMG | `all` / `tint` / `ghost` / `grid` | `on` / `off`, the DMG mode and its three parts over a preview carrying the look ([`dmg-mode.md`](dmg-mode.md)); the three parts dimmed and locked while `all` is off |
 | Palette | `palette` | `◄ n ►`, eighty color ramps and then every custom palette the player has saved, read as `C` and its slot number ([`custom-palette.md`](custom-palette.md)), Left and Right repeating while held; a swatch of the chosen one's four colors beneath the row and the seven pieces drawn in it below that |
 
-Each of the two is headed by its own name, lays its rows on the same lines and columns as the
-settings page, and returns to the settings page with B, its cursor still on the row that opened it.
+The Display and Palette screens are each headed by their own name, lay their rows on the same lines and
+columns as the settings page, and return to the settings page with B, its cursor still on the row that
+opened them. A down arrow at the Display screen's foot says the DMG screen is below; the DMG screen
+returns to the Display screen, on `aspect`, with B or with Up on its first row.
 The Palette screen draws everything on it - the heading, the row, the pieces - through the palette
 being chosen, so the whole screen changes as the player steps through them. A down arrow at its foot
 says the palette editor is below, and Down opens it ([`custom-palette.md`](custom-palette.md)).
@@ -155,7 +159,7 @@ player who changes something and quits comes back to it.
 
 The settings live in their own save document beside the top scores, under the same identity: sixteen
 bytes, one per setting — the last four the DMG mode's switch and its three parts
-([`dmg-mode.md`](dmg-mode.md)), which no screen offers yet. An absent document is an ordinary first run and leaves the defaults; a damaged
+([`dmg-mode.md`](dmg-mode.md)). An absent document is an ordinary first run and leaves the defaults; a damaged
 one is reported, leaves the defaults, and is left on disk rather than overwritten. The player's custom
 palettes are a document of their own ([`custom-palette.md`](custom-palette.md)), and so are their
 custom palette rotations ([`palette-rotation.md`](palette-rotation.md)); the settings carry only
@@ -188,8 +192,6 @@ It listens rather than asking every frame, because the state changes a handful o
 - Answering "am I fullscreen?" belongs to the engine's window surface rather than to the game; the
   game currently listens for the platform's event itself. A request is filed upstream, and when it
   lands the listener comes out and the setting reads the engine's answer.
-- The DMG display shader is a separate piece of work — it is a post-process stage rather than
-  anything this screen selects between.
 - The palette applies to everything drawn, with one exception: while a palette rotation is on, a
   round's own states draw through the palette for its level, and every menu keeps the player's palette
   ([`palette-rotation.md`](palette-rotation.md)). A per-element palette is not offered and is not

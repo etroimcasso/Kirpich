@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string_view>
 
 #include "state/achievement_state.h"
 #include "state/high_score_state.h"
@@ -227,8 +228,14 @@ void initSettingsScreen(GameContext& game, const SettingsWiring& wiring);
 // SETTINGS — one frame of the screen: blink the cursor, walk it through the rows across the pages,
 // open the screen a row points into (Right, Confirm or Start), open the confirm from a row that
 // erases something or ends the game, or leave. No row holds a value of its own; the values live on
-// the screens the rows open.
+// the screens the rows open. While the DMG look holds the palette (paletteLocked, state/settings.h)
+// the palette row is locked: it stays in the walk, its label is drawn dimmed, it carries no arrow, and
+// a press on it opens nothing and cues nothing.
 void settingsScreen(GameContext& game, const SettingsWiring& wiring);
+
+// The label a row reads on the settings screen. The screen writes it into the map; the render layer
+// asks for it where it draws a row's label itself.
+[[nodiscard]] std::string_view settingsRowLabel(SettingsRow row);
 
 // INIT_RESET_CONFIRM — paint the confirm over the same map, opening on "no". Enters RESET_CONFIRM.
 void initResetConfirmScreen(GameContext& game);

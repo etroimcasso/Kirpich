@@ -8,6 +8,9 @@ gives the frame the LCD's green, its ghosting and its dot grid, switched by the 
 | The stage | `src/shaders/dmg_mode.frag.hlsl` |
 | The registration, the effect and the evaluation grid | `src/render/dmg_mode.h` / `.cpp` |
 | The four switches and their bytes | `Settings::dmg` in `src/state/settings.h` — see [settings.md](settings.md#the-values) |
+| The screen that switches it, with its preview | `src/render/screens/dmg_screen/` — see [The screen](#the-screen) |
+| The slider the preview moves | `src/render/components/slider.h` / `.cpp` |
+| The note under the settings screen's display row | `src/render/components/dmg_note.h`, placed by `settingsDmgNote` in `src/render/settings_overlay.h` |
 | Where the host registers it, submits it and sets the grid | `src/main.cpp` |
 | The build scan that compiles the stage | `retropp_autocompile_shaders(kirpich-lib)` in `src/CMakeLists.txt` |
 
@@ -197,20 +200,116 @@ const retropp::PostProcessStageId dmgStage = kirpich::render::registerDmgModeSta
 ```
 
 Every frame the render callback submits goes through one closure, so the look is on every screen or
-on none:
+on none — except the DMG screen:
 
 ```cpp
-const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
-    if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-        frame.postEffects.push_back(*look);
+const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+    if (!kirpich::render::dmgScreenShown(game.flow.gameState)) {
+        if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
+            frame.postEffects.push_back(*look);
+        }
     }
     renderer.renderFrame(frame);
 };
 ```
 
+The DMG screen carries the look itself, confined to its preview ([The screen](#the-screen)), so its rows
+are read plain while the player switches the parts, and the preview is not processed twice.
+
 The effect is content the frame declares, read from the settings at each submission the way the ghost
 piece is, and the renderer keeps no state for it. What the renderer does keep — the evaluation grid —
 is set in `applySettings`.
+
+## The screen
+
+The player switches the mode on the DMG screen, below the Display screen: Down from the Display
+screen's last row opens it, and Up on its first row or B returns there with the cursor on `aspect`. The
+walk and the input are described with the other settings screens in
+[settings.md](settings.md#the-dmg-screen); this section covers the picture and how the preview carries
+the look.
+
+```cpp
+// src/render/screens/dmg_screen/screen.h, namespace kirpich::render
+[[nodiscard]] constexpr bool dmgScreenShown(kirpich::GameState state) noexcept;
+[[nodiscard]] Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s,
+                               bool blinkOn, const TileAtlas& atlas,
+                               retropp::PostProcessStageId stage);
+```
+
+`dmgScreenShown` is true in `GameState::DMG_SCREEN`. `DmgScreen` returns two layers: `dmg-backdrop`,
+the backdrop with a brick wall down each edge (`PreviewBackdrop`), and `dmg-content` at z 10 holding
+the up page arrow, the heading `dmg mode`, the four rows, the blinking cursor, the seven pieces
+(`PiecePreview`) and the slider. Everything draws through the palette in use, `paletteIndexOf(s)`.
+
+**The rows.** `all`, `tint`, `ghost` and `grid`, each with its value, `on` or `off`, drawn by
+`SwitchRow` (`switch_row.h` in the screen's folder): the label at x 24, the value at x 112, and one
+arrow on the side the value can move to — the left arrow at x 96 while it is on, the right arrow at
+x 144 while it is off. The rows stand 8 pixels apart from y 32; the cursor is a hyphen at x 8. While the
+mode is off the three part rows are locked (`dmgPartsLocked` in `src/state/settings.h`): drawn through
+`DimGlyphs`, label and value alike, with no arrow.
+
+**The preview.** The band below the rows, inside the walls — x 8 to 152, y 72 to 136. While the mode is
+on, `PreviewLook` (`preview_look.h`) puts one region keyed `dmg-preview-look` over that rectangle on the
+content layer's `regions`, holding `dmgModeEffect`'s effect with its scope set to `Below`:
+
+```cpp
+look->scope = retropp::ScreenSpaceEffectScope::Below;
+return {retropp::Region{
+    .key     = retropp::ObjectKey{"dmg-preview-look"},
+    .shape   = retropp::ShapePoints{.points = {{left, top}, {right, top}, {right, bottom}, {left, bottom}}},
+    .effects = {*look},
+}};
+```
+
+At `Below` scope the region's stage reads the scene composited so far, so the walls on the layer
+beneath and the pieces and slider on the content layer take the look together, while the rows above
+the band are drawn plain. The ghosting works inside it: a region-confined history stage retains what it
+wrote over its shape's bounding box (the engine's `docs/guide/rendering.md`, § History). While the mode
+is off there is no region, and the preview is the plain picture, so the player can compare the two.
+The effect is the same value the frame carries on every other screen; nothing is tuned for the
+preview.
+
+**The slider.** The square piece, sliding along the band's bottom edge so the ghosting has something
+moving to trail behind:
+
+```cpp
+// src/render/components/slider.h
+[[nodiscard]] Sprites Slider(std::string_view keyStem, kirpich::PieceKind kind, int trackX, int y,
+                             int offset, std::int32_t z, const TileAtlas& atlas, std::uint8_t ramp);
+```
+
+`Slider` is the shape of `kind` (`PieceShape`) at `(trackX + offset, y)`, its parts named
+`<keyStem>-<part>` so it keeps its identity as it moves. The DMG screen draws it as `dmg-slider`, the
+square, on a track from x 8 at y 120. The offset is the screen's state (`DmgScreenState::slideOffset`):
+the screen's handler moves it one pixel a tick across `kDmgSlideSpan` (128) pixels and turns it at
+either end, so a pass takes a little over two seconds. It advances in the handler, never in the render
+callback, so the picture is a function of the state.
+
+The positions are in `src/render/screens/dmg_screen/layout.h`, whose `static_assert`s keep the heading,
+the rows, the band and the slider clear of the walls and of each other.
+
+## The note
+
+While the mode is on, the settings screen reads `(dmg mode)` under its `display` row, dimmed — the twin
+of the `(rotating)` note under the palette row.
+
+```cpp
+// src/render/components/dmg_note.h
+inline constexpr std::string_view kDmgNote = "(dmg mode)";
+[[nodiscard]] constexpr bool dmgNoteShown(const kirpich::Settings& s) noexcept;  // s.dmg.on
+[[nodiscard]] inline Sprites DmgNote(const kirpich::Settings& s, int x, int y, int pitch,
+                                     const TileAtlas& atlas, std::uint8_t ramp);
+
+// src/render/settings_overlay.h
+[[nodiscard]] std::vector<retropp::Sprite> settingsDmgNote(const kirpich::ScreenUiState& ui,
+                                                           const kirpich::Settings& s,
+                                                           std::uint8_t ramp, const TileAtlas& atlas);
+```
+
+`settingsDmgNote` draws the note at `kSettingsDmgNoteX` / `kSettingsDmgNoteY` — the label column, on
+the empty line under the display row (x 24, y 48) — while the page shown is the one holding that row,
+and nothing otherwise. The host appends it to the settings screen's sprites beside the page arrows and
+the rotation note; both notes can show at once, on their own lines.
 
 ## The build
 
@@ -238,8 +337,15 @@ variable) has no compiled shader behind it, and `registerPostProcessStage` throw
 | when the renderer evaluates on the output grid | `evaluationGridFor` in `src/render/dmg_mode.h` |
 | the switches' defaults or their bytes | `DmgMode` and the codec in `src/state/settings.{h,cpp}` — a byte change is a schema change ([settings.md](settings.md#the-save-document)) |
 | another custom stage | a new `.hlsl` in `src/shaders/`, registered by its literal path from a `.cpp` in `kirpich-lib`, then re-run CMake |
+| how far the preview's slider travels | `kDmgSlideSpan` in `src/render/screens/dmg_screen/dmg_screen_state.h`; the layout checks it still fits the band |
+| how fast the slider moves, or how it turns | `advanceSlide` in `src/render/screens/dmg_screen/dmg_screen.cpp` |
+| which piece slides, and on what track | `kSliderKind`, `kSliderMinX` and `kSliderY` in `src/render/screens/dmg_screen/layout.h` |
+| the rectangle the preview's look is confined to | `kBandLeft`, `kBandRight`, `kBandTop` and `kBandBottom` in `src/render/screens/dmg_screen/layout.h` |
+| the DMG screen's heading | `kHeading`, `kHeadingX` and `kHeadingY` in `src/render/screens/dmg_screen/layout.h` |
+| the line the settings screen's note stands on | `kSettingsDmgNoteY` in `src/render/settings_overlay.h` |
 
 ## Status
 
-The look, its four switches and their save bytes are in, and the mode is off by default. No screen
-offers the switches yet, so the mode is reached only through the settings document.
+The look, its four switches, their save bytes, the DMG screen below the Display screen and the note
+under the settings screen's display row are in. The mode is off by default and is switched from the DMG
+screen.

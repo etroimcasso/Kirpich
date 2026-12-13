@@ -10,8 +10,10 @@
 // to go that way, so the ends of a range are visible rather than something a player finds by
 // pressing.
 //
-// Beside them, the settings screen's rotation note: the words "(rotating)" under its palette row
-// while a round's palette follows its level.
+// Beside them, the settings screen's notes: the words "(dmg mode)" under its display row while the
+// DMG look is not off, and under its palette row either "(dmg tint)" while the look's tint holds the
+// palette or "(rotating)" while a round's palette follows its level - and, while the tint holds the
+// palette, the palette row's label drawn dimmed.
 
 #include <cstddef>
 #include <cstdint>
@@ -27,21 +29,54 @@
 
 namespace kirpich::render {
 
-// Where the settings screen's rotation note stands: from the label column, on the empty line under
-// the palette row. The palette row's label and its arrow leave nine cells between them, and the note
-// takes ten, so it stands on the next line rather than beside the label.
+// Where the settings screen's DMG note stands: from the label column, on the empty line under the
+// display row, as the rotation note stands under the palette row.
+inline constexpr int kSettingsDmgNoteX = optionPixels(systems::kLabelCol);
+inline constexpr int kSettingsDmgNoteY =
+    optionPixels(systems::settingsRowLine(kirpich::SettingsRow::DISPLAY) + 1);
+
+// The settings screen's DMG note (render/components/dmg_note.h), at kSettingsDmgNoteX/Y through the
+// ramp's dim font palette: drawn while the page shown is the one holding the display row and the DMG
+// look is not OFF, and nothing otherwise. Append it to the composed sprites as settingsPageArrows is.
+[[nodiscard]] std::vector<retropp::Sprite> settingsDmgNote(const kirpich::ScreenUiState& ui,
+                                                           const kirpich::Settings&      s,
+                                                           std::uint8_t                  ramp,
+                                                           const TileAtlas&              atlas);
+
+// Where the settings screen's palette notes stand - the rotation note, or the DMG tint note in its
+// place: from the label column, on the empty line under the palette row. The palette row's label and
+// its arrow leave nine cells between them, and a note takes ten, so it stands on the next line rather
+// than beside the label.
 inline constexpr int kSettingsRotationNoteX = optionPixels(systems::kLabelCol);
 inline constexpr int kSettingsRotationNoteY =
     optionPixels(systems::settingsRowLine(kirpich::SettingsRow::PALETTE) + 1);
 
 // The settings screen's rotation note (render/components/rotation_note.h), at
 // kSettingsRotationNoteX/Y through the ramp's dim font palette: drawn while the page shown is the one
-// holding the palette row and Settings::paletteRotation is not OFF, and nothing otherwise. Append it
-// to the composed sprites as settingsPageArrows is.
+// holding the palette row and Settings::paletteRotation is not OFF, and nothing otherwise - nor while
+// the palette is locked (paletteLocked, state/settings.h), when the DMG tint note stands there instead.
+// Append it to the composed sprites as settingsPageArrows is.
 [[nodiscard]] std::vector<retropp::Sprite> settingsRotationNote(const kirpich::ScreenUiState& ui,
                                                                 const kirpich::Settings&      s,
                                                                 std::uint8_t                  ramp,
                                                                 const TileAtlas&              atlas);
+
+// The settings screen's DMG tint note (render/components/dmg_tint_note.h), at kSettingsRotationNoteX/Y
+// through the ramp's dim font palette: drawn while the page shown is the one holding the palette row
+// and the palette is locked, and nothing otherwise. Append it as settingsRotationNote is.
+[[nodiscard]] std::vector<retropp::Sprite> settingsDmgTintNote(const kirpich::ScreenUiState& ui,
+                                                               const kirpich::Settings&      s,
+                                                               std::uint8_t                  ramp,
+                                                               const TileAtlas&              atlas);
+
+// The settings screen's palette row label, dimmed (DimGlyphs), where the screen would write it - the
+// label column of the palette row's line - while the palette is locked and the page shown holds the
+// row; nothing otherwise. The screen leaves the label out of the map while the palette is locked, so
+// this is the label then, not a second one over it.
+[[nodiscard]] std::vector<retropp::Sprite> settingsLockedPaletteLabel(const kirpich::ScreenUiState& ui,
+                                                                      const kirpich::Settings&      s,
+                                                                      std::uint8_t                  ramp,
+                                                                      const TileAtlas&              atlas);
 
 // The settings screen's page arrows, named `settings-page-up` / `settings-page-down`: up while a page
 // precedes the one shown, down while one follows it. Append the result to the sprites the object

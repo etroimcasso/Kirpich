@@ -64,6 +64,8 @@
 #include "render/screens/achievements/screen.h"
 #include "render/screens/controls/screen.h"
 #include "render/screens/display_settings/screen.h"
+#include "render/screens/dmg_screen/dmg_screen.h"
+#include "render/screens/dmg_screen/screen.h"
 #include "render/screens/palette_editor/palette_editor.h"
 #include "render/screens/palette_editor/screen.h"
 #include "render/screens/palette_rotation/rotation_screen.h"
@@ -491,8 +493,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // custom set and a write of the palettes document.
     //
     // The palette editor, opened by the Palette screen's Down, edits the same custom palettes through
-    // the same wiring: every change to the working palette is put on the atlas and written out.
+    // the same wiring: every change to the working palette is put on the atlas and written out. The
+    // DMG screen, opened by the Display screen's Down, switches the look through the same wiring.
     kirpich::systems::installDisplaySettingsScreen(dispatcher, settingsWiring);
+    kirpich::systems::installDmgScreen(dispatcher, settingsWiring);
     const kirpich::systems::CustomPaletteWiring paletteWiring{
         .palettes = &palettes,
         .apply =
@@ -738,10 +742,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
     std::vector<retropp::TileCell> cells;
     std::vector<retropp::Sprite>   sprites;
 
-    // Every frame goes out through here, so the DMG look is on every screen or on none.
-    const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
-        if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-            frame.postEffects.push_back(*look);
+    // Every frame goes out through here, so the DMG look is on every screen or on none - except the
+    // DMG screen itself, which confines the look to its preview (render/screens/dmg_screen/screen.h)
+    // so its rows are read plain and the preview is not processed twice.
+    const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+        if (!kirpich::render::dmgScreenShown(game.flow.gameState)) {
+            if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
+                frame.postEffects.push_back(*look);
+            }
         }
         renderer.renderFrame(frame);
     };
@@ -783,6 +791,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::DisplaySettingsScreen(
                     game.displaySettings, settings, game.screens.cursorVisible, tiles);
+                submit(screen);
+                return;
+            }
+            case kirpich::GameState::DMG_SCREEN: {
+                retropp::FrameDrawState screen;
+                screen.layers = kirpich::render::DmgScreen(
+                    game.dmgScreen, settings, game.screens.cursorVisible, tiles, dmgStage);
                 submit(screen);
                 return;
             }
@@ -840,17 +855,28 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
         // The settings screen's page arrow is the game's selector tile stood on end, which an object
         // cannot express — the hardware has two flips and no quarter turn — so it joins the object
-        // buffer's sprites here rather than going through it. The rotation note under the palette row
-        // joins them the same way, gated rather than written into the map.
+        // buffer's sprites here rather than going through it. The DMG note under the display row, the
+        // rotation note or the DMG tint note under the palette row, and the palette row's dimmed label
+        // while the DMG tint holds the palette join them the same way, gated rather than written into
+        // the map.
         retropp::FrameDrawState frame;
 
         if (game.flow.gameState == kirpich::GameState::SETTINGS) {
             const auto arrows =
                 kirpich::render::settingsPageArrows(game.screens, paletteIndex, tiles);
             sprites.insert(sprites.end(), arrows.begin(), arrows.end());
+            const auto dmgNote =
+                kirpich::render::settingsDmgNote(game.screens, settings, paletteIndex, tiles);
+            sprites.insert(sprites.end(), dmgNote.begin(), dmgNote.end());
             const auto note =
                 kirpich::render::settingsRotationNote(game.screens, settings, paletteIndex, tiles);
             sprites.insert(sprites.end(), note.begin(), note.end());
+            const auto tintNote =
+                kirpich::render::settingsDmgTintNote(game.screens, settings, paletteIndex, tiles);
+            sprites.insert(sprites.end(), tintNote.begin(), tintNote.end());
+            const auto lockedLabel = kirpich::render::settingsLockedPaletteLabel(
+                game.screens, settings, paletteIndex, tiles);
+            sprites.insert(sprites.end(), lockedLabel.begin(), lockedLabel.end());
         }
 
         // The heart-mode indicator, beside a difficulty screen's heading. Gated rather than written

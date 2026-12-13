@@ -6,8 +6,9 @@
 #include <kirpich/action.h>
 #include <kirpich/game_state.h>
 
-#include "data/sfx.h"       // SquareSfxId
-#include "retropp/input.h"  // actionId
+#include "data/sfx.h"                              // SquareSfxId
+#include "render/screens/dmg_screen/dmg_screen.h"  // openDmgScreen
+#include "retropp/input.h"                         // actionId
 #include "state/display_settings_state.h"
 #include "state/settings.h"
 #include "systems/game_state_dispatcher.h"
@@ -20,10 +21,16 @@ bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
 }
 
-// One step of the cursor. A move cues the menu move; an end stop moves nothing and says nothing.
+// One step of the cursor. Up on the first row is an end stop, which moves nothing and says nothing;
+// Down past the last row opens the DMG screen. A move cues the menu move.
 void moveRow(GameContext& game, int delta) {
     const int next = static_cast<int>(game.displaySettings.row) + delta;
-    if (next < 0 || next >= static_cast<int>(kDisplaySettingsRowCount)) {
+    if (next < 0) {
+        return;
+    }
+    if (next >= static_cast<int>(kDisplaySettingsRowCount)) {
+        game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+        openDmgScreen(game);
         return;
     }
     game.displaySettings.row = static_cast<DisplaySettingsRow>(next);
@@ -91,8 +98,9 @@ void dispatch(GameContext& game, const SettingsWiring& wiring, std::span<const B
 
 }  // namespace
 
-void openDisplaySettings(GameContext& game) {
+void openDisplaySettings(GameContext& game, DisplaySettingsRow row) {
     game.displaySettings.reset();
+    game.displaySettings.row   = row;
     game.screens.cursorVisible = true;
     game.flow.timer1           = kScreenBlinkFrames;
     game.flow.gameState        = GameState::DISPLAY_SETTINGS;

@@ -1,4 +1,6 @@
-// The DMG look's settings-to-effect derivations - behavioral tests over src/render/dmg_mode.h.
+// The DMG look's settings-to-effect derivations - behavioral tests over src/render/dmg_mode.h, the
+// selection's derivations in src/state/settings.h, and the palette lock the tint holds
+// (paletteLocked, paletteIndexOf, and framePaletteIndex in src/systems/frame_palette.h).
 //
 // Device-free: no renderer, no stage registration. The stage id is a plain value cast from an
 // integer, since dmgModeEffect only carries it through. What the shader draws is judged by eye; what
@@ -8,86 +10,111 @@
 
 #include <optional>
 
+#include <kirpich/game_state.h>
+
 #include <retropp/draw_state.h>
 #include <retropp/geometry.h>
 #include <retropp/output.h>
 
 #include "render/dmg_mode.h"
+#include "render/palettes.h"
+#include "state/custom_rotations.h"
 #include "state/settings.h"
+#include "systems/frame_palette.h"
+#include "systems/game_context.h"
 
 namespace {
 
+using kirpich::DmgEnabled;
 using kirpich::DmgMode;
+using kirpich::DmgParts;
 using kirpich::Settings;
 using kirpich::render::dmgModeEffect;
 
 constexpr auto kStage = static_cast<retropp::PostProcessStageId>(7);
 
-// Every combination of the three parts, for the mode's switch to be held against.
-DmgMode parts(unsigned bits, bool on) {
-    return {.on = on, .tint = (bits & 1u) != 0, .ghost = (bits & 2u) != 0, .grid = (bits & 4u) != 0};
+// Every combination of the three custom parts, for the selection to be held against.
+DmgParts parts(unsigned bits) {
+    return {.tint = (bits & 1u) != 0, .ghost = (bits & 2u) != 0, .grid = (bits & 4u) != 0};
 }
 
-// (1) Off is off: whatever the three parts say, the frame carries no stage while the mode's switch is
-// off.
+Settings look(DmgEnabled enabled, DmgParts custom = {}) {
+    return Settings{.dmg = DmgMode{.enabled = enabled, .custom = custom}};
+}
+
+// (1) OFF is off: whatever the custom parts say, the frame carries no stage and draws no part.
 TEST(DmgMode, OffCarriesNoEffectWhateverThePartsSay) {
     for (unsigned bits = 0; bits < 8; ++bits) {
-        const Settings s{.dmg = parts(bits, false)};
+        const Settings s = look(DmgEnabled::OFF, parts(bits));
         EXPECT_FALSE(dmgModeEffect(s, kStage).has_value()) << "parts " << bits;
+        EXPECT_EQ(kirpich::dmgPartsDrawn(s), (DmgParts{.tint = false, .ghost = false, .grid = false}));
+        EXPECT_TRUE(kirpich::dmgPartsLocked(s));
     }
 }
 
-// (2) On, the frame carries the stage, and each part's parameter is its switch: the tint 1 or 0, the
+// (2) ALL draws every part, whatever the custom parts say, and leaves them as they are.
+TEST(DmgMode, AllDrawsEveryPartWhateverTheCustomPartsSay) {
+    for (unsigned bits = 0; bits < 8; ++bits) {
+        const Settings s = look(DmgEnabled::ALL, parts(bits));
+        const auto     effect = dmgModeEffect(s, kStage);
+        ASSERT_TRUE(effect.has_value()) << "parts " << bits;
+        EXPECT_EQ(effect->kind, retropp::ScreenSpaceEffectKind::Custom);
+        EXPECT_EQ(effect->customShader, kStage);
+        EXPECT_EQ(effect->tintOn, 1.0f) << "parts " << bits;
+        EXPECT_EQ(effect->ghostPersistence, kirpich::render::kDmgGhostPersistence) << "parts " << bits;
+        EXPECT_EQ(effect->gridStrength, kirpich::render::kDmgGridStrength) << "parts " << bits;
+        EXPECT_EQ(kirpich::dmgPartsSelected(s), DmgParts{}) << "every part reads on";
+        EXPECT_EQ(s.dmg.custom, parts(bits)) << "the custom parts are kept";
+        EXPECT_FALSE(kirpich::dmgPartsLocked(s));
+    }
+}
+
+// (3) CUSTOM carries the stage, and each part's parameter is its custom switch: the tint 1 or 0, the
 // ghosting and the grid at their strengths or 0. Turning one part off zeroes its own parameter and no
 // other.
-TEST(DmgMode, OnCarriesTheStageWithEachPartAsItsSwitch) {
-    const std::optional<retropp::ScreenSpaceEffect> all =
-        dmgModeEffect(Settings{.dmg = parts(7, true)}, kStage);
-    ASSERT_TRUE(all.has_value());
-    EXPECT_EQ(all->kind, retropp::ScreenSpaceEffectKind::Custom);
-    EXPECT_EQ(all->customShader, kStage);
-    EXPECT_EQ(all->tintOn, 1.0f);
-    EXPECT_EQ(all->ghostPersistence, kirpich::render::kDmgGhostPersistence);
-    EXPECT_EQ(all->gridStrength, kirpich::render::kDmgGridStrength);
-
-    const auto noTint =
-        dmgModeEffect(Settings{.dmg = {.on = true, .tint = false, .ghost = true, .grid = true}}, kStage);
-    ASSERT_TRUE(noTint.has_value());
-    EXPECT_EQ(noTint->tintOn, 0.0f);
-    EXPECT_EQ(noTint->ghostPersistence, kirpich::render::kDmgGhostPersistence);
-    EXPECT_EQ(noTint->gridStrength, kirpich::render::kDmgGridStrength);
-
-    const auto noGhost =
-        dmgModeEffect(Settings{.dmg = {.on = true, .tint = true, .ghost = false, .grid = true}}, kStage);
-    ASSERT_TRUE(noGhost.has_value());
-    EXPECT_EQ(noGhost->tintOn, 1.0f);
-    EXPECT_EQ(noGhost->ghostPersistence, 0.0f);
-    EXPECT_EQ(noGhost->gridStrength, kirpich::render::kDmgGridStrength);
-
-    const auto noGrid =
-        dmgModeEffect(Settings{.dmg = {.on = true, .tint = true, .ghost = true, .grid = false}}, kStage);
-    ASSERT_TRUE(noGrid.has_value());
-    EXPECT_EQ(noGrid->tintOn, 1.0f);
-    EXPECT_EQ(noGrid->ghostPersistence, kirpich::render::kDmgGhostPersistence);
-    EXPECT_EQ(noGrid->gridStrength, 0.0f);
-
+TEST(DmgMode, CustomCarriesTheStageWithEachPartAsItsSwitch) {
+    for (unsigned bits = 0; bits < 8; ++bits) {
+        const DmgParts custom = parts(bits);
+        const Settings s      = look(DmgEnabled::CUSTOM, custom);
+        const auto     effect = dmgModeEffect(s, kStage);
+        ASSERT_TRUE(effect.has_value()) << "parts " << bits;
+        EXPECT_EQ(effect->tintOn, custom.tint ? 1.0f : 0.0f) << "parts " << bits;
+        EXPECT_EQ(effect->ghostPersistence, custom.ghost ? kirpich::render::kDmgGhostPersistence : 0.0f)
+            << "parts " << bits;
+        EXPECT_EQ(effect->gridStrength, custom.grid ? kirpich::render::kDmgGridStrength : 0.0f)
+            << "parts " << bits;
+        EXPECT_EQ(kirpich::dmgPartsSelected(s), custom);
+        EXPECT_EQ(kirpich::dmgPartsDrawn(s), custom);
+    }
     EXPECT_GT(kirpich::render::kDmgGhostPersistence, 0.0f) << "on must draw something";
     EXPECT_GT(kirpich::render::kDmgGridStrength, 0.0f) << "on must draw something";
 }
 
-// (3) The tint's four greens are the catalog's handheld green, each channel out of 255 and fully
+// (4) A stored selection byte reads as its value, and a byte this build does not name reads as OFF.
+TEST(DmgMode, AStoredSelectionReadsAsItsValue) {
+    EXPECT_EQ(kirpich::dmgEnabledOf(0), DmgEnabled::OFF);
+    EXPECT_EQ(kirpich::dmgEnabledOf(1), DmgEnabled::ALL);
+    EXPECT_EQ(kirpich::dmgEnabledOf(2), DmgEnabled::CUSTOM);
+    for (int byte = 3; byte < 256; ++byte) {
+        EXPECT_EQ(kirpich::dmgEnabledOf(static_cast<std::uint8_t>(byte)), DmgEnabled::OFF) << byte;
+    }
+    EXPECT_EQ(kirpich::kDmgEnabledCount, 3u);
+}
+
+// (5) The tint's four greens are the catalog's handheld green, each channel out of 255 and fully
 // opaque - so the shader and the Palette screen agree on what that green is.
 TEST(DmgMode, TheTintIsTheHandheldsGreen) {
     const auto& ramp = kirpich::render::kDmgGreenRamp;
     EXPECT_EQ(ramp.lightest, (retropp::Rgba8{.r = 155, .g = 188, .b = 15, .a = 255}));
+    EXPECT_EQ(&ramp, &kirpich::render::kShadeRamps[kirpich::render::kDmgGreenRampIndex]);
 
     const auto asColor = [](retropp::Rgba8 c) {
         return retropp::Vec4{.x = c.r / 255.0f, .y = c.g / 255.0f, .z = c.b / 255.0f, .w = 1.0f};
     };
 
     for (const bool tint : {false, true}) {
-        const auto effect = dmgModeEffect(
-            Settings{.dmg = {.on = true, .tint = tint, .ghost = true, .grid = true}}, kStage);
+        const auto effect =
+            dmgModeEffect(look(DmgEnabled::CUSTOM, {.tint = tint, .ghost = true, .grid = true}), kStage);
         ASSERT_TRUE(effect.has_value());
         EXPECT_EQ(effect->tintDarkest, asColor(ramp.darkest)) << "tint " << tint;
         EXPECT_EQ(effect->tintDark, asColor(ramp.dark)) << "tint " << tint;
@@ -96,19 +123,68 @@ TEST(DmgMode, TheTintIsTheHandheldsGreen) {
     }
 }
 
-// (4) The renderer evaluates on the output grid only while the mode draws its dot grid - the mode on
-// and the grid part on - and on the viewport grid, the engine's default, otherwise.
+// (6) The renderer evaluates on the output grid only while the look draws its dot grid - ALL, or
+// CUSTOM with the grid part on - and on the viewport grid, the engine's default, otherwise.
 TEST(DmgMode, TheRendererEvaluatesOnTheOutputGridOnlyWhileTheGridIsShown) {
-    for (const bool on : {false, true}) {
+    for (const DmgEnabled enabled : {DmgEnabled::OFF, DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
         for (const bool grid : {false, true}) {
-            const Settings s{.dmg = {.on = on, .tint = true, .ghost = true, .grid = grid}};
-            const bool shown = on && grid;
-            EXPECT_EQ(kirpich::render::dmgGridShown(s), shown) << "on " << on << " grid " << grid;
+            const Settings s     = look(enabled, {.tint = true, .ghost = true, .grid = grid});
+            const bool     shown = enabled == DmgEnabled::ALL || (enabled == DmgEnabled::CUSTOM && grid);
+            const int      e     = static_cast<int>(enabled);
+            EXPECT_EQ(kirpich::render::dmgGridShown(s), shown) << "enabled " << e << " grid " << grid;
             EXPECT_EQ(kirpich::render::evaluationGridFor(s),
                       shown ? retropp::EvaluationGrid::Output : retropp::EvaluationGrid::Viewport)
-                << "on " << on << " grid " << grid;
+                << "enabled " << e << " grid " << grid;
         }
     }
+}
+
+// (7) While the tint is drawn - ALL, or CUSTOM with the tint on - the palette is locked to the
+// handheld's green: the frame draws through it whatever ramp or custom palette was chosen, and the
+// choice is kept underneath. With the tint not drawn the frame draws through the player's choice.
+TEST(DmgMode, TheTintLocksThePaletteToTheHandheldsGreen) {
+    constexpr std::uint8_t kChosenRamp = 7;
+    for (const bool customPalette : {false, true}) {
+        for (const DmgEnabled enabled : {DmgEnabled::OFF, DmgEnabled::ALL, DmgEnabled::CUSTOM}) {
+            for (const bool tint : {false, true}) {
+                Settings s{.shadeRamp = kChosenRamp, .customPalette = customPalette};
+                s.dmg = DmgMode{.enabled = enabled, .custom = {.tint = tint}};
+                const bool locked =
+                    enabled == DmgEnabled::ALL || (enabled == DmgEnabled::CUSTOM && tint);
+                const std::uint8_t chosen =
+                    customPalette ? kirpich::render::kCustomRamp : kChosenRamp;
+
+                EXPECT_EQ(kirpich::paletteLocked(s), locked);
+                EXPECT_EQ(kirpich::paletteIndexOf(s),
+                          locked ? kirpich::render::kDmgGreenRampIndex : chosen)
+                    << "custom " << customPalette << " enabled " << static_cast<int>(enabled)
+                    << " tint " << tint;
+                EXPECT_EQ(s.shadeRamp, kChosenRamp) << "the chosen ramp is kept";
+                EXPECT_EQ(s.customPalette, customPalette) << "the custom choice is kept";
+            }
+        }
+    }
+}
+
+// (8) The lock holds a round to the green too, over a palette rotation that would otherwise give the
+// round its level's palette.
+TEST(DmgMode, TheLockHoldsARoundOverItsRotation) {
+    kirpich::systems::GameContext game;
+    game.flow.gameState = kirpich::GameState::NORMAL_GAMEPLAY;
+    game.flow.level     = 3;
+    const kirpich::RotationProgression progression{};
+
+    Settings s{.shadeRamp = 7, .paletteRotation = kirpich::PaletteRotation::HOTTER};
+    ASSERT_EQ(kirpich::systems::framePaletteIndex(s, progression, game), kirpich::render::kRotationRamp)
+        << "without the look a round follows its rotation";
+
+    s.dmg.enabled = DmgEnabled::ALL;
+    EXPECT_EQ(kirpich::systems::framePaletteIndex(s, progression, game),
+              kirpich::render::kDmgGreenRampIndex);
+
+    s.dmg = DmgMode{.enabled = DmgEnabled::CUSTOM, .custom = {.tint = false}};
+    EXPECT_EQ(kirpich::systems::framePaletteIndex(s, progression, game), kirpich::render::kRotationRamp)
+        << "with the tint not drawn the rotation holds";
 }
 
 }  // namespace

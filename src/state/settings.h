@@ -78,16 +78,35 @@ inline constexpr std::size_t kFullscreenAspectCount =
                                          : FullscreenAspect::SQUARE;
 }
 
-// The DMG look (src/render/dmg_mode.h): the original LCD's green, its ghosting and its dot grid, as a
-// post-process stage over the whole picture. `on` is the switch for the mode; the three parts say
-// which of its effects the mode applies while it is on, and mean nothing while it is off. Off by
-// default, so a player gets the picture the port has always drawn until they ask for the handheld's;
-// every part on by default, so turning the mode on gives the whole look at once.
-struct DmgMode {
-    bool on    = false;
+// Whether the DMG look is drawn, and which of its parts: OFF draws none of them, ALL draws every part,
+// and CUSTOM draws the parts the player has switched on (DmgMode::custom).
+enum class DmgEnabled : std::uint8_t { OFF = 0, ALL = 1, CUSTOM = 2 };
+inline constexpr std::size_t kDmgEnabledCount = static_cast<std::size_t>(DmgEnabled::CUSTOM) + 1;
+
+// A stored DMG byte as a DmgEnabled: a value this build does not name reads as OFF, the default. A
+// file written by a build that offered more costs the player that one value.
+[[nodiscard]] constexpr DmgEnabled dmgEnabledOf(std::uint8_t byte) noexcept {
+    return byte < kDmgEnabledCount ? static_cast<DmgEnabled>(byte) : DmgEnabled::OFF;
+}
+
+// The DMG look's three parts: the handheld's green, the trail behind whatever moves, and the dot grid.
+struct DmgParts {
     bool tint  = true;
     bool ghost = true;
     bool grid  = true;
+
+    friend constexpr bool operator==(const DmgParts&, const DmgParts&) = default;
+};
+
+// The DMG look (src/render/dmg_mode.h): the original LCD's green, its ghosting and its dot grid, as a
+// post-process stage over the whole picture. `enabled` says whether it is drawn and which parts;
+// `custom` is the player's own choice of parts, which CUSTOM draws and which OFF and ALL keep. OFF by
+// default, so a player gets the picture the port has always drawn until they ask for the handheld's;
+// every custom part on by default. Switched on the DMG screen below the Display screen
+// (src/render/screens/dmg_screen/).
+struct DmgMode {
+    DmgEnabled enabled = DmgEnabled::OFF;
+    DmgParts   custom;
 
     friend constexpr bool operator==(const DmgMode&, const DmgMode&) = default;
 };
@@ -151,6 +170,7 @@ struct Settings {
     FullscreenAspect aspect = FullscreenAspect::SQUARE;
 
     // Whether the picture takes the original handheld's look, and which of its parts (DmgMode, above).
+    // Off by default.
     DmgMode dmg;
 
     friend bool operator==(const Settings&, const Settings&) = default;
@@ -179,9 +199,45 @@ struct Settings {
     return !scalingLocked(settings) && settings.scaling == FullscreenScaling::INTEGER;
 }
 
-// The palette index the frame draws through: render::kCustomRamp while the custom palette is in use,
-// the clamped built-in ramp otherwise. Every frame read goes through this rather than through
-// `shadeRamp` directly.
+// Whether CUSTOM is offered: once the player's custom parts differ from every part on, which is what
+// ALL already draws. Turning a part off makes them differ; turning every part back on makes them ALL
+// again, and CUSTOM is no longer offered.
+[[nodiscard]] constexpr bool dmgCustomOffered(const Settings& settings) noexcept {
+    return settings.dmg.custom != DmgParts{};
+}
+
+// What the DMG look's three parts read: every part on at ALL, the player's custom parts otherwise. The
+// DMG screen's part rows show these.
+[[nodiscard]] constexpr DmgParts dmgPartsSelected(const Settings& settings) noexcept {
+    return settings.dmg.enabled == DmgEnabled::ALL ? DmgParts{} : settings.dmg.custom;
+}
+
+// The parts the frame draws: none while the look is OFF, the selected parts otherwise.
+[[nodiscard]] constexpr DmgParts dmgPartsDrawn(const Settings& settings) noexcept {
+    return settings.dmg.enabled == DmgEnabled::OFF
+               ? DmgParts{.tint = false, .ghost = false, .grid = false}
+               : dmgPartsSelected(settings);
+}
+
+// Whether the DMG look's three parts are locked: while it is OFF, a part has nothing to say. While it
+// holds, each custom part keeps the value it holds, the DMG screen draws its row dimmed and takes no
+// change on it, and the frame carries no stage (dmgModeEffect, src/render/dmg_mode.h).
+[[nodiscard]] constexpr bool dmgPartsLocked(const Settings& settings) noexcept {
+    return settings.dmg.enabled == DmgEnabled::OFF;
+}
+
+// Whether the palette is locked: while the DMG look draws its tint, the picture is the handheld's
+// green whatever palette was chosen. While it holds, `shadeRamp` and `customPalette` keep the values
+// they hold, the Palette screen reads `dmg`, draws its row dimmed and takes no change on it, and the
+// frame draws through the green ramp (paletteIndexOf, below). The player's palette is back the moment
+// the tint is not drawn.
+[[nodiscard]] constexpr bool paletteLocked(const Settings& settings) noexcept {
+    return dmgPartsDrawn(settings).tint;
+}
+
+// The palette index the frame draws through: render::kDmgGreenRampIndex while the palette is locked
+// (paletteLocked), render::kCustomRamp while the custom palette is in use, the clamped built-in ramp
+// otherwise. Every frame read goes through this rather than through `shadeRamp` directly.
 [[nodiscard]] std::uint8_t paletteIndexOf(const Settings& settings) noexcept;
 
 // The settings save document: schema version and the image size. The name is spelled as a literal at
@@ -193,7 +249,7 @@ struct Settings {
 // version 6 adds the custom-palette flag to version 5's seven, version 7 adds the palette-rotation
 // mode to version 6's eight, version 8 adds the name-digits flag to version 7's nine, version 9 adds
 // the fullscreen scaling and the fullscreen aspect to version 8's ten, and version 10 adds the DMG
-// mode's switch and its three parts to version 9's twelve. An older document is
+// look's selection and its three custom parts to version 9's twelve. An older document is
 // migrated on the way in, a step at a time, not read short: two formats answering to one version
 // number is what a schema version exists to prevent.
 //
@@ -222,15 +278,16 @@ inline constexpr std::size_t kSettingsImageBytesV9 = 12; // and the fullscreen s
 // then the ghost-piece flag, then the new-modes flag, then the audio-fix flag, then the show-stats
 // flag, then the custom-palette flag, then the palette-rotation mode as its PaletteRotation value,
 // then the name-digits flag, then the fullscreen scaling as its FullscreenScaling value, then the
-// fullscreen aspect as its FullscreenAspect value, then the DMG mode's switch, tint, ghost and grid
-// flags.
+// fullscreen aspect as its FullscreenAspect value, then the DMG look's selection as its DmgEnabled
+// value, then its custom tint, ghost and grid flags.
 [[nodiscard]] std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& settings);
 
 // Decode an image into `settings`. Returns false and leaves `settings` untouched when the image is
 // empty or longer than this build writes; true otherwise, with any byte the image does not carry
 // left at its default. Any non-zero flag byte means on, both the scale and the ramp are clamped on
 // the way in, the rotation mode goes through paletteRotationOf, the scaling through
-// fullscreenScalingOf and the aspect through fullscreenAspectOf.
+// fullscreenScalingOf, the aspect through fullscreenAspectOf and the DMG selection through
+// dmgEnabledOf.
 [[nodiscard]] bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings);
 
 // Bring a version 1 image up to version 2 by appending the ghost-piece flag, off; a version 2 image
@@ -240,7 +297,7 @@ inline constexpr std::size_t kSettingsImageBytesV9 = 12; // and the fullscreen s
 // image up to version 7 by appending the palette-rotation mode, OFF; a version 7 image up to version
 // 8 by appending the name-digits flag, off; a version 8 image up to version 9 by appending the
 // fullscreen scaling, FIT, and the fullscreen aspect, SQUARE; and a version 9 image up to version 10
-// by appending the DMG mode's switch, off, and its three parts, on. A document written before a
+// by appending the DMG look's selection, OFF, and its three custom parts, on. A document written before a
 // setting existed cannot say anything about it: each flag and the rotation mode come up off, which is
 // what they would have been, and the scaling, the aspect and the DMG mode come up as the defaults this
 // build offers a player who has not chosen.

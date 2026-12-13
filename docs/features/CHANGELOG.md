@@ -8,6 +8,13 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-13
+
+- **DMG mode** 🟡 → ✅ — the DMG screen below the Display screen switches the mode and its three parts
+  over a preview carrying the look, the parts dimmed and locked while the mode is off; the Display
+  screen gains a down arrow and Down from its last row; `(dmg mode)` stands under the settings screen's
+  display row while the mode is on.
+
 ## 2026-12-12
 
 - **DMG mode** ⬜ → 🟡 — the original handheld's green, ghosting and dot grid as one post-process stage

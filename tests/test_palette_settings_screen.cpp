@@ -929,3 +929,51 @@ TEST(PaletteSettingsScreen, NoTwoObjectsInAFrameShareAName) {
         }
     }
 }
+
+// While the DMG look draws its tint the selector is locked: the row reads `dmg`, dimmed and with no
+// arrows; Left and Right change nothing, cue nothing and fire no seam; the screen draws in the
+// handheld's green; and the palette the player chose is kept underneath, back the moment the tint is
+// not drawn. The settings screen's palette row does not open the screen while the tint is drawn, so
+// the screen is entered directly here.
+TEST(PaletteSettingsScreen, TheDmgTintLocksTheSelectorToDmg) {
+    Probe probe;
+    probe.settings.shadeRamp   = kPlayerRamp;
+    probe.settings.dmg.enabled = kirpich::DmgEnabled::ALL;
+    const auto  wiring = probe.wiring();
+    const auto  custom = probe.custom();
+    GameContext game;
+    kirpich::systems::openPaletteSettings(game);
+    ASSERT_EQ(game.flow.gameState, GameState::PALETTE_SETTINGS);
+
+    for (const Action direction : {Action::MenuLeft, Action::MenuRight}) {
+        game.flow.keyRepeatTimer = 0;
+        press(game, {direction});
+        kirpich::systems::paletteSettingsScreen(game, wiring, custom);
+        EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp) << "the locked selector does not move";
+        EXPECT_FALSE(probe.settings.customPalette);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+        EXPECT_EQ(probe.applied, 0) << "a locked row fires nothing";
+        EXPECT_EQ(probe.paletteApplies, 0);
+    }
+
+    const std::uint8_t green   = kirpich::render::kDmgGreenRampIndex;
+    const auto         content = contentOf(draw(probe.settings, kNoSlots));
+    for (const retropp::Sprite& want :
+         kirpich::render::DimGlyphs("dmg", kValueX, kLineY, 8, kAtlas, green)) {
+        const auto got = named(content, want.key.value);
+        ASSERT_TRUE(got) << "the value reads dmg";
+        EXPECT_EQ(got->tile, want.tile);
+        EXPECT_EQ(got->palette, kAtlas.palettes[green].fontSpriteDim) << "drawn faded";
+    }
+    EXPECT_FALSE(named(content, "scroller-5-left")) << "a locked row has no arrows";
+    EXPECT_FALSE(named(content, "scroller-5-right")) << "a locked row has no arrows";
+
+    // CUSTOM with the tint off: the lock lifts, and the player's ramp is back with its arrows.
+    Settings open        = probe.settings;
+    open.dmg.enabled     = kirpich::DmgEnabled::CUSTOM;
+    open.dmg.custom.tint = false;
+    const auto unlocked  = contentOf(draw(open, kNoSlots));
+    expectValue(unlocked, std::to_string(kPlayerRamp + 1), kPlayerRamp);
+    EXPECT_TRUE(named(unlocked, "scroller-5-left"));
+    EXPECT_TRUE(named(unlocked, "scroller-5-right"));
+}

@@ -23,13 +23,14 @@ retropp::PostProcessStageId registerDmgModeStage(retropp::Renderer& renderer) {
 
 std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(const kirpich::Settings& s,
                                                         retropp::PostProcessStageId stage) {
-    if (!s.dmg.on) return std::nullopt;
+    if (s.dmg.enabled == kirpich::DmgEnabled::OFF) return std::nullopt;
+    const kirpich::DmgParts parts = kirpich::dmgPartsDrawn(s);
     return retropp::ScreenSpaceEffect{
         .kind             = retropp::ScreenSpaceEffectKind::Custom,
         .customShader     = stage,
-        .tintOn           = s.dmg.tint ? 1.0f : 0.0f,
-        .ghostPersistence = s.dmg.ghost ? kDmgGhostPersistence : 0.0f,
-        .gridStrength     = s.dmg.grid ? kDmgGridStrength : 0.0f,
+        .tintOn           = parts.tint ? 1.0f : 0.0f,
+        .ghostPersistence = parts.ghost ? kDmgGhostPersistence : 0.0f,
+        .gridStrength     = parts.grid ? kDmgGridStrength : 0.0f,
         .tintDarkest      = shaderColor(kDmgGreenRamp.darkest),
         .tintDark         = shaderColor(kDmgGreenRamp.dark),
         .tintLight        = shaderColor(kDmgGreenRamp.light),

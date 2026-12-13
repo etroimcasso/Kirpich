@@ -1,7 +1,7 @@
 # DMG mode
 
 **Date:** 2026-12-12
-**Status:** Partially implemented — the look and its saved switches are in; the screen that offers them is not yet
+**Status:** Complete
 
 ## Concept
 
@@ -32,16 +32,27 @@ darken and the grid does not show — which is also true of a handheld held at a
 
 The trail decays in game time, at the same rate on every display.
 
-## The screen it is designed for
+## The screen
 
-The switches are designed to live on a screen of their own below the Display screen, in the shape of
-the palette editor: a few text options above a preview. The Display screen gains a down arrow at its
-foot to say there is another page, and Down from its last row opens the DMG screen, whose rows read
-`All (On | Off)`, `Tint`, `Ghost` and `Grid`, with the area below them showing a preview. While the
-mode is on, the settings screen reads `(dmg mode)` under its `display` row, the way it reads
-`(rotating)` under `palette` while a rotation is on.
+The switches live on a screen of their own below the Display screen, in the shape of the palette
+editor: a few text options above a preview. The Display screen has a down arrow at its foot to say
+there is another page, and Down from its last row opens the DMG screen. Up on its first row, or B,
+returns to the Display screen with the cursor on `aspect`, the row it was opened from.
 
-That screen is not built yet. Until it is, the mode is reached only through the settings document.
+The screen reads **DMG MODE** at the top, then four rows — **ALL**, **TINT**, **GHOST** and **GRID** —
+each reading **ON** or **OFF**, with an arrow on the side the value can move to. Left turns a row off and
+Right turns it on. While **ALL** is off the three part rows are dimmed and take no change, keeping the
+values they hold.
+
+Below the rows, between the playfield's brick walls, is the preview: the seven pieces, and the square
+piece sliding back and forth along the bottom so the ghosting has something moving to trail behind.
+While the mode is on, the look is drawn over the preview and only there — the rows above it are read
+plain, so the switches stay legible whatever the look does. While the mode is off the preview is the
+plain picture. Flipping a part shows its effect on the preview at once, and on every other screen and in
+play as soon as the player leaves.
+
+While the mode is on, the settings screen reads **(DMG MODE)**, dimmed, under its **DISPLAY** row, the
+way it reads **(ROTATING)** under **PALETTE** while a rotation is on. Both can show at once.
 
 ## Design decisions
 
@@ -97,6 +108,27 @@ fit an edge can come out softer. The cost is accepted and holds only while the g
 The grid is drawn by the stage itself, per Game Boy pixel. A separate grid drawn after the picture is
 scaled to the screen was considered and is not needed.
 
+### A screen below the Display screen, not a fifth row
+
+The look was asked for on the Display screen, shaped like the palette editor — options above a preview
+— with a down arrow on the Display screen saying there is another page. So the Display screen keeps its
+four rows and gains the arrow, and the mode has a screen of its own below it, rather than a fifth row
+with nowhere to show a preview.
+
+### The preview carries the look; the rows do not
+
+On the DMG screen the look is confined to the preview, drawn into the region between the walls below
+the rows, and the frame's own look is left off while that screen is up. Drawing the frame's look over
+the whole screen as well would have tinted and ghosted the very rows the player is reading, and drawn
+the preview twice. The region's effect is the same value the frame carries everywhere else, so what the
+preview shows is exactly what the game will look like.
+
+### Something moving in the preview
+
+The ghosting shows only on something that moves, so the preview carries a piece sliding along its
+bottom edge — the square, which reads as a block — one pixel a tick, turning at either end. It moves
+whether or not anything is pressed.
+
 ### Applied when it changes
 
 The renderer's grid setting reaches it when the settings change — at launch, and on every change —
@@ -110,18 +142,21 @@ there is nothing in the renderer to keep in step with it.
 | The switches | `src/state/settings.h` — `DmgMode { on, tint, ghost, grid }` and `Settings::dmg`, the settings document's thirteenth to sixteenth bytes |
 | The stage | `src/shaders/dmg_mode.frag.hlsl` — the ghosting kept as the stage's history, the tint and the grid drawn over it |
 | The effect and the grid | `src/render/dmg_mode.h` / `.cpp` — `registerDmgModeStage`, `dmgModeEffect`, `evaluationGridFor`, `dmgGridShown`, `kDmgGreenRamp`, and the two strengths `kDmgGhostPersistence` (0.6) and `kDmgGridStrength` (0.35) |
-| The host | `src/main.cpp` — the stage registered after the art upload, every frame submitted through one closure that appends the effect while the mode is on, the grid in the startup configuration and in `applySettings` |
+| The host | `src/main.cpp` — the stage registered after the art upload, every frame submitted through one closure that appends the effect while the mode is on and the DMG screen is not up, the grid in the startup configuration and in `applySettings`, the DMG screen's handler installed and its frame drawn, and the note appended on the settings screen |
+| The lock | `src/state/settings.h` — `dmgPartsLocked`, true while the mode is off |
+| The screen | `src/render/screens/dmg_screen/` — its state (`DmgScreenState`: the row and the slider's offset and direction), its logic (`openDmgScreen`, `dmgScreen`, `installDmgScreen`), its layout, `SwitchRow`, `PreviewLook` and `DmgScreen`; `GameState::DMG_SCREEN` (`0x61`) |
+| The slider | `src/render/components/slider.h` / `.cpp` — `Slider`, one piece at an offset along a track |
+| The Display screen's Down and arrow | `src/systems/display_settings_screen.cpp` (Down from `aspect` opens the DMG screen; `openDisplaySettings` takes the row to open on) and `src/render/screens/display_settings/screen.cpp` |
+| The note | `src/render/components/dmg_note.h`, placed by `settingsDmgNote` in `src/render/settings_overlay.h` on the line under the display row |
 | The build | `src/CMakeLists.txt` — `retropp_autocompile_shaders(kirpich-lib)`, which compiles the stage into the binary |
 
 Adding it grew the settings document from twelve bytes to sixteen, at **schema version 10**, with a
 registered `9 → 10` migration that appends the mode off and its three parts on. A version 9 document
 migrates on the way in rather than being read short.
 
-The engine-side detail — the shader's parameters, the effect, the evaluation grid and the build scan —
-is in [`../engine/dmg-mode.md`](../engine/dmg-mode.md).
+The engine-side detail — the shader's parameters, the effect, the evaluation grid, the build scan, the
+screen's picture and the preview's region — is in [`../engine/dmg-mode.md`](../engine/dmg-mode.md).
 
 ## Open questions / future work
 
-- The screen below the Display screen, the Display screen's down arrow and Down, and the `(dmg mode)`
-  note under the settings screen's `display` row.
-- The strength of the trail and of the grid are starting values, to be judged by eye.
+None. The trail's and the grid's strengths are 0.6 and 0.35, judged by eye.

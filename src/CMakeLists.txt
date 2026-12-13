@@ -74,6 +74,7 @@ add_library(kirpich-lib STATIC
     render/components/level_selector.cpp
     render/components/yes_no_question.cpp
     render/components/text_entry.cpp
+    render/components/sliding_piece.cpp
     render/sprites.cpp
     render/screens/achievements/badge.cpp
     render/screens/achievements/badge_grid.cpp
@@ -85,6 +86,10 @@ add_library(kirpich-lib STATIC
     render/screens/controls/restore_confirm.cpp
     render/screens/controls/screen.cpp
     render/screens/display_settings/screen.cpp
+    render/screens/dmg_screen/dmg_screen.cpp
+    render/screens/dmg_screen/preview_look.cpp
+    render/screens/dmg_screen/screen.cpp
+    render/screens/dmg_screen/selector_row.cpp
     render/screens/palette_editor/palette_editor.cpp
     render/screens/palette_editor/screen.cpp
     render/screens/palette_rotation/level_grid_digits.cpp

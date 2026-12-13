@@ -558,6 +558,53 @@ TEST(SettingsScreen, DisplayAndPaletteRowsOpenTheirScreens) {
     }
 }
 
+// (7a-ii) While the DMG look draws its tint the palette row is locked: its label is left out of the
+// map (the render layer draws it dimmed), it carries no arrow, and Right, Confirm and Start on it open
+// nothing and cue nothing. The cursor still walks onto it. With the tint not drawn the row is as before.
+TEST(SettingsScreen, ThePaletteRowIsLockedWhileTheDmgTintIsDrawn) {
+    constexpr std::uint8_t kSelectorTile = 0x58;
+    const std::size_t      line  = kirpich::systems::settingsRowLine(SettingsRow::PALETTE);
+    const auto             entry = 2 * static_cast<std::size_t>(SettingsRow::PALETTE);
+
+    for (const Action act : {Action::MenuRight, Action::Confirm, Action::Start}) {
+        GameContext game;
+        Probe       probe;
+        probe.settings.dmg.enabled = kirpich::DmgEnabled::ALL;
+        const auto wiring          = probe.wiring();
+        openFrom(game, wiring, GameState::TITLE_SCREEN);
+
+        const BackgroundMap& map = game.display.displayedMap();
+        for (std::size_t col = 0; col < 7; ++col) {
+            EXPECT_EQ(map[line][kirpich::systems::kLabelCol + col],
+                      static_cast<std::uint8_t>(CharTile::SPACE))
+                << "the locked label is not in the map, col " << col;
+        }
+        EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "a locked row has no arrow";
+
+        press(game, {Action::MenuDown});
+        kirpich::systems::settingsScreen(game, wiring);
+        ASSERT_EQ(game.screens.settingsRow, SettingsRow::PALETTE) << "the cursor walks onto it";
+        EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "still no arrow";
+
+        game.audioCues = kirpich::systems::AudioCues{};
+        press(game, {act});
+        kirpich::systems::settingsScreen(game, wiring);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << "the locked row opens nothing";
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    }
+
+    // The tint not drawn: the label is written and the arrow stands.
+    GameContext game;
+    Probe       probe;
+    probe.settings.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM,
+                                          .custom  = {.tint = false}};
+    const auto wiring  = probe.wiring();
+    openFrom(game, wiring, GameState::TITLE_SCREEN);
+    expectGlyphs(game.display.displayedMap(), line, kirpich::systems::kLabelCol,
+                 {CharTile::LETTER_P, CharTile::LETTER_A, CharTile::LETTER_L});
+    EXPECT_EQ(game.engine.oam[entry + 1].tile, kSelectorTile);
+}
+
 // (7b) The controls row is on the page, and pressing anything on it opens nothing and says nothing.
 TEST(SettingsScreen, TheControlsRowOpensItsScreen) {
     for (const Action act : {Action::MenuRight, Action::Confirm, Action::Start}) {

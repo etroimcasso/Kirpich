@@ -9,8 +9,9 @@
 //     leaves a fading trail;
 //   - the grid darkens the gaps between the Game Boy's pixels, the dot matrix of the panel.
 //
-// The mode's own switch governs all three: off, the frame carries no stage at all, whatever the parts
-// say. On, the frame carries the stage with each part's parameter set from its switch.
+// The look's selection governs all three (DmgEnabled, src/state/settings.h): OFF, the frame carries no
+// stage at all; ALL, it carries the stage with every part on; CUSTOM, with each part as the player has
+// switched it (dmgPartsDrawn).
 //
 // The grid needs the renderer's Output evaluation grid, because only there does a stage see where its
 // fragment falls inside a Game Boy pixel; on the default Viewport grid every fragment is a pixel's
@@ -40,14 +41,14 @@ inline constexpr float kDmgGridStrength     = 0.35f;
 
 // The green the tint maps onto: the catalog's own, so the shader and the Palette screen agree on what
 // the handheld's green is. Pinned to its lightest shade so a reordered catalog is caught here.
-inline constexpr const ShadeRamp& kDmgGreenRamp = kShadeRamps[1];
+inline constexpr const ShadeRamp& kDmgGreenRamp = kShadeRamps[kDmgGreenRampIndex];
 static_assert(kDmgGreenRamp.lightest == retropp::Rgba8{.r = 155, .g = 188, .b = 15, .a = 255},
               "kDmgGreenRamp must be the handheld's green, the catalog's second ramp");
 
-// Whether the mode draws the dot grid: on, with the grid part on. The grid is the one part that
-// changes how the renderer evaluates (evaluationGridFor), so it is asked for by name.
+// Whether the look draws the dot grid (dmgPartsDrawn, src/state/settings.h). The grid is the one part
+// that changes how the renderer evaluates (evaluationGridFor), so it is asked for by name.
 [[nodiscard]] constexpr bool dmgGridShown(const kirpich::Settings& s) noexcept {
-    return s.dmg.on && s.dmg.grid;
+    return kirpich::dmgPartsDrawn(s).grid;
 }
 
 // The grid the renderer evaluates on: the output grid while the mode draws its dot grid, so a stage
@@ -62,8 +63,8 @@ static_assert(kDmgGreenRamp.lightest == retropp::Rgba8{.r = 155, .g = 188, .b = 
 // the shader (the registration was not seen by the scan).
 [[nodiscard]] retropp::PostProcessStageId registerDmgModeStage(retropp::Renderer& renderer);
 
-// The effect the frame carries while the mode is on - the stage with each part's parameter set from
-// its switch - and nothing while it is off. Pure: the same settings give the same effect.
+// The effect the frame carries while the look is ALL or CUSTOM - the stage with each part's parameter
+// set from dmgPartsDrawn - and nothing while it is OFF. Pure: the same settings give the same effect.
 [[nodiscard]] std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(
     const kirpich::Settings& s, retropp::PostProcessStageId stage);
 

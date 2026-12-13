@@ -24,10 +24,12 @@
 #include <kirpich/game_state.h>
 
 #include "render/components/glyphs.h"
+#include "render/components/page_arrows.h"
 #include "render/components/scroller_arrows.h"
 #include "render/palettes.h"
 #include "render/screens/display_settings/layout.h"
 #include "render/screens/display_settings/screen.h"
+#include "render/screens/dmg_screen/dmg_screen.h"
 #include "retropp/input.h"
 #include "state/display_settings_state.h"
 #include "state/settings.h"
@@ -197,9 +199,9 @@ TEST(DisplaySettingsScreen, OpeningResetsTheRowAndArmsTheBlink) {
     EXPECT_EQ(game.flow.gameState, GameState::DISPLAY_SETTINGS);
 }
 
-// The cursor walks the four rows and stops at both ends. A move cues the menu move; an end stop moves
-// nothing and says nothing.
-TEST(DisplaySettingsScreen, TheCursorWalksEveryRowAndStopsAtEachEnd) {
+// The cursor walks the four rows and stops at the top. A move cues the menu move; the end stop moves
+// nothing and says nothing. Down on the last row opens the DMG screen (DownFromAspectOpensTheDmgScreen).
+TEST(DisplaySettingsScreen, TheCursorWalksEveryRowAndStopsAtTheTop) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openDisplay(wiring);
@@ -216,11 +218,6 @@ TEST(DisplaySettingsScreen, TheCursorWalksEveryRowAndStopsAtEachEnd) {
         EXPECT_EQ(game.displaySettings.row, row);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
     }
-
-    press(game, {Action::MenuDown});
-    kirpich::systems::displaySettingsScreen(game, wiring);
-    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT);
-    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << "the bottom is an end stop";
 
     for (const DisplaySettingsRow row : {DisplaySettingsRow::SCALING,
                                          DisplaySettingsRow::WINDOW_SCALE,
@@ -570,7 +567,56 @@ TEST(DisplaySettingsScreen, BackReturnsToTheSettingsScreenOnItsRow) {
               static_cast<std::uint8_t>(kirpich::CharTile::LETTER_D));
 }
 
+// Down on the last row opens the DMG screen below, with the screen-change cue and no setting changed;
+// Up on the DMG screen's first row comes back onto the last row.
+TEST(DisplaySettingsScreen, DownFromAspectOpensTheDmgScreen) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    walkTo(game, wiring, DisplaySettingsRow::ASPECT);
+
+    press(game, {Action::MenuDown});
+    kirpich::systems::displaySettingsScreen(game, wiring);
+    EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
+    EXPECT_EQ(game.dmgScreen.row, kirpich::DmgScreenRow::ENABLED);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.applied, 0) << "opening the DMG screen changes no setting";
+
+    press(game, {Action::MenuUp});
+    kirpich::systems::dmgScreen(game, wiring);
+    EXPECT_EQ(game.flow.gameState, GameState::DISPLAY_SETTINGS);
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT);
+}
+
 // ── The components ────────────────────────────────────────────────────────────────────────────────
+
+// The down page arrow stands at the foot of the screen, saying the DMG screen is below, whatever the
+// settings; there is no up arrow.
+TEST(DisplaySettingsScreen, TheDownArrowStandsAtTheFoot) {
+    for (const Settings& s : {Settings{.shadeRamp = kPlayerRamp},
+                              Settings{.fullscreen = true,
+                                       .shadeRamp  = kPlayerRamp,
+                                       .scaling    = kirpich::FullscreenScaling::INTEGER}}) {
+        const auto content = contentOf(draw(s));
+        const auto down    = named(content, "display-down");
+        ASSERT_TRUE(down.has_value());
+        EXPECT_EQ(down->x, 80);
+        EXPECT_EQ(down->y, 128);
+        EXPECT_EQ(down->rotation, retropp::Rotation::Rot90);
+        EXPECT_EQ(down->z, 100);
+        EXPECT_FALSE(named(content, "display-up"));
+
+        // It is the shared page arrow, sprite for sprite.
+        const kirpich::render::Sprites expected =
+            kirpich::render::PageArrows("display", false, true, kAtlas, kPlayerRamp);
+        ASSERT_EQ(expected.size(), 1u);
+        EXPECT_EQ(down->tile, expected.front().tile);
+        EXPECT_EQ(down->atlas, expected.front().atlas);
+        EXPECT_EQ(down->palette, expected.front().palette);
+        EXPECT_EQ(down->x, expected.front().x);
+        EXPECT_EQ(down->y, expected.front().y);
+    }
+}
 
 TEST(DisplaySettingsScreen, TheScreenIsABackdropAndItsContent) {
     const kirpich::render::Layers layers = draw(Settings{.shadeRamp = kPlayerRamp});

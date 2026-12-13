@@ -7,7 +7,8 @@
 // in it. Everything is read from the settings and the player's custom palettes each frame and drawn
 // through the palette in use, so the whole screen recolors as the palette steps. The value reads the
 // ramp's number, or `C` and the two-digit slot the custom palette in use is saved in, or `C` alone
-// while it is saved in none.
+// while it is saved in none. While the DMG look holds the palette (paletteLocked, state/settings.h)
+// the row reads `dmg`, dimmed and with no arrows, and the screen draws in the handheld's green.
 
 #include "render/tile_atlas.h"
 #include "render/types.h"
