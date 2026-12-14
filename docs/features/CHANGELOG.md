@@ -8,6 +8,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-14
+
+- **Statistics** ✅ → ✅ — two-player on the screens: a sixth row, `2p`, between `mode c` and `achievements`, opening seven pages of every two-player count under a `height` picker; the All Time pages gain a `players` row and a `heart` row in place of the heart sub-menu, and count two-player as a fourth mode in their totals, their rounds by mode, the favorite mode and the longest round (`2p-3`).
+
 ## 2026-12-13
 
 - **Multiplayer** ⬜ → 🟡 — the two-player round and match: the frame, the stack gauge and the danger music, attacks sent and raised, the shared pause, the round's end and the rematch to four wins; the master's heart rule over the link; two-player rounds and matches recorded in their own tables and save document; and a notice when the other copy leaves. Nothing connects two copies yet.

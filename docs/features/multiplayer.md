@@ -46,7 +46,7 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 ### Two-player is a fourth mode in the all-time figures
 
-*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in now; the `2p` row on the statistics screen and the two-row All Time filter are decided and not built yet.
+*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in, the `2p` row on the statistics screen opens pages of every two-player count read by start height, and the All Time pages carry a `players` row and a `heart` row ([`statistics.md`](statistics.md)).
 
 ### The master's heart setting governs the round
 
@@ -75,6 +75,5 @@ A round is thirty lines at level 1, Type B. The danger music plays at a stack of
 
 - **Connecting.** Two copies have to find each other and link; until then two-player play is reached only by the tests.
 - **The opponent's field.** Drawn beside the player's, sent as a message of its own beside the protocol. It needs a picture wider than the Game Boy's, which the engine is to provide.
-- **Two-player on the statistics screen.** The `2p` row and the two-row All Time filter.
 - **Two-player achievements.**
 - **A garbage option.** *"if there's no garbage mode that drops garbage on you when your opponent does well, we'll want to add that too, as an option for a two-player game"* — the game does send garbage, so the option's shape waits on the two-player options screen.

@@ -142,8 +142,8 @@ struct GameFlowState {
 };
 
 // Which difficulty combination a round is being played at: the game type, the level it was started
-// on, - for the two types that are picked with a second value - the start height or the rise index,
-// and whether heart mode was on. Type A is picked by level alone, so it carries no second value.
+// on, the start height or the rise index for the two types that are picked with a second value, and
+// whether heart mode was on. Type A is picked by level alone, so it carries no second value.
 //
 // One derivation, shared by everything that keys a finished round. The top-score tables and the
 // statistics tables both slice by this key, and two separate readings of the same flow state could
@@ -157,6 +157,12 @@ struct RoundCombination {
     uint8_t  variant    = 0;  // Type B start height, Type C rise index
     bool     hasVariant = false;
     bool     heart      = false;  // heart mode was on for this round
+
+    // A two-player round, which has no game type and no level: `variant` is this side's start height,
+    // and `type` and `level` are not consulted. combinationOf never sets it - a two-player round is
+    // opened by beginTwoPlayerRound (systems/stats.h) - and the statistics fold that finds the longest
+    // round sets it to name a two-player record.
+    bool     twoPlayer  = false;
 
     friend constexpr bool operator==(const RoundCombination&, const RoundCombination&) = default;
 };

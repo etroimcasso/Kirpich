@@ -234,7 +234,7 @@ TEST(StatsRecording, TheFoldsSumThePieceCountsToo) {
     EXPECT_EQ(kirpich::systems::totalsFor(game.stats, GameType::TYPE_B, StatScope::NORMAL).pieces[kO], 1u);
     EXPECT_EQ(kirpich::systems::totalsFor(game.stats, GameType::TYPE_C, StatScope::NORMAL).pieces[kO], 1u);
 
-    const StatSlice lifetime = kirpich::systems::lifetimeTotals(game.stats, StatScope::NORMAL);
+    const StatSlice lifetime = kirpich::systems::lifetimeTotals(game.stats, kirpich::StatFilter{.heart = StatScope::NORMAL});
     EXPECT_EQ(lifetime.pieces[kI], 3u);
     EXPECT_EQ(lifetime.pieces[kO], 2u);
     for (std::size_t kind = 0; kind < kirpich::kPieceKindCount; ++kind) {

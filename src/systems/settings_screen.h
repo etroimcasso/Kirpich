@@ -163,10 +163,16 @@ struct SettingsWiring {
 // ── Shared with the screens the settings screen opens ─────────────────────────────────────────────
 
 // Place one scroller row's two arrows into object entries `entry` and `entry + 1`, at the map row
-// `line`. An arrow is placed only where the value can still move that way; the other entry is
-// emptied, so the ends of a range are visible rather than something a player finds by pressing.
+// `line`: the left arrow on kOptionLeftArrowCol, the right on kOptionRightArrowCol. An arrow is placed
+// only where the value can still move that way; the other entry is emptied, so the ends of a range
+// are visible rather than something a player finds by pressing.
 void placeScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
                          bool right);
+
+// The same for a wide row: the left arrow on kWideOptionLeftArrowCol, the right on
+// kOptionRightArrowCol, with the same two entries and the same end-of-range rule.
+void placeWideScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
+                             bool right);
 
 // The interval the cursor holds for between toggles, in frames - the one the game's own selection
 // screens blink on. A screen arms the frame timer with it as it opens.

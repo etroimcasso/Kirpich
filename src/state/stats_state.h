@@ -10,8 +10,12 @@
 // largest of them, whose identity is the slice it was found in. Storing those rollups as well would
 // be three levels that can disagree.
 //
+// The statistics screens read the tables through those folds (systems/stats.h): a game type's pages
+// fold its own slices, the two-player pages fold the two-player slices, and the All Time pages fold
+// every table the players and heart choices on their picker name.
+//
 // Recording does not depend on any setting. The stats screen can be switched off, and then the
-// tables simply go unread — a player who turns it on later finds their whole history there.
+// tables simply go unread - a player who turns it on later finds their whole history there.
 //
 // The tables persist in their own save documents, beside the settings and the top scores
 // (src/state/stats_persistence.h). The round-in-progress block and the match block below do not:
@@ -62,14 +66,33 @@ inline constexpr std::size_t kStatLevels   = 10;
 inline constexpr std::size_t kStatVariants = 6;
 
 // Which set of tables a fold reads. Heart rounds keep their own tables (typeAHeart / typeBHeart /
-// typeCHeart below), so a rollup either reads the cartridge tables, the heart tables, or folds both
-// together. It lives here, in the stats data header, rather than beside the folds in systems/stats.h,
-// because ScreenUiState carries a StatScope field and systems/stats.h already includes this header -
-// putting it there instead would make the two headers include each other.
+// typeCHeart and twoPlayerHeart below), so a rollup either reads the cartridge tables, the heart
+// tables, or folds both together.
+//
+// This and the two types after it live here, in the stats data header, rather than beside the folds
+// in systems/stats.h, because ScreenUiState carries a StatFilter and systems/stats.h already includes
+// this header - putting them there instead would make the two headers include each other.
 enum class StatScope : std::uint8_t {
     NORMAL,  // the cartridge tables
     HEART,   // the heart tables
     ALL,     // both, folded together
+};
+
+// Which players' tables a whole-game fold reads. One-player rounds are the three game types' tables;
+// two-player rounds are the two start-height tables. ALL folds both, which is what "all time" means.
+enum class StatPlayers : std::uint8_t {
+    ONE,  // the three game types' tables
+    TWO,  // the two-player tables
+    ALL,  // both, folded together
+};
+
+// What the all-time pages read: a players choice and a heart choice, each stepped on its own picker
+// row. Both default to ALL - the whole game - which is the value the All Time pages open on.
+struct StatFilter {
+    StatPlayers players = StatPlayers::ALL;
+    StatScope   heart   = StatScope::ALL;
+
+    friend constexpr bool operator==(const StatFilter&, const StatFilter&) = default;
 };
 
 // What only a two-player round or match has to count, beside the StatSlice every mode fills. Every

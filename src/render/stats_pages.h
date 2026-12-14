@@ -42,8 +42,9 @@ inline constexpr int kStatsShapeYOffset = 0;
 [[nodiscard]] bool statsPieceShapesShown(kirpich::GameState             state,
                                          const kirpich::ScreenUiState& ui) noexcept;
 
-// Where one shape's top-left pixel sits, by PieceKind index. A page under a picker starts its grid
-// lower, which is the only difference between the two layouts.
+// Where one shape's top-left pixel sits, by PieceKind index: its slot's cell in the pieces grid
+// (systems/stats_pages.h), nudged by the two offsets above. Every pieces page draws the grid in the
+// same place, under its branch's picker.
 struct ShapeOrigin {
     int x = 0;
     int y = 0;
@@ -51,10 +52,11 @@ struct ShapeOrigin {
     friend constexpr bool operator==(const ShapeOrigin&, const ShapeOrigin&) = default;
 };
 
-[[nodiscard]] ShapeOrigin statsPieceShapeOrigin(std::size_t kind, bool underPicker) noexcept;
+[[nodiscard]] ShapeOrigin statsPieceShapeOrigin(std::size_t kind) noexcept;
 
-// The seven shapes' sprites, for the page `ui` says is up. Append the result to the sprites the object
-// buffer produced, before they are wrapped as the frame's sprite layer.
+// The seven shapes' sprites. Every pieces page places them identically, so `ui` is not read; call
+// this when statsPieceShapesShown says a pieces page is up. Append the result to the sprites the
+// object buffer produced, before they are wrapped as the frame's sprite layer.
 [[nodiscard]] std::vector<retropp::Sprite> statsPieceShapeSprites(const kirpich::ScreenUiState& ui,
                                                                   const TileAtlas&              atlas,
                                                                   std::uint8_t                  ramp);

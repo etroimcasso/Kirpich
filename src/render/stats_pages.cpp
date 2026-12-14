@@ -25,25 +25,21 @@ bool statsPieceShapesShown(kirpich::GameState state, const kirpich::ScreenUiStat
     return systems::statsPageIsPieces(systems::statsBranchOf(ui.statsBranch), ui.statsPage);
 }
 
-ShapeOrigin statsPieceShapeOrigin(std::size_t kind, bool underPicker) noexcept {
+ShapeOrigin statsPieceShapeOrigin(std::size_t kind) noexcept {
     const systems::StatsPieceSlot slot = systems::statsPieceSlot(kind);
     return ShapeOrigin{
         .x = static_cast<int>(systems::kStatsPieceCols[slot.column]) * kCell + kStatsShapeXOffset,
-        .y = static_cast<int>(systems::statsPieceLine(slot.row, underPicker)) * kCell +
-             kStatsShapeYOffset,
+        .y = static_cast<int>(systems::statsPieceLine(slot.row)) * kCell + kStatsShapeYOffset,
     };
 }
 
-std::vector<retropp::Sprite> statsPieceShapeSprites(const kirpich::ScreenUiState& ui,
+std::vector<retropp::Sprite> statsPieceShapeSprites(const kirpich::ScreenUiState& /*ui*/,
                                                     const TileAtlas& atlas, std::uint8_t ramp) {
-    const bool underPicker =
-        systems::statsBranchIsMode(systems::statsBranchOf(ui.statsBranch));
-
     std::vector<retropp::Sprite> sprites;
     sprites.reserve(kirpich::kPieceKindCount * 4);
 
     for (std::size_t kind = 0; kind < kirpich::kPieceKindCount; ++kind) {
-        const ShapeOrigin origin = statsPieceShapeOrigin(kind, underPicker);
+        const ShapeOrigin origin = statsPieceShapeOrigin(kind);
         const Sprites     shape =
             PieceShape(static_cast<kirpich::PieceKind>(kind), origin.x, origin.y, kShapeZ,
                        "stats-piece-" + std::to_string(kind), atlas, ramp);

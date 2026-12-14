@@ -25,6 +25,7 @@ namespace {
 
 using kirpich::RoundOutcome;
 using kirpich::SerialRole;
+using kirpich::StatFilter;
 using kirpich::StatScope;
 using kirpich::StatsState;
 using kirpich::TwoPlayerCounts;
@@ -205,8 +206,8 @@ TEST(StatsTwoPlayer, NothingIsCountedOutsideAMatch) {
     EXPECT_EQ(game.stats, before);
 }
 
-// The whole game's totals take the two-player play slices in under each scope; a game type's do not,
-// and the longest one-player round does not walk them.
+// The whole game's totals take the two-player play slices in under each heart scope, and so does the
+// longest round; a game type's totals do not.
 TEST(StatsTwoPlayer, TheLifetimeTotalsFoldTwoPlayerIn) {
     StatsState stats;
     stats.typeA[0].rounds               = 1;
@@ -215,13 +216,20 @@ TEST(StatsTwoPlayer, TheLifetimeTotalsFoldTwoPlayerIn) {
     stats.twoPlayerHeart[5].play.rounds = 4;
     stats.twoPlayerHeart[5].play.longestRoundSeconds = 900;
 
-    EXPECT_EQ(sys::lifetimeTotals(stats, StatScope::NORMAL).rounds, 4u);
-    EXPECT_EQ(sys::lifetimeTotals(stats, StatScope::NORMAL).pieces[1], 7u);
-    EXPECT_EQ(sys::lifetimeTotals(stats, StatScope::HEART).rounds, 4u);
-    EXPECT_EQ(sys::lifetimeTotals(stats, StatScope::ALL).rounds, 8u);
-    EXPECT_EQ(sys::lifetimeTotals(stats, StatScope::ALL).longestRoundSeconds, 900u);
+    EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::NORMAL}).rounds, 4u);
+    EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::NORMAL}).pieces[1], 7u);
+    EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::HEART}).rounds, 4u);
+    EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::ALL}).rounds, 8u);
+    EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::ALL}).longestRoundSeconds,
+              900u);
     EXPECT_EQ(sys::totalsFor(stats, kirpich::GameType::TYPE_B, StatScope::ALL).rounds, 0u);
-    EXPECT_FALSE(sys::longestRound(stats, StatScope::HEART).any);
+
+    const sys::LongestRound heart = sys::longestRound(stats, StatFilter{.heart = StatScope::HEART});
+    ASSERT_TRUE(heart.any);
+    EXPECT_EQ(heart.seconds, 900u);
+    EXPECT_TRUE(heart.at.twoPlayer);
+    EXPECT_TRUE(heart.at.heart);
+    EXPECT_EQ(heart.at.variant, 5u);
 }
 
 // Two sets of counts add, and the longest match takes the larger.

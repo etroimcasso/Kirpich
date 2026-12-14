@@ -354,7 +354,7 @@ A two-player round is recorded on both copies, into tables of its own (see [`sta
 - `recordMatchEnd` counts a match a side won, at the rematch barrier; `recordMatchAbandoned` counts one that ended early — the host's reset, the host's exit, or a dropped link.
 - `recordLinkDropped` counts the other copy leaving.
 
-The tables persist in the `stats-2p` save document. The statistics screen does not show them yet; the all-time totals take their rounds in.
+The tables persist in the `stats-2p` save document. The statistics screen shows them on its `2p` row, a branch of pages read by start height, and the All Time pages count two-player play as a fourth mode under their `players` and `heart` rows ([`statistics.md`](statistics.md#the-screens)).
 
 ## A dropped link
 

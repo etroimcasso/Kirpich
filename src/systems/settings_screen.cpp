@@ -377,6 +377,21 @@ void leaveSettings(GameContext& game, const SettingsWiring& wiring) {
 
 // Move the cursor one row. Returns whether that crossed onto the other page, which is the caller's
 // cue to repaint: a page is a different set of labels, not just a different cursor position.
+// A scroller row's two arrows: the left one, mirrored, on `leftCol`, and the right one on the column
+// every row shares. An arrow is placed only where the value can still move that way; the other entry
+// is emptied.
+void placeArrowPair(GameContext& game, std::size_t entry, std::size_t line, std::size_t leftCol,
+                    bool left, bool right) {
+    const auto arrow = [line](std::size_t col, bool flip) {
+        return OamEntry{.y     = static_cast<std::uint8_t>(line * 8 + kObjectOriginY),
+                        .x     = static_cast<std::uint8_t>(col * 8 + kObjectOriginX),
+                        .tile  = kSelectorTile,
+                        .xflip = flip};
+    };
+    game.engine.oam[entry]     = left ? arrow(leftCol, /*flip=*/true) : OamEntry{};
+    game.engine.oam[entry + 1] = right ? arrow(kOptionRightArrowCol, /*flip=*/false) : OamEntry{};
+}
+
 bool moveCursor(GameContext& game, int delta) {
     const int next = static_cast<int>(game.screens.settingsRow) + delta;
     if (next < 0 || next >= static_cast<int>(kSettingsRowCount)) {
@@ -396,14 +411,12 @@ std::string_view settingsRowLabel(SettingsRow row) {
 
 void placeScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
                          bool right) {
-    const auto arrow = [line](std::size_t col, bool flip) {
-        return OamEntry{.y     = static_cast<std::uint8_t>(line * 8 + kObjectOriginY),
-                        .x     = static_cast<std::uint8_t>(col * 8 + kObjectOriginX),
-                        .tile  = kSelectorTile,
-                        .xflip = flip};
-    };
-    game.engine.oam[entry] = left ? arrow(kOptionLeftArrowCol, /*flip=*/true) : OamEntry{};
-    game.engine.oam[entry + 1] = right ? arrow(kOptionRightArrowCol, /*flip=*/false) : OamEntry{};
+    placeArrowPair(game, entry, line, kOptionLeftArrowCol, left, right);
+}
+
+void placeWideScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
+                             bool right) {
+    placeArrowPair(game, entry, line, kWideOptionLeftArrowCol, left, right);
 }
 
 void blinkScreenCursor(GameContext& game) {

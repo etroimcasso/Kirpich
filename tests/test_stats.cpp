@@ -25,6 +25,11 @@ using kirpich::StatsState;
 
 namespace {
 
+// The whole-game folds' filters with the players row at `all`: one per heart choice.
+constexpr kirpich::StatFilter kCartridgeTables{.heart = kirpich::StatScope::NORMAL};
+constexpr kirpich::StatFilter kHeartTables{.heart = kirpich::StatScope::HEART};
+constexpr kirpich::StatFilter kEveryTable{.heart = kirpich::StatScope::ALL};
+
 // A slice whose every field is distinct and derived from its position, so a codec that transposes two
 // indices or two fields cannot round-trip by accident.
 StatSlice sliceAt(std::uint32_t seed) {
@@ -337,7 +342,7 @@ TEST(Stats, LifetimeTotalsCoverAllThreeTypes) {
     stats.typeC[4][5].rounds              = 4;
     stats.typeC[4][5].longestRoundSeconds = 25;
 
-    const StatSlice total = kirpich::systems::lifetimeTotals(stats, kirpich::StatScope::NORMAL);
+    const StatSlice total = kirpich::systems::lifetimeTotals(stats, kCartridgeTables);
     EXPECT_EQ(total.rounds, 7u);
     EXPECT_EQ(total.longestRoundSeconds, 40u);
 }
@@ -345,7 +350,7 @@ TEST(Stats, LifetimeTotalsCoverAllThreeTypes) {
 // (9) The longest round names the slice it was played in, Type A carries no second value, and a tie
 // keeps the first slice in the walk.
 TEST(Stats, LongestRoundNamesTheSliceItWasPlayedIn) {
-    EXPECT_FALSE(kirpich::systems::longestRound(StatsState{}, kirpich::StatScope::NORMAL).any)
+    EXPECT_FALSE(kirpich::systems::longestRound(StatsState{}, kCartridgeTables).any)
         << "nothing has been played, so there is no longest round";
 
     StatsState stats;
@@ -356,7 +361,7 @@ TEST(Stats, LongestRoundNamesTheSliceItWasPlayedIn) {
     stats.typeC[5][1].rounds              = 1;
     stats.typeC[5][1].longestRoundSeconds = 90;
 
-    const auto best = kirpich::systems::longestRound(stats, kirpich::StatScope::NORMAL);
+    const auto best = kirpich::systems::longestRound(stats, kCartridgeTables);
     ASSERT_TRUE(best.any);
     EXPECT_EQ(best.seconds, 120u);
     EXPECT_EQ(best.at.type, GameType::TYPE_B);
@@ -368,7 +373,7 @@ TEST(Stats, LongestRoundNamesTheSliceItWasPlayedIn) {
     StatsState typeAOnly;
     typeAOnly.typeA[9].rounds              = 1;
     typeAOnly.typeA[9].longestRoundSeconds = 15;
-    const auto typeABest = kirpich::systems::longestRound(typeAOnly, kirpich::StatScope::NORMAL);
+    const auto typeABest = kirpich::systems::longestRound(typeAOnly, kCartridgeTables);
     ASSERT_TRUE(typeABest.any);
     EXPECT_EQ(typeABest.at.type, GameType::TYPE_A);
     EXPECT_EQ(typeABest.at.level, 9);
@@ -380,7 +385,7 @@ TEST(Stats, LongestRoundNamesTheSliceItWasPlayedIn) {
     tied.typeB[1][1].longestRoundSeconds = 50;
     tied.typeC[0][0].rounds              = 1;
     tied.typeC[0][0].longestRoundSeconds = 50;
-    const auto tiedBest = kirpich::systems::longestRound(tied, kirpich::StatScope::NORMAL);
+    const auto tiedBest = kirpich::systems::longestRound(tied, kCartridgeTables);
     ASSERT_TRUE(tiedBest.any);
     EXPECT_EQ(tiedBest.at.type, GameType::TYPE_B) << "a tie goes to the earlier slice in the walk";
 }
@@ -414,7 +419,7 @@ TEST(Stats, FavoriteModeIsAnArgmaxOverRoundsWithTiesToTypeA) {
         << "a type's rounds are the sum over its whole table";
     EXPECT_EQ(kirpich::systems::roundsFor(stats, GameType::TYPE_C, kirpich::StatScope::NORMAL), 2u);
 
-    const auto best = kirpich::systems::favoriteMode(stats, kirpich::StatScope::NORMAL);
+    const auto best = kirpich::systems::favoriteMode(stats, kCartridgeTables);
     ASSERT_TRUE(best.any);
     EXPECT_EQ(best.type, GameType::TYPE_B);
     EXPECT_EQ(best.rounds, 5u);
@@ -423,7 +428,7 @@ TEST(Stats, FavoriteModeIsAnArgmaxOverRoundsWithTiesToTypeA) {
     StatsState tied;
     tied.typeA[0].rounds    = 6;
     tied.typeC[0][0].rounds = 6;
-    const auto tiedBest = kirpich::systems::favoriteMode(tied, kirpich::StatScope::NORMAL);
+    const auto tiedBest = kirpich::systems::favoriteMode(tied, kCartridgeTables);
     ASSERT_TRUE(tiedBest.any);
     EXPECT_EQ(tiedBest.type, GameType::TYPE_A) << "a tie goes to the earlier type in the walk";
 }
@@ -464,7 +469,7 @@ TEST(Stats, PreferredLevelCountsALevelAcrossEveryGameType) {
     stats.typeC[6][0].rounds = 1;
     stats.typeA[2].rounds    = 5;
 
-    const auto best = kirpich::systems::preferredLevel(stats, kirpich::StatScope::NORMAL);
+    const auto best = kirpich::systems::preferredLevel(stats, kCartridgeTables);
     ASSERT_TRUE(best.any);
     EXPECT_EQ(best.level, 6) << "a level is the rounds played at it in every type";
     EXPECT_EQ(best.rounds, 6u);
@@ -472,7 +477,7 @@ TEST(Stats, PreferredLevelCountsALevelAcrossEveryGameType) {
     StatsState tied;
     tied.typeA[3].rounds    = 4;
     tied.typeC[8][2].rounds = 4;
-    const auto tiedBest = kirpich::systems::preferredLevel(tied, kirpich::StatScope::NORMAL);
+    const auto tiedBest = kirpich::systems::preferredLevel(tied, kCartridgeTables);
     ASSERT_TRUE(tiedBest.any);
     EXPECT_EQ(tiedBest.level, 3) << "a tie goes to the lower level";
 }
@@ -483,10 +488,10 @@ TEST(Stats, PreferredLevelCountsALevelAcrossEveryGameType) {
 TEST(Stats, TheFoldsReportNothingPlayedAndFoldBothAxesToTheTypeTotal) {
     const StatsState empty;
 
-    EXPECT_FALSE(kirpich::systems::favoriteMode(empty, kirpich::StatScope::NORMAL).any);
+    EXPECT_FALSE(kirpich::systems::favoriteMode(empty, kCartridgeTables).any);
     EXPECT_FALSE(kirpich::systems::favoriteMusic(empty).any);
-    EXPECT_FALSE(kirpich::systems::preferredLevel(empty, kirpich::StatScope::NORMAL).any);
-    EXPECT_FALSE(kirpich::systems::longestRound(empty, kirpich::StatScope::NORMAL).any);
+    EXPECT_FALSE(kirpich::systems::preferredLevel(empty, kCartridgeTables).any);
+    EXPECT_FALSE(kirpich::systems::longestRound(empty, kCartridgeTables).any);
     EXPECT_EQ(kirpich::systems::roundsFor(empty, GameType::TYPE_B, kirpich::StatScope::NORMAL), 0u);
 
     const StatsState stats = populated();
@@ -628,8 +633,10 @@ TEST(Stats, HeartStoreRoundTripAndCoexistsWithTheMainDocument) {
     std::filesystem::remove_all(root);
 }
 
-// ── Unit 2: the scope the folds read ────────────────────────────────────────────────────────────────
+// ── The tables the folds read ─────────────────────────────────────────────────────────────────────
 
+using kirpich::StatFilter;
+using kirpich::StatPlayers;
 using kirpich::StatScope;
 
 // (18) A scope picks the table set every fold reads: NORMAL the cartridge tables, HEART the heart
@@ -646,14 +653,14 @@ TEST(Stats, ScopedFoldsReadTheMatchingTableSet) {
         << "all folds both sets";
 
     EXPECT_EQ(kirpich::systems::totalsFor(stats, GameType::TYPE_A, StatScope::HEART).rounds, 7u);
-    EXPECT_EQ(kirpich::systems::lifetimeTotals(stats, StatScope::NORMAL).rounds, 3u);
-    EXPECT_EQ(kirpich::systems::lifetimeTotals(stats, StatScope::HEART).rounds, 7u);
-    EXPECT_EQ(kirpich::systems::lifetimeTotals(stats, StatScope::ALL).rounds, 10u);
+    EXPECT_EQ(kirpich::systems::lifetimeTotals(stats, kCartridgeTables).rounds, 3u);
+    EXPECT_EQ(kirpich::systems::lifetimeTotals(stats, kHeartTables).rounds, 7u);
+    EXPECT_EQ(kirpich::systems::lifetimeTotals(stats, kEveryTable).rounds, 10u);
 }
 
-// (19) The discovery gate: a fold over the three heart tables for a single non-zero round count. A
-// boot table has none, a normal round is not a heart round, and one heart round in any of the three
-// tables opens it.
+// (19) The discovery gate: a fold over the heart tables for a single non-zero round count. A boot
+// table has none, a normal round is not a heart round, and one heart round in any of the three game
+// types' heart tables opens it. The two-player heart table is (30)'s.
 TEST(Stats, HeartEverRecordedIsAFoldOverTheHeartTables) {
     EXPECT_FALSE(kirpich::systems::heartEverRecorded(StatsState{}));
 
@@ -681,12 +688,12 @@ TEST(Stats, LongestRoundReadsItsScopeAndCarriesHeartNess) {
     stats.typeBHeart[3][1].rounds              = 1;
     stats.typeBHeart[3][1].longestRoundSeconds = 200;
 
-    const auto normal = kirpich::systems::longestRound(stats, StatScope::NORMAL);
+    const auto normal = kirpich::systems::longestRound(stats, kCartridgeTables);
     ASSERT_TRUE(normal.any);
     EXPECT_EQ(normal.seconds, 100u);
     EXPECT_FALSE(normal.at.heart) << "the normal scope never reads a heart slice";
 
-    const auto heart = kirpich::systems::longestRound(stats, StatScope::HEART);
+    const auto heart = kirpich::systems::longestRound(stats, kHeartTables);
     ASSERT_TRUE(heart.any);
     EXPECT_EQ(heart.seconds, 200u);
     EXPECT_TRUE(heart.at.heart);
@@ -694,7 +701,7 @@ TEST(Stats, LongestRoundReadsItsScopeAndCarriesHeartNess) {
     EXPECT_EQ(heart.at.level, 3);
     EXPECT_EQ(heart.at.variant, 1);
 
-    const auto all = kirpich::systems::longestRound(stats, StatScope::ALL);
+    const auto all = kirpich::systems::longestRound(stats, kEveryTable);
     ASSERT_TRUE(all.any);
     EXPECT_EQ(all.seconds, 200u);
     EXPECT_TRUE(all.at.heart) << "the combined winner was a heart round";
@@ -704,7 +711,7 @@ TEST(Stats, LongestRoundReadsItsScopeAndCarriesHeartNess) {
     tied.typeA[4].longestRoundSeconds = 50;
     tied.typeAHeart[4].rounds              = 1;
     tied.typeAHeart[4].longestRoundSeconds = 50;
-    const auto tiedAll = kirpich::systems::longestRound(tied, StatScope::ALL);
+    const auto tiedAll = kirpich::systems::longestRound(tied, kEveryTable);
     ASSERT_TRUE(tiedAll.any);
     EXPECT_FALSE(tiedAll.at.heart) << "a cross-set tie keeps the cartridge slice";
 }
@@ -717,16 +724,16 @@ TEST(Stats, PreferredLevelReadsItsScopeAndMarksAHeartLevel) {
     stats.typeA[2].rounds      = 5;
     stats.typeAHeart[7].rounds = 8;
 
-    const auto normal = kirpich::systems::preferredLevel(stats, StatScope::NORMAL);
+    const auto normal = kirpich::systems::preferredLevel(stats, kCartridgeTables);
     ASSERT_TRUE(normal.any);
     EXPECT_EQ(normal.level, 2);
     EXPECT_FALSE(normal.heart);
 
-    const auto heart = kirpich::systems::preferredLevel(stats, StatScope::HEART);
+    const auto heart = kirpich::systems::preferredLevel(stats, kHeartTables);
     ASSERT_TRUE(heart.any);
     EXPECT_EQ(heart.level, 7);
 
-    const auto all = kirpich::systems::preferredLevel(stats, StatScope::ALL);
+    const auto all = kirpich::systems::preferredLevel(stats, kEveryTable);
     ASSERT_TRUE(all.any);
     EXPECT_EQ(all.level, 7);
     EXPECT_TRUE(all.heart) << "the combined preferred level is a heart level";
@@ -734,7 +741,7 @@ TEST(Stats, PreferredLevelReadsItsScopeAndMarksAHeartLevel) {
     StatsState normalWins;
     normalWins.typeA[3].rounds      = 9;
     normalWins.typeAHeart[3].rounds = 2;
-    const auto nw = kirpich::systems::preferredLevel(normalWins, StatScope::ALL);
+    const auto nw = kirpich::systems::preferredLevel(normalWins, kEveryTable);
     ASSERT_TRUE(nw.any);
     EXPECT_EQ(nw.level, 3);
     EXPECT_FALSE(nw.heart) << "the cartridge level was played more";
@@ -742,7 +749,7 @@ TEST(Stats, PreferredLevelReadsItsScopeAndMarksAHeartLevel) {
     StatsState tied;
     tied.typeA[5].rounds      = 4;
     tied.typeAHeart[5].rounds = 4;
-    const auto t = kirpich::systems::preferredLevel(tied, StatScope::ALL);
+    const auto t = kirpich::systems::preferredLevel(tied, kEveryTable);
     ASSERT_TRUE(t.any);
     EXPECT_EQ(t.level, 5);
     EXPECT_FALSE(t.heart) << "a cross-set tie keeps the cartridge level";
@@ -756,11 +763,182 @@ TEST(Stats, FavoriteModeReadsItsScopeWhileMusicStaysGlobal) {
     stats.typeB[0][0].rounds    = 2;
     stats.typeCHeart[0][0].rounds = 9;
 
-    EXPECT_EQ(kirpich::systems::favoriteMode(stats, StatScope::NORMAL).type, GameType::TYPE_A);
-    EXPECT_EQ(kirpich::systems::favoriteMode(stats, StatScope::HEART).type, GameType::TYPE_C);
-    EXPECT_EQ(kirpich::systems::favoriteMode(stats, StatScope::ALL).type, GameType::TYPE_C)
+    EXPECT_EQ(kirpich::systems::favoriteMode(stats, kCartridgeTables).type, GameType::TYPE_A);
+    EXPECT_EQ(kirpich::systems::favoriteMode(stats, kHeartTables).type, GameType::TYPE_C);
+    EXPECT_EQ(kirpich::systems::favoriteMode(stats, kEveryTable).type, GameType::TYPE_C)
         << "nine heart Type C rounds outweigh six normal Type A";
 
     stats.musicRounds[kirpich::musicTypeIndex(kirpich::MusicType::MUSIC_B)] = 3;
     EXPECT_EQ(kirpich::systems::favoriteMusic(stats).type, kirpich::MusicType::MUSIC_B);
+}
+
+// ── Two-player as a fourth mode ───────────────────────────────────────────────────────────────────
+
+namespace {
+
+// One-player and two-player rounds in both heart sets, each count distinct, so a fold that reads a
+// table it should not reads a number it should not.
+StatsState fourTableSets() {
+    StatsState stats;
+    stats.typeA[0].rounds                = 1;
+    stats.typeBHeart[0][0].rounds        = 20;
+    stats.twoPlayer[3].play.rounds       = 300;
+    stats.twoPlayerHeart[1].play.rounds  = 4000;
+    return stats;
+}
+
+}  // namespace
+
+// (23) The whole game's totals read the players choice: the three game types' tables, the two-player
+// tables, or both, each under every heart choice.
+TEST(Stats, LifetimeTotalsReadThePlayersChoice) {
+    const StatsState stats = fourTableSets();
+    const auto rounds = [&stats](StatPlayers players, StatScope heart) {
+        return kirpich::systems::lifetimeTotals(stats, {.players = players, .heart = heart}).rounds;
+    };
+
+    EXPECT_EQ(rounds(StatPlayers::ONE, StatScope::NORMAL), 1u);
+    EXPECT_EQ(rounds(StatPlayers::ONE, StatScope::HEART), 20u);
+    EXPECT_EQ(rounds(StatPlayers::ONE, StatScope::ALL), 21u) << "one player never reads 2p";
+    EXPECT_EQ(rounds(StatPlayers::TWO, StatScope::NORMAL), 300u);
+    EXPECT_EQ(rounds(StatPlayers::TWO, StatScope::HEART), 4000u);
+    EXPECT_EQ(rounds(StatPlayers::TWO, StatScope::ALL), 4300u) << "two players never reads a mode";
+    EXPECT_EQ(rounds(StatPlayers::ALL, StatScope::NORMAL), 301u);
+    EXPECT_EQ(rounds(StatPlayers::ALL, StatScope::HEART), 4020u);
+    EXPECT_EQ(rounds(StatPlayers::ALL, StatScope::ALL), 4321u);
+}
+
+// (24) The longest round can be a two-player one, and then it is named by its start height and its
+// heart set; the players choice decides whether two-player rounds are candidates at all.
+TEST(Stats, LongestRoundFindsATwoPlayerRecord) {
+    StatsState stats;
+    stats.typeC[9][5].rounds                          = 1;
+    stats.typeC[9][5].longestRoundSeconds             = 100;
+    stats.twoPlayerHeart[4].play.rounds               = 1;
+    stats.twoPlayerHeart[4].play.longestRoundSeconds  = 700;
+
+    const auto all = kirpich::systems::longestRound(stats, StatFilter{});
+    ASSERT_TRUE(all.any);
+    EXPECT_EQ(all.seconds, 700u);
+    EXPECT_EQ(all.at, (kirpich::RoundCombination{.type       = GameType::TYPE_A,
+                                                 .level      = 0,
+                                                 .variant    = 4,
+                                                 .hasVariant = true,
+                                                 .heart      = true,
+                                                 .twoPlayer  = true}));
+
+    const auto one = kirpich::systems::longestRound(stats, {.players = StatPlayers::ONE});
+    ASSERT_TRUE(one.any);
+    EXPECT_EQ(one.seconds, 100u);
+    EXPECT_FALSE(one.at.twoPlayer) << "one player never reads 2p";
+
+    const auto twoNormal = kirpich::systems::longestRound(
+        stats, {.players = StatPlayers::TWO, .heart = StatScope::NORMAL});
+    EXPECT_FALSE(twoNormal.any) << "no normal two-player round was played";
+}
+
+// (25) A tie goes to the first in walk order: within a set Type A, B, C and then two-player, and the
+// cartridge set before the heart set.
+TEST(Stats, LongestRoundTiesKeepTheOnePlayerSliceThenTheCartridgeSet) {
+    StatsState withinSet;
+    withinSet.typeC[0][0].rounds                     = 1;
+    withinSet.typeC[0][0].longestRoundSeconds        = 60;
+    withinSet.twoPlayer[0].play.rounds               = 1;
+    withinSet.twoPlayer[0].play.longestRoundSeconds  = 60;
+    const auto tied = kirpich::systems::longestRound(withinSet, StatFilter{});
+    ASSERT_TRUE(tied.any);
+    EXPECT_FALSE(tied.at.twoPlayer) << "a tie with Type C keeps Type C";
+    EXPECT_EQ(tied.at.type, GameType::TYPE_C);
+
+    StatsState acrossSets;
+    acrossSets.twoPlayer[5].play.rounds                   = 1;
+    acrossSets.twoPlayer[5].play.longestRoundSeconds      = 60;
+    acrossSets.typeAHeart[0].rounds                       = 1;
+    acrossSets.typeAHeart[0].longestRoundSeconds          = 60;
+    const auto crossed = kirpich::systems::longestRound(acrossSets, StatFilter{});
+    ASSERT_TRUE(crossed.any);
+    EXPECT_TRUE(crossed.at.twoPlayer) << "the cartridge set is walked before the heart set";
+    EXPECT_FALSE(crossed.at.heart);
+}
+
+// (26) Two-player play is the favorite mode's fourth candidate, and a tie with a game type keeps the
+// game type.
+TEST(Stats, FavoriteModeWeighsTwoPlayerAsAFourthMode) {
+    StatsState stats;
+    stats.typeC[0][0].rounds      = 5;
+    stats.twoPlayer[2].play.rounds = 6;
+
+    const auto twoWins = kirpich::systems::favoriteMode(stats, StatFilter{});
+    ASSERT_TRUE(twoWins.any);
+    EXPECT_TRUE(twoWins.twoPlayer);
+    EXPECT_EQ(twoWins.rounds, 6u);
+
+    EXPECT_FALSE(kirpich::systems::favoriteMode(stats, {.players = StatPlayers::ONE}).twoPlayer)
+        << "one player never weighs 2p";
+
+    stats.twoPlayer[2].play.rounds = 5;
+    const auto tied = kirpich::systems::favoriteMode(stats, StatFilter{});
+    EXPECT_FALSE(tied.twoPlayer) << "a tie with Type C keeps Type C";
+    EXPECT_EQ(tied.type, GameType::TYPE_C);
+}
+
+// (27) The preferred level is a one-player answer: under two players it has nothing, even with
+// two-player rounds played, and two-player rounds never count toward a level.
+TEST(Stats, PreferredLevelIsAOnePlayerAnswer) {
+    StatsState stats;
+    stats.twoPlayer[0].play.rounds = 50;
+    EXPECT_FALSE(kirpich::systems::preferredLevel(stats, {.players = StatPlayers::TWO}).any);
+    EXPECT_FALSE(kirpich::systems::preferredLevel(stats, StatFilter{}).any)
+        << "a two-player round is not a level";
+
+    stats.typeA[6].rounds = 1;
+    EXPECT_EQ(kirpich::systems::preferredLevel(stats, StatFilter{}).level, 6);
+    EXPECT_FALSE(kirpich::systems::preferredLevel(stats, {.players = StatPlayers::TWO}).any);
+}
+
+// (28) How many two-player rounds have been played, under each heart choice.
+TEST(Stats, TwoPlayerRoundsReadsItsScope) {
+    const StatsState stats = fourTableSets();
+    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::NORMAL), 300u);
+    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::HEART), 4000u);
+    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::ALL), 4300u);
+}
+
+// (29) The 2p pages' selection: 0-5 a normal height, 6-11 a heart height, and anything past the axis
+// every height of both - which is exactly the two-player lifetime fold, asserted against it rather
+// than against a hand-computed number both could get wrong.
+TEST(Stats, TwoPlayerTotalsFollowTheHeightAxis) {
+    using kirpich::systems::TwoPlayerSelection;
+    using kirpich::systems::twoPlayerTotals;
+
+    StatsState stats;
+    for (std::size_t height = 0; height < kirpich::kStatVariants; ++height) {
+        const auto at = static_cast<std::uint32_t>(height + 1);
+        stats.twoPlayer[height].play                 = sliceAt(100 * at);
+        stats.twoPlayer[height].match.roundsWon      = at;
+        stats.twoPlayerHeart[height].play            = sliceAt(10000 * at);
+        stats.twoPlayerHeart[height].match.roundsWon = 10 * at;
+    }
+
+    const auto normal3 = twoPlayerTotals(stats, TwoPlayerSelection{.height = 3});
+    EXPECT_EQ(normal3, stats.twoPlayer[3]) << "height 3 is the normal table's height 3";
+
+    const auto heart3 = twoPlayerTotals(
+        stats, TwoPlayerSelection{.height = static_cast<std::uint8_t>(3 + kirpich::kStatVariants)});
+    EXPECT_EQ(heart3, stats.twoPlayerHeart[3]) << "height 9 is the heart table's height 3";
+
+    const auto every = twoPlayerTotals(stats, TwoPlayerSelection{});
+    EXPECT_EQ(every.play, kirpich::systems::lifetimeTotals(stats, {.players = StatPlayers::TWO}));
+    EXPECT_EQ(every.match.roundsWon, 21u + 210u) << "the match counts fold too";
+}
+
+// (30) One heart two-player round opens the heart half of every picker, with nothing else played.
+TEST(Stats, AHeartTwoPlayerRoundUnlocksHeart) {
+    StatsState normalOnly;
+    normalOnly.twoPlayer[2].play.rounds = 3;
+    EXPECT_FALSE(kirpich::systems::heartEverRecorded(normalOnly));
+
+    StatsState heart;
+    heart.twoPlayerHeart[5].play.rounds = 1;
+    EXPECT_TRUE(kirpich::systems::heartEverRecorded(heart));
 }

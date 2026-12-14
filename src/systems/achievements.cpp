@@ -6,7 +6,7 @@
 #include <kirpich/music_type.h>
 
 #include "state/game_flow_state.h"  // RoundCombination, combinationOf
-#include "state/stats_state.h"      // StatSlice, StatScope
+#include "state/stats_state.h"      // StatSlice, StatScope, StatFilter
 #include "systems/stats.h"          // lifetimeTotals, roundsFor
 
 namespace kirpich::systems {
@@ -180,7 +180,8 @@ struct RoundView {
 };
 
 // The lifetime totals a condition folds, computed once. Achievements are per-player, so every fold is
-// over both the cartridge and the heart tables (StatScope::ALL).
+// over both the cartridge and the heart tables: the whole-game totals read the whole game
+// (StatFilter{}, both players and both heart choices), and each game type's rounds StatScope::ALL.
 struct LifetimeView {
     StatSlice     all{};
     std::uint32_t roundsTypeA = 0;
@@ -204,7 +205,7 @@ RoundView makeRoundView(const GameContext& game) {
 
 LifetimeView makeLifetimeView(const StatsState& stats) {
     LifetimeView view;
-    view.all         = lifetimeTotals(stats, StatScope::ALL);
+    view.all         = lifetimeTotals(stats, StatFilter{});
     view.roundsTypeA = roundsFor(stats, GameType::TYPE_A, StatScope::ALL);
     view.roundsTypeB = roundsFor(stats, GameType::TYPE_B, StatScope::ALL);
     view.roundsTypeC = roundsFor(stats, GameType::TYPE_C, StatScope::ALL);
