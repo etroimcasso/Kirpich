@@ -8,6 +8,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-13
+
+- **DMG mode** 🟡 → ✅ — CI green on every platform; on `main`.
+
 ## 2026-12-12
 
 - **DMG mode** ⬜ → 🟡 — the original handheld's green, ghosting and dot grid as one post-process stage
