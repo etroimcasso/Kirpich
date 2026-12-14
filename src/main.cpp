@@ -1,9 +1,9 @@
 // The boot host: Tetris, on screen.
 //
 // The first program in this port that opens a window and draws. It composes what the simulation
-// layers already ship — the state dispatcher and every solo handler, the piece randomizer and the
-// garbage fill on their shared machine, the hosted sound driver — and adds the two things a picture
-// needs: the tile art, uploaded once, and a per-frame bridge that turns the board into a layer.
+// layers already ship — the state dispatcher and its handlers, the piece randomizer and the garbage
+// fill on their shared machine, the hosted sound driver, the link cable — and adds the two things a
+// picture needs: the tile art, uploaded once, and a per-frame bridge that turns the board into a layer.
 //
 // The frame is two beats. simTick advances the machine's divider by one tick's worth of cycles and
 // runs one game frame; renderLoop composes the board and submits it. The engine's run loop owns
@@ -14,7 +14,8 @@
 // The machine starts from the ported boot path (systems/boot.h), which is also what the four-button
 // reset chord runs. What that path does NOT do is write the original's display, interrupt, stack and
 // timer registers: this port draws through a display the engine owns and takes its frame from the
-// engine's run loop, so those writes have nothing to reach. docs/contracts/boot.md §4 accounts for
+// engine's run loop, so those writes have nothing to reach. The one exception is the serial interrupt's
+// enable, which the cable's own state carries (state/link_state.h). docs/contracts/boot.md §4 accounts for
 // every line of the original's startup routine and what became of it.
 
 #include <chrono>
@@ -102,16 +103,19 @@
 #include "systems/input.h"
 #include "systems/launch_scenes.h"
 #include "systems/line_clear.h"
+#include "systems/link_transport.h"
 #include "systems/menu_screens.h"
 #include "systems/palette_settings_screen.h"
 #include "systems/readouts.h"
 #include "systems/rising_floor.h"
 #include "systems/scoring.h"
+#include "systems/serial_link.h"
 #include "systems/settings_screen.h"
 #include "systems/sound.h"
 #include "systems/stats.h"
 #include "systems/stats_screens.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_setup.h"
 #include "systems/type_b_ending.h"
 #include "vm/garbage_fill.h"
 #include "vm/piece_random.h"
@@ -571,6 +575,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::systems::SoundSystem sound;
     kirpich::systems::installSoundTick(dispatcher, sound, game);
 
+    // The link cable: the engine's link, carrying the two-player protocol's bytes to the other copy.
+    // It outlives the game state, so a soft reset leaves two copies linked at their title screens. It
+    // opens nothing yet - with no peer, the title screen's two-player Start finds nobody and the
+    // cursor goes back to one player, as a Game Boy with no cable in it does.
+    kirpich::systems::LinkTransport transport;
+
     // The dance holds while its jingle plays, so the ending needs to ask the driver. Handing it the
     // real query is what ends the dance on a build that has sound; the default reports silence.
     kirpich::systems::installTypeBEndingHandlers(
@@ -598,6 +608,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
                         // rocket scene, so a topped-out round that earned one is seen. The rocket
                         // path leaves through the bonus scene, which takes the same seam.
                         .roundExit   = roundExit,
+                    });
+
+    // Two-player play, from the title screen to the first piece of a round. The master's piece list
+    // and its starting garbage come from the same two byte sources a one-player round draws from, so
+    // they stay on the one divider.
+    kirpich::systems::installTwoPlayerSetupHandlers(
+        dispatcher, kirpich::systems::TwoPlayerWiring{
+                        .draw        = drawPiece,
+                        .garbageFold = [&garbageFold] { return garbageFold(); },
                     });
 
     // Start the machine: the boot path, then the player's saved top scores read back over the tables
@@ -708,7 +727,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 if (onEnter.test(id)) held.set(id, false);
             }
         }
+
+        // The link meets the protocol on either side of the dispatch and nowhere else. What arrived
+        // since the last tick goes in first, so a transfer that completed during the last frame is
+        // seen by this frame's handler - the point in the frame the original takes its serial
+        // interrupt. After the dispatch comes the master's once-a-frame send, which the original makes
+        // from its vertical-blank handler, and then whatever the frame queued goes out.
+        transport.drain(game);
         dispatcher.tick(game, held);
+        kirpich::systems::linkBeat(game);
+        transport.send(game);
 
         // The frame's last beat. The original runs these in its vertical-blank handler, after the
         // dispatch and the timers the dispatcher already ran (tetris.asm:214-249), and the line-clear

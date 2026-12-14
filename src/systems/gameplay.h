@@ -27,6 +27,10 @@
 #include <cstdint>
 #include <functional>
 
+#include "data/scene_sprites.h"  // SceneSprite
+#include "state/display_state.h"  // BackgroundMap
+#include "state/playing_field_state.h"  // PlayingFieldState
+#include "state/sprite_renderer_state.h"  // SpriteSlot
 #include "systems/game_context.h"
 #include "systems/stats.h"  // NowNanos
 
@@ -122,6 +126,25 @@ void state0CUnknown(GameContext& game);
 // halves matter: the init disarms the wipe immediately afterwards, the two game-over callers let it
 // run. See the contract.
 void fillPlayingFieldAndWipe(GameContext& game, std::uint8_t fill);
+
+// ── Shared round-init helpers ───────────────────────────────────────────────────────────────────────
+//
+// The one-player round init and the two-player one (systems/two_player_setup.h) both lay these down.
+
+// Call_1FF2 (tetris.asm:5061-5075): empty the ten field cells of board rows 30 and 31, the two rows at
+// the bottom of the board.
+void clearBelowFieldRows(PlayingFieldState& field);
+
+// Stamp the PAUSE message into `map` at row 3, column 3 ($9C63, tetris.asm:4158-4161) - the paused
+// screen's label, which both round inits write into the second map.
+void stampPauseMessage(BackgroundMap& map);
+
+// CopyUntilFF (tetris.asm:6267-6276) applied to one descriptor: copy a stored sprite template into a
+// slot, status, position, sprite and attributes. A round init seeds both piece slots this way, and that
+// is where the two pieces get their screen positions: the preview's position is the only thing that
+// ever puts it in its box, and the pieces themselves only ever change which sprite they show. Without
+// it a round inherits whatever the previous screen left in the slots.
+void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src);
 
 // ── Installer ───────────────────────────────────────────────────────────────────────────────────────
 

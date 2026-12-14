@@ -8,6 +8,7 @@
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 #include <kirpich/game_type.h>
+#include <kirpich/serial_code.h>
 #include <kirpich/serial_role.h>
 #include <kirpich/sprite_id.h>
 
@@ -65,9 +66,6 @@ constexpr std::uint8_t kScoreboardTallyRunning = 1;
 // The serial byte the two-player game-over path flags before the end jingle.
 constexpr std::uint8_t kMultiplayerGameOverFlag = 0x1B;
 
-// The command the master sends to bring both sides out of a pause.
-constexpr std::uint8_t kUnpauseCommand = 0x94;
-
 // The hidden marker a sprite slot's status byte carries. Slots model it as a bool; the piece sprites
 // are hidden by writing it and shown by clearing it.
 constexpr bool kHidden = true;
@@ -96,16 +94,6 @@ bool softResetChordHeld(const GameContext& game) {
            held(game, Action::RotateCounterClockwise) && held(game, Action::RotateClockwise);
 }
 
-// Call_1FF2 (tetris.asm:5061-5075): clear the two board rows below the visible field.
-void clearBelowFieldRows(PlayingFieldState& field) {
-    const auto empty = static_cast<std::uint8_t>(CharTile::SPACE);
-    for (std::size_t i = 0; i < kBelowFieldRowCount; ++i) {
-        for (std::size_t col = 0; col < kPlayingFieldCols; ++col) {
-            field.board[kBelowFieldFirstRow + i][kPlayingFieldOriginCol + col] = empty;
-        }
-    }
-}
-
 // Call_1F7D (tetris.asm:4973-4990): print a window block into the board, one column of eight cells at
 // a time, starting at the given field cell.
 void printWindowBlock(PlayingFieldState& field, std::size_t fieldRow, std::size_t fieldCol,
@@ -131,20 +119,21 @@ void printWindowBlockToMap(BackgroundMap& map, std::size_t row, std::size_t col,
 constexpr std::size_t kPauseMessageRow = 3;
 constexpr std::size_t kPauseMessageCol = 3;
 
-// The port's own hint on the paused screen: the field area, which that screen leaves blank and where
-// a paused player is already looking. It says which button opens the settings screen, because the
-// cartridge has no such screen and so leaves no habit to lean on. It borrows the wording and the
-// centring of the message above it ("hit start to continue game"), and names the button the way the
-// game names its buttons rather than the way any one keyboard spells it.
-constexpr std::size_t kSettingsHintRow      = 14;
-constexpr std::size_t kSettingsHintButtonCol = 4;  // "hit a" centred over the message's own columns
-constexpr std::size_t kSettingsHintWordCol   = 3;  // "settings"
+}  // namespace
 
-// CopyUntilFF (tetris.asm:6267-6276) applied to one descriptor. The round's init seeds both piece
-// slots from their stored templates (:4176-4181), and that is where the two pieces get their screen
-// positions and attributes: the preview's position is the only thing that ever puts it in its box,
-// and the pieces themselves only ever change which sprite they show. Without it a round inherits
-// whatever the previous screen left in the slots.
+void clearBelowFieldRows(PlayingFieldState& field) {
+    const auto empty = static_cast<std::uint8_t>(CharTile::SPACE);
+    for (std::size_t i = 0; i < kBelowFieldRowCount; ++i) {
+        for (std::size_t col = 0; col < kPlayingFieldCols; ++col) {
+            field.board[kBelowFieldFirstRow + i][kPlayingFieldOriginCol + col] = empty;
+        }
+    }
+}
+
+void stampPauseMessage(BackgroundMap& map) {
+    printWindowBlockToMap(map, kPauseMessageRow, kPauseMessageCol, kPauseMessageTilemap);
+}
+
 void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src) {
     dst.hidden = src.hidden;
     dst.y = src.y;
@@ -154,6 +143,17 @@ void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src) {
     dst.yflip = false;
     dst.xflip = src.xflip;
 }
+
+namespace {
+
+// The port's own hint on the paused screen: the field area, which that screen leaves blank and where
+// a paused player is already looking. It says which button opens the settings screen, because the
+// cartridge has no such screen and so leaves no habit to lean on. It borrows the wording and the
+// centring of the message above it ("hit start to continue game"), and names the button the way the
+// game names its buttons rather than the way any one keyboard spells it.
+constexpr std::size_t kSettingsHintRow      = 14;
+constexpr std::size_t kSettingsHintButtonCol = 4;  // "hit a" centred over the message's own columns
+constexpr std::size_t kSettingsHintWordCol   = 3;  // "settings"
 
 // Show or hide both piece sprites at once (the pause and game-over paths write both status bytes).
 void setPieceSpritesHidden(SpriteRendererState& renderer, bool hidden) {
@@ -247,8 +247,7 @@ void initGame(GameContext& game, const std::function<std::uint8_t()>& draw,
     // The same backdrop goes into the second map, with the pause message stamped over it (:4155-4161).
     // That map is the paused screen: the same panel, no playing field, and a PAUSE label.
     loadScreenTilemap(game.display.secondMap, backdrop);
-    printWindowBlockToMap(game.display.secondMap, kPauseMessageRow, kPauseMessageCol,
-                          kPauseMessageTilemap);
+    stampPauseMessage(game.display.secondMap);
     writeMapText(game.display.secondMap, kSettingsHintRow, kSettingsHintButtonCol, "hit a");
     writeMapText(game.display.secondMap, kSettingsHintRow + 1, kSettingsHintWordCol, "settings");
 
@@ -431,13 +430,13 @@ bool handlePausedMultiplayer(GameContext& game) {
     game.multiplayer.transferCompleted = 0;
 
     if (game.multiplayer.role == SerialRole::MASTER) {
-        game.multiplayer.tx = kUnpauseCommand;
-        game.multiplayer.sendPending = kUnpauseCommand;
+        game.multiplayer.tx = kSerialPauseToggle;
+        game.multiplayer.sendPending = kSerialPauseToggle;
         return true;
     }
 
     game.multiplayer.tx = 0;
-    if (game.multiplayer.rx == kUnpauseCommand) {
+    if (game.multiplayer.rx == kSerialPauseToggle) {
         return true;
     }
 

@@ -28,8 +28,9 @@ namespace kirpich::vm {
 retropp::Routine<std::uint8_t()> registerPieceRandom(retropp::Vm& vm);
 
 // Draw a piece (up to three tries, rejecting a repeat, third draw accepted unconditionally),
-// advance the piece pipeline in `flow`, and return the piece to play next.
-Piece pickRandomPiece(const retropp::Routine<std::uint8_t()>& draw, GameFlowState& flow);
+// advance the piece pipeline in `flow`, and return the piece to play next. `draw` is any byte
+// source; the routine above converts to it.
+Piece pickRandomPiece(const std::function<std::uint8_t()>& draw, GameFlowState& flow);
 
 }
 ```
@@ -54,7 +55,9 @@ a counter.
 
 `pickRandomPiece` reads and writes `flow.nextPreviewPiece` and `flow.tempPreviewPiece`. It returns
 the *previous* next-preview, not the piece it just drew — the draw enters the pipeline one call
-before it comes out. The value returned is what a two-player game stores into the shared piece list.
+before it comes out. The value returned is what a two-player game stores into the shared piece list:
+the master's difficulty screen draws three it throws away and then the round's 256
+([`two-player.md`](two-player.md)).
 
 ## Changing behavior
 

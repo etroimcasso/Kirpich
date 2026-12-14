@@ -251,6 +251,12 @@ void switchMusic(GameContext& game) {
     // SwitchMusic (tetris.asm:3248-3256): the music-type cursor value ($1C-$1F) minus $17 is the song
     // id (5 = Type A, 6 = Type B, 7 = Type C); offset 8 (cursor $1F, "music off") maps to the stop-all
     // cue instead.
+    //
+    // A byte outside the four choices has no song and cues nothing. The two-player music screen's first
+    // exchange can leave the slave holding one for a frame (systems/two_player_setup.h).
+    if (musicTypeIndex(game.flow.musicType) == kMusicTypeCount) {
+        return;
+    }
     const auto value =
         static_cast<std::uint8_t>(static_cast<std::uint8_t>(game.flow.musicType) - 0x17);
     game.audioCues.music = (value == 0x08) ? MusicId::STOP : static_cast<MusicId>(value);
@@ -261,7 +267,15 @@ void positionMusicTypeSprite(GameContext& game, bool playSfx) {
     // coordinate for the current music type and set its sprite to the music-type tile itself (the four
     // choices have consecutive sprite ids $1C-$1F). The top entry also cues the menu-move sound —
     // whether the driver plays it is the sound unit's concern (the original's own "I don't think this
-    // plays" note); the .positionSprite entry that skips the cue is used only by the two-player init.
+    // plays" note); the .positionSprite entry that skips the cue is used only by the two-player music
+    // screen.
+    //
+    // A byte outside the four choices has no cursor position and leaves the cursor where it is. The
+    // two-player music screen's first exchange can leave the slave holding one for a frame
+    // (systems/two_player_setup.h).
+    if (musicTypeIndex(game.flow.musicType) == kMusicTypeCount) {
+        return;
+    }
     if (playSfx) {
         game.audioCues.square = SquareSfxId::TINK;
     }
@@ -357,9 +371,13 @@ void loadConfigScreenBody(GameContext& game, bool showSection, bool showGrid) {
 }
 
 void initConfigScreen(GameContext& game, bool showSection, bool showGrid) {
-    // GameState_08 (tetris.asm:3114-3148). The routine opens by resetting the serial hardware registers
-    // (interrupt-enable, serial data / control, interrupt-flag) — link-cable mechanism the serial unit
-    // owns, with no simulation effect here — then runs the shared screen body.
+    // GameState_08 (tetris.asm:3114-3148). The routine opens by turning the cable off for one-player
+    // play (:3115-3120): the serial interrupt is disabled and the shift register emptied. Until the
+    // two-player flag is set again - the title screen's cursor on two players - a copy that has come
+    // through here answers a clock with its register and reads nothing it carries (systems/serial_link.h).
+    // Then the shared screen body.
+    game.link.serialEnabled = false;
+    game.link.staged        = 0;
     loadConfigScreenBody(game, showSection, showGrid);
 }
 
@@ -392,8 +410,8 @@ void selectGameType(GameContext& game, bool showSection, bool showGrid) {
         // music screen Backs here, so this last link closes the whole chain: a player can leave the menu
         // with B and reach the settings or the quit option without wasting a round to do it. New to the
         // port — the cartridge had no way back to the title from here. Gated to one player, as the music
-        // screen's Back is; the two-player config flow is not ported. The title init re-cues its own
-        // music, so nothing is owed here beyond the state change.
+        // screen's Back is. The title init re-cues its own music, so nothing is owed here beyond the
+        // state change.
         game.flow.gameState = GameState::INIT_TITLE_SCREEN;
         cursor.hidden       = false;
         return;

@@ -1,0 +1,65 @@
+#pragma once
+
+// The state of the link cable itself, which the original keeps in hardware registers and the port
+// keeps here: the shift register's byte, whether the serial interrupt is enabled, the wait a master
+// keeps for the handshake's answer, where the round start's bulk transfer stands, and the frames the
+// protocol asks the link to carry this tick. The bytes two Game Boys exchange through the cable are
+// MultiplayerState's (state/multiplayer_state.h); this struct is the cable, not the conversation.
+//
+// `staged` is the serial shift register: the byte the OTHER side reads at the next transfer. Game code
+// on the original writes it directly (SB) at a handful of sites and the slave's interrupt loads it from
+// the transmit byte; see docs/contracts/serial-multiplayer-state.md and systems/serial_link.h for
+// the lag that makes it a field of its own.
+//
+// Every member defaults to boot: no peer, the interrupt enabled, nothing staged, nothing waiting and
+// nothing queued. reset() returns a live instance there; a whole-image reset of GameContext does the
+// same.
+
+#include <cstdint>
+
+#include "data/bounded_vec.h"
+
+namespace kirpich {
+
+// The two one-byte messages a transfer is made of (systems/link_transport.h names them on the wire):
+// a CLOCK is the byte a master shifts out, and a SHIFT is the byte the other side's register held,
+// which goes back as the reply.
+enum class LinkByteKind : std::uint8_t {
+    CLOCK,
+    SHIFT,
+};
+
+// One one-byte frame the protocol queued this tick, in the order it queued them.
+struct LinkByte {
+    LinkByteKind kind = LinkByteKind::CLOCK;
+    std::uint8_t byte = 0;
+
+    friend constexpr bool operator==(const LinkByte&, const LinkByte&) = default;
+};
+
+// Where the round start's bulk transfer stands (systems/two_player_setup.h, twoPlayerBulkTransfer).
+enum class BulkStep : std::uint8_t {
+    NONE,            // no bulk transfer is running
+    SYNC_BOARD,      // the master clocks MASTER until it reads SLAVE; the slave stages SLAVE and waits for MASTER
+    BOARD,           // the master sends the hundred-cell block; the slave waits for it
+    SYNC_LIST,       // as SYNC_BOARD, before the piece list
+    LIST,            // the master sends the 256-entry list; the slave waits for it
+    SYNC_DONE,       // the master clocks kSerialBulkDone until it reads kSerialBulkDoneAck; the slave stages the ack
+};
+
+struct LinkState {
+    bool linked = false;            // a peer is connected; the host writes it each tick from the link
+    bool serialEnabled = true;      // the serial interrupt is enabled (rIE bit 3); the one-player config screen disables it, and boot and every frame with the two-player flag set enable it
+    std::uint8_t staged = 0;        // the shift register: what the other side reads at the next transfer
+    std::uint8_t handshakeWait = 0; // ticks a master still waits for the handshake's answer; 0 is not waiting
+    BulkStep bulk = BulkStep::NONE;
+    bool sendBoard = false;         // the master has reached BOARD this tick and the block goes out
+    bool sendList = false;          // the master has reached LIST this tick and the list goes out
+    BoundedVec<LinkByte, 4> outgoing{};  // the one-byte frames queued this tick, in order
+
+    void reset() { *this = LinkState{}; }
+
+    friend bool operator==(const LinkState&, const LinkState&) = default;
+};
+
+}  // namespace kirpich

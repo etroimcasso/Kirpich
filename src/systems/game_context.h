@@ -1,7 +1,7 @@
 #pragma once
 
-// The game's whole in-memory image as one aggregate: the ten mutable state structs the port has
-// ported so far, plus this tick's joypad snapshot. Every state handler the main loop dispatches to
+// The game's whole in-memory image as one aggregate: the game's mutable state structs, plus this
+// tick's joypad snapshot. Every state handler the main loop dispatches to
 // receives a GameContext& and reads or writes through it — it is the single argument that carries
 // the game's state into and out of a frame.
 //
@@ -32,6 +32,7 @@
 #include "state/engine_state.h"
 #include "state/game_flow_state.h"
 #include "state/high_score_state.h"
+#include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "state/playing_field_state.h"
 #include "state/screen_ui_state.h"
@@ -49,6 +50,7 @@ struct GameContext {
     PlayingFieldState   field;           // $C800 board + $C400 attack row
     SpriteRendererState spriteRenderer;  // $C200 sprite-object array
     MultiplayerState    multiplayer;     // link-cable HRAM
+    LinkState           link;            // the cable itself: shift register, interrupt enable, queued bytes
     DemoState           demo;            // attract-mode demo HRAM
     HighScoreState      highScores;      // top-score tables + entry bytes
     DisplayState        display;         // which tile art the background draws through

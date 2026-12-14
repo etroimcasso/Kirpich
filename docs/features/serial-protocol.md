@@ -1,0 +1,81 @@
+# Serial protocol
+
+**Date:** 2026-12-13 **Status:** In progress — the cable and the setup screens are written; connecting two copies, the round and the screens after it are not
+
+## Concept
+
+Two Game Boys play head to head over a link cable, and everything they agree on — who is the master, which music, whose starting height, the garbage and the pieces both boards start from, when the round begins — travels as single bytes in an order the game fixes. Kirpich keeps that protocol as the game has it and carries its bytes between two copies of the game over the engine's networking. The protocol is the game's own; the engine's link is the cable.
+
+The request was: *"make sure you understand the game's original serial protocol for connections, because that needs to be implemented and sent over the network"*, and *"we do the original as the base, and add the opponent board on top"*. Read together: the handshake, the roles, the codes, the states and the barriers are written as the game runs them, and anything two-player play adds travels beside them without changing a byte they carry.
+
+## What exists
+
+- The cable: a transfer, the shift register, the serial interrupt's phases, the handshake that elects the master and the slave, the master's once-a-frame send, and the barrier.
+- The title screen's two-player Start and its poll, and the attract demo's exit, which tells the other copy to leave its demo too.
+- The music screen, the height screen, the round's own screen, the bulk transfer that gives the slave the master's starting garbage and piece list, and the preparation that ends at the round's first piece.
+- The transport over the engine's link, and the beat that connects it to the frame.
+
+Not yet: anything that connects two copies, so two-player play cannot be reached from the title screen; the round itself and the victory, defeat and rematch screens after it; and the opponent's field drawn beside the player's. The guide is [`../engine/two-player.md`](../engine/two-player.md).
+
+## Design decisions
+
+### A transfer is two messages
+
+On the cable a transfer swaps one byte each way at once, started by the master's clock. A network has no such swap, so a transfer is a CLOCK from the master and a SHIFT back, carrying what the other side's shift register held. Each side runs its serial interrupt on the byte it received, exactly where the game runs it. The handlers never see the network: they read the transfer flag and the receive byte as the game's handlers do.
+
+### The one-transfer lag is kept
+
+The slave loads its shift register at the end of a transfer, for the next one, so what the master reads is always one transfer behind what the slave's game code last wrote. Every exchange in the game — the music screen, the height screen, the barriers — is written around that lag. The shift register is therefore a field of its own (`LinkState::staged`), and the reply goes out before the interrupt loads it. Getting this wrong puts every exchange one byte out of step.
+
+### Arrivals at the frame boundary
+
+The game holds its serial interrupt off while a round's frame runs and lets it through in the wait for the next frame, so in a round a transfer is always seen at a frame boundary. The port reads what arrived before each frame's dispatch and sends after it, which is that cadence rather than an approximation of it. The protocol polls its transfer flag everywhere, so a reply that arrives a tick late stretches an exchange and breaks nothing.
+
+### The waits that held the game still now span ticks
+
+Three places on the cartridge stop the whole game until the cable answers: the title screen's two-player Start, and the syncs and bytes of the round start's bulk transfer. A frame cannot stop, so each became a state that waits across ticks. The handshake waits about a second for its answer and then treats the cable as empty, which is what the game does with nothing plugged in.
+
+### The bulk transfer moves its two runs whole
+
+At a round's start the master sends its ten rows of starting garbage and its 256-entry piece list, one byte per transfer, with the game's screen still and nothing else running. Over a network that is 356 round trips at every round's start — seconds on a local network, longer across the internet. The port sends the hundred cells as one message and the 256 entries as one message, between the same three sync exchanges the game makes, the same bytes in the same order. Sending them one byte per transfer was the alternative; it differs only in how long the start of a round takes.
+
+### Simultaneous Start: the copy that dialed is the master
+
+If both players press Start on two players in the same instant, both Game Boys clock the MASTER code, both read it, both become the slave, and both wait on each other for good. The cable never had an answer to this. The port breaks the tie by which copy opened the link: a copy still waiting for its own handshake's answer that receives the other's clock gives way if it was dialed, and the copy that dialed stands as master. Nothing else about the handshake changes.
+
+### The link outlives the game
+
+The transport belongs to the host, not the game state. A soft reset returns both the game and the cable's state to boot, and leaves the two copies linked at their title screens, as two Game Boys stay cabled through a reset.
+
+### A rematch goes straight to the round
+
+The game reaches a rematch's round start through two jumps to unlabeled addresses. Walking the instruction sizes from the section origin places both: the difficulty init jumps into the height screen's round start just past its object clear, and that jumps into the round init just past its screen-off call. So on a rematch the difficulty init lays its brick row, the master lays its garbage, and both copies run the whole round init in the same frame. The height screen, the two faces, the music call and the tally clear are first-round only, and a rematch starts at once with the first round's heights and music and a piece list drawn fresh. The port does the same.
+
+### The one-player config screen turns the cable off
+
+The config screen a one-player game starts from disables the serial interrupt and empties the shift register. The end of every frame turns it back on whenever the two-player flag is set, and on the title screen that flag is the cursor's position, so a player who moves the cursor to two players has the cable listening again by the end of that frame. Between the two, a copy answers the other copy's clocks and reads nothing they carry. The port keeps the switch as a field (`LinkState::serialEnabled`) and both of the game's writes to it: the config screen's, and the frame's end, in `linkBeat`.
+
+### The music screen's first exchange
+
+The slave's first exchange on the music screen reads whatever its receive byte held — the handshake latched nothing there — so for one exchange its music is a byte outside the four choices. The game's own next byte corrects it. The port keeps the exchange as it is, and the music cursor and the music cue do nothing with a byte outside the four.
+
+## Implementation details
+
+| What | Where |
+|---|---|
+| The wire codes | `include/kirpich/serial_code.h` |
+| The cable's state | `src/state/link_state.h` (`LinkState`, a member of `GameContext` beside `multiplayer`) |
+| The exchange model, the handshake, the barrier, the link beat | `src/systems/serial_link.{h,cpp}` |
+| The four messages and the transport | `src/systems/link_transport.{h,cpp}` |
+| The setup screens | `src/systems/two_player_setup.{h,cpp}` |
+| The title screen's poll and Start, the demo's exit, the config screen's switch | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` |
+| The beat in the frame | `src/main.cpp`, around `dispatcher.tick` |
+| Tests | `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_link_transport.cpp` |
+
+The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK or SHIFT is four bytes on the wire, the garbage block 103 and the piece list 259.
+
+## Open questions / future work
+
+- **Connecting.** Two copies have to find each other and link: a screen with no counterpart on the cartridge, whose words and shape are still to be decided.
+- **The round and the screens after it.** The round's status exchange, the attacks, the pause message, the round's end and its barrier, the victory and defeat screens, the win tally and the rematch.
+- **The opponent's field.** The opponent's board beside the player's, sent as a message of its own beside the protocol. It needs a picture wider than the Game Boy's, which the engine is to provide.

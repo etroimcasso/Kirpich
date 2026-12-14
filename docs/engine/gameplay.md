@@ -84,13 +84,19 @@ void initTypeBScoreboard(GameContext& game);
 void state0CUnknown(GameContext& game);
 
 // The soft-reset chord, then Start to pause or unpause and Select to toggle the preview piece.
-void handleStartSelect(GameContext& game, const SoftResetHook& softReset = {});
+[[nodiscard]] bool handleStartSelect(GameContext& game, const SoftResetHook& softReset = {},
+                                     const NowNanos& now = {});
 
 // The two-player unpause protocol. Returns true when the caller must return immediately.
 [[nodiscard]] bool handlePausedMultiplayer(GameContext& game);
 
 // Start a field wipe, then fill every visible field cell with `fill`.
 void fillPlayingFieldAndWipe(GameContext& game, std::uint8_t fill);
+
+// Shared with the two-player round init (two-player.md):
+void clearBelowFieldRows(PlayingFieldState& field);          // empty board rows 30 and 31's field cells
+void stampPauseMessage(BackgroundMap& map);                   // the PAUSE label at row 3, column 3
+void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src);  // seed a piece slot from its template
 
 void installGameplayHandlers(GameStateDispatcher& dispatcher, GameplayWiring wiring);
 
@@ -178,3 +184,6 @@ goes to the game-over screen.
 | Which score earns which rocket | `kBonusEndings` in `src/data/generated/scoring_data.inc` — see [`scoring.md`](scoring.md) |
 | Where the game-over text sits on the board | the `printWindowBlock` calls in `gameOverCurtain` |
 | The garbage a Type B round starts with | the `InitGarbageHook` the caller installs |
+| Where the paused screen's PAUSE label sits | `kPauseMessageRow` / `kPauseMessageCol` beside `stampPauseMessage`; both round inits use it |
+| Where a round's piece slots start | the templates `activePieceSprite()` / `previewPieceSprite()` in `src/data/scene_sprites.h`, copied by `loadSpriteTemplate` |
+| The pause code the two-player master sends | `kSerialPauseToggle` in `include/kirpich/serial_code.h` |

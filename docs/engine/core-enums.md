@@ -18,6 +18,11 @@ type, the three serial types, and the piece byte. All live as header-only types 
 
 All are in `namespace kirpich`. Include them as `<kirpich/game_state.h>` and so on.
 
+Beside the three serial types, `serial_code.h` names the rest of the bytes the two-player link carries
+as plain `std::uint8_t` constants: the music screen's acknowledge and confirm, the start code, the pause
+code, the bulk transfer's closing pair, the barriers' codes, and the rest. They are hand-written and
+checked by `tests/test_serial_link.cpp`; [`two-player.md`](two-player.md) says where each is sent.
+
 ## `Piece`
 
 `Piece` wraps one byte:

@@ -36,6 +36,10 @@ void coldBoot(GameContext& game) {
     // boots to zero, so one whole-image reset is all six - contract §3 maps each loop to the members it
     // reaches. The two that land on nothing the port models (the sprite-attribute overrun and the byte
     // below high memory) are recorded there rather than spelled here.
+    //
+    // The same reset returns the cable to boot (LinkState): nothing staged or queued, and the serial
+    // interrupt enabled, which is the startup's own interrupt-enable write (:369-370). A soft reset
+    // comes through here too, so a copy that turned the interrupt off for one-player play has it back.
     game.reset();
 
     clearFirstBackgroundMap(game.display);

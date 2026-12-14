@@ -104,13 +104,14 @@ link.reset();
 - **The advantage/deuce trio is a dead path.** `advantageOurs` / `advantageTheirs` / `deuce` are read by
   the victory screen but never set to a non-zero value by any reachable code in the original. They are
   kept as fields for a future victory-screen port; do not expect them ever to be non-zero.
-- **`tx` and `rx` are raw bytes.** They carry protocol codes in most exchanges but move raw board rows and
-  the piece list during the bulk transfer, so they are not typed. The wire-code vocabulary is in the
-  contract.
+- **`tx` and `rx` are raw bytes.** They carry protocol codes in most exchanges, so they are not typed.
+  The codes are named in `include/kirpich/serial_code.h`, and the contract's table says where each one
+  is sent.
 - **This is the state block, not the transport.** Nothing in this struct clocks a transfer, elects the
-  role, or applies garbage — the serial handler, the handshake, the VBlank send, the status exchange, and
-  the garbage math are the two-player systems' job, and they take a reference to a `MultiplayerState` to
-  do it.
+  role, or applies garbage. The cable itself - the shift register, whether the serial interrupt is
+  enabled, the bytes queued for the other copy - is `LinkState` (`src/state/link_state.h`), a sibling
+  member of the game context. The serial interrupt, the handshake, the master's send and the setup
+  screens read and write both, and are covered in [`two-player.md`](two-player.md).
 
 ## The layout + census fixture
 

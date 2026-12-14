@@ -103,8 +103,8 @@ void layOutConfigSection(BackgroundMap& map);
 // grows the third section between its two boxes and the walk passes through it. It defaults to false,
 // so a caller that wires nothing gets the cartridge's screen.
 
-// GameState_08 — the config screen. Resets the serial hardware (link-cable mechanism the serial unit
-// owns) and runs the shared body below.
+// GameState_08 — the config screen. Turns the cable off for one-player play - the serial interrupt
+// disabled, the shift register emptied (LinkState) - and runs the shared body below.
 void initConfigScreen(GameContext& game, bool showSection = false, bool showGrid = false);
 
 // GameState_08 .loadTiles — the config-screen body: clear the object buffer, load the two cursors,
@@ -187,10 +187,12 @@ void selectModeOption(GameContext& game);
 
 // PositionMusicTypeSprite — place the music-type cursor (slot 0) at the coordinate for the current
 // music type and set its sprite to the music-type tile. playSfx cues the menu-move sound (the config
-// and selection screens pass true; the two-player init uses the no-cue entry).
+// and selection screens pass true; the two-player music screen's slave uses the no-cue entry). A music
+// byte outside the four choices does nothing.
 void positionMusicTypeSprite(GameContext& game, bool playSfx);
 
-// SwitchMusic — map the music-type cursor value to a song cue (or the stop-all cue for "music off").
+// SwitchMusic — map the music-type cursor value to a song cue (or the stop-all cue for "music off"). A
+// music byte outside the four choices cues nothing.
 void switchMusic(GameContext& game);
 
 // UpdateDigitCursor — move a digit cursor (the given slot) to the coordinate for `index` and set its

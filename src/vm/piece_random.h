@@ -17,6 +17,7 @@
 // the divider freezes and the draw degenerates into a counter.
 
 #include <cstdint>
+#include <functional>
 
 #include <kirpich/piece.h>
 
@@ -35,6 +36,9 @@ namespace kirpich::vm {
 // to play next. Mutates flow.nextPreviewPiece (set to the accepted candidate) and
 // flow.tempPreviewPiece (set to the old next-preview); returns the old next-preview.
 // See docs/contracts/piece-random.md section 4a.
-[[nodiscard]] Piece pickRandomPiece(const retropp::Routine<std::uint8_t()>& draw, GameFlowState& flow);
+//
+// `draw` is any byte source: the routine registerPieceRandom returns converts to it, and so does
+// the plain callable the state handlers are wired with.
+[[nodiscard]] Piece pickRandomPiece(const std::function<std::uint8_t()>& draw, GameFlowState& flow);
 
 }  // namespace kirpich::vm

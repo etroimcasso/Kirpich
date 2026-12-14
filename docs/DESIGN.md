@@ -25,7 +25,8 @@ reproduces the original ROM's observable behavior given the same inputs.
 
 - **Not an emulator.** No full-system emulation, no PPU state machine, no memory-bank registers,
   no joypad / serial / timer interrupt emulation, no save-RAM banking, no memory mapper, no boot
-  ROM, no save-state serialization. Emulators preserve hardware-level fidelity by simulating every
+  ROM, no save-state serialization. The two-player serial protocol is reimplemented natively: its
+  interrupt is a function the port calls when a byte arrives, not an emulated one. Emulators preserve hardware-level fidelity by simulating every
   chip; this port runs the game by native reimplementation. The narrow exception is the two
   routines named in §10 — a surgical tool, not a system emulator. The run loop, input, rendering,
   and all gameplay logic run as ordinary native C++.
@@ -186,6 +187,7 @@ file.
 | Audio | Chiptune only. The engine's audio system hosts the ROM's sound driver on its internal VM and produces PCM into the engine mixer. No audio-file replacement backend. |
 | Asset posture | Single canonical path. `assets/gfx/default/` for tile graphics; the byte spans the VM needs load from their own fixed path. No swappable packs, no manifest, no discovery or fallback chain. |
 | License posture | AGPL-3.0 (`LICENSE` at the repo root; amended 2026-08-12 from the all-rights-reserved interim, and 2026-09-22 to record the engine relicense). Kirpich is AGPL by choice, not by compulsion: as of 2026-09-22 the Polyrhythm engine is relicensed from AGPL to **PolyForm Noncommercial 1.0.0** (source-available; free for noncommercial use, paid commercial license otherwise, per its `LICENSING.md`). The distributed build is one AGPL combined work, permitted by an explicit grant from the engine's author; commercial use of the combined binary needs a commercial license for the engine from its author. The upstream disassembly is published without a license. |
+| Two-player play | The game's own link-cable protocol — its handshake, roles, codes, states and barriers — reimplemented natively and carried between two copies of the game over the engine's link (`<retropp/messages.h>`). The protocol is the game's netcode; the engine's messages are the cable. A transfer is a CLOCK and a SHIFT message, and the round start's garbage block and piece list each travel as one message. Anything two-player play adds, such as the opponent's field, travels as a message of its own beside the protocol and changes none of its bytes. |
 | Repository posture | Standalone repository. The disassembly is a sibling checkout outside the tree; this is not a fork of it. |
 
 ## 9. Asset posture

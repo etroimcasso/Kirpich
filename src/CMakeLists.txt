@@ -37,6 +37,9 @@ add_library(kirpich-lib STATIC
     systems/stats_screens.cpp
     systems/stats_pages.cpp
     systems/title_screens.cpp
+    systems/serial_link.cpp
+    systems/link_transport.cpp
+    systems/two_player_setup.cpp
     systems/gameplay.cpp
     systems/type_b_ending.cpp
     systems/launch_scenes.cpp

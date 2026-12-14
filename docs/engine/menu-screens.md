@@ -33,7 +33,7 @@ cursor sprite lists come from the data layer (`src/data/misc.h`, `src/data/scene
 namespace kirpich::systems {
 
 // State handlers — one per game state; the dispatcher runs one per frame.
-void initConfigScreen(GameContext& game);          // $08: reset serial, then run the body below
+void initConfigScreen(GameContext& game);          // $08: turn the cable off, then run the body below
 void loadConfigScreenBody(GameContext& game);      // $08 body, also entered by demo-start / two-player
 void selectGameType(GameContext& game);            // $0E
 void selectMusicType(GameContext& game);           // $0F
@@ -53,7 +53,7 @@ void updateDigitCursor(GameContext& game, std::size_t slot,
                        std::span<const SpriteCoordinate> coords, std::uint8_t index, bool playSfx);
 void blinkCursor(GameContext& game, std::size_t slot);
 void loadSceneSprites(SpriteRendererState& renderer, std::span<const SceneSprite> sprites);
-void clearOamObjects(EngineState& engine);
+void clearOamObjects(GameContext& game);
 
 // Install the eight handlers into their dispatch slots.
 void installMenuScreenHandlers(GameStateDispatcher& dispatcher);
@@ -102,6 +102,23 @@ a cursor slot's visibility.
 `GameFlowState::typeCRise` holds an index into `kTypeCRiseValues`, not the interval. Start or Confirm
 from the rise picker begins the round; Back returns to the level picker.
 
+### In two-player play
+
+Two-player play uses the config screen's music box and nothing else of this flow. Its own music screen
+(`initTwoPlayerMusicSelection`, [`two-player.md`](two-player.md)) runs `loadConfigScreenBody` and then
+hides the game-type cursor, because the game type is not chosen in two-player play. On that screen the
+master walks the music cursor with `selectMusicType`, whose Back does nothing while
+`multiplayer.isMultiplayer` is set. The slave's cursor follows the master's choice through
+`positionMusicTypeSprite(game, false)`, the entry that plays no sound.
+
+`initConfigScreen` is the one-player way in, and it turns the cable off on the way: the serial interrupt
+is disabled and the shift register emptied (`LinkState`). A copy that has been through it still answers
+the other copy's clocks and reads nothing they carry, until the two-player flag turns the interrupt back
+on — the title screen's cursor on two players does it at the end of that frame.
+
+The height screen two-player play shows is its own, not the Type B one: see
+[`two-player.md`](two-player.md).
+
 ## Gotchas
 
 - **These handlers do not draw.** Tile and tilemap loads, turning the LCD on, and compiling the cursor
@@ -116,7 +133,9 @@ from the rise picker begins the round; Back returns to the level picker.
   faithful to the original and preserved.
 - **The music value is a cursor tile, not an index.** `MusicType` holds the sprite tile ($1C–$1F);
   `switchMusic` subtracts $17 to get the song, and $1F ("off") maps to the stop-all cue. The music-type
-  cursor moves as a 2×2 grid.
+  cursor moves as a 2×2 grid. A byte outside the four choices cues nothing in `switchMusic` and leaves
+  the cursor where it is in `positionMusicTypeSprite`; one-player play never holds such a byte, and the
+  two-player music screen can hold one for a single exchange.
 - **The difficulty inits cue the menu-move sound on entry.** Each enters `updateDigitCursor` at its top
   (which cues the sound), so `initTypeBDifficultyScreen` — placing two cursors — cues it as it seeds
   each. Whether the sound driver actually plays a cue is the audio system's concern.
@@ -189,9 +208,13 @@ lands.
   `Action::SoftDrop` are the same physical Down and the cursor branch takes it first, so a press never
   reaches the latch. The heart beside a difficulty screen's heading is drawn by the render bridge —
   see [`rendering.md`](rendering.md).
-- **The two-player paths are not wired here.** The title screen's serial poll and its two-player Start
-  are link-cable mechanism, left to the serial/multiplayer work; one-player Start, the cursor, and the
-  attract countdown are complete. The demo launch is the `StartDemoHook` seam.
+- **The title screen is one end of the link cable.** Every frame it puts the SLAVE code in the shift
+  register for whoever clocks it. When a transfer has completed, the frame belongs to the serial poll
+  and the input is not read: with a role elected, the copy goes to the two-player music screen, and
+  with none, the cursor goes back to one player. Two-player Start goes straight to the music screen on a
+  copy that is already the master, and otherwise starts the handshake (`startHandshake`). With no other
+  copy linked, the handshake finds nobody and the next frame's poll puts the cursor back on one player.
+  [`two-player.md`](two-player.md) covers the handshake. The demo launch is the `StartDemoHook` seam.
 - **The 1P/2P cursor is the multiplayer flag.** `titleScreen` moves `multiplayer.isMultiplayer` one way
   with Right (1P→2P) and the other with Left (2P→1P), and places OAM object 0 accordingly. Each
   direction is a one-way move: Right from 2P and Left from 1P write nothing at all, not even the

@@ -6,12 +6,14 @@
 #include <kirpich/action.h>
 #include <kirpich/game_state.h>
 #include <kirpich/game_type.h>
+#include <kirpich/serial_code.h>
 
 #include "data/demo.h"      // kTypeADemoInputs, kTypeBDemoInputs
 #include "data/misc.h"      // kDemoRecordingEnabledMagic
 #include "data/tilemaps.h"  // kConfigScreenTilemap
 #include "retropp/input.h"  // ActionSet, actionId, kMaxActions
 #include "state/display_state.h"
+#include "state/link_state.h"
 #include "systems/game_context.h"
 #include "systems/menu_screens.h"  // clearOamObjects
 #include "systems/screen.h"        // loadScreenTilemap, loadTileSheet
@@ -123,10 +125,19 @@ void checkForEndOfDemo(GameContext& game, bool fixAudio) {
         game.flow.gameState = GameState::INIT_TITLE_SCREEN;
     };
 
+    // A copy in its demo offers zero to whoever clocks it (:739-742). A byte arriving from the other
+    // side sends this copy back to the title screen (systems/serial_link.h), which is how two linked
+    // copies leave their demos together.
+    game.link.staged = 0;
+
     // This runs before the input substitution, so Start here is the player's own press (:743-745).
-    // The link-cable writes that bracket it announce the exit to a connected second console; they
-    // have no effect on this machine's simulation and belong to the serial system.
+    // Leaving on Start clocks kSerialDemoExit to the other copy, which follows this one to the title
+    // screen (:746-749).
     if (pressed(game, Action::Start)) {
+        game.link.staged = kSerialDemoExit;
+        if (game.link.linked) {
+            game.link.outgoing.push_back({LinkByteKind::CLOCK, kSerialDemoExit});
+        }
         endDemo();  // (:750-751)
         return;
     }

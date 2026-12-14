@@ -11,8 +11,10 @@ one frame (or in the serial interrupt, at arbitrary time) and read frames later:
 and the serial protocol bytes, the polymorphic in-round status byte, the received-garbage pipeline, the
 match win tally, and the pause save slots. The transport and protocol *logic* — the interrupt handler,
 the handshake, the VBlank send, the status exchange, the garbage bit-math, the win promotion, and the
-pause sync — is mechanism that reads and writes these fields and is ported with the two-player systems;
-this contract records it with anchors but implements none of it.
+pause sync — is mechanism that reads and writes these fields. This contract records it with anchors.
+The cable, the handshake, the master's send and the barrier are implemented in `src/systems/serial_link.h`,
+and the setup states from `GameState_2A` to `GameState_1C` in `src/systems/two_player_setup.h`; the
+status exchange, the garbage bit-math, the win promotion and the pause sync are not implemented yet.
 
 This unit adds **no parser work**. The HRAM layout+census fixture (`tests/fixtures/hram_expected.h`)
 already carries the twelve labelled rows, the five gap rows the unlabelled bytes fall inside, and a
@@ -105,7 +107,8 @@ across the pause and restored on resume.
 ## The in-round status byte is polymorphic
 
 `outgoingStatus` (`$FFB1`) and the `tx`/`rx` buffers carry different meanings in different exchanges. The
-wire vocabulary (contract-only; the port mints no constants for these until the transport is built):
+wire vocabulary, named in `include/kirpich/serial_code.h` beyond the two role codes and the round-end
+codes:
 
 | Code | Meaning | Anchor |
 |---|---|---|
@@ -119,6 +122,11 @@ wire vocabulary (contract-only; the port mints no constants for these until the 
 | `$60` | start game | `GameState_17` |
 | `$94` | pause toggle | `tetris.asm:4490-4545` |
 | `$30` / `$56` | bulk-transfer done handshake | `GameState_19` |
+| `$33` | a copy leaving its demo on Start | `CheckForEndOfDemo` `746` |
+| `$02` | the master's retry at a barrier it has not crossed | `Call_113F` `2673` |
+| `$44` / `$20` | round-start barrier, slave / master | `GameState_1C` `1615-1616` |
+| `$34` / `$43` | round-end barrier, slave / master | `GameState_1B` |
+| `$27` / `$79` | rematch barrier, slave / master | `GameState_1F` `2644-2645` |
 | `$FF` | rx-consumed sentinel | `label_C3A` `1835-1836` |
 
 Because `tx`/`rx` also move raw board rows and the 256-entry piece list during the bulk transfer, they
@@ -202,6 +210,19 @@ Preserved verbatim where the behavior lands (ported with the two-player systems)
   latch's domain includes `$1B`.
 - **`$1F` non-zero "clear"** (`tetris.asm:2085-2088`). `GameState_20`'s `.nextState` "clears" the latch
   with `A` still holding `$1F` (upstream `; Bug?`) — a non-zero clear, so the domain also includes `$1F`.
+- **The rematch's two unlabeled jump targets** (`tetris.asm:1034`, `:1132`, `:1139`). `GameState_16`'s
+  `jp nz, $76D` and `GameState_17`'s two `jp $828` name raw addresses. Walking instruction sizes from
+  `Label_5C0` (`$05C0`, `:874`), with every address-encoding label on the way checking itself (`.label_5D1`,
+  `.label_613`, `.label_620`, `.label_644`, `.label_65D`, `.label_664`, `.label_66C`, `Label_670`, and
+  `Call_725` at `$725` after `MarioLuigiFaceObjects`' 32 bytes), puts `GameState_16` at `$677`,
+  `GameState_17` at `$72C`, its `.startGameplay` at `$76A` and `GameState_18` at `$825`. So **`$76D` is
+  `GameState_17.startGameplay` + 3** (`:1113`, the instruction after `call ClearObjects`), and **`$828` is
+  `GameState_18` + 3** (`:1219`, the `xor a` after `call DisableLCD`). The ROM bytes at those addresses
+  agree (`$6CF` `C2 6D 07`, `$76D` `F0 D6 A7 20`, `$79F` `C3 28 08`, `$828` `AF EA 10 C2`). On a rematch
+  (`$D6` set) the difficulty init therefore lays its brick row and jumps into the round start; the master
+  lays its garbage; and both run all of `GameState_18` but its screen-off call, its serial clears
+  included — in one frame. A rematch never shows the height screen and never reaches `GameState_16`'s
+  `SwitchMusic`, faces, cursors or tally clear.
 - **Long-form `ldh [$FFD1], a`** (`tetris.asm:1869`). The one 3-byte absolute store into the round-outcome
   byte; the census refCount for `$FFD1` (9) folds it in.
 
@@ -225,9 +246,9 @@ boot 0 *is* a valid enumerator, `SerialState::HANDSHAKE`. `roundOutcome`'s boot 
 - **Hand-written port-design:** `src/state/multiplayer_state.h` (the `RoundOutcome` enum, the
   `MultiplayerState` struct, and `reset()`), the tests, and this contract.
 
-There is no behavioral code in this unit: the handshake, the VBlank send, the status exchange, the
-garbage bit-math, the win promotion, and the pause sync build on this struct when the two-player systems
-are written.
+`MultiplayerState` itself carries no behavior. The handshake and the VBlank send are in
+`src/systems/serial_link.{h,cpp}`; the status exchange, the garbage bit-math, the win promotion and the
+pause sync are not implemented yet.
 
 ---
 

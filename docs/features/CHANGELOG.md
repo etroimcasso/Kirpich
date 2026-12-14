@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-13
 
+- **Serial protocol** ⬜ → 🟡 — the link cable as two messages per transfer over the engine's link, the handshake from the title screen, the music and height screens, the round's screen, the bulk transfer of the master's garbage and pieces, and the round-start barrier. Nothing connects two copies yet.
 - **DMG mode** 🟡 → ✅ — CI green on every platform; on `main`.
 
 ## 2026-12-12
