@@ -1,6 +1,6 @@
 # DMG mode
 
-**Date:** 2026-12-12 **Status:** Partially implemented — the look and its five parts, its screen, its contrast and the palette lock are in
+**Date:** 2026-12-13 **Status:** Complete
 
 ## Concept
 
