@@ -16,7 +16,7 @@
 // other units, the ones reached only by a raw numeric operand, and the one byte this struct shares
 // with the top-score pointer - is written up in docs/contracts/game-state-machine-state.md.
 //
-// Every member is zero-initialised, so a default-constructed GameFlowState is the boot state (the
+// Every member is zero-initialized, so a default-constructed GameFlowState is the boot state (the
 // original clears all of HRAM at startup); reset() returns a live instance to it. Filling the state
 // for a new game - choosing a level, seeding the drop timing - is the job of the systems that own
 // those fields, not of this struct. It is a sibling of EngineState, not a member of it — each state
@@ -118,13 +118,19 @@ struct GameFlowState {
     SpriteId rocketSpriteIndex{};    // $FFF3: score-tier rocket sprite id, copied into a sprite object's id slot
     uint8_t heartMode = 0;           // $FFF4: 0 = normal, non-zero = heart mode (stores the raw joypad byte; see contract)
 
+    // The heart rule of the two-player round being played: 1 when it plays at heart gravity, 0 when it
+    // does not. It is the master's title-screen heart setting as it stood when the round was laid, and
+    // the RULES message carries it to the slave (systems/link_transport.h), so both copies play at one
+    // gravity and record the round under one heart flag. Maps to no HRAM byte, as typeCLevel above.
+    uint8_t twoPlayerHeart = 0;
+
     // The piece after the preview, staged during the piece pipeline (ROM hTempPreviewPiece). This byte
     // is physically shared with the top-score pointer's low byte (hTopScorePointerLo at $FFFC, owned by
     // the top-score state); the two uses are disjoint in time. See the contract.
     Piece tempPreviewPiece{};        // $FFFC (shared byte)
 
     // Counts pieces that lock at the spawn position; the game tops out when the count reaches two. The
-    // byte is labelled hTopScorePointerHi, whose top-score-pointer use belongs to the top-score state;
+    // byte is labeled hTopScorePointerHi, whose top-score-pointer use belongs to the top-score state;
     // this counter reaches it by its raw address $FFFB. The two uses are disjoint in time, the same
     // split as tempPreviewPiece. See the contract.
     uint8_t topOutLockCount = 0;     // $FFFB (shared byte)

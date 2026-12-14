@@ -171,7 +171,7 @@ tiles rather than sprites.
 
 `SelectionCorners` is four corner brackets marking out a box: two bars to a corner, eight regions in
 all, each a rectangle filled through a `ColorFill`. It marks what is selected without touching it, so
-what is inside the box keeps its own colours. `kSelectorThickness` and `kSelectorArm` set how heavy
+what is inside the box keeps its own colors. `kSelectorThickness` and `kSelectorArm` set how heavy
 the brackets are and how far they run from each corner.
 
 ## Declaring a screen
@@ -262,6 +262,8 @@ The pattern is worth naming: **a screen can be entered by returning its state fr
 than by a handler writing it. The caller passes where it was going, the seam holds that destination
 and returns the screen's state instead, and the screen writes the held destination back when it is
 done. Neither of the two handlers that call it knows the screen exists.
+
+The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_notice/`) is the other one-state screen. Nothing in the game's own flow reaches it: the link transport calls `peerLeft` when the other copy leaves a two-player match, and `peerLeft` writes `LINK_DROPPED` itself. Its picture is a warning icon and two lines of text, `LinkNotice(atlas, ramp)` returns its two layers, and Confirm or Start goes to the title screen. Like the achievements notice it empties nothing on the way in.
 
 ## Adding a screen
 

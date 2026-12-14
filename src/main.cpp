@@ -62,6 +62,7 @@
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
 #include "render/screens/achievements/notice.h"
+#include "render/screens/link_notice/link_notice.h"
 #include "render/screens/achievements/screen.h"
 #include "render/screens/controls/screen.h"
 #include "render/screens/display_settings/screen.h"
@@ -87,6 +88,7 @@
 #include "state/settings.h"
 #include "state/stats_persistence.h"
 #include "systems/achievement_notice.h"
+#include "systems/link_notice.h"
 #include "systems/achievements.h"
 #include "systems/achievements_screen.h"
 #include "systems/boot.h"
@@ -115,7 +117,9 @@
 #include "systems/stats.h"
 #include "systems/stats_screens.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_round.h"
 #include "systems/two_player_setup.h"
+#include "systems/two_player_victory.h"
 #include "systems/type_b_ending.h"
 #include "vm/garbage_fill.h"
 #include "vm/piece_random.h"
@@ -401,10 +405,22 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // The dispatcher's own reset goes with it: the original's startup clears the held-buttons byte, so
     // the frame after a reset derives its presses against nothing and every button still down reads as
     // freshly pressed. That is also what makes a chord held down keep resetting until it is released.
-    const auto reset = [&game, &dispatcher, nowNanos, nowDate] {
+    // The link cable: the engine's link, carrying the two-player protocol's bytes to the other copy.
+    // It outlives the game state, so a soft reset leaves two copies linked at their title screens. It
+    // opens nothing yet - with no peer, the title screen's two-player Start finds nobody and the
+    // cursor goes back to one player, as a Game Boy with no cable in it does. When the other copy
+    // leaves, it closes an abandoned round against the same clock every round is timed by.
+    kirpich::systems::LinkTransport transport{kirpich::systems::LinkNoticeWiring{.now = nowNanos}};
+
+    const auto reset = [&game, &dispatcher, &transport, nowNanos, nowDate] {
+        // The other copy hears that this one is leaving before anything is reset: the reset empties the
+        // queue a message would otherwise wait in, and the link itself stays open through it.
+        transport.announceLeaving();
         // A round in progress ends here rather than leaking its time into whatever the player does
-        // after the reset. The statistics themselves survive the reset, as the top scores do.
+        // after the reset, and a two-player match in progress is abandoned. The statistics themselves
+        // survive the reset, as the top scores do.
         kirpich::systems::endRound(game, nowNanos());
+        kirpich::systems::recordMatchAbandoned(game);
         // A round that had concluded but not yet been checked (a chord reset from the game-over screen)
         // is checked before the reset wipes its state. A mid-round reset has nothing pending, so this
         // is a no-op there.
@@ -442,6 +458,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         kirpich::systems::bankApplicationTime(game, nowNanos());
         kirpich::saveStats(game.stats, saves);
         kirpich::saveStatsHeart(game.stats, saves);
+        kirpich::saveStatsTwoPlayer(game.stats, saves);
         // The unlocked achievements go down beside the statistics: a round that just earned one is
         // recorded at the same points a round's statistics are.
         kirpich::saveAchievements(game.achievements, saves);
@@ -479,6 +496,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             [&saves](const kirpich::StatsState& stats) {
                 kirpich::saveStats(stats, saves);
                 kirpich::saveStatsHeart(stats, saves);
+                kirpich::saveStatsTwoPlayer(stats, saves);
             },
         .saveAchievements =
             [&saves](const kirpich::AchievementState& earned) {
@@ -572,14 +590,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // installs beside it.
     kirpich::systems::installAchievementNotice(dispatcher);
 
+    // The screen a copy goes to when the other copy leaves the link mid-match. It is entered from the
+    // link transport rather than from a menu.
+    kirpich::systems::installLinkNotice(dispatcher);
+
     kirpich::systems::SoundSystem sound;
     kirpich::systems::installSoundTick(dispatcher, sound, game);
-
-    // The link cable: the engine's link, carrying the two-player protocol's bytes to the other copy.
-    // It outlives the game state, so a soft reset leaves two copies linked at their title screens. It
-    // opens nothing yet - with no peer, the title screen's two-player Start finds nobody and the
-    // cursor goes back to one player, as a Game Boy with no cable in it does.
-    kirpich::systems::LinkTransport transport;
 
     // The dance holds while its jingle plays, so the ending needs to ask the driver. Handing it the
     // real query is what ends the dance on a build that has sound; the default reports silence.
@@ -610,14 +626,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
                         .roundExit   = roundExit,
                     });
 
-    // Two-player play, from the title screen to the first piece of a round. The master's piece list
+    // Two-player play, from the title screen through the round to the rematch. The master's piece list
     // and its starting garbage come from the same two byte sources a one-player round draws from, so
-    // they stay on the one divider.
-    kirpich::systems::installTwoPlayerSetupHandlers(
-        dispatcher, kirpich::systems::TwoPlayerWiring{
-                        .draw        = drawPiece,
-                        .garbageFold = [&garbageFold] { return garbageFold(); },
-                    });
+    // they stay on the one divider; the round is timed by the same clock, reads the driver for the
+    // danger music, and takes the same reset chord.
+    const kirpich::systems::TwoPlayerWiring twoPlayerWiring{
+        .draw         = drawPiece,
+        .garbageFold  = [&garbageFold] { return garbageFold(); },
+        .now          = nowNanos,
+        .currentMusic = [&sound] { return sound.currentMusic(); },
+        .softReset    = reset,
+    };
+    kirpich::systems::installTwoPlayerSetupHandlers(dispatcher, twoPlayerWiring);
+    kirpich::systems::installTwoPlayerRoundHandler(dispatcher, twoPlayerWiring);
+    kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher);
 
     // Start the machine: the boot path, then the player's saved top scores read back over the tables
     // it just cleared. bootGame owns that order — reversed, a launch would wipe the scores it had just
@@ -633,9 +655,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // button, and the platform's own quit gesture all raise the same pending exit, and the engine
     // drives this guard at a frame boundary before tearing down. A round still being played is closed
     // into its own combination first, so quitting mid-game records the round rather than discarding
-    // it, and the session's time goes down with it.
+    // it, a two-player match in progress is recorded as abandoned, and the session's time goes down
+    // with it.
     loop.exitAction([&game, nowNanos, nowDate, persistStats] {
         kirpich::systems::endRound(game, nowNanos());
+        kirpich::systems::recordMatchAbandoned(game);
         // A round that had concluded but not yet been checked (quitting from the game-over screen
         // before pressing on) is checked before the records are written, so a last-round unlock is
         // saved. A mid-round quit has nothing pending.
@@ -804,6 +828,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::AchievementNotice(
                 kirpich::systems::achievementOnNotice(game), tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The dropped-link notice is built the same way: an icon and two words.
+        if (kirpich::render::linkNoticeShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex);
             submit(screen);
             return;
         }

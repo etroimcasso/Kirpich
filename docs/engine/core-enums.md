@@ -18,6 +18,8 @@ type, the three serial types, and the piece byte. All live as header-only types 
 
 All are in `namespace kirpich`. Include them as `<kirpich/game_state.h>` and so on.
 
+`GameState` holds the game's 54 states (`$00`–`$35`) and the port's own screens from `$40` up, the last of which is `LINK_DROPPED` (`$62`), the notice raised when the other copy leaves a two-player match. The port's states have no counterpart in the fixture; `tests/test_core_enums.cpp` checks they are distinct, sit at `$40` or above, and that the dispatch table's size, `kGameStateCount` (`$63`, `src/systems/game_state_dispatcher.h`), is one past the highest of them. A new state is added the same way: the enumerator, the list in that test, and `kGameStateCount`.
+
 Beside the three serial types, `serial_code.h` names the rest of the bytes the two-player link carries
 as plain `std::uint8_t` constants: the music screen's acknowledge and confirm, the start code, the pause
 code, the bulk transfer's closing pair, the barriers' codes, and the rest. They are hand-written and

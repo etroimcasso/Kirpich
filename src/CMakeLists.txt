@@ -38,8 +38,11 @@ add_library(kirpich-lib STATIC
     systems/stats_pages.cpp
     systems/title_screens.cpp
     systems/serial_link.cpp
+    systems/link_notice.cpp
     systems/link_transport.cpp
+    systems/two_player_round.cpp
     systems/two_player_setup.cpp
+    systems/two_player_victory.cpp
     systems/gameplay.cpp
     systems/type_b_ending.cpp
     systems/launch_scenes.cpp
@@ -84,6 +87,8 @@ add_library(kirpich-lib STATIC
     render/screens/achievements/badge_panel.cpp
     render/screens/achievements/banner.cpp
     render/screens/achievements/notice.cpp
+    render/screens/link_notice/link_notice.cpp
+    render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp
     render/screens/controls/names.cpp
     render/screens/controls/restore_confirm.cpp

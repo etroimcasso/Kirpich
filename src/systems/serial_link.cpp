@@ -21,7 +21,8 @@ bool isMaster(const GameContext& game) { return game.multiplayer.role == SerialR
 // At the title screen the byte elects the role: the SLAVE code means the other side answered as a
 // slave, so this side is the master; the MASTER code means the other side clocked as a master, so this
 // side is the slave; anything else leaves the role as it was. A copy that is on its way to the title
-// screen does nothing. A copy anywhere else goes to the title screen - a byte arriving while it is not
+// screen does nothing, and neither does a copy showing the dropped-link notice, which goes there on
+// the player's press. A copy anywhere else goes to the title screen - a byte arriving while it is not
 // there means the other side has gone back to its own, and this side follows it.
 void handshake(GameContext& game, std::uint8_t byte) {
     switch (game.flow.gameState) {
@@ -33,6 +34,7 @@ void handshake(GameContext& game, std::uint8_t byte) {
             }
             return;
         case GameState::INIT_TITLE_SCREEN:
+        case GameState::LINK_DROPPED:
             return;
         default:
             game.flow.gameState = GameState::INIT_TITLE_SCREEN;

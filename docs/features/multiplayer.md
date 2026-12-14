@@ -1,0 +1,80 @@
+# Multiplayer
+
+**Date:** 2026-12-13 **Status:** In progress — the round, the match, the recording and a dropped link are written; connecting two copies and the opponent's field are not
+
+## Concept
+
+Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds wins the match. Each player sees the other's stack as a gauge beside their own field, pauses together when the master pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
+
+The requests behind it: *"make sure you understand the game's original serial protocol for connections, because that needs to be implemented and sent over the network"*; *"for 2 player mode, I want it to be like modern tetris, so basically a second instance of the game field running next to yours, showing your opponent's play"*; and *"we do the original as the base, and add the opponent board on top"*. So the round and the match are the game's own, byte for byte over the link ([`serial-protocol.md`](serial-protocol.md)), and the opponent's field is to be drawn on top of that without changing what the link carries.
+
+Two-player play is recorded too: *"stats for the two player need to be kept as well, with things like 'garbage dropped / received' 'Games won / lost / dropped / etc' and other relevant ones"* ([`statistics.md`](statistics.md)).
+
+## Design decisions
+
+### The frame is built from the one-player frame's own steps
+
+The game's two-player frame moves, drops, scans, locks and closes up the rows exactly as the one-player frame does, then measures the stack, tests for the round's end, reads the other side and raises any garbage. It does not award a score — a two-player round has none — and it has no demo steps. The port calls the same five piece and line-clear functions in the same order rather than calling the one-player frame, so the score award and the demo steps are absent rather than skipped.
+
+### One status byte, read by value
+
+Every exchange each side sends one byte: its stack height, an attack, the end of its round, or the master's pause. The receiver tells them apart by value — `$AA` and `$77` first, then the pause byte, then zero, then bit 7 for an attack, then a height. The port keeps the byte as the game has it; a richer message was not needed, and would have meant two different protocols for one game.
+
+### The end codes read backwards
+
+A side that finishes its lines sends `$77` and remembers `$AA` as its outcome; a side that tops out sends `$AA` and remembers `$77`. The stored value means "how this round went for me" and the sent value means "what happened on my side". The port keeps both bytes, names the stored value `RoundOutcome::WE_WON` / `WE_LOST`, and writes the sent bytes as those two values read as bytes, so neither is a hand-typed constant.
+
+### An attack waits a frame
+
+A frame that reads the other side's attack composes none of its own: the game skips straight to sending the byte it already had, and this side's attack goes out on the next exchange. The port keeps the delay. Composing both in one frame was the alternative; it would change when an attack lands, which a player can feel in a close round.
+
+### A received attack rises at the next spawn
+
+An attack read from the wire is staged, and the next piece to spawn marks it; the frame that sees the mark raises the field. So garbage never rises under a falling piece. The rows pushed off the top are lost — the game writes them into memory before its board, which nothing reads, and the port's board has no rows there.
+
+### The pause prints over the panel
+
+The one-player pause switches to the paused screen; the two-player pause cannot, because the other side's exchange has to keep running. Instead the game prints PAUSE into the panel's blank strip on both copies and erases it on the unpause. A opens the settings screen from a two-player pause as it does from a one-player one: the exchange is polled, the slave answers clocks whatever screen is up, and the round resumes where it was.
+
+### Recording opens with the pieces and closes where play stops
+
+A two-player round is opened for recording at the end of the round start's bulk transfer, on both copies — the first moment both the start height and the heart rule are settled on both — and closed where play stops: this side's lines done, its top-out, or the other side's top-out read off the wire. Its result, its attacks and the match are counted by their own calls, which find their slice through a match block that stays open for the whole match, because the round block is already closed when they arrive.
+
+### No achievement round
+
+The achievement set has nothing for two-player play, so a two-player round arms no achievement round, and a two-player top-out raises no round-end check. *"we can figure out some achievements for 2P"* — later.
+
+### Two-player is a fourth mode in the all-time figures
+
+*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in now; the `2p` row on the statistics screen and the two-row All Time filter are decided and not built yet.
+
+### The master's heart setting governs the round
+
+*"2P should get heart stats too."* The master's heart setting decides the round's gravity on both copies and crosses the link at the round's start, so both copies play one speed and record the round under one heart flag.
+
+### A dropped link is shown, not followed silently
+
+See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a notice. A copy whose opponent leaves mid-match ends its round and its match as abandoned and shows CONNECTION DROPPED until the player presses Confirm or Start.
+
+## Implementation details
+
+| What | Where |
+|---|---|
+| The frame, the stack measure, the status byte, the gauge, the attack's apply, the slave's pause | `src/systems/two_player_round.{h,cpp}` |
+| The round's end, the victory and defeat screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
+| The master's pause, the pause word and its erasure | `src/systems/gameplay.{h,cpp}` |
+| The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
+| The recording | `src/systems/stats.{h,cpp}`, `src/state/stats_state.h`, `src/state/stats_persistence.{h,cpp}` |
+| The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
+| The host's wiring | `src/main.cpp` |
+| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
+
+A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
+
+## Open questions / future work
+
+- **Connecting.** Two copies have to find each other and link; until then two-player play is reached only by the tests.
+- **The opponent's field.** Drawn beside the player's, sent as a message of its own beside the protocol. It needs a picture wider than the Game Boy's, which the engine is to provide.
+- **Two-player on the statistics screen.** The `2p` row and the two-row All Time filter.
+- **Two-player achievements.**
+- **A garbage option.** *"if there's no garbage mode that drops garbage on you when your opponent does well, we'll want to add that too, as an option for a two-player game"* — the game does send garbage, so the option's shape waits on the two-player options screen.

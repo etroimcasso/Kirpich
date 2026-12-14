@@ -7,7 +7,7 @@
 
 #include "state/link_state.h"
 #include "systems/serial_link.h"       // onClockArrived, onShiftArrived
-#include "systems/two_player_setup.h"  // onBoardArrived, onPieceListArrived, roundStartBlock, pieceListFrame
+#include "systems/two_player_setup.h"  // onBoardArrived, onPieceListArrived, onRulesArrived, roundStartBlock, pieceListFrame
 
 namespace kirpich::systems {
 
@@ -33,10 +33,12 @@ net::MessageMap linkMessages() {
         {LinkMessage::SHIFT, net::wire(&ShiftFrame::byte)},
         {LinkMessage::BOARD, net::wire(&BoardFrame::cells)},
         {LinkMessage::PIECE_LIST, net::wire(&PieceListFrame::pieces)},
+        {LinkMessage::RULES, net::wire(&RulesFrame::heart)},
+        {LinkMessage::LEFT, net::wire(&LeftFrame::reason)},
     };
 }
 
-LinkTransport::LinkTransport() {
+LinkTransport::LinkTransport(LinkNoticeWiring wiring) : wiring_(std::move(wiring)) {
     link_.emplace();
     link_->messages(linkMessages());
 }
@@ -50,12 +52,13 @@ net::Status LinkTransport::openInProcess(std::string_view pair, bool asDialer) {
 }
 
 void LinkTransport::drain(GameContext& game) {
-    game.link.linked = link_->peer(kPeer).connected();
+    const bool connected = link_->peer(kPeer).connected();
+    game.link.linked     = connected;
 
-    // Each message is read on its own, so the four reads are merged back into the order the peer sent
-    // them: the interrupt has to see a clock and a reply in the order they crossed, and a block or a
-    // list in its place between the syncs around it. The four spans stay valid together because each is
-    // a different message.
+    // Each message is read on its own, so the six reads are merged back into the order the peer sent
+    // them: the interrupt has to see a clock and a reply in the order they crossed, and a block, a list
+    // or the rules in its place between the syncs around it. The six spans stay valid together because
+    // each is a different message.
     const std::span<const net::Arrived<ClockFrame>> clocks =
         link_->arrived<ClockFrame>(LinkMessage::CLOCK);
     const std::span<const net::Arrived<ShiftFrame>> shifts =
@@ -64,6 +67,10 @@ void LinkTransport::drain(GameContext& game) {
         link_->arrived<BoardFrame>(LinkMessage::BOARD);
     const std::span<const net::Arrived<PieceListFrame>> lists =
         link_->arrived<PieceListFrame>(LinkMessage::PIECE_LIST);
+    const std::span<const net::Arrived<RulesFrame>> rules =
+        link_->arrived<RulesFrame>(LinkMessage::RULES);
+    const std::span<const net::Arrived<LeftFrame>> lefts =
+        link_->arrived<LeftFrame>(LinkMessage::LEFT);
 
     arrivals_.clear();
     const auto collect = [this](const auto& span, LinkMessage message) {
@@ -75,6 +82,8 @@ void LinkTransport::drain(GameContext& game) {
     collect(shifts, LinkMessage::SHIFT);
     collect(boards, LinkMessage::BOARD);
     collect(lists, LinkMessage::PIECE_LIST);
+    collect(rules, LinkMessage::RULES);
+    collect(lefts, LinkMessage::LEFT);
     std::sort(arrivals_.begin(), arrivals_.end(),
               [](const Arrival& a, const Arrival& b) { return a.sequence < b.sequence; });
 
@@ -92,8 +101,21 @@ void LinkTransport::drain(GameContext& game) {
             case LinkMessage::PIECE_LIST:
                 onPieceListArrived(game, lists[arrival.index].value);
                 break;
+            case LinkMessage::RULES:
+                onRulesArrived(game, rules[arrival.index].value);
+                break;
+            case LinkMessage::LEFT:
+                peerLeft(game, wiring_);
+                break;
         }
     }
+
+    // A peer that was there at the last drain and is gone now has left - the other copy closed, or
+    // the network between the two fell.
+    if (wasConnected_ && !connected) {
+        peerLeft(game, wiring_);
+    }
+    wasConnected_ = connected;
 }
 
 void LinkTransport::send(GameContext& game) {
@@ -112,10 +134,21 @@ void LinkTransport::send(GameContext& game) {
     if (state.sendList) {
         expectDeclared(link_->send(LinkMessage::PIECE_LIST, pieceListFrame(game)));
     }
+    if (state.sendRules) {
+        expectDeclared(link_->send(LinkMessage::RULES, RulesFrame{.heart = game.flow.twoPlayerHeart}));
+    }
 
     state.outgoing  = {};
     state.sendBoard = false;
     state.sendList  = false;
+    state.sendRules = false;
+}
+
+void LinkTransport::announceLeaving() {
+    if (!link_->peer(kPeer).connected()) {
+        return;
+    }
+    expectDeclared(link_->send(LinkMessage::LEFT, LeftFrame{.reason = kLeftByReset}));
 }
 
 bool LinkTransport::dialed() const noexcept { return dialed_; }

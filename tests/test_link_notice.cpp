@@ -1,0 +1,245 @@
+// The other copy leaving the link: what peerLeft does where this copy is, the notice's presses, the
+// handshake left alone while the notice is up, and the notice's screen with its warning icon.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <array>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+#include <kirpich/action.h>
+#include <kirpich/game_state.h>
+#include <kirpich/serial_role.h>
+#include <kirpich/serial_state.h>
+
+#include "render/glyph_extras.h"
+#include "render/screens/link_notice/layout.h"
+#include "render/screens/link_notice/link_notice.h"
+#include "render/screens/link_notice/warning_icon.h"
+#include "render/tile_atlas.h"
+#include "systems/game_context.h"
+#include "systems/game_state_dispatcher.h"
+#include "systems/link_notice.h"
+#include "systems/serial_link.h"
+#include "systems/title_screens.h"
+#include "two_player_test_support.h"
+
+namespace {
+
+using kirpich::Action;
+using kirpich::GameState;
+using kirpich::SerialRole;
+using kirpich::systems::GameContext;
+namespace sys    = kirpich::systems;
+namespace render = kirpich::render;
+using namespace two_player_test;
+
+constexpr std::uint64_t kSecond = 1'000'000'000ULL;
+
+// A copy in the middle of a two-player round, paused, with its round and its match being recorded.
+GameContext midRound() {
+    GameContext game;
+    game.multiplayer.role          = SerialRole::MASTER;
+    game.multiplayer.isMultiplayer = true;
+    game.multiplayer.ourWins       = 2;
+    game.multiplayer.rx            = 0x0C;
+    game.multiplayer.protocolState = kirpich::SerialState::EXCHANGE;
+    game.flow.gameState            = GameState::TWO_PLAYER_GAME;
+    game.flow.paused               = true;
+    game.link.linked               = false;
+    game.link.serialEnabled        = true;
+    game.link.staged               = 0x44;
+    game.link.sendRules            = true;
+    game.link.outgoing.push_back({kirpich::LinkByteKind::CLOCK, 9});
+    game.stats.round = kirpich::RoundInProgress{
+        .active = true, .variant = 2, .hasVariant = true, .twoPlayer = true, .asMaster = true};
+    game.stats.match = kirpich::TwoPlayerMatch{.active = true, .height = 2, .asMaster = true};
+    return game;
+}
+
+render::TileAtlas standInAtlas() {
+    render::TileAtlas atlas;
+    atlas.glyphExtras            = static_cast<retropp::AtlasId>(55);
+    atlas.palettes[0].fontSprite = static_cast<retropp::PaletteId>(7);
+    return atlas;
+}
+
+bool hasKey(const render::Sprites& sprites, std::string_view key) {
+    return std::any_of(sprites.begin(), sprites.end(), [key](const retropp::Sprite& s) {
+        return std::string_view{s.key.value} == key;
+    });
+}
+
+}  // namespace
+
+// Mid-match, the round and the match end as abandoned, the protocol goes back to boot, and the notice
+// is raised.
+TEST(LinkNotice, LeavingMidMatchRaisesTheNotice) {
+    GameContext game = midRound();
+    sys::peerLeft(game, sys::LinkNoticeWiring{.now = [] { return 3 * kSecond; }});
+
+    EXPECT_EQ(game.flow.gameState, GameState::LINK_DROPPED);
+    EXPECT_FALSE(game.flow.paused);
+    EXPECT_TRUE(game.audioCues.resetRequested);
+    EXPECT_EQ(game.multiplayer, kirpich::MultiplayerState{}) << "the protocol back to boot";
+    EXPECT_EQ(game.link.staged, 0);
+    EXPECT_FALSE(game.link.sendRules);
+    EXPECT_TRUE(game.link.outgoing.empty());
+    EXPECT_TRUE(game.link.serialEnabled) << "the cable's own facts are kept";
+
+    EXPECT_FALSE(game.stats.round.active);
+    EXPECT_EQ(game.stats.twoPlayer[2].play.rounds, 1u);
+    EXPECT_EQ(game.stats.twoPlayer[2].play.seconds, 3u);
+    EXPECT_FALSE(game.stats.match.active);
+    EXPECT_EQ(game.stats.twoPlayer[2].match.matchesAbandoned, 1u);
+    EXPECT_EQ(game.stats.linkDrops, 1u);
+}
+
+// On the title screen nothing is shown: the protocol goes back to boot quietly and the cursor stays.
+TEST(LinkNotice, LeavingAtTheTitleIsQuiet) {
+    GameContext game;
+    game.flow.gameState            = GameState::TITLE_SCREEN;
+    game.multiplayer.role          = SerialRole::SLAVE;
+    game.multiplayer.isMultiplayer = true;
+    game.link.staged               = 0x55;
+    sys::peerLeft(game);
+
+    EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
+    EXPECT_NE(game.multiplayer.role, SerialRole::SLAVE);
+    EXPECT_TRUE(game.multiplayer.isMultiplayer) << "the title screen's cursor stays where it was";
+    EXPECT_EQ(game.link.staged, 0);
+    EXPECT_FALSE(game.audioCues.resetRequested);
+    EXPECT_EQ(game.stats.linkDrops, 1u);
+
+    GameContext solo;
+    solo.flow.gameState = GameState::NORMAL_GAMEPLAY;  // a one-player round; no role was elected
+    sys::peerLeft(solo);
+    EXPECT_EQ(solo.flow.gameState, GameState::NORMAL_GAMEPLAY);
+}
+
+// While the notice is up, another leaving changes nothing.
+TEST(LinkNotice, LeavingAgainOnTheNoticeDoesNothing) {
+    GameContext game = midRound();
+    sys::peerLeft(game);
+    const GameContext shown = game;
+    sys::peerLeft(game);
+    EXPECT_EQ(game, shown);
+}
+
+// After the notice, a stray completed transfer finds no role, so the title screen stays.
+TEST(LinkNotice, TheTitleAfterTheNoticeLaunchesNothing) {
+    GameContext game = midRound();
+    sys::peerLeft(game);
+    press(game, {Action::Confirm});
+    sys::linkNotice(game);
+    ASSERT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+
+    release(game);
+    sys::initTitleScreen(game);
+    game.multiplayer.transferCompleted = 1;
+    sys::titleScreen(game);
+    EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
+}
+
+// Confirm and Start leave for the title screen; other presses do not.
+TEST(LinkNotice, ConfirmOrStartGoesToTheTitle) {
+    for (const Action action : {Action::Confirm, Action::Start}) {
+        GameContext game;
+        game.flow.gameState = GameState::LINK_DROPPED;
+        press(game, {action});
+        sys::linkNotice(game);
+        EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+    }
+    for (const Action action : {Action::MenuDown, Action::Select, Action::Back}) {
+        GameContext game;
+        game.flow.gameState = GameState::LINK_DROPPED;
+        press(game, {action});
+        sys::linkNotice(game);
+        EXPECT_EQ(game.flow.gameState, GameState::LINK_DROPPED);
+    }
+}
+
+// A handshake byte arriving while the notice is up does not take the copy anywhere.
+TEST(LinkNotice, TheHandshakeLeavesTheNoticeAlone) {
+    GameContext game = midRound();
+    sys::peerLeft(game);
+    sys::onClockArrived(game, static_cast<std::uint8_t>(SerialRole::MASTER));
+    EXPECT_EQ(game.flow.gameState, GameState::LINK_DROPPED);
+}
+
+// The notice's two layers: the backdrop, and the icon with CONNECTION over DROPPED beside it.
+TEST(LinkNotice, TheScreenIsTheIconAndTwoWords) {
+    EXPECT_TRUE(render::linkNoticeShown(GameState::LINK_DROPPED));
+    EXPECT_FALSE(render::linkNoticeShown(GameState::ACHIEVEMENT_NOTICE));
+
+    const render::TileAtlas atlas  = standInAtlas();
+    const render::Layers    layers = render::LinkNotice(atlas, 0);
+    ASSERT_EQ(layers.size(), 2u);
+    EXPECT_EQ(std::string_view{layers[0].key.value}, "link-notice-backdrop");
+    EXPECT_EQ(std::string_view{layers[1].key.value}, "link-notice");
+    EXPECT_EQ(layers[1].z, render::kLinkNoticeZ);
+
+    const auto& content = std::get<retropp::SpriteContent>(layers[1].content);
+    const render::Sprites sprites(content.sprites.begin(), content.sprites.end());
+    ASSERT_EQ(sprites.size(), 4u + 10u + 7u);
+    for (const std::string_view key : {"link-warn-tl", "link-warn-tr", "link-warn-bl", "link-warn-br"}) {
+        EXPECT_TRUE(hasKey(sprites, key)) << key;
+    }
+    // The words start past the icon: CONNECTION on the icon's top line, DROPPED a line below.
+    EXPECT_EQ(sprites[4].x, render::kLinkNoticeTextX);
+    EXPECT_EQ(sprites[4].y, render::kLinkNoticeIconY);
+    EXPECT_EQ(sprites[14].x, render::kLinkNoticeTextX);
+    EXPECT_EQ(sprites[14].y, render::kLinkNoticeIconY + render::kLinkNoticeLineStep);
+    EXPECT_LE(render::kLinkNoticeTextX + 10 * render::kLinkNoticeGlyphPitch, 160)
+        << "CONNECTION fits on the screen";
+}
+
+// The icon is four sprites, each a quarter of the picture from the extras sheet, inked as text.
+TEST(LinkNotice, TheIconIsFourQuarters) {
+    const render::TileAtlas atlas  = standInAtlas();
+    const render::Sprites   icon   = render::WarningIcon(16, 56, atlas, 0);
+    ASSERT_EQ(icon.size(), 4u);
+    const std::array<std::uint16_t, 4> cells{render::kWarningTopLeftCell, render::kWarningTopRightCell,
+                                             render::kWarningBottomLeftCell,
+                                             render::kWarningBottomRightCell};
+    const std::array<std::pair<int, int>, 4> places{{{16, 56}, {24, 56}, {16, 64}, {24, 64}}};
+    for (std::size_t i = 0; i < 4; ++i) {
+        EXPECT_EQ(icon[i].tile, cells[i]);
+        EXPECT_EQ(icon[i].x, places[i].first);
+        EXPECT_EQ(icon[i].y, places[i].second);
+        EXPECT_EQ(icon[i].atlas, atlas.glyphExtras);
+        EXPECT_EQ(icon[i].palette, atlas.palettes[0].fontSprite);
+    }
+}
+
+// The four cells in the sheet put back together are the icon's art, row for row.
+TEST(LinkNotice, TheIconsCellsReassembleToItsArt) {
+    const auto sheet = render::glyphExtraSheet();
+    const auto pixel = [&sheet](std::uint16_t cell, std::size_t row, std::size_t col) {
+        return sheet[row * render::kGlyphExtraSheetWidth + cell * render::kGlyphExtraSide + col];
+    };
+    for (std::size_t row = 0; row < 16; ++row) {
+        for (std::size_t col = 0; col < 16; ++col) {
+            const std::uint16_t cell = static_cast<std::uint16_t>(
+                render::kWarningTopLeftCell + (row / 8) * 2 + (col / 8));
+            const std::uint8_t want = render::kWarningIconArt[row][col] == '#' ? 0 : 1;
+            EXPECT_EQ(pixel(cell, row % 8, col % 8), want) << row << "," << col;
+        }
+    }
+}
+
+// The installer binds LINK_DROPPED.
+TEST(LinkNotice, TheInstallerFillsTheSlot) {
+    sys::GameStateDispatcher dispatcher;
+    sys::installLinkNotice(dispatcher);
+    GameContext game;
+    game.flow.gameState = GameState::LINK_DROPPED;
+    retropp::ActionSet start;
+    start.set(retropp::actionId(Action::Start), true);
+    dispatcher.tick(game, start);
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+}

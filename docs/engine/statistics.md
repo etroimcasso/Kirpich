@@ -47,12 +47,30 @@ enum class StatScope : std::uint8_t { NORMAL, HEART, ALL };  // the cartridge se
 carries a `StatScope` field and `stats.h` already includes the data header — the other placement would
 make the two headers include each other.
 
-`StatsState` holds those six tables, plus the two figures that are not folds over them:
-`applicationSeconds`, how long the program itself has run, which belongs to no round; and
-`musicRounds`, how many rounds have been played under each music selection, indexed by
-`musicTypeIndex` — a song is not part of a combination, so there is nowhere in a slice for it to
-live. It also holds the round in progress and the session's own timing, which are working values and
-are not saved.
+Two-player rounds keep tables of their own, indexed by this side's own start height (0–5), one for normal gravity and one for heart gravity:
+
+```cpp
+struct TwoPlayerCounts {
+    std::uint32_t roundsWon, wonByLines, wonByTopOut;     // wonByLines + wonByTopOut == roundsWon
+    std::uint32_t roundsLost, lostByTopOut, lostByLines;  // the same, for losses
+    std::uint32_t roundsDrawn;                            // both sides ended in the same exchange
+    std::uint32_t matches, matchesWon, matchesLost, matchesAbandoned;
+    std::uint32_t longestMatchRounds;                     // folds by taking the larger
+    std::uint32_t garbageRowsSent, garbageRowsReceived, attacksSent, attacksReceived;
+    std::uint32_t roundsAsMario, roundsAsLuigi;           // as the master, as the slave
+};
+struct TwoPlayerSlice {
+    StatSlice       play;   // what every mode counts
+    TwoPlayerCounts match;  // what only two-player counts
+};
+
+std::array<TwoPlayerSlice, kStatVariants> twoPlayer;       // [own start height]
+std::array<TwoPlayerSlice, kStatVariants> twoPlayerHeart;  // [own start height], under a heart rule
+```
+
+A two-player round routes by the heart rule the master set for the match (`GameFlowState::twoPlayerHeart`, [`two-player.md`](two-player.md)), not by this copy's own heart setting. A two-player round earns no score, so its `play.score` stays zero. A match is won, lost or abandoned, so `matchesWon + matchesLost + matchesAbandoned == matches`.
+
+`StatsState` holds those eight tables, plus the three figures that are not folds over them: `applicationSeconds`, how long the program itself has run, which belongs to no round; `musicRounds`, how many rounds have been played under each music selection, indexed by `musicTypeIndex` — a song is not part of a combination, so there is nowhere in a slice for it to live; and `linkDrops`, how many times the other copy has left the link, which can happen before a start height is chosen. It also holds the round in progress, the match in progress (`TwoPlayerMatch`: whether one is open, its start height, heart rule and side, and the rounds finished so far) and the session's own timing, which are working values and are not saved.
 
 ## Recording
 
@@ -94,6 +112,29 @@ using NowNanos = std::function<std::uint64_t()>;
 
 Without one, rounds are still counted; they are simply zero seconds long.
 
+### Two-player rounds
+
+```cpp
+void beginTwoPlayerRound(GameContext&, std::uint64_t nowNanos);
+void recordTwoPlayerOutcome(GameContext&);
+void recordGarbageSent(GameContext&, std::uint8_t rows);
+void recordGarbageReceived(GameContext&, std::uint8_t rows);
+void recordMatchEnd(GameContext&);
+void recordMatchAbandoned(GameContext&);
+void recordLinkDropped(GameContext&);
+void foldTwoPlayerCounts(TwoPlayerCounts& into, const TwoPlayerCounts& from);
+```
+
+`beginTwoPlayerRound` opens a two-player round in place of `beginRound`: it closes any round left open, latches this side's own start height (`marioStartHeight` on the master, `luigiStartHeight` on the slave) and the match's heart rule, stamps the clock, counts the music, and opens the match block if no match is open. It does not arm an achievement round — the achievement set has nothing for two-player play — so a two-player top-out raises no round-end check. From there the round runs through `endRound`, `pauseRound`, `resumeRound`, `recordDrop`, `recordPiece` and `recordLineClear` like any other, into its start height's `play` slice.
+
+The counts only two-player has arrive after `endRound` has closed the round block, so they find their slice through the match block instead, and each does nothing while no match is open:
+
+- `recordTwoPlayerOutcome` counts the round's result — won, lost or drawn, a win or a loss split by whether it came from the lines or a top-out — and the side this copy played, and counts the round toward the match.
+- `recordGarbageSent` and `recordGarbageReceived` add an attack's rows and count the attack.
+- `recordMatchEnd` counts a match a side won (`ourWins` at five is a win), lets its round count compete for `longestMatchRounds`, and closes the match block. `recordMatchAbandoned` counts one that ended early and closes the block.
+
+`recordLinkDropped` counts the other copy leaving, whether or not a match is open. `foldTwoPlayerCounts` adds one set of two-player counts into another — every count adds, saturating, and `longestMatchRounds` takes the larger.
+
 ### The program's own time
 
 ```cpp
@@ -122,6 +163,8 @@ LongestRound longestRound(const StatsState&, StatScope);
 
 A rollup is a fold over slices: the running counts add and `longestRoundSeconds` takes the larger of
 the two. **Summing that field is the mistake to avoid** — it reports a length no round ever had.
+
+`lifetimeTotals` folds the two-player tables' `play` slices in beside the three game types', under the same scope; `totalsFor` does not, because two-player is not one of the three game types. `longestRound` walks the one-player tables only: a `RoundCombination` has no way to name a two-player round. The statistics screen does not show the two-player tables yet.
 
 `longestRound` walks Type A by level, then Type B and Type C by level and then by their second axis,
 and returns the largest with the slice it was found in. Under `ALL` it walks the cartridge tables
@@ -252,7 +295,7 @@ Once a heart game has been played (`heartEverRecorded`), two things open up:
 - **The heart half of every per-mode level selector.** The `level` axis reaches twice as far —
   positions 0-9 are the cartridge levels, 10-19 the same numbers in heart mode — so a heart level's
   figures are read with the same picker. `axisCount(row 0)` is 10 below the gate and 20 above it; the
-  rest of the picker already generalises over the count.
+  rest of the picker already generalizes over the count.
 
 The heart is drawn as a background tile — `CharTile::HEART` (`$27`) — in the cell after a heart level's
 number on the picker, and one cell past the shared value column on an all-time record. It is a direct
@@ -282,7 +325,7 @@ RoundCombination combinationOf(const GameFlowState&);
 
 One derivation, in `src/state/game_flow_state.h`, used by both the statistics and the top-score slice
 selection. A round's score and a round's counts have to reach the same slice; two readings of the
-same flow state could drift apart. A game type this does not recognise resolves to Type A, which is
+same flow state could drift apart. A game type this does not recognize resolves to Type A, which is
 the fall-through the top-score selection takes.
 
 ## Persistence
@@ -299,13 +342,15 @@ bool saveStats(const StatsState&, retropp::SaveStore&);
 bool loadStats(retropp::SaveStore&, StatsState&);
 bool saveStatsHeart(const StatsState&, retropp::SaveStore&);
 bool loadStatsHeart(retropp::SaveStore&, StatsState&);
+bool saveStatsTwoPlayer(const StatsState&, retropp::SaveStore&);
+bool loadStatsTwoPlayer(retropp::SaveStore&, StatsState&);
 ```
 
-The heart tables save to their own `"stats-heart"` document, schema version 1, carrying the three
-heart slice tables alone — `applicationSeconds` and `musicRounds` are global and stay in `"stats"`.
-The `"stats"` document is byte-identical whether or not heart data is present, so heart added no
-migration and no format change to it. The two documents are read and written independently, each
-naming its own schema version before its own read.
+The heart tables save to their own `"stats-heart"` document, schema version 1, carrying the three heart slice tables alone — `applicationSeconds` and `musicRounds` are global and stay in `"stats"`.
+
+The two-player tables save to `"stats-2p"`, schema version 1, a fixed 1684-byte image (`kStatsTwoPlayerImageBytes`): the six normal start heights, then the six heart ones, each its `play` slice's seventeen counts and then its eighteen two-player counts in declaration order, all little-endian 32-bit; then `linkDrops`.
+
+The `"stats"` document carries none of the heart or two-player figures, so its image is the same whatever they hold. The three documents are read and written independently, each naming its own schema version before its own read.
 
 An absent document is an ordinary first run and leaves the tables empty. A corrupt or wrong-length
 one is logged, leaves the tables empty, and leaves the damaged file where it is.
@@ -320,14 +365,20 @@ own — so whichever loader is about to read has to be the one that last said wh
 | Call | Site |
 |---|---|
 | `beginRound` | `initGame` (`src/systems/gameplay.cpp`), before the score is cleared |
-| `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; the reset closure and the exit guard in `src/main.cpp` |
-| `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), both the solo and the master paths |
+| `beginTwoPlayerRound` | the bulk transfer's end (`finishBulkTransfer`, `src/systems/two_player_setup.cpp`), on both copies |
+| `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; `twoPlayerGame`'s lines-done and top-out branches and `readRoundStatus`'s `$AA` (`src/systems/two_player_round.cpp`); `peerLeft` (`src/systems/link_notice.cpp`); the reset closure and the exit guard in `src/main.cpp` |
+| `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), both the solo and the master paths; the slave's pause (`pauseFromLink`) and its unpause in `handlePausedMultiplayer` |
+| `recordTwoPlayerOutcome` | the round-end barrier in `twoPlayerRoundEnd` (`src/systems/two_player_victory.cpp`) |
+| `recordGarbageSent` / `recordGarbageReceived` | the attack's compose and its apply in `src/systems/two_player_round.cpp` |
+| `recordMatchEnd` | the rematch barrier in `twoPlayerRematch`, at a tally of five |
+| `recordMatchAbandoned` | `peerLeft`; the reset closure and the exit guard in `src/main.cpp` |
+| `recordLinkDropped` | `peerLeft` |
 | `recordDrop`, `recordPiece` | `lockPieceIntoBackground` (`src/systems/piece.cpp`), the same site |
 | `recordLineClear` | the per-kind tally in `src/systems/line_clear.cpp` |
 | the screens | `installStatsScreens` (`src/systems/stats_screens.cpp`), from `src/main.cpp` |
 | `beginSession`, `bankApplicationTime` | `src/main.cpp` |
-| `loadStats`, `loadStatsHeart` | `bootGame` (`src/systems/boot.cpp`) |
-| `saveStats`, `saveStatsHeart` | `src/main.cpp`, on a submitted top score and in the exit guard |
+| `loadStats`, `loadStatsHeart`, `loadStatsTwoPlayer` | `bootGame` (`src/systems/boot.cpp`) |
+| `saveStats`, `saveStatsHeart`, `saveStatsTwoPlayer` | `src/main.cpp`, on a submitted top score, in the exit guard, and from the settings screen's statistics reset |
 
 The exit guard is a `RunLoop::exitAction`. Every exit source routes through it — the settings
 screen's exit row, the window's close button, and the platform's quit gesture — so it is the one
@@ -335,7 +386,8 @@ place a round in progress is closed before the program tears down.
 
 `softReset` (`src/systems/boot.cpp`) carries `StatsState` across the reset chord, whole. The session's
 stamp is part of what survives: zeroing it would leave the next reading measuring from the clock's
-origin.
+origin. The reset closure abandons an open match before it resets, so the match block that survives is
+closed.
 
 ## Adding a count
 
@@ -348,6 +400,8 @@ origin.
 5. Record it wherever it happens, through a call that returns early while no round is open.
 6. Show it: a `statLine` on the page it belongs to (`stats_pages.cpp`), at a width wide enough for
    what it draws.
+
+A two-player count goes in `TwoPlayerCounts` instead: add it to the struct, to `putTwoPlayerSlice` / `takeTwoPlayerSlice` in `stats_persistence.cpp` in the same order, to `kTwoPlayerCountsBytes`, and to `foldTwoPlayerCounts`; raise `kStatsTwoPlayerSchemaVersion` with a migration in `loadStatsTwoPlayer`; and record it through a call that returns early while no match is open. A `static_assert` in `stats_persistence.cpp` holds the struct and the byte count together.
 
 ## Adding a page
 

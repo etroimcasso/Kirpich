@@ -412,8 +412,8 @@ TEST(SettingsOverlay, TheParenthesesDrawFromTheExtrasSheet) {
             };
             EXPECT_EQ(open[row * 8 + col], inks(kOpenLeft) ? 0 : 1) << row << "," << col;
             EXPECT_EQ(close[row * 8 + col], inks(kCloseLeft) ? 0 : 1) << row << "," << col;
-            EXPECT_EQ(sheet[row * 32 + 16 + col], open[row * 8 + col]) << "cell 2 " << row << "," << col;
-            EXPECT_EQ(sheet[row * 32 + 24 + col], close[row * 8 + col]) << "cell 3 " << row << "," << col;
+            EXPECT_EQ(sheet[row * 64 + 16 + col], open[row * 8 + col]) << "cell 2 " << row << "," << col;
+            EXPECT_EQ(sheet[row * 64 + 24 + col], close[row * 8 + col]) << "cell 3 " << row << "," << col;
         }
     }
 

@@ -111,8 +111,8 @@ enum class SpriteId : std::uint8_t {
     KOKOSHNIK_WOMAN_2 = 0x55,
 
     // Victory-crash smoke and the score-ranked rockets with exhaust.
-    VICTORY_CRASH_SMOKE_SMALL = 0x56,
-    VICTORY_CRASH_SMOKE_LARGE = 0x57,
+    VICTORY_CRASH_SMOKE_LARGE = 0x56,
+    VICTORY_CRASH_SMOKE_SMALL = 0x57,
     ROCKET_L = 0x58,
     ROCKET_M = 0x59,
     ROCKET_S = 0x5A,

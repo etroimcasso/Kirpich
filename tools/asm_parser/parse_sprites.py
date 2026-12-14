@@ -86,7 +86,7 @@ SPRITE_GROUPS: list[tuple[str, list[str]]] = [
       "JUMPING_COSSACK_1", "JUMPING_COSSACK_2", "DANCER_1", "DANCER_2",
       "KOKOSHNIK_WOMAN_1", "KOKOSHNIK_WOMAN_2"]),
     ("Victory-crash smoke and the score-ranked rockets with exhaust.",
-     ["VICTORY_CRASH_SMOKE_SMALL", "VICTORY_CRASH_SMOKE_LARGE",
+     ["VICTORY_CRASH_SMOKE_LARGE", "VICTORY_CRASH_SMOKE_SMALL",
       "ROCKET_L", "ROCKET_M", "ROCKET_S", "ROCKET_S_ALT",
       "ROCKET_EXHAUST_1", "ROCKET_EXHAUST_2"]),
 ]
@@ -559,7 +559,7 @@ def parse_sprites(tetris_text: str, sprites_text: str,
 
     # SpriteList duplicates. Every target must resolve to a record. Exactly four addresses are
     # shared, each by two indices; the alias index of each pair (the _ALT enumerator) is a naming
-    # decision the PLAN fixes, not a positional one - $2D08 aliases at index 0x43 even though 0x43
+    # decision made in the name table above, not a positional one - $2D08 aliases at index 0x43 even though 0x43
     # precedes the canonical 0x44 - so the check pins the four designated alias indices and asserts
     # the shared-address set independently rather than picking "the later occurrence".
     counts: dict[int, int] = {}

@@ -599,7 +599,7 @@ inline constexpr std::array<Sprite, 94> kSprites{{
         { .y = 8, .x = 0, .xflip = false, .tile = 0xDA },
         { .y = 8, .x = 8, .xflip = false, .tile = 0xDB },
     } },
-    { .id = SpriteId::VICTORY_CRASH_SMOKE_SMALL, .offset_y = -16, .offset_x = -16, .parts = {
+    { .id = SpriteId::VICTORY_CRASH_SMOKE_LARGE, .offset_y = -16, .offset_x = -16, .parts = {
         { .y = 0, .x = 0, .xflip = false, .tile = 0x2F },
         { .y = 0, .x = 8, .xflip = false, .tile = 0x2F },
         { .y = 0, .x = 16, .xflip = false, .tile = 0x2F },
@@ -617,7 +617,7 @@ inline constexpr std::array<Sprite, 94> kSprites{{
         { .y = 24, .x = 16, .xflip = true, .tile = 0x67 },
         { .y = 24, .x = 24, .xflip = true, .tile = 0x66 },
     } },
-    { .id = SpriteId::VICTORY_CRASH_SMOKE_LARGE, .offset_y = -8, .offset_x = -8, .parts = {
+    { .id = SpriteId::VICTORY_CRASH_SMOKE_SMALL, .offset_y = -8, .offset_x = -8, .parts = {
         { .y = 0, .x = 0, .xflip = false, .tile = 0x2F },
         { .y = 0, .x = 8, .xflip = false, .tile = 0x2F },
         { .y = 8, .x = 0, .xflip = false, .tile = 0x63 },

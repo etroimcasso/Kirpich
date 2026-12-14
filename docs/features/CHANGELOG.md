@@ -10,6 +10,8 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-13
 
+- **Multiplayer** ⬜ → 🟡 — the two-player round and match: the frame, the stack gauge and the danger music, attacks sent and raised, the shared pause, the round's end and the rematch to four wins; the master's heart rule over the link; two-player rounds and matches recorded in their own tables and save document; and a notice when the other copy leaves. Nothing connects two copies yet.
+- **Victory / defeat screens** ⬜ → 🟡 — the two screens after a two-player round, as the game draws them, with their stamps, the promotion of four wins to five, and their animations.
 - **Serial protocol** ⬜ → 🟡 — the link cable as two messages per transfer over the engine's link, the handshake from the title screen, the music and height screens, the round's screen, the bulk transfer of the master's garbage and pieces, and the round-start barrier. Nothing connects two copies yet.
 - **DMG mode** 🟡 → ✅ — CI green on every platform; on `main`.
 

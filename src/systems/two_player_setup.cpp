@@ -32,6 +32,8 @@
 #include "systems/scoring.h"          // clearScoreAndStats
 #include "systems/serial_link.h"      // clockOut, linkBarrier
 #include "systems/sprite_renderer.h"  // renderCursors, renderActivePieceSprite, renderPreviewPieceSprite
+#include "systems/stats.h"            // beginTwoPlayerRound
+#include "systems/two_player_round.h"  // copyObjects, the gauge
 #include "vm/garbage_fill.h"          // initGarbage, kMultiplayerGarbageTopRow
 #include "vm/piece_random.h"          // pickRandomPiece
 
@@ -63,14 +65,6 @@ constexpr int kWarmUpDraws = 3;
 // Where the face objects go in the object buffer: the height screen's pair of faces takes eight
 // entries from 32, and a round's own face four (tetris.asm:1038, :1278).
 constexpr std::size_t kFaceFirstObject = 32;
-
-// The height gauge: eighteen objects from entry 12, one per field row, parked off screen until the
-// round raises them (tetris.asm:1638-1650).
-constexpr std::size_t   kGaugeFirstObject = 12;
-constexpr std::size_t   kGaugeObjects     = 18;
-constexpr std::uint8_t  kGaugeParkedY     = 0xF0;
-constexpr std::uint8_t  kGaugeX           = 0x10;
-constexpr std::uint8_t  kGaugeTile        = 0xB6;
 
 // The wipe step at which the round's preparation builds the gauge and punches the hole.
 constexpr std::uint8_t kPrepareWipeStep = 5;
@@ -113,18 +107,6 @@ bool pressed(const GameContext& game, Action action) {
 bool isMaster(const GameContext& game) { return game.multiplayer.role == SerialRole::MASTER; }
 
 std::uint8_t space() { return static_cast<std::uint8_t>(CharTile::SPACE); }
-
-// Call_725 (tetris.asm:1064-1071): copy stored objects into the object buffer from `first` on.
-void copyObjects(GameContext& game, std::size_t first, std::span<const OamObject> objects) {
-    for (std::size_t i = 0; i < objects.size(); ++i) {
-        OamEntry& entry = game.engine.oam[first + i];
-        entry       = OamEntry{};
-        entry.y     = objects[i].y;
-        entry.x     = objects[i].x;
-        entry.tile  = objects[i].tile;
-        entry.xflip = objects[i].xflip;
-    }
-}
 
 // UpdatePlayerStartHeightCursors (tetris.asm:1206-1215): both height cursors to their heights, with
 // no sound (the .afterSFX entry).
@@ -238,8 +220,10 @@ bool syncCrossed(GameContext& game, std::uint8_t masterCode, std::uint8_t slaveC
 
 // GameState_19.nextState (tetris.asm:1430-1455): the bulk transfer is done. The floor row is restored,
 // the reveal starts, the protocol goes to ACKNOWLEDGE, and the first two entries of the piece list
-// become the active and preview pieces, which leaves the list's cursor at the third.
-void finishBulkTransfer(GameContext& game) {
+// become the active and preview pieces, which leaves the list's cursor at the third. Both sides start
+// recording the round here: the heart rule has crossed by now, because the master sends it before the
+// sync that precedes the piece list.
+void finishBulkTransfer(GameContext& game, const NowNanos& now) {
     for (std::size_t col = 0; col < kPlayingFieldCols; ++col) {
         game.field.board[kFloorRow][kPlayingFieldOriginCol + col] = kFloorTile;
     }
@@ -252,6 +236,13 @@ void finishBulkTransfer(GameContext& game) {
     game.spriteRenderer.slots[kPreviewPieceSlot].spriteId =
         static_cast<SpriteId>(game.engine.pieceList[1].raw);
     game.flow.numPiecesPlayed = kPiecesSeeded;
+    beginTwoPlayerRound(game, now ? now() : 0);
+}
+
+// The gravity a two-player round plays at: level 1's, at heart speed when the round's rule says so.
+void setTwoPlayerGravity(GameFlowState& flow) {
+    flow.framesPerDrop = framesPerDrop(flow.level, flow.twoPlayerHeart != 0);
+    flow.dropTimer     = flow.framesPerDrop;
 }
 
 }  // namespace
@@ -469,12 +460,16 @@ void initTwoPlayerRound(GameContext& game) {
     flow.lines = kTwoPlayerLines;
     drawNumber(game.display.map, kLinesRow, kLinesCol, kTwoPlayerLines, kLinesDigitPairs);
 
-    // Level 1, whatever was chosen for one player (upstream: "Why? Bug"), and the gravity it reads.
+    // Level 1, whatever was chosen for one player (upstream: "Why? Bug"), and the gravity it reads. The
+    // master's heart setting is the round's heart rule; the slave's comes over the link.
     flow.level                = kTwoPlayerLevel;
     multiplayer.isMultiplayer = true;
-    flow.framesPerDrop        = framesPerDrop(flow.level, heartModeActive(game));
-    flow.dropTimer            = flow.framesPerDrop;
-    flow.completedRowCount    = 0;
+    if (isMaster(game)) {
+        flow.twoPlayerHeart = heartModeActive(game) ? 1 : 0;
+        game.link.sendRules = true;
+    }
+    setTwoPlayerGravity(flow);
+    flow.completedRowCount = 0;
 
     // This side's face and its own starting height, the master Mario and the slave Luigi
     // (tetris.asm:1266-1280).
@@ -490,7 +485,7 @@ void initTwoPlayerRound(GameContext& game) {
     multiplayer.protocolState = SerialState::RECEIVE;
 }
 
-void twoPlayerBulkTransfer(GameContext& game) {
+void twoPlayerBulkTransfer(GameContext& game, const NowNanos& now) {
     LinkState&         link   = game.link;
     const bool         master = isMaster(game);
     const auto         masterCode = static_cast<std::uint8_t>(SerialRole::MASTER);
@@ -542,7 +537,7 @@ void twoPlayerBulkTransfer(GameContext& game) {
 
         case BulkStep::SYNC_DONE:
             if (syncCrossed(game, kSerialBulkDone, kSerialBulkDoneAck)) {
-                finishBulkTransfer(game);
+                finishBulkTransfer(game, now);
             }
             return;
     }
@@ -622,6 +617,14 @@ void onPieceListArrived(GameContext& game, const PieceListFrame& frame) {
     game.link.staged = kSerialBulkDoneAck;
 }
 
+void onRulesArrived(GameContext& game, const RulesFrame& frame) {
+    if (isMaster(game)) {
+        return;
+    }
+    game.flow.twoPlayerHeart = frame.heart;
+    setTwoPlayerGravity(game.flow);
+}
+
 std::size_t attackRowHoleColumn(std::uint8_t pieceByte) {
     // The original decrements the byte once per cell, wrapping back to the first cell after the tenth,
     // and makes the hole where the byte reaches zero. A byte of zero reaches zero only after wrapping
@@ -640,7 +643,9 @@ void installTwoPlayerSetupHandlers(GameStateDispatcher& dispatcher, TwoPlayerWir
         selectTwoPlayerHeight(g, wiring);
     });
     dispatcher.setHandler(GameState::INIT_2P_GAME, initTwoPlayerRound);
-    dispatcher.setHandler(GameState::INIT_2P_GAME_2, twoPlayerBulkTransfer);
+    dispatcher.setHandler(GameState::INIT_2P_GAME_2, [now = wiring.now](GameContext& g) {
+        twoPlayerBulkTransfer(g, now);
+    });
     dispatcher.setHandler(GameState::PREPARE_GARBAGE, prepareTwoPlayerRound);
 }
 

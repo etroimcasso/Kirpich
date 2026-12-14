@@ -1,5 +1,6 @@
 // The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
-// crossing, the bulk transfer's two messages crossing whole, and a peer that goes away read as gone.
+// crossing, the bulk transfer's two messages and the round's rules crossing whole, a reset's
+// announcement read as the peer leaving, and a peer that goes away read as gone.
 //
 // The link moves bytes on a thread of its own, so each wait is bounded by a deadline, the way the
 // engine's own link checks wait.
@@ -124,4 +125,49 @@ TEST(LinkTransport, TheBoardAndTheListCrossWhole) {
 
     master.reset();
     EXPECT_TRUE(drainUntil(slave, to, [&to] { return !to.link.linked; }));
+}
+
+// The round's heart rule and a reset's announcement each cross as one message: the slave takes the
+// master's rule, and the announcement reaches the other side as the peer leaving.
+TEST(LinkTransport, TheRulesAndTheLeavingCross) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("link transport rules", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport rules", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    from.multiplayer.role = SerialRole::MASTER;
+    to.multiplayer.role   = SerialRole::SLAVE;
+    to.flow.gameState     = GameState::INIT_2P_GAME_2;
+    ASSERT_TRUE(drainUntil(master, from, [&from] { return from.link.linked; }));
+
+    from.flow.twoPlayerHeart = 1;
+    from.link.sendRules      = true;
+    master.send(from);
+    EXPECT_FALSE(from.link.sendRules);
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.twoPlayerHeart == 1; }));
+
+    master.announceLeaving();
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
+    EXPECT_EQ(to.stats.linkDrops, 1u);
+    EXPECT_TRUE(to.link.linked) << "the link itself stays open through a reset";
+}
+
+// A peer that goes away is read as having left, once.
+TEST(LinkTransport, AClosedPeerIsReadAsLeavingOnce) {
+    auto          master = std::make_unique<LinkTransport>();
+    LinkTransport slave;
+    ASSERT_EQ(master->openInProcess("link transport closed", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport closed", false), retropp::net::Status::Ok);
+
+    GameContext to;
+    to.multiplayer.role = SerialRole::SLAVE;
+    to.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.link.linked; }));
+
+    master.reset();
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
+    for (int i = 0; i < 5; ++i) slave.drain(to);
+    EXPECT_EQ(to.stats.linkDrops, 1u);
 }

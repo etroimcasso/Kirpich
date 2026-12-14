@@ -1,6 +1,6 @@
 # Serial protocol
 
-**Date:** 2026-12-13 **Status:** In progress — the cable and the setup screens are written; connecting two copies, the round and the screens after it are not
+**Date:** 2026-12-13 **Status:** In progress — the cable, the setup screens, the round, the match and a dropped link are written; connecting two copies and the opponent's field are not
 
 ## Concept
 
@@ -14,8 +14,11 @@ The request was: *"make sure you understand the game's original serial protocol 
 - The title screen's two-player Start and its poll, and the attract demo's exit, which tells the other copy to leave its demo too.
 - The music screen, the height screen, the round's own screen, the bulk transfer that gives the slave the master's starting garbage and piece list, and the preparation that ends at the round's first piece.
 - The transport over the engine's link, and the beat that connects it to the frame.
+- The round's status exchange, the attacks, the pause, the round's end and its barrier, the victory and defeat screens, the win tally and the rematch ([`multiplayer.md`](multiplayer.md), [`victory-defeat-screens.md`](victory-defeat-screens.md)).
+- The round's heart rule, sent from the master to the slave.
+- The other copy leaving, and the notice it raises.
 
-Not yet: anything that connects two copies, so two-player play cannot be reached from the title screen; the round itself and the victory, defeat and rematch screens after it; and the opponent's field drawn beside the player's. The guide is [`../engine/two-player.md`](../engine/two-player.md).
+Not yet: anything that connects two copies, so two-player play cannot be reached from the title screen; and the opponent's field drawn beside the player's. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 
 ## Design decisions
 
@@ -55,6 +58,16 @@ The game reaches a rematch's round start through two jumps to unlabeled addresse
 
 The config screen a one-player game starts from disables the serial interrupt and empties the shift register. The end of every frame turns it back on whenever the two-player flag is set, and on the title screen that flag is the cursor's position, so a player who moves the cursor to two players has the cable listening again by the end of that frame. Between the two, a copy answers the other copy's clocks and reads nothing they carry. The port keeps the switch as a field (`LinkState::serialEnabled`) and both of the game's writes to it: the config screen's, and the frame's end, in `linkBeat`.
 
+### The other copy leaving shows a notice
+
+The cable could not tell that the other Game Boy had gone. The game reads a zero on the wire as the other side leaving only during the handshake, so a reset or an unplugged cable in the middle of a match leaves the other player waiting at whatever screen they were on. The request for the port was: *"I want the dropped connection to display a message saying it's happened before a confirmation press from the player proceeds back to the title screen or the soft reset, so they know what happened. Like a little message pops up letting them know, like our achievements dialog is."*
+
+So a copy that sees the other leave — the connection falling, or a LEFT message, which a copy sends from its reset because a reset does not drop the connection — ends its round and its match as abandoned, returns the protocol to boot, and shows a notice with a warning icon and the words CONNECTION DROPPED; Confirm or Start goes to the title screen. The icon was described as *"take the arrow sprite we use in settings and have it face upward, take the outline, make the outline a little thicker, and then pop the "!" character inside the negative space inside the arrow's outline as the warning indicator"*, *"like how MacOS and Windows used to have little icons in their error windows"*. On the title screen or anywhere a role has not been elected, nothing is shown: a title screen with nobody on the other end looks the same as one with somebody on it, and the title screen's cursor stays where it was. The link itself stays open, so the two copies can start another match.
+
+### Heart crosses the link
+
+The request was that *"2P should get heart stats too."* A two-player round plays at the master's heart setting: the master sends its rule in a RULES message at the end of the tick that lays the round, before the bulk transfer's first sync, and the slave takes it before anything moves. Both copies then play at one gravity and record the round under one heart flag. Each copy using its own setting was the alternative; it would let two players in one match play at different speeds and record one round two ways.
+
 ### The music screen's first exchange
 
 The slave's first exchange on the music screen reads whatever its receive byte held — the handshake latched nothing there — so for one exchange its music is a byte outside the four choices. The game's own next byte corrects it. The port keeps the exchange as it is, and the music cursor and the music cue do nothing with a byte outside the four.
@@ -66,16 +79,17 @@ The slave's first exchange on the music screen reads whatever its receive byte h
 | The wire codes | `include/kirpich/serial_code.h` |
 | The cable's state | `src/state/link_state.h` (`LinkState`, a member of `GameContext` beside `multiplayer`) |
 | The exchange model, the handshake, the barrier, the link beat | `src/systems/serial_link.{h,cpp}` |
-| The four messages and the transport | `src/systems/link_transport.{h,cpp}` |
+| The six messages and the transport | `src/systems/link_transport.{h,cpp}` |
 | The setup screens | `src/systems/two_player_setup.{h,cpp}` |
+| The round, the match | `src/systems/two_player_round.{h,cpp}`, `src/systems/two_player_victory.{h,cpp}` |
+| The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | The title screen's poll and Start, the demo's exit, the config screen's switch | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` |
 | The beat in the frame | `src/main.cpp`, around `dispatcher.tick` |
-| Tests | `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_link_transport.cpp` |
+| Tests | `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_link_transport.cpp` |
 
-The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK or SHIFT is four bytes on the wire, the garbage block 103 and the piece list 259.
+The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK, SHIFT, RULES or LEFT is four bytes on the wire, the garbage block 103 and the piece list 259.
 
 ## Open questions / future work
 
 - **Connecting.** Two copies have to find each other and link: a screen with no counterpart on the cartridge, whose words and shape are still to be decided.
-- **The round and the screens after it.** The round's status exchange, the attacks, the pause message, the round's end and its barrier, the victory and defeat screens, the win tally and the rematch.
 - **The opponent's field.** The opponent's board beside the player's, sent as a message of its own beside the protocol. It needs a picture wider than the Game Boy's, which the engine is to provide.

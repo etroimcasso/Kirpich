@@ -3,7 +3,8 @@
 // The state of the link cable itself, which the original keeps in hardware registers and the port
 // keeps here: the shift register's byte, whether the serial interrupt is enabled, the wait a master
 // keeps for the handshake's answer, where the round start's bulk transfer stands, and the frames the
-// protocol asks the link to carry this tick. The bytes two Game Boys exchange through the cable are
+// protocol asks the link to carry this tick - the one-byte frames in order, and the three whole
+// messages (the garbage block, the piece list and the round's heart rule) by flag. The bytes two Game Boys exchange through the cable are
 // MultiplayerState's (state/multiplayer_state.h); this struct is the cable, not the conversation.
 //
 // `staged` is the serial shift register: the byte the OTHER side reads at the next transfer. Game code
@@ -55,6 +56,7 @@ struct LinkState {
     BulkStep bulk = BulkStep::NONE;
     bool sendBoard = false;         // the master has reached BOARD this tick and the block goes out
     bool sendList = false;          // the master has reached LIST this tick and the list goes out
+    bool sendRules = false;         // the master has laid a round this tick and its heart rule goes out
     BoundedVec<LinkByte, 4> outgoing{};  // the one-byte frames queued this tick, in order
 
     void reset() { *this = LinkState{}; }

@@ -13,11 +13,12 @@
 #include <kirpich/sprite_id.h>
 
 #include "data/gravity.h"    // framesPerDrop
+#include "data/misc.h"       // kPauseText
 #include "data/music.h"      // MusicId
 #include "data/playing_field.h"
 #include "data/scene_sprites.h"  // activePieceSprite, previewPieceSprite
 #include "data/scoring.h"    // rocketSpriteForScore
-#include "data/tilemaps.h"        // kGameOverTilemap, kTryAgainTilemap, the stored gameplay backdrops
+#include "data/tilemaps.h"        // kGameOverTilemap, kTryAgainTilemap, the stored gameplay backdrops, kMultiplayerGameplayTilemap
 #include "data/type_c_tilemap.h"  // kTypeCGameplayTilemap
 #include "retropp/input.h"   // actionId
 #include "state/playing_field_state.h"
@@ -83,12 +84,12 @@ bool held(const GameContext& game, Action action) {
     return game.joypad.held.test(retropp::actionId(action));
 }
 
-// The Start+Select+B+A chord (tetris.asm:4441-4444). Held levels, not edges, exactly as the frame
-// dispatcher tests it.
 // The clock, or nothing. A build that wires no clock still records every round; each one is simply
 // zero seconds long.
 std::uint64_t nowFrom(const NowNanos& now) { return now ? now() : 0; }
 
+// The Start+Select+B+A chord (tetris.asm:4441-4444). Held levels, not edges, exactly as the frame
+// dispatcher tests it.
 bool softResetChordHeld(const GameContext& game) {
     return held(game, Action::Start) && held(game, Action::Select) &&
            held(game, Action::RotateCounterClockwise) && held(game, Action::RotateClockwise);
@@ -119,6 +120,10 @@ void printWindowBlockToMap(BackgroundMap& map, std::size_t row, std::size_t col,
 constexpr std::size_t kPauseMessageRow = 3;
 constexpr std::size_t kPauseMessageCol = 3;
 
+// Where a two-player pause prints its word in the map in play ($98EE).
+constexpr std::size_t kTwoPlayerPauseRow = 7;
+constexpr std::size_t kTwoPlayerPauseCol = 14;
+
 }  // namespace
 
 void clearBelowFieldRows(PlayingFieldState& field) {
@@ -132,6 +137,21 @@ void clearBelowFieldRows(PlayingFieldState& field) {
 
 void stampPauseMessage(BackgroundMap& map) {
     printWindowBlockToMap(map, kPauseMessageRow, kPauseMessageCol, kPauseMessageTilemap);
+}
+
+void printTwoPlayerPause(BackgroundMap& map) {
+    for (std::size_t i = 0; i < kPauseText.size(); ++i) {
+        map[kTwoPlayerPauseRow][kTwoPlayerPauseCol + i] = static_cast<std::uint8_t>(kPauseText[i]);
+    }
+}
+
+void eraseTwoPlayerPause(BackgroundMap& map) {
+    // The original writes the blank tile $8E into the five cells; those five cells of the two-player
+    // backdrop are that tile, so giving them back is the same write.
+    for (std::size_t i = 0; i < kPauseText.size(); ++i) {
+        map[kTwoPlayerPauseRow][kTwoPlayerPauseCol + i] =
+            kMultiplayerGameplayTilemap[kTwoPlayerPauseRow][kTwoPlayerPauseCol + i];
+    }
 }
 
 void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src) {
@@ -152,7 +172,7 @@ namespace {
 // centring of the message above it ("hit start to continue game"), and names the button the way the
 // game names its buttons rather than the way any one keyboard spells it.
 constexpr std::size_t kSettingsHintRow      = 14;
-constexpr std::size_t kSettingsHintButtonCol = 4;  // "hit a" centred over the message's own columns
+constexpr std::size_t kSettingsHintButtonCol = 4;  // "hit a" centered over the message's own columns
 constexpr std::size_t kSettingsHintWordCol   = 3;  // "settings"
 
 // Show or hide both piece sprites at once (the pause and game-over paths write both status bytes).
@@ -161,14 +181,16 @@ void setPieceSpritesHidden(SpriteRendererState& renderer, bool hidden) {
     renderer.slots[kPreviewPieceSlot].hidden = hidden;
 }
 
-// HandlePausedMultiplayer.unpause (tetris.asm:4538-4546): restore the serial buffers saved across the
-// pause, resume the music, and clear the pause flag. Both sides reach it — the master directly when it
-// presses Start again, the slave when it reads the master's unpause command off the wire.
+// HandlePausedMultiplayer.unpause (tetris.asm:4538-4554): restore the serial buffers saved across the
+// pause, resume the music, clear the pause flag and erase PAUSE from the panel. Both sides reach it —
+// the master directly when it presses Start again, the slave when it reads anything but the pause
+// byte off the wire.
 void unpauseMultiplayer(GameContext& game) {
     game.multiplayer.rx = game.multiplayer.savedRx;
     game.multiplayer.tx = game.multiplayer.savedTx;
     game.audioCues.pause = AudioPauseCommand::UNPAUSE;
     game.flow.paused = false;
+    eraseTwoPlayerPause(game.display.map);
 }
 
 // handleSelect (tetris.asm:4423-4438): toggle the preview piece, and hide or show its sprite to match.
@@ -385,6 +407,7 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
         game.audioCues.pause = AudioPauseCommand::PAUSE;
         game.multiplayer.savedRx = game.multiplayer.rx;
         game.multiplayer.savedTx = game.multiplayer.tx;
+        printTwoPlayerPause(game.display.map);  // (:4511)
         return true;
     }
 
@@ -418,7 +441,7 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     return true;
 }
 
-bool handlePausedMultiplayer(GameContext& game) {
+bool handlePausedMultiplayer(GameContext& game, const NowNanos& now) {
     if (!game.flow.paused) {
         return false;
     }
@@ -440,6 +463,7 @@ bool handlePausedMultiplayer(GameContext& game) {
         return true;
     }
 
+    resumeRound(game, nowFrom(now));
     unpauseMultiplayer(game);
     return false;
 }

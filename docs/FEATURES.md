@@ -16,7 +16,7 @@ chronologically; this file holds current state.
 | Test harness | ✅ | — |
 | Polyrhythm engine adoption | ✅ | [`features/engine-adoption.md`](features/engine-adoption.md) |
 | Logging | ✅ | — (spdlog used directly; no wrapper) |
-| Platform abstraction facade | ❌ | — (superseded by engine adoption 2026-08-03) |
+| Platform abstraction facade | ❌ | — (replaced by engine adoption 2026-08-03) |
 | Asset acquisition | ✅ | [`features/asset-acquisition.md`](features/asset-acquisition.md) — graphics and the sound driver image |
 | ROM extraction tool | ✅ | [`features/tile-graphics.md`](features/tile-graphics.md) — graphics; audio byte spans ride the audio backend |
 | Continuous integration | ⬜ | [`features/ci.md`](features/ci.md) |
@@ -81,10 +81,10 @@ Game logic.
 | Type-C gameplay (the rising floor) | ✅ | [`features/type-c-rising-floor.md`](features/type-c-rising-floor.md) — a third game type: a count of drops on the mode's own four-readout backdrop under a `RISE` label, and when it empties the stack shifts up a row and a fresh garbage row arrives at the bottom. Picked as a level **and** a rise, six values from 16 down to 6, each pair keeping its own top scores |
 | Demo playback | ✅ | [`features/demo-playback.md`](features/demo-playback.md) — the title screen's attract demos: the launch and the Type A / Type B alternation, the run-length replay that substitutes recorded input for the player's, the restore that hands the buttons back, and the two ways a demo ends |
 | Demo recording (dead-but-present) | ✅ | [`features/demo-playback.md`](features/demo-playback.md) — ported with playback, and dead exactly as it is in the original: the recorder runs every gameplay frame behind a flag nothing sets, because the routine that arms it has no caller |
-| Serial protocol | 🟡 | [`features/serial-protocol.md`](features/serial-protocol.md) — the link cable over the engine's link, the handshake, and the setup screens from the title screen to the round's first piece; connecting two copies is not written yet |
-| Multiplayer | ⬜ | `features/multiplayer.md` |
+| Serial protocol | 🟡 | [`features/serial-protocol.md`](features/serial-protocol.md) — the link cable over the engine's link, the handshake, the setup screens, the round's exchange, the master's heart rule, and the other copy leaving; connecting two copies is not written yet |
+| Multiplayer | 🟡 | [`features/multiplayer.md`](features/multiplayer.md) — the two-player round and match as the game plays them: the stack gauge, attacks sent and raised, the shared pause, first to four, each round and match recorded, and a notice when the other copy leaves. Reached only by the tests until two copies can connect; the opponent's field is not drawn yet |
 | Heart Mode (easter egg) | ✅ | [`features/heart-mode.md`](features/heart-mode.md) — the harder start: the gravity lookup shifted ten levels up, marked by a heart beside the level digit while a round is played and beside the heading while one is picked. Select at the title screen turns it on and off, which is this port's way in — the original's held-Down latch cannot be reached here, because Down moves the title cursor |
-| Victory / defeat screens | ⬜ | `features/victory-defeat-screens.md` |
+| Victory / defeat screens | 🟡 | [`features/victory-defeat-screens.md`](features/victory-defeat-screens.md) — the screens after a two-player round, as the game draws them: each player's stamps, four wins shown as five, the jumping winner and the crying or sinking loser, PUSH START on the master. Reached only by the tests until two copies can connect |
 | High-score recording | ✅ | [`features/high-score-recording.md`](features/high-score-recording.md) — a finished round's score compared against the three stored for its difficulty, inserted if it beat one, staged for the difficulty screen, and named on the letter-wheel entry screen; the tables are written to disk when a name is submitted |
 | Boot path and init quirks | ✅ | [`features/boot.md`](features/boot.md) — the cold boot and the soft reset the four-button chord runs, which differ only in whether the top-score tables are cleared; the startup ordering that lets a launch keep a player's saved scores; and the preserved routine-copy overrun, carried as an equivalence |
 | CPU virtualization | 🟫 | [`features/cpu-fidelity.md`](features/cpu-fidelity.md) — provided by the engine; no port-side integration |

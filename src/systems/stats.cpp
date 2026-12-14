@@ -4,6 +4,10 @@
 #include <cstdio>
 #include <limits>
 
+#include <kirpich/serial_role.h>
+
+#include "systems/two_player_round.h"  // kMatchWonTally
+
 namespace kirpich::systems {
 
 namespace {
@@ -17,10 +21,21 @@ void addSaturating(std::uint32_t& into, std::uint32_t amount) {
     into += amount < room ? amount : room;
 }
 
+// A two-player start height's record, normal or heart. The height is held inside the table, as the
+// one-player indices are below.
+TwoPlayerSlice& twoPlayerSliceFor(StatsState& stats, std::uint8_t height, bool heart) {
+    const std::size_t at = std::min<std::size_t>(height, kStatVariants - 1);
+    return heart ? stats.twoPlayerHeart[at] : stats.twoPlayer[at];
+}
+
 // The slice a round belongs to. Both indices are held inside the tables: the difficulty screens keep
 // them in range, and a table this size is not worth leaving open to a stray value. A heart round
-// routes to the parallel heart tables, the whole of heart's effect on recording.
+// routes to the parallel heart tables, the whole of heart's effect on recording. A two-player round
+// goes to its start height's play slice.
 StatSlice& sliceFor(StatsState& stats, const RoundInProgress& round) {
+    if (round.twoPlayer) {
+        return twoPlayerSliceFor(stats, round.variant, round.heart).play;
+    }
     const std::size_t level   = std::min<std::size_t>(round.level, kStatLevels - 1);
     const std::size_t variant = std::min<std::size_t>(round.variant, kStatVariants - 1);
     if (round.heart) {
@@ -53,8 +68,8 @@ std::uint32_t wholeSeconds(std::uint64_t nanos) {
     return static_cast<std::uint32_t>(std::min(seconds, ceiling));
 }
 
-// Fold one slice into a running total: the nine counts add, and the longest round takes the larger
-// of the two. Summing that one would report a number no round ever lasted.
+// Fold one slice into a running total: every count adds, and the longest round takes the larger of
+// the two. Summing that one would report a number no round ever lasted.
 void fold(StatSlice& into, const StatSlice& from) {
     addSaturating(into.rounds, from.rounds);
     addSaturating(into.seconds, from.seconds);
@@ -130,6 +145,22 @@ void foldTypeSelection(StatSlice& total, const StatsState& stats, GameType type,
     }
 }
 
+// The counts of the match being played, or nothing when no match is open.
+TwoPlayerCounts* openMatchCounts(StatsState& stats) {
+    if (!stats.match.active) return nullptr;
+    return &twoPlayerSliceFor(stats, stats.match.height, stats.match.heart).match;
+}
+
+// Count the song a round is being played under. Counted at the start rather than at the end because it
+// is a property of the round as it was set up, as its combination is - and counted on its own rather
+// than in a slice because music is not part of a combination.
+void countRoundMusic(GameContext& game) {
+    const std::size_t music = musicTypeIndex(game.flow.musicType);
+    if (music < kMusicTypeCount) {
+        addSaturating(game.stats.musicRounds[music], 1);
+    }
+}
+
 }  // namespace
 
 void beginRound(GameContext& game, std::uint64_t nowNanos) {
@@ -156,13 +187,125 @@ void beginRound(GameContext& game, std::uint64_t nowNanos) {
     round.stampNanos  = nowNanos;
     round.bankedNanos = 0;
 
-    // The song this round is being played under. Counted at the start rather than at the end because
-    // it is a property of the round as it was set up, exactly as the combination above is - and
-    // counted here rather than in a slice because music is not part of a combination.
-    const std::size_t music = musicTypeIndex(game.flow.musicType);
-    if (music < kMusicTypeCount) {
-        addSaturating(game.stats.musicRounds[music], 1);
+    countRoundMusic(game);
+}
+
+void beginTwoPlayerRound(GameContext& game, std::uint64_t nowNanos) {
+    endRound(game, nowNanos);
+
+    // The achievement set has nothing for two-player play, so the round's achievement observations
+    // stay unarmed: a top-out finds no round to conclude, and a tetris counts into a block no check
+    // reads.
+    game.achievements.round = AchievementRound{};
+
+    const MultiplayerState& multiplayer = game.multiplayer;
+    const bool              master      = multiplayer.role == SerialRole::MASTER;
+    const std::uint8_t height = master ? multiplayer.marioStartHeight : multiplayer.luigiStartHeight;
+    const bool         heart  = game.flow.twoPlayerHeart != 0;
+
+    game.stats.round = RoundInProgress{
+        .active      = true,
+        .type        = game.flow.gameType,
+        .level       = game.flow.level,
+        .variant     = height,
+        .hasVariant  = true,
+        .heart       = heart,
+        .twoPlayer   = true,
+        .asMaster    = master,
+        .stampNanos  = nowNanos,
+        .bankedNanos = 0,
+    };
+
+    countRoundMusic(game);
+
+    // The match's first round decides its slice; every later round of it plays at the same heights
+    // and the same heart rule.
+    if (!game.stats.match.active) {
+        game.stats.match = TwoPlayerMatch{
+            .active = true, .height = height, .heart = heart, .asMaster = master, .rounds = 0};
     }
+}
+
+void recordTwoPlayerOutcome(GameContext& game) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr) return;
+
+    const MultiplayerState& multiplayer = game.multiplayer;
+    if (multiplayer.winDoesNotCount) {
+        addSaturating(counts->roundsDrawn, 1);
+    } else if (multiplayer.roundOutcome == RoundOutcome::WE_WON) {
+        addSaturating(counts->roundsWon, 1);
+        // This side finished its lines, or the other side topped out.
+        addSaturating(multiplayer.linesGoalReached ? counts->wonByLines : counts->wonByTopOut, 1);
+    } else if (multiplayer.roundOutcome == RoundOutcome::WE_LOST) {
+        addSaturating(counts->roundsLost, 1);
+        // This side sent the top-out code, or the other side finished its lines.
+        const bool toppedOut =
+            multiplayer.outgoingStatus == static_cast<std::uint8_t>(RoundOutcome::WE_WON);
+        addSaturating(toppedOut ? counts->lostByTopOut : counts->lostByLines, 1);
+    }
+
+    addSaturating(game.stats.match.asMaster ? counts->roundsAsMario : counts->roundsAsLuigi, 1);
+    if (game.stats.match.rounds < std::numeric_limits<std::uint8_t>::max()) {
+        ++game.stats.match.rounds;
+    }
+}
+
+void recordGarbageSent(GameContext& game, std::uint8_t rows) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr || rows == 0) return;
+    addSaturating(counts->garbageRowsSent, rows);
+    addSaturating(counts->attacksSent, 1);
+}
+
+void recordGarbageReceived(GameContext& game, std::uint8_t rows) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr || rows == 0) return;
+    addSaturating(counts->garbageRowsReceived, rows);
+    addSaturating(counts->attacksReceived, 1);
+}
+
+void recordMatchEnd(GameContext& game) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr) return;
+    addSaturating(counts->matches, 1);
+    addSaturating(game.multiplayer.ourWins == kMatchWonTally ? counts->matchesWon
+                                                                       : counts->matchesLost,
+                  1);
+    counts->longestMatchRounds =
+        std::max<std::uint32_t>(counts->longestMatchRounds, game.stats.match.rounds);
+    game.stats.match = TwoPlayerMatch{};
+}
+
+void recordMatchAbandoned(GameContext& game) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr) return;
+    addSaturating(counts->matches, 1);
+    addSaturating(counts->matchesAbandoned, 1);
+    game.stats.match = TwoPlayerMatch{};
+}
+
+void recordLinkDropped(GameContext& game) { addSaturating(game.stats.linkDrops, 1); }
+
+void foldTwoPlayerCounts(TwoPlayerCounts& into, const TwoPlayerCounts& from) {
+    addSaturating(into.roundsWon, from.roundsWon);
+    addSaturating(into.wonByLines, from.wonByLines);
+    addSaturating(into.wonByTopOut, from.wonByTopOut);
+    addSaturating(into.roundsLost, from.roundsLost);
+    addSaturating(into.lostByTopOut, from.lostByTopOut);
+    addSaturating(into.lostByLines, from.lostByLines);
+    addSaturating(into.roundsDrawn, from.roundsDrawn);
+    addSaturating(into.matches, from.matches);
+    addSaturating(into.matchesWon, from.matchesWon);
+    addSaturating(into.matchesLost, from.matchesLost);
+    addSaturating(into.matchesAbandoned, from.matchesAbandoned);
+    into.longestMatchRounds = std::max(into.longestMatchRounds, from.longestMatchRounds);
+    addSaturating(into.garbageRowsSent, from.garbageRowsSent);
+    addSaturating(into.garbageRowsReceived, from.garbageRowsReceived);
+    addSaturating(into.attacksSent, from.attacksSent);
+    addSaturating(into.attacksReceived, from.attacksReceived);
+    addSaturating(into.roundsAsMario, from.roundsAsMario);
+    addSaturating(into.roundsAsLuigi, from.roundsAsLuigi);
 }
 
 void endRound(GameContext& game, std::uint64_t nowNanos) {
@@ -266,6 +409,11 @@ StatSlice lifetimeTotals(const StatsState& stats, StatScope scope) {
     fold(total, totalsFor(stats, GameType::TYPE_A, scope));
     fold(total, totalsFor(stats, GameType::TYPE_B, scope));
     fold(total, totalsFor(stats, GameType::TYPE_C, scope));
+    forEachSet(scope, [&](bool heart) {
+        for (const TwoPlayerSlice& slice : heart ? stats.twoPlayerHeart : stats.twoPlayer) {
+            fold(total, slice.play);
+        }
+    });
     return total;
 }
 

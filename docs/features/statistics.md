@@ -1,8 +1,7 @@
 # Statistics
 
 **Date:** 2026-09-05
-**Status:** Recording, the screens that show it, and the heart-mode filter are complete. Achievements
-are not built.
+**Status:** Recording, the screens that show it, and the heart-mode filter are complete, and so is the achievements row ([`achievements.md`](achievements.md)). Two-player rounds are recorded; the screens do not show them yet.
 
 ## Concept
 
@@ -44,7 +43,7 @@ pause, and a round paused often would lose real time.
 **A round belongs to the combination it started in.** The level a Type A round is played at rises as
 it runs, so reading the selection at the end would file a finished round under a level it was never
 started at. The combination is latched when the round begins, which is the same rule the top-score
-tables already follow — and both now go through one shared derivation, so a score and the round's
+tables already follow — and both go through one shared derivation, so a score and the round's
 own counts cannot land on different slices.
 
 **Quitting during a round records it.** Every ordinary way of leaving — the settings screen's exit
@@ -61,6 +60,14 @@ place rather than seven.
 
 **The statistics outlive the reset chord**, as the top scores do. A player's history is not something
 a button combination should be able to erase.
+
+**Two-player rounds are recorded, in tables of their own.** The request was: *"stats for the two player need to be kept as well, with things like 'garbage dropped / received' 'Games won / lost / dropped / etc' and other relevant ones"*, and every count proposed for it was kept (*"I'm not removing any data"*). A two-player round has no level to pick — every one starts at level 1 — so its slice is this side's own start height, 0–5, in a normal table and a heart table. Each slice keeps what every mode counts (rounds, time, drops, pieces, lines, clears) and what only two-player has: rounds won and lost, each split by whether the lines or a top-out decided it; rounds drawn; matches won, lost and abandoned; the longest match in rounds; garbage rows sent and received and the attacks they went in; and the rounds played as Mario (the master) and as Luigi (the slave). A dropped link is counted on its own, because it can happen before a start height has been chosen. Both copies record the same match from their own side.
+
+**Two-player is a fourth mode in the all-time figures.** *"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals — rounds, time, drops, pieces, lines and clears — take two-player rounds in. Wherever the all-time figures are split by mode, two-player is to get a row of its own beside `mode a`, `mode b` and `mode c`; that row is not built yet (below). The longest single round stays one-player until the page can name a two-player round in its `at` line.
+
+**Heart counts in two-player too.** *"2P should get heart stats too."* A two-player round plays, and is recorded, at the master's heart setting, which crosses the link so both copies file the round under the same flag ([`serial-protocol.md`](serial-protocol.md)).
+
+**A two-player round opens when its pieces have been dealt and closes where play stops.** It opens at the end of the round start's bulk transfer, on both copies — the first moment the start height and the heart rule are settled on both — and closes when this side's lines are done, when it tops out, or when it reads that the other side topped out. The counts that arrive after that, at the barrier and the rematch, find their slice through the match block, which stays open for the whole match.
 
 **Rejected: gating the recording on the setting.** The setting was going to switch recording on and
 off, which would have meant a player who enabled it later had a table that began the day they found
@@ -134,9 +141,9 @@ from, so the seven line up with each other instead of hanging at different heigh
 
 | File | What it holds |
 |---|---|
-| `src/state/stats_state.h` | `StatSlice` (seventeen counts), the three cartridge tables and the three heart tables, the application total, the per-music counts, and the round in progress; `StatScope` |
-| `src/state/stats_persistence.{h,cpp}` | The `stats` save document (schema version 2, an 8860-byte image) and the `stats-heart` document (version 1, the three heart tables alone) |
-| `src/systems/stats.{h,cpp}` | Recording, the scope-aware folds that read the tables back, `heartEverRecorded`, and the duration text |
+| `src/state/stats_state.h` | `StatSlice` (seventeen counts), the three cartridge tables and the three heart tables, the two two-player tables (`TwoPlayerSlice`: a `StatSlice` and eighteen `TwoPlayerCounts`), the application total, the per-music counts, the link-drop count, the round in progress and the match in progress; `StatScope` |
+| `src/state/stats_persistence.{h,cpp}` | The `stats` save document (schema version 2, an 8860-byte image), the `stats-heart` document (version 1, the three heart tables alone), and the `stats-2p` document (version 1, a 1684-byte image: the two-player tables and the link-drop count) |
+| `src/systems/stats.{h,cpp}` | Recording, the two-player recorders, the scope-aware folds that read the tables back, `heartEverRecorded`, and the duration text |
 | `src/systems/stats_pages.{h,cpp}`, `src/systems/stats_screens.{h,cpp}` | The pages, the picker, the scope sub-menu, and the install |
 | `src/state/game_flow_state.h` | `combinationOf` — the one derivation of which combination a round is at, heart included |
 
@@ -156,7 +163,6 @@ round is still recorded, at a length of zero.
 
 ## Open questions / future work
 
-Achievements are the part not built. Its row is on the statistics screen and its branch says so. The
-recording, the persistence, the paged screens and the heart filter are complete; what is still to
-come is the achievement set and its screens, which share their machinery with the statistics they sit
-beside.
+- **Two-player on the screens.** A `2p` row joins the statistics screen between `mode c` and `achievements`, with its own pages, and the All-Time branch's scope sub-menu becomes two filter rows — players and heart. Both are decided and not built; until they are, the two-player tables are recorded and the all-time totals include them, but nothing shows them on their own.
+- **The longest round in two-player.** It joins the all-time longest round once the page can say a round was a two-player one.
+- **Two-player achievements.** The achievement set has nothing for two-player play yet, so a two-player round raises no round-end check.

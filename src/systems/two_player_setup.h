@@ -4,7 +4,9 @@
 // round. Each is one game state, so these are free functions on GameContext like the one-player menus
 // and round init (systems/menu_screens.h, systems/gameplay.h), and none of them touches the link: they
 // read and write MultiplayerState's transfer flag and buffers exactly as the original's handlers do,
-// and the cable (systems/serial_link.h, systems/link_transport.h) carries the bytes.
+// and the cable (systems/serial_link.h, systems/link_transport.h) carries the bytes. The round itself
+// is systems/two_player_round.h, and the end of the round and the match is
+// systems/two_player_victory.h.
 //
 // The flow, with the master on one copy and the slave on the other:
 //
@@ -13,8 +15,10 @@
 //   INIT_2P_DIFFICULTY       the master draws the round's 256 pieces; both lay the height screen
 //   SELECT_2P_HEIGHT         each side picks its own starting height and sees the other's; the
 //                            master's Start begins the round
-//   INIT_2P_GAME             the round's screen, panel and pieces, at level 1 and thirty lines
-//   INIT_2P_GAME_2           the master sends its starting garbage and its piece list
+//   INIT_2P_GAME             the round's screen, panel and pieces, at level 1 and thirty lines, and
+//                            the master's heart rule for the round, which goes to the slave
+//   INIT_2P_GAME_2           the master sends its starting garbage and its piece list; at its end
+//                            both sides start recording the round
 //   PREPARE_GARBAGE          the field is revealed; both sides meet at a barrier; the round starts
 //
 // A rematch takes a shorter path. The difficulty init lays its brick row and then goes straight to the
@@ -28,20 +32,40 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 
+#include "data/music.h"  // MusicId
 #include "systems/game_context.h"
-#include "systems/link_transport.h"  // BoardFrame, PieceListFrame
+#include "systems/gameplay.h"        // SoftResetHook
+#include "systems/link_transport.h"  // BoardFrame, PieceListFrame, RulesFrame
+#include "systems/stats.h"           // NowNanos
 
 namespace kirpich::systems {
 
 class GameStateDispatcher;
 
-// What the setup screens need from systems outside them: the piece randomizer's byte source, which
-// the master's piece list is drawn from, and the garbage fill's per-cell pick, which lays the master's
-// starting garbage. The host passes the same two the one-player round uses.
+// The song the sound driver is playing now, or nothing when it plays none.
+using MusicQuery = std::function<std::optional<MusicId>()>;
+
+// What two-player play needs from systems outside it. The host passes the same ones the one-player
+// round uses.
 struct TwoPlayerWiring {
+    // The piece randomizer's byte source, which the master's piece list is drawn from.
     std::function<std::uint8_t()> draw;
+
+    // The garbage fill's per-cell pick, which lays the master's starting garbage.
     std::function<std::uint8_t()> garbageFold;
+
+    // The clock a two-player round is timed against. Unset, every round is recorded at a length of
+    // zero; everything else about it is still counted.
+    NowNanos now{};
+
+    // The song the driver is playing, for the danger-music law (systems/two_player_round.h). Unset, it
+    // answers no song.
+    MusicQuery currentMusic{};
+
+    // The Start+Select+B+A chord, as the one-player frame has it.
+    SoftResetHook softReset{};
 };
 
 // ── State handlers ──────────────────────────────────────────────────────────────────────────────────
@@ -83,13 +107,18 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring);
 // score and the line-clear list cleared, the two-player backdrop in both maps with the pause message in
 // the second, thirty lines, level 1, this side's face and starting height, Type B. The protocol goes to
 // RECEIVE for the transfer that follows.
+//
+// The master also sets the round's heart rule (GameFlowState::twoPlayerHeart) from its own heart
+// setting and asks for it to be sent (LinkState::sendRules); the slave keeps its own value until the
+// rule arrives (onRulesArrived). Both take the round's gravity from that rule.
 void initTwoPlayerRound(GameContext& game);
 
 // GameState_19 (tetris.asm:1299-1551) — the bulk transfer, one step per tick (LinkState::bulk): a
 // sync, the master's ten rows of garbage, a sync, the master's piece list, and a closing sync. Each side
 // places the garbage by its own starting height. When the last sync crosses, the floor row is restored,
-// the first two pieces go into the piece slots, and both sides go to PREPARE_GARBAGE.
-void twoPlayerBulkTransfer(GameContext& game);
+// the first two pieces go into the piece slots, both sides start recording the round
+// (beginTwoPlayerRound, timed by `now`), and both go to PREPARE_GARBAGE.
+void twoPlayerBulkTransfer(GameContext& game, const NowNanos& now = {});
 
 // GameState_1C (tetris.asm:1609-1667) — while the field is revealed, build the height gauge and punch
 // the attack row's hole (at the wipe's fifth step), then wait for both sides at the round-start barrier
@@ -112,6 +141,11 @@ void onBoardArrived(GameContext& game, const BoardFrame& frame);
 // The piece list has arrived on the slave and becomes its own. Ignored anywhere but the transfer's
 // LIST step.
 void onPieceListArrived(GameContext& game, const PieceListFrame& frame);
+
+// The round's heart rule has arrived on the slave: it becomes the slave's own, and the gravity is
+// taken from it again as the round init took it - nothing has moved yet, so the change cannot be seen.
+// Ignored on the master.
+void onRulesArrived(GameContext& game, const RulesFrame& frame);
 
 // Which of the attack row's ten cells is its hole, from the last entry of the piece list: the byte is
 // counted down to zero across the ten cells, wrapping every ten, and the hole is where the count ends

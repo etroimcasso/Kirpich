@@ -1,0 +1,55 @@
+#pragma once
+
+// The other copy leaving the link, and the notice that says so.
+//
+// A copy learns the other has left in one of two ways, and both arrive through the link transport
+// (systems/link_transport.h): the connection falls, or a LEFT message arrives - the other copy's reset
+// sends one before it resets, because its link stays open through a reset and the connection never
+// falls. Either one calls peerLeft.
+//
+// What peerLeft does depends on where this copy is. On the title screen, the copyright screens, or
+// anywhere a link role has not been elected, the protocol quietly returns to boot and nothing is shown:
+// a title screen with nobody on the other end of the cable looks the same as one with somebody on it.
+// Anywhere else - the setup screens, a round, the victory and defeat screens - the round and the match
+// end as abandoned, the protocol returns to boot, the music stops, and the game goes to LINK_DROPPED:
+// a notice with a warning icon and the words CONNECTION DROPPED. Confirm or Start on the notice goes to
+// the title screen. The link itself stays open, so the two copies can start another match.
+//
+// The notice draws nothing here and names no drawing type: its picture is the screen under
+// src/render/screens/link_notice/.
+
+#include "systems/game_context.h"
+#include "systems/stats.h"  // NowNanos
+
+namespace kirpich::systems {
+
+class GameStateDispatcher;
+
+// What peerLeft needs from outside the game state: the clock an abandoned round is closed against.
+// Unset, an abandoned round is closed at a length of zero; everything else about it is still counted.
+struct LinkNoticeWiring {
+    NowNanos now{};
+};
+
+// The other copy has left the link. Does nothing while the notice is already up. Otherwise it counts
+// the drop, and then either returns the protocol to boot quietly (on the title screen, the copyright
+// screens, or with no role elected - the title screen's cursor is left where it was) or ends the round
+// and the match as abandoned, returns the protocol to boot, clears the pause, stops the music and
+// raises the notice.
+//
+// Returning the protocol to boot clears MultiplayerState and the cable's protocol fields - what is
+// staged, the handshake wait, the bulk transfer, the three message flags and the queued bytes - and
+// keeps LinkState::linked and serialEnabled, which describe the cable rather than the conversation.
+void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
+
+// ── State handler ─────────────────────────────────────────────────────────────────────────────────
+
+// LINK_DROPPED: Confirm or Start goes to the title screen; every other press does nothing.
+void linkNotice(GameContext& game);
+
+// ── Installer ─────────────────────────────────────────────────────────────────────────────────────
+
+// Install linkNotice into LINK_DROPPED's dispatch slot.
+void installLinkNotice(GameStateDispatcher& dispatcher);
+
+}  // namespace kirpich::systems

@@ -40,6 +40,8 @@
 #include "vm/garbage_fill.h"
 #include "vm/piece_random.h"
 
+#include "two_player_test_support.h"
+
 namespace {
 
 using kirpich::Action;
@@ -64,84 +66,7 @@ constexpr auto kMasterCode  = static_cast<std::uint8_t>(SerialRole::MASTER);
 constexpr std::size_t kCols = kirpich::kPlayingFieldCols;
 constexpr std::size_t kOrigin = kirpich::kPlayingFieldOriginCol;
 
-void press(GameContext& game, std::initializer_list<Action> actions) {
-    retropp::ActionSet set;
-    for (const Action a : actions) set.set(retropp::actionId(a), true);
-    game.joypad.pressed = set;
-    game.joypad.held    = set;
-}
-
-void release(GameContext& game) { press(game, {}); }
-
-// A byte source that walks the seven piece kinds, so the list it produces is easy to predict.
-std::function<std::uint8_t()> standInDraw() {
-    return [n = std::uint8_t{0}]() mutable {
-        const std::uint8_t piece = static_cast<std::uint8_t>((n % 7) * 4);
-        ++n;
-        return piece;
-    };
-}
-
-// A garbage pick that always answers the first block tile, so every row of the fill is nine blocks and
-// the forced gap at its right-hand end.
-std::function<std::uint8_t()> standInFold() {
-    return [] { return kirpich::kGarbageBlockTileBase; };
-}
-
-sys::TwoPlayerWiring wiring() { return sys::TwoPlayerWiring{.draw = standInDraw(), .garbageFold = standInFold()}; }
-
-void deliverBytes(GameContext& from, GameContext& to) {
-    const auto frames  = from.link.outgoing;
-    from.link.outgoing = {};
-    for (const LinkByte& frame : frames) {
-        if (frame.kind == LinkByteKind::CLOCK) {
-            sys::onClockArrived(to, frame.byte);
-        } else {
-            sys::onShiftArrived(to, frame.byte);
-        }
-    }
-}
-
-// The transport's order: the queued bytes, then the block and the list.
-void deliver(GameContext& from, GameContext& to) {
-    deliverBytes(from, to);
-    if (from.link.sendBoard) {
-        sys::onBoardArrived(to, sys::roundStartBlock(from));
-        from.link.sendBoard = false;
-    }
-    if (from.link.sendList) {
-        sys::onPieceListArrived(to, sys::pieceListFrame(from));
-        from.link.sendList = false;
-    }
-}
-
-struct Pair {
-    GameContext master;
-    GameContext slave;
-};
-
-Pair linkedPair() {
-    Pair p;
-    for (GameContext* g : {&p.master, &p.slave}) {
-        g->multiplayer.isMultiplayer = true;
-        g->link.linked               = true;
-        g->flow.timer1               = 5;  // no blink
-    }
-    p.master.multiplayer.role = SerialRole::MASTER;
-    p.slave.multiplayer.role  = SerialRole::SLAVE;
-    return p;
-}
-
-// One tick: each handler, each beat, then the cable both ways.
-void step(Pair& p, const std::function<void(GameContext&)>& masterHandler,
-          const std::function<void(GameContext&)>& slaveHandler) {
-    if (masterHandler) masterHandler(p.master);
-    if (slaveHandler) slaveHandler(p.slave);
-    sys::linkBeat(p.master);
-    sys::linkBeat(p.slave);
-    deliver(p.master, p.slave);
-    deliver(p.slave, p.master);
-}
+using namespace two_player_test;
 
 OamEntry entryOf(const OamObject& object) {
     OamEntry entry;

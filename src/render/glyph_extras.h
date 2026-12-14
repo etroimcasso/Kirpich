@@ -1,6 +1,6 @@
 #pragma once
 
-// Glyphs the font lacks, drawn here and uploaded as a sheet of their own.
+// Glyphs the font lacks, and one small picture, drawn here and uploaded as a sheet of their own.
 //
 // The game's font has letters, digits, a period and a hyphen. A glyph the port needs beyond those is
 // an 8x8 picture in the art below, '#' for ink and '.' for nothing, and becomes an index plane in the
@@ -8,13 +8,17 @@
 // a font palette inks exactly as a letter does. uploadTileAtlas uploads the sheet once
 // (TileAtlas::glyphExtras); Glyphs draws a character from it the way it draws one from the font.
 //
-// The sheet is the glyphs side by side, one 8x8 cell each, cell `i` at column `i * kGlyphExtraSide`:
+// The sheet is the cells side by side, 8x8 each, cell `i` at column `i * kGlyphExtraSide`:
 //
 //   cell 0  the asterisk, which a screen's title carries while what the screen edits is unsaved;
 //   cell 1  the colon, which stands between a label and its value, as in the rotation editor's
 //           `0: 12`;
 //   cell 2  the opening parenthesis and
-//   cell 3  the closing one, which enclose the settings screen's `(rotating)`.
+//   cell 3  the closing one, which enclose the settings screen's `(rotating)`;
+//   cells 4-7  the dropped-link notice's warning icon, a 16x16 picture in four quarters - top left,
+//           top right, bottom left, bottom right - drawn as one piece of art (kWarningIconArt) and
+//           split into the four cells. It is a picture, not a character: no character maps to it,
+//           and render/screens/link_notice/warning_icon.h draws it.
 //
 // To add a glyph: draw its art here, give it the next cell, raise kGlyphExtraCount, add it to
 // glyphExtraSheet, and map its character in render/components/glyphs.cpp.
@@ -28,8 +32,8 @@ namespace kirpich::render {
 
 inline constexpr int kGlyphExtraSide = 8;
 
-// How many glyphs the sheet holds.
-inline constexpr int kGlyphExtraCount = 4;
+// How many cells the sheet holds.
+inline constexpr int kGlyphExtraCount = 8;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -77,11 +81,49 @@ inline constexpr GlyphArt kCloseParenArt{{
     "........",
 }};
 
-// Each glyph's cell in the sheet.
-inline constexpr std::uint16_t kAsteriskCell   = 0;
-inline constexpr std::uint16_t kColonCell      = 1;
-inline constexpr std::uint16_t kOpenParenCell  = 2;
-inline constexpr std::uint16_t kCloseParenCell = 3;
+// The warning icon: the settings screen's arrow turned to point up, hollowed to an outline two pixels
+// thick, with an exclamation mark in the hollow. Sixteen rows of sixteen.
+inline constexpr int kWarningIconSide = 2 * kGlyphExtraSide;
+
+inline constexpr std::array<std::string_view, kWarningIconSide> kWarningIconArt{{
+    ".......##.......",
+    "......####......",
+    ".....##..##.....",
+    ".....##..##.....",
+    "....##....##....",
+    "....##.##.##....",
+    "...##..##..##...",
+    "...##..##..##...",
+    "..##...##...##..",
+    "..##...##...##..",
+    ".##....##....##.",
+    ".##..........##.",
+    "##.....##.....##",
+    "##.....##.....##",
+    "################",
+    "################",
+}};
+
+// One quarter of the icon as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
+[[nodiscard]] constexpr GlyphArt warningIconQuarter(std::size_t quarterRow,
+                                                    std::size_t quarterCol) noexcept {
+    GlyphArt art{};
+    for (std::size_t row = 0; row < static_cast<std::size_t>(kGlyphExtraSide); ++row) {
+        art[row] = kWarningIconArt[quarterRow * kGlyphExtraSide + row].substr(
+            quarterCol * kGlyphExtraSide, kGlyphExtraSide);
+    }
+    return art;
+}
+
+// Each cell's place in the sheet.
+inline constexpr std::uint16_t kAsteriskCell          = 0;
+inline constexpr std::uint16_t kColonCell             = 1;
+inline constexpr std::uint16_t kOpenParenCell         = 2;
+inline constexpr std::uint16_t kCloseParenCell        = 3;
+inline constexpr std::uint16_t kWarningTopLeftCell    = 4;
+inline constexpr std::uint16_t kWarningTopRightCell   = 5;
+inline constexpr std::uint16_t kWarningBottomLeftCell = 6;
+inline constexpr std::uint16_t kWarningBottomRightCell = 7;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -120,8 +162,16 @@ inline constexpr int kGlyphExtraSheetHeight = kGlyphExtraSide;
 using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraSheetHeight>;
 
 [[nodiscard]] constexpr GlyphSheet glyphExtraSheet() noexcept {
-    const std::array<GlyphPlane, kGlyphExtraCount> planes{asteriskIndices(), colonIndices(),
-                                                          openParenIndices(), closeParenIndices()};
+    const std::array<GlyphPlane, kGlyphExtraCount> planes{
+        asteriskIndices(),
+        colonIndices(),
+        openParenIndices(),
+        closeParenIndices(),
+        glyphIndices(warningIconQuarter(0, 0)),
+        glyphIndices(warningIconQuarter(0, 1)),
+        glyphIndices(warningIconQuarter(1, 0)),
+        glyphIndices(warningIconQuarter(1, 1)),
+    };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
         for (std::size_t row = 0; row < static_cast<std::size_t>(kGlyphExtraSide); ++row) {
@@ -146,6 +196,16 @@ static_assert([] {
     return true;
 }(), "every row of a glyph's art is eight characters of '#' and '.'");
 
-static_assert(kCloseParenCell + 1 == kGlyphExtraCount, "every glyph has a cell inside the sheet");
+static_assert([] {
+    for (const std::string_view row : kWarningIconArt) {
+        if (row.size() != static_cast<std::size_t>(kWarningIconSide)) return false;
+        for (const char c : row) {
+            if (c != '#' && c != '.') return false;
+        }
+    }
+    return true;
+}(), "every row of the warning icon's art is sixteen characters of '#' and '.'");
+
+static_assert(kWarningBottomRightCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

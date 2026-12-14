@@ -111,14 +111,21 @@ void state0CUnknown(GameContext& game);
 // nothing further. Every other path returns true. See docs/contracts/boot.md §10.
 // `now` banks the round's played time when the player pauses and re-stamps it when they resume, so
 // paused time - and time on a screen opened from a pause - is not counted as play.
+//
+// While paused, A opens the settings screen, in one-player and two-player play alike. In two-player
+// play only the master's Start pauses and unpauses (tetris.asm:4496-4512): pausing saves the two
+// serial bytes and prints PAUSE over the panel of the screen in play (printTwoPlayerPause) rather than
+// switching to the paused screen; unpausing restores the bytes and erases the word.
 [[nodiscard]] bool handleStartSelect(GameContext& game, const SoftResetHook& softReset = {},
                                      const NowNanos& now = {});
 
-// HandlePausedMultiplayer — run the two-player unpause protocol: the master sends the unpause command,
-// the slave unpauses when it reads one. Returns true when the caller must return immediately without
-// running its remaining work — the original expresses that by discarding the caller's return address
-// (tetris.asm:4529 / :4557), which has no direct equivalent here.
-[[nodiscard]] bool handlePausedMultiplayer(GameContext& game);
+// HandlePausedMultiplayer (tetris.asm:4515-4559) — the two-player pause, once per frame while paused:
+// the master sends the pause byte every frame, and the slave stays paused while it reads that byte and
+// unpauses on the first frame it reads anything else. Returns true when the caller must return
+// immediately without running its remaining work — the original expresses that by discarding the
+// caller's return address (tetris.asm:4529 / :4557), which has no direct equivalent here. `now`
+// re-stamps the round's played time when the slave unpauses.
+[[nodiscard]] bool handlePausedMultiplayer(GameContext& game, const NowNanos& now = {});
 
 // ── Shared board helpers ────────────────────────────────────────────────────────────────────────────
 
@@ -138,6 +145,16 @@ void clearBelowFieldRows(PlayingFieldState& field);
 // Stamp the PAUSE message into `map` at row 3, column 3 ($9C63, tetris.asm:4158-4161) - the paused
 // screen's label, which both round inits write into the second map.
 void stampPauseMessage(BackgroundMap& map);
+
+// PrintPauseText (tetris.asm:4561-4575): the word PAUSE in the five cells at row 7, columns 14-18 of
+// `map` ($98EE), the panel's blank strip between the height and the lines. A two-player pause prints
+// it into the map in play, on both copies, because two-player play never switches to the paused
+// screen.
+void printTwoPlayerPause(BackgroundMap& map);
+
+// The same five cells given back to the two-player backdrop (tetris.asm:4547-4554), which the
+// two-player unpause does on both copies.
+void eraseTwoPlayerPause(BackgroundMap& map);
 
 // CopyUntilFF (tetris.asm:6267-6276) applied to one descriptor: copy a stored sprite template into a
 // slot, status, position, sprite and attributes. A round init seeds both piece slots this way, and that
