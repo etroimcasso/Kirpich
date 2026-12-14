@@ -3,7 +3,7 @@
 // The main loop's state ID. Every frame, MainLoop reads this byte and jumps through a 55-entry
 // pointer table to the handler for the current state; the handler runs one frame's worth of that
 // state and may write a new value here to transition. The first 54 values below are the labelled
-// handlers (upstream GameState_00..GameState_35, contiguous $00..$35); the seven after them are the
+// handlers (upstream GameState_00..GameState_35, contiguous $00..$35); the values from $40 are the
 // port's own screens, which the cartridge has no counterpart for.
 //
 // The values are transcribed from the dispatch table; the names are port-authored from the
@@ -112,6 +112,7 @@ enum class GameState : uint8_t {
     ROTATION_EDITOR        = 0x5E,  // The player's own rotation: a palette for each of its ten levels, and its presets
     INIT_NAME_DIGITS_SCREEN = 0x5F,  // Lay out the name-digits screen
     NAME_DIGITS_SCREEN      = 0x60,  // The name-digits screen
+    DMG_SCREEN              = 0x61,  // The DMG mode's screen: its switch, its three parts, and a preview that carries the look
 };
 
 }  // namespace kirpich

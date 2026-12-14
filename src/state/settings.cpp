@@ -6,7 +6,7 @@
 
 #include <spdlog/spdlog.h>
 
-#include "render/palettes.h"  // clampShadeRamp, kCustomRamp
+#include "render/palettes.h"  // clampShadeRamp, kCustomRamp, kDmgGreenRampIndex
 
 namespace kirpich {
 
@@ -17,6 +17,7 @@ std::uint8_t clampWindowScale(int scale) {
 }
 
 std::uint8_t paletteIndexOf(const Settings& settings) noexcept {
+    if (paletteLocked(settings)) return render::kDmgGreenRampIndex;
     return settings.customPalette ? render::kCustomRamp : render::clampShadeRamp(settings.shadeRamp);
 }
 
@@ -30,7 +31,14 @@ std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& set
             static_cast<std::uint8_t>(settings.paletteRotation),
             static_cast<std::uint8_t>(settings.nameDigits ? 1 : 0),
             static_cast<std::uint8_t>(settings.scaling),
-            static_cast<std::uint8_t>(settings.aspect)};
+            static_cast<std::uint8_t>(settings.aspect),
+            static_cast<std::uint8_t>(settings.dmg.enabled),
+            static_cast<std::uint8_t>(settings.dmg.custom.tint ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.custom.ghost ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.custom.grid ? 1 : 0),
+            settings.dmg.contrast,
+            static_cast<std::uint8_t>(settings.dmg.custom.shadow ? 1 : 0),
+            static_cast<std::uint8_t>(settings.dmg.custom.texture ? 1 : 0)};
 }
 
 bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
@@ -50,6 +58,13 @@ bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
     if (image.size() > 9) settings.nameDigits = image[9] != 0;
     if (image.size() > 10) settings.scaling = fullscreenScalingOf(image[10]);
     if (image.size() > 11) settings.aspect = fullscreenAspectOf(image[11]);
+    if (image.size() > 12) settings.dmg.enabled = dmgEnabledOf(image[12]);
+    if (image.size() > 13) settings.dmg.custom.tint = image[13] != 0;
+    if (image.size() > 14) settings.dmg.custom.ghost = image[14] != 0;
+    if (image.size() > 15) settings.dmg.custom.grid = image[15] != 0;
+    if (image.size() > 16) settings.dmg.contrast = clampDmgContrast(image[16]);
+    if (image.size() > 17) settings.dmg.custom.shadow = image[17] != 0;
+    if (image.size() > 18) settings.dmg.custom.texture = image[18] != 0;
     return true;
 }
 
@@ -115,6 +130,28 @@ std::vector<std::byte> migrateSettingsV8ToV9(std::vector<std::byte> payload) {
     return payload;
 }
 
+std::vector<std::byte> migrateSettingsV9ToV10(std::vector<std::byte> payload) {
+    // Five bytes: version 10 carries the DMG look's selection, its custom tint, ghost and grid parts,
+    // and its contrast. A document written before the look existed says nothing about it, so it gets
+    // what this build offers a player who has not chosen - the look OFF, every custom part on, the
+    // contrast at its middle.
+    payload.push_back(std::byte{static_cast<std::uint8_t>(DmgEnabled::OFF)});
+    payload.push_back(std::byte{1});
+    payload.push_back(std::byte{1});
+    payload.push_back(std::byte{1});
+    payload.push_back(std::byte{kDmgContrastNeutral});
+    return payload;
+}
+
+std::vector<std::byte> migrateSettingsV10ToV11(std::vector<std::byte> payload) {
+    // Two bytes: version 11 carries the DMG look's shadow and texture parts. A document written before
+    // the parts existed says nothing about them, so it gets what this build offers a player who has
+    // not chosen - both on, so turning the look on still gives the whole look.
+    payload.push_back(std::byte{1});
+    payload.push_back(std::byte{1});
+    return payload;
+}
+
 bool saveSettings(const Settings& settings, retropp::SaveStore& store) {
     const auto image = encodeSettings(settings);
     return store.write("settings", kSettingsSchemaVersion,
@@ -134,6 +171,8 @@ bool loadSettings(retropp::SaveStore& store, Settings& settings) {
     store.registerMigration(6, migrateSettingsV6ToV7);
     store.registerMigration(7, migrateSettingsV7ToV8);
     store.registerMigration(8, migrateSettingsV8ToV9);
+    store.registerMigration(9, migrateSettingsV9ToV10);
+    store.registerMigration(10, migrateSettingsV10ToV11);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {

@@ -583,6 +583,11 @@ inline constexpr std::array<ShadeRamp, 80> kShadeRamps{{
 inline constexpr std::size_t  kShadeRampCount   = kShadeRamps.size();
 inline constexpr std::uint8_t kDefaultShadeRamp = 0;
 
+// The ramp that is the original handheld's green, the second in the table. The DMG look's tint maps
+// onto it (src/render/dmg_mode.h), and while the tint is drawn the frame draws through it
+// (paletteIndexOf, src/state/settings.h).
+inline constexpr std::uint8_t kDmgGreenRampIndex = 1;
+
 // The two palette indices past the table, each a live set the atlas holds and changes in place
 // (src/render/tile_atlas.h). kCustomRamp is the player's own custom palette. kRotationRamp is the
 // palette a round is drawn through while the palette follows the level (src/systems/frame_palette.h).

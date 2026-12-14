@@ -18,6 +18,7 @@
 
 #include <kirpich/game_state.h>
 
+#include "render/screens/dmg_screen/dmg_screen_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
@@ -63,6 +64,11 @@ struct GameContext {
     // The Display settings screen's own state - which of its rows the cursor is on. The settings it
     // edits are the player's and live outside the game state (see state/display_settings_state.h).
     DisplaySettingsState displaySettings;
+
+    // The DMG screen's own state - which row the cursor is on and where the preview's slider is. The
+    // switches it edits are the player's and live outside the game state (see
+    // render/screens/dmg_screen/dmg_screen_state.h).
+    DmgScreenState dmgScreen;
 
     // The Controls screen's own state - which cell the cursor is on and whether the screen is waiting
     // for a press. The bindings it edits are the player's and live outside the game state (see

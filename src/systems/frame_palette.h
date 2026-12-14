@@ -71,8 +71,9 @@ namespace kirpich::systems {
     const Settings& settings, const RotationProgression& progression,
     const GameContext& game) noexcept;
 
-// The palette index the frame draws through: render::kRotationRamp while rotationPaletteFor yields a
-// palette, paletteIndexOf(settings) otherwise.
+// The palette index the frame draws through: the handheld's green while the palette is locked
+// (paletteLocked, state/settings.h), whatever the rotation; else render::kRotationRamp while
+// rotationPaletteFor yields a palette, and paletteIndexOf(settings) otherwise.
 [[nodiscard]] std::uint8_t framePaletteIndex(const Settings& settings,
                                              const RotationProgression& progression,
                                              const GameContext& game) noexcept;

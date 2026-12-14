@@ -7,8 +7,9 @@
 //
 // The screen opens from the settings screen's Display row and holds four settings: fullscreen, the
 // window size, the fullscreen scaling and the fullscreen aspect. Up and Down walk the four rows,
-// stopping at either end; Left and Right change the value on the row the cursor is on; B goes back to
-// the settings screen with its cursor still on the Display row.
+// stopping at the top; Down from the last row opens the DMG screen below this one
+// (render/screens/dmg_screen/) with the screen-change cue. Left and Right change the value on the row
+// the cursor is on; B goes back to the settings screen with its cursor still on the Display row.
 //
 // Every row stays in the walk. Three rows lock, drawn dimmed and holding their value: the window size
 // fullscreen, where there is no window; the scaling in a window, which is sized to its picture; and
@@ -18,6 +19,7 @@
 // Input is a dispatch table mapping an action to what it does, so what a button does is data a reader
 // sees in one place.
 
+#include "state/display_settings_state.h"
 #include "systems/game_context.h"
 #include "systems/settings_screen.h"  // SettingsWiring
 
@@ -25,13 +27,15 @@ namespace kirpich::systems {
 
 class GameStateDispatcher;
 
-// Enter the screen: the cursor on the first row, shown, with the shared blink armed. It writes no
-// background map, saves no caller and empties no object buffer - the picture is the screen's
-// components, and the settings screen it was opened from repaints itself when the player comes back.
-void openDisplaySettings(GameContext& game);
+// Enter the screen: the cursor on `row`, shown, with the shared blink armed. The settings screen opens
+// it on the first row; the DMG screen returns to it on the last. It writes no background map, saves
+// no caller and empties no object buffer - the picture is the screen's components, and the screen it
+// was opened from draws itself again when the player comes back.
+void openDisplaySettings(GameContext& game, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN);
 
 // One frame: blink the cursor, then run the input table. MenuUp and MenuDown move between the rows,
-// with a menu-move cue on a move and nothing on an end stop. MenuRight turns fullscreen on, steps the
+// with a menu-move cue on a move and nothing on the top's end stop; MenuDown on the last row opens the
+// DMG screen with the screen-change cue. MenuRight turns fullscreen on, steps the
 // size up, sets the scaling to integer or sets the aspect to wide; MenuLeft does the opposite, through
 // changeSettings - so a press that lands on the value already held is an end stop. A press on a
 // locked row (windowScaleLocked, scalingLocked, aspectLocked, state/settings.h) changes nothing and

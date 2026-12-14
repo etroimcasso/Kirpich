@@ -6,6 +6,7 @@
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
 #include "render/components/option_row.h"
+#include "render/components/page_arrows.h"
 #include "render/components/sprite_layer.h"
 #include "render/screens/display_settings/layout.h"
 
@@ -27,6 +28,7 @@ Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirp
     return {
         BackgroundLayer("display-backdrop", 0, Backdrop(atlas, index)),
         SpriteLayer("display-content", kContentZ, {
+            PageArrows("display", /*up=*/false, /*down=*/true, atlas, index),
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
             OptionRow("fullscreen", s.fullscreen ? "on" : "off", kFullscreenLine,
                       s.fullscreen, !s.fullscreen, atlas, index),

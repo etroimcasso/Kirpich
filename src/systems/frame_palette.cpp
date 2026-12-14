@@ -71,6 +71,8 @@ std::optional<render::ShadeRamp> rotationPaletteFor(const Settings&            s
 
 std::uint8_t framePaletteIndex(const Settings& settings, const RotationProgression& progression,
                                const GameContext& game) noexcept {
+    // The DMG look's tint holds every frame to the handheld's green, a round's included.
+    if (paletteLocked(settings)) return paletteIndexOf(settings);
     return rotationPaletteFor(settings, progression, game) ? render::kRotationRamp
                                                            : paletteIndexOf(settings);
 }

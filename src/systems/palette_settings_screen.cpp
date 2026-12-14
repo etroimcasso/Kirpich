@@ -28,6 +28,9 @@ bool pressed(const GameContext& game, Action action) {
 // settings stand on it.
 void stepPalette(GameContext& game, const SettingsWiring& wiring, const CustomPaletteWiring& custom,
                  int delta) {
+    if (paletteLocked(wiring.current())) {
+        return;  // the DMG look holds the palette; a press changes nothing and says nothing
+    }
     const std::optional<PaletteChoice> target = nextPaletteChoice(
         paletteChoiceOf(wiring.current(), custom.palettes), custom.palettes, delta);
     if (!target) {

@@ -8,6 +8,12 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-12
+
+- **DMG mode** ⬜ → 🟡 — the original handheld's green, ghosting and dot grid as one post-process stage
+  over every frame, switched by four new settings (the mode, and its tint, ghost and grid), with the
+  settings document at sixteen bytes; off by default. No screen offers the switches yet.
+
 ## 2026-11-30
 
 - **Fullscreen scaling** 🟡 → ✅ — CI green on every platform; on `main`.
