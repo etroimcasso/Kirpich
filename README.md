@@ -202,8 +202,11 @@ against the author's own cartridge and are included for identification. See
 
 ## Roadmap
 
-- **Two-player** — the link-cable protocol and its screens, pending the engine's network substrate.
+- **Two-player mode** — the cartridge's head-to-head game between two copies of Kirpich, over a local network or the internet, with your opponent's field shown beside yours.
 - **DMG display shader** — the original LCD's optical character: greenish tint, ghosting, dot grid.
+- **RetroAchievements support** — in their Casual mode.
+- **Expanded multiplayer** — rooms you host with a player limit you choose, where players queue first come, first served, and the next in line plays the winner of the last round; user profiles; a pixel editor for drawing your own user icon; and a standalone server for hosting tournaments.
+- **Android support.**
 
 ---
 
