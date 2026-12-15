@@ -16,8 +16,9 @@
 // What these do NOT do: draw anything. Loading tiles and tilemaps, turning the LCD on, and compiling the
 // sprite slots into the display are the renderer's job; the handlers mutate the board, the sprite-object
 // slots, the object buffer, the audio cue mailbox, and the game-flow selections, timers, and state. The
-// demo launch and the link-cable serial paths are seams other systems fill (see StartDemoHook below and
-// the contract).
+// demo launch is a seam the demo system fills (StartDemoHook below); the link cable's transfers are
+// systems/serial_link.h's, and two-player Start with nobody linked leads to the connect screens
+// (render/screens/connect/connect.h).
 
 #include <cstddef>
 #include <functional>
@@ -94,19 +95,28 @@ void copyrightSkippable(GameContext& game);
 // line-clear tallies, paint the title board (walls and floor), place the one/two-player cursor, cue the
 // title music, and arm the attract countdown.
 //
-// The bottom row is the port's own, and it holds one item or two: the settings item alone, centred, or
+// The bottom row is the port's own, and it holds one item or two: the settings item alone, centered, or
 // settings and stats under the one- and two-player columns once the statistics are switched on.
 void initTitleScreen(GameContext& game, const ShowStatsQuery& showStats = {});
 
 // GameState_07 — the title screen: run the attract countdown (firing startDemo when it expires), and the
-// one/two-player cursor. Select toggles the cursor; Left/Right move it; Start in one-player enters the
-// config screen. The two-player serial paths are deferred (see the contract).
+// one/two-player cursor. Left/Right move it and Select turns heart mode on and off. Start (or A) in
+// one-player enters the config screen. In two-player, a copy already elected master goes to the music
+// screen; a copy linked to another clocks the handshake (startHandshake, systems/serial_link.h), and the
+// screen's poll goes to the music screen once a role is elected; a copy with nobody linked opens the
+// connection menu (openConnectMenu, render/screens/connect/connect.h).
 //
 // Down and up move between the player-count row and the port's own bottom row. On a bottom row holding
 // two items, left and right move between them; each leaves the other's column where the player left it,
 // exactly as moving down and back up leaves the player count alone.
 void titleScreen(GameContext& game, const StartDemoHook& startDemo = {},
                  const ShowStatsQuery& showStats = {});
+
+// .launchMultiplayer (tetris.asm:686-687): leave for the two-player music screen, zeroing what leaving
+// the title screen zeroes - the frame timer, the three difficulty selections and the demo. The title
+// screen's poll calls it once a role is elected, and so do the connect screens once the handshake they
+// carried has elected one.
+void launchMultiplayer(GameContext& game);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────
 

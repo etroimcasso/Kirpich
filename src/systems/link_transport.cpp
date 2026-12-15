@@ -7,6 +7,7 @@
 
 #include "state/link_state.h"
 #include "systems/serial_link.h"       // onClockArrived, onShiftArrived
+#include "systems/text_field.h"        // textFieldValue
 #include "systems/two_player_setup.h"  // onBoardArrived, onPieceListArrived, onRulesArrived, roundStartBlock, pieceListFrame
 
 namespace kirpich::systems {
@@ -15,14 +16,37 @@ namespace net = retropp::net;
 
 namespace {
 
-// The only peer a two-player link has.
-constexpr int kPeer = 0;
-
 // A send answers Undeclared only when the message or its struct is not the map's - a mistake in this
 // file, never a condition of the network. WouldBlock and Closed are the network's, and a tick that
 // meets either sends nothing more of that message.
 void expectDeclared([[maybe_unused]] net::Status status) {
     assert(status != net::Status::Undeclared && "a link message is missing from linkMessages()");
+}
+
+constexpr char lowered(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+// A password as it compares: up to its last character that is neither a space nor a zero.
+std::string_view trimmed(std::string_view text) noexcept {
+    const std::size_t end = text.find_last_not_of(std::string_view(" \0", 2));
+    return end == std::string_view::npos ? std::string_view{} : text.substr(0, end + 1);
+}
+
+bool samePassword(std::string_view a, std::string_view b) noexcept {
+    a = trimmed(a);
+    b = trimmed(b);
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](char x, char y) { return lowered(x) == lowered(y); });
+}
+
+ConnectStatus refusalStatus(std::uint8_t reason) noexcept {
+    switch (reason) {
+        case kRefusedPassword: return ConnectStatus::REFUSED_PASSWORD;
+        case kRefusedVersion:  return ConnectStatus::REFUSED_VERSION;
+        case kRefusedBusy:     return ConnectStatus::REFUSED_BUSY;
+        default:               return ConnectStatus::NO_ANSWER;
+    }
 }
 
 }  // namespace
@@ -35,42 +59,190 @@ net::MessageMap linkMessages() {
         {LinkMessage::PIECE_LIST, net::wire(&PieceListFrame::pieces)},
         {LinkMessage::RULES, net::wire(&RulesFrame::heart)},
         {LinkMessage::LEFT, net::wire(&LeftFrame::reason)},
+        {LinkMessage::HELLO, net::wire(&HelloFrame::password, &HelloFrame::version)},
+        {LinkMessage::WELCOME, net::wire(&WelcomeFrame::version)},
+        {LinkMessage::REFUSED, net::wire(&RefusedFrame::reason)},
     };
 }
 
-LinkTransport::LinkTransport(LinkNoticeWiring wiring) : wiring_(std::move(wiring)) {
-    link_.emplace();
-    link_->messages(linkMessages());
+std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
+                                           std::string_view hostPassword,
+                                           bool alreadyAccepted) noexcept {
+    if (hello.version != kLinkWireVersion) {
+        return kRefusedVersion;
+    }
+    if (alreadyAccepted) {
+        return kRefusedBusy;
+    }
+    if (hostKeyed &&
+        !samePassword(std::string_view(hello.password.data(), hello.password.size()), hostPassword)) {
+        return kRefusedPassword;
+    }
+    return std::nullopt;
 }
 
-net::Status LinkTransport::openInProcess(std::string_view pair, bool asDialer) {
+LinkTransport::LinkTransport(LinkNoticeWiring wiring) : wiring_(std::move(wiring)) { reopen(); }
+
+net::Status LinkTransport::openInProcess(std::string_view pair, bool asDialer, bool paired,
+                                         std::string_view password) {
     const net::Joined joined = link_->open(net::InProcess{.pair = std::string{pair}});
-    if (joined.status == net::Status::Ok) {
-        dialed_ = asDialer;
+    if (joined.status != net::Status::Ok) {
+        return joined.status;
+    }
+    dialed_ = asDialer;
+    if (paired) {
+        accepted_ = true;
+        peer_     = joined.peer;
+    } else if (asDialer) {
+        pending_ = joined.peer;
+        sendHello(password);
+    } else {
+        hosting_ = true;
     }
     return joined.status;
 }
 
+std::optional<std::uint16_t> LinkTransport::host() {
+    const net::Taken taken = link_->listen({.port = 0});
+    if (taken.status != net::Status::Ok) {
+        return std::nullopt;
+    }
+    hosting_ = true;
+    port_    = taken.port;
+    return taken.port;
+}
+
+net::Status LinkTransport::dial(std::string_view hostName, std::uint16_t port,
+                                std::string_view password) {
+    const net::Joined joined =
+        link_->open(net::Tcp{.host = std::string{hostName}, .port = port, .timeout = kDialTimeout});
+    if (joined.status == net::Status::Ok) {
+        dialed_  = true;
+        pending_ = joined.peer;
+        sendHello(password);
+    }
+    return joined.status;
+}
+
+void LinkTransport::reopen() {
+    link_.reset();
+    link_.emplace();
+    link_->messages(linkMessages());
+    hosting_      = false;
+    dialed_       = false;
+    accepted_     = false;
+    wasConnected_ = false;
+    peer_         = -1;
+    pending_      = -1;
+    port_         = 0;
+    refused_.clear();
+}
+
+void LinkTransport::sendHello(std::string_view password) {
+    HelloFrame hello;
+    hello.password.fill(' ');
+    std::copy_n(password.begin(), std::min(password.size(), hello.password.size()),
+                hello.password.begin());
+    expectDeclared(link_->peer(pending_).send(LinkMessage::HELLO, hello));
+}
+
+void LinkTransport::pairAsHost(GameContext& game) {
+    // A refusal goes out on one drain and the hang-up on the next, so the REFUSED is on its way before
+    // the connection closes.
+    for (const int index : refused_) {
+        link_->peer(index).close();
+    }
+    refused_.clear();
+
+    const std::span<const net::Arrived<HelloFrame>> hellos =
+        link_->arrived<HelloFrame>(LinkMessage::HELLO);
+    for (const net::Arrived<HelloFrame>& hello : hellos) {
+        net::Peer from = link_->peer(hello.peer);
+        if (!from.connected() || (accepted_ && hello.peer == peer_)) {
+            continue;
+        }
+        const std::optional<std::uint8_t> refusal =
+            pairingRefusal(hello.value, game.connect.hostKeyed,
+                           textFieldValue(game.connect.password), accepted_);
+        if (!refusal) {
+            accepted_ = true;
+            peer_     = hello.peer;
+            expectDeclared(from.send(LinkMessage::WELCOME, WelcomeFrame{}));
+            continue;
+        }
+        expectDeclared(from.send(LinkMessage::REFUSED, RefusedFrame{.reason = *refusal}));
+        refused_.push_back(hello.peer);
+    }
+}
+
+void LinkTransport::pairAsJoiner(GameContext& game) {
+    if (accepted_ || pending_ < 0) {
+        return;
+    }
+    net::Peer host = link_->peer(pending_);
+    if (!host.arrived<WelcomeFrame>(LinkMessage::WELCOME).empty()) {
+        accepted_ = true;
+        peer_     = pending_;
+        pending_  = -1;
+        return;
+    }
+    const std::span<const net::Arrived<RefusedFrame>> refusals =
+        host.arrived<RefusedFrame>(LinkMessage::REFUSED);
+    if (!refusals.empty()) {
+        game.connect.status = refusalStatus(refusals.front().value.reason);
+        reopen();
+        return;
+    }
+    if (!host.connected()) {
+        game.connect.status = ConnectStatus::NO_ANSWER;
+        reopen();
+    }
+}
+
 void LinkTransport::drain(GameContext& game) {
-    const bool connected = link_->peer(kPeer).connected();
+    if (hosting_) {
+        pairAsHost(game);
+    } else if (dialed_) {
+        pairAsJoiner(game);
+    }
+
+    const bool connected = accepted_ && link_->peer(peer_).connected();
     game.link.linked     = connected;
+
+    if (accepted_) {
+        applyArrivals(game);
+    }
+
+    // An accepted peer that was there at the last drain and is gone now has left - the other copy
+    // closed, or the network between the two fell. Nothing is accepted from here, so a host pairs the
+    // next joiner that dials in.
+    if (wasConnected_ && !connected) {
+        peerLeft(game, wiring_);
+        accepted_ = false;
+        peer_     = -1;
+    }
+    wasConnected_ = connected;
+}
+
+void LinkTransport::applyArrivals(GameContext& game) {
+    net::Peer from = link_->peer(peer_);
 
     // Each message is read on its own, so the six reads are merged back into the order the peer sent
     // them: the interrupt has to see a clock and a reply in the order they crossed, and a block, a list
     // or the rules in its place between the syncs around it. The six spans stay valid together because
     // each is a different message.
     const std::span<const net::Arrived<ClockFrame>> clocks =
-        link_->arrived<ClockFrame>(LinkMessage::CLOCK);
+        from.arrived<ClockFrame>(LinkMessage::CLOCK);
     const std::span<const net::Arrived<ShiftFrame>> shifts =
-        link_->arrived<ShiftFrame>(LinkMessage::SHIFT);
+        from.arrived<ShiftFrame>(LinkMessage::SHIFT);
     const std::span<const net::Arrived<BoardFrame>> boards =
-        link_->arrived<BoardFrame>(LinkMessage::BOARD);
+        from.arrived<BoardFrame>(LinkMessage::BOARD);
     const std::span<const net::Arrived<PieceListFrame>> lists =
-        link_->arrived<PieceListFrame>(LinkMessage::PIECE_LIST);
+        from.arrived<PieceListFrame>(LinkMessage::PIECE_LIST);
     const std::span<const net::Arrived<RulesFrame>> rules =
-        link_->arrived<RulesFrame>(LinkMessage::RULES);
+        from.arrived<RulesFrame>(LinkMessage::RULES);
     const std::span<const net::Arrived<LeftFrame>> lefts =
-        link_->arrived<LeftFrame>(LinkMessage::LEFT);
+        from.arrived<LeftFrame>(LinkMessage::LEFT);
 
     arrivals_.clear();
     const auto collect = [this](const auto& span, LinkMessage message) {
@@ -107,35 +279,36 @@ void LinkTransport::drain(GameContext& game) {
             case LinkMessage::LEFT:
                 peerLeft(game, wiring_);
                 break;
+            case LinkMessage::HELLO:
+            case LinkMessage::WELCOME:
+            case LinkMessage::REFUSED:
+                break;  // the pairing's, read before the protocol's
         }
     }
-
-    // A peer that was there at the last drain and is gone now has left - the other copy closed, or
-    // the network between the two fell.
-    if (wasConnected_ && !connected) {
-        peerLeft(game, wiring_);
-    }
-    wasConnected_ = connected;
 }
 
 void LinkTransport::send(GameContext& game) {
     LinkState& state = game.link;
 
-    for (const LinkByte& byte : state.outgoing) {
-        if (byte.kind == LinkByteKind::CLOCK) {
-            expectDeclared(link_->send(LinkMessage::CLOCK, ClockFrame{.byte = byte.byte}));
-        } else {
-            expectDeclared(link_->send(LinkMessage::SHIFT, ShiftFrame{.byte = byte.byte}));
+    if (accepted_) {
+        net::Peer to = link_->peer(peer_);
+        for (const LinkByte& byte : state.outgoing) {
+            if (byte.kind == LinkByteKind::CLOCK) {
+                expectDeclared(to.send(LinkMessage::CLOCK, ClockFrame{.byte = byte.byte}));
+            } else {
+                expectDeclared(to.send(LinkMessage::SHIFT, ShiftFrame{.byte = byte.byte}));
+            }
         }
-    }
-    if (state.sendBoard) {
-        expectDeclared(link_->send(LinkMessage::BOARD, roundStartBlock(game)));
-    }
-    if (state.sendList) {
-        expectDeclared(link_->send(LinkMessage::PIECE_LIST, pieceListFrame(game)));
-    }
-    if (state.sendRules) {
-        expectDeclared(link_->send(LinkMessage::RULES, RulesFrame{.heart = game.flow.twoPlayerHeart}));
+        if (state.sendBoard) {
+            expectDeclared(to.send(LinkMessage::BOARD, roundStartBlock(game)));
+        }
+        if (state.sendList) {
+            expectDeclared(to.send(LinkMessage::PIECE_LIST, pieceListFrame(game)));
+        }
+        if (state.sendRules) {
+            expectDeclared(
+                to.send(LinkMessage::RULES, RulesFrame{.heart = game.flow.twoPlayerHeart}));
+        }
     }
 
     state.outgoing  = {};
@@ -145,12 +318,16 @@ void LinkTransport::send(GameContext& game) {
 }
 
 void LinkTransport::announceLeaving() {
-    if (!link_->peer(kPeer).connected()) {
+    if (!accepted_ || !link_->peer(peer_).connected()) {
         return;
     }
-    expectDeclared(link_->send(LinkMessage::LEFT, LeftFrame{.reason = kLeftByReset}));
+    expectDeclared(link_->peer(peer_).send(LinkMessage::LEFT, LeftFrame{.reason = kLeftByReset}));
 }
 
 bool LinkTransport::dialed() const noexcept { return dialed_; }
+
+bool LinkTransport::accepted() const noexcept { return accepted_; }
+
+std::uint16_t LinkTransport::listeningPort() const noexcept { return port_; }
 
 }  // namespace kirpich::systems

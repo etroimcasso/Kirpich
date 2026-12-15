@@ -1,11 +1,12 @@
 #pragma once
 
 // The state of the link cable itself, which the original keeps in hardware registers and the port
-// keeps here: the shift register's byte, whether the serial interrupt is enabled, the wait a master
-// keeps for the handshake's answer, where the round start's bulk transfer stands, and the frames the
-// protocol asks the link to carry this tick - the one-byte frames in order, and the three whole
-// messages (the garbage block, the piece list and the round's heart rule) by flag. The bytes two Game Boys exchange through the cable are
-// MultiplayerState's (state/multiplayer_state.h); this struct is the cable, not the conversation.
+// keeps here: whether the other copy is on the cable, the shift register's byte, whether the serial
+// interrupt is enabled, the wait a master keeps for the handshake's answer, where the round start's
+// bulk transfer stands, and the frames the protocol asks the link to carry this tick - the one-byte
+// frames in order, and the three whole messages (the garbage block, the piece list and the round's
+// heart rule) by flag. The bytes two Game Boys exchange through the cable are MultiplayerState's
+// (state/multiplayer_state.h); this struct is the cable, not the conversation.
 //
 // `staged` is the serial shift register: the byte the OTHER side reads at the next transfer. Game code
 // on the original writes it directly (SB) at a handful of sites and the slave's interrupt loads it from
@@ -49,7 +50,7 @@ enum class BulkStep : std::uint8_t {
 };
 
 struct LinkState {
-    bool linked = false;            // a peer is connected; the host writes it each tick from the link
+    bool linked = false;            // a peer is accepted and connected (systems/link_transport.h); the transport writes it each tick
     bool serialEnabled = true;      // the serial interrupt is enabled (rIE bit 3); the one-player config screen disables it, and boot and every frame with the two-player flag set enable it
     std::uint8_t staged = 0;        // the shift register: what the other side reads at the next transfer
     std::uint8_t handshakeWait = 0; // ticks a master still waits for the handshake's answer; 0 is not waiting

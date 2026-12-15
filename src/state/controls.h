@@ -77,8 +77,15 @@ inline constexpr Controls kDefaultControls{{{
 }}};
 
 // The key that backs out of choosing a new binding. It can never be bound to a button, because a
-// player pressing it while the controls screen waits for a press means "leave it as it was".
+// player pressing it while the controls screen waits for a press means "leave it as it was". It also
+// backs out of a text field (Action::LeaveField): it types nothing, so it acts while a field has the
+// cursor.
 inline constexpr SDL_Scancode kCancelKey = SDL_SCANCODE_ESCAPE;
+
+// The key that moves between the rows of a screen with text fields (Action::NextField); on a controller
+// the Select button does. It is not one of the player's bindings, and Select's key does not share the
+// move: by default that key is Backspace, which types while a field has the cursor.
+inline constexpr SDL_Scancode kNextFieldKey = SDL_SCANCODE_TAB;
 
 // The controls save document: schema version and image size. The name is spelled as a literal at the
 // call sites, as the other documents' are.

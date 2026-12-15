@@ -8,7 +8,7 @@
 // The aggregate owns its members by value: default construction is boot (each struct applies its own
 // boot law), and value semantics make it trivial to snapshot and compare in tests. It holds only
 // state — no engine types beyond the action set JoypadState already carries, no virtual machine, no
-// renderer, no audio driver. Systems that need those receive them separately when their units land.
+// renderer, no audio driver, no network link. Systems that need those receive them separately.
 // The one audio member, audioCues, is the game's half of the game-to-driver interface (the cue
 // mailbox a handler writes and the audio tick drains); the hosted sound driver's own working RAM has
 // no member here by design — it lives on the VM side, not in the game's state image (see
@@ -18,6 +18,7 @@
 
 #include <kirpich/game_state.h>
 
+#include "render/screens/connect/connect_state.h"
 #include "render/screens/dmg_screen/dmg_screen_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
@@ -96,6 +97,11 @@ struct GameContext {
     // render/screens/rotation_editor/rotation_editor_state.h).
     RotationEditorState rotationEditor;
 
+    // The connect screens' own state - which row each screen's cursor is on, the address and password
+    // fields, the host's mode, what the screen is doing and the host a search found. The link itself is
+    // the host's and lives outside the game state (see render/screens/connect/connect_state.h).
+    ConnectState connect;
+
     // The end-of-round notice's own state - what a finished round just earned and has still to show,
     // and where it was going when the notice took the frame (see state/achievement_notice_state.h).
     AchievementNoticeState achievementNotice;
@@ -109,10 +115,10 @@ struct GameContext {
 
     // Whole-image reset — every member returns to its own boot state. This is the cold-boot reset,
     // not the soft-reset chord: the original's soft reset preserves the top-score tables (its init
-    // path enters below the work-RAM-bank-1 clear), so the boot-path unit composes that reset
-    // separately and it does not run this. The port also fills highScores from disk at startup after
-    // construction (top scores persist across launches); that load is boot-path wiring, not part of
-    // this reset.
+    // path enters below the work-RAM-bank-1 clear), so softReset (systems/boot.h) keeps what that
+    // reset keeps around this one. The port also fills highScores from disk at startup after
+    // construction (top scores persist across launches); that load is bootGame's, not part of this
+    // reset.
     void reset() { *this = GameContext{}; }
 
     friend bool operator==(const GameContext&, const GameContext&) = default;

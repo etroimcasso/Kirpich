@@ -23,7 +23,9 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -64,6 +66,8 @@
 #include "render/screens/achievements/notice.h"
 #include "render/screens/link_notice/link_notice.h"
 #include "render/screens/achievements/screen.h"
+#include "render/screens/connect/connect.h"
+#include "render/screens/connect/screen.h"
 #include "render/screens/controls/screen.h"
 #include "render/screens/display_settings/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
@@ -105,6 +109,7 @@
 #include "systems/input.h"
 #include "systems/launch_scenes.h"
 #include "systems/line_clear.h"
+#include "systems/link_discovery.h"
 #include "systems/link_transport.h"
 #include "systems/menu_screens.h"
 #include "systems/palette_settings_screen.h"
@@ -399,23 +404,32 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     kirpich::systems::GameStateDispatcher dispatcher;
 
+    // The link cable: the engine's link, carrying the two-player protocol's bytes to the other copy.
+    // The connect screens open it - listening as the host, or dialing as the joiner - and pair the two
+    // copies before anything else crosses. It outlives the game state, so a soft reset leaves two
+    // linked copies linked at their title screens. When the other copy leaves, it closes an abandoned
+    // round against the same clock every round is timed by.
+    kirpich::systems::LinkTransport transport{kirpich::systems::LinkNoticeWiring{.now = nowNanos}};
+
+    // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
+    kirpich::systems::LinkDiscovery discovery;
+
     // The reset the four-button chord asks for. Both places that detect the chord fire this same
     // closure, because the original reaches one routine from both of its detection sites.
     //
     // The dispatcher's own reset goes with it: the original's startup clears the held-buttons byte, so
     // the frame after a reset derives its presses against nothing and every button still down reads as
     // freshly pressed. That is also what makes a chord held down keep resetting until it is released.
-    // The link cable: the engine's link, carrying the two-player protocol's bytes to the other copy.
-    // It outlives the game state, so a soft reset leaves two copies linked at their title screens. It
-    // opens nothing yet - with no peer, the title screen's two-player Start finds nobody and the
-    // cursor goes back to one player, as a Game Boy with no cable in it does. When the other copy
-    // leaves, it closes an abandoned round against the same clock every round is timed by.
-    kirpich::systems::LinkTransport transport{kirpich::systems::LinkNoticeWiring{.now = nowNanos}};
-
-    const auto reset = [&game, &dispatcher, &transport, nowNanos, nowDate] {
+    const auto reset = [&game, &dispatcher, &transport, &discovery, nowNanos, nowDate] {
         // The other copy hears that this one is leaving before anything is reset: the reset empties the
-        // queue a message would otherwise wait in, and the link itself stays open through it.
+        // queue a message would otherwise wait in, and an accepted link itself stays open through it.
+        // A search, a listener and a dial nothing was accepted on are given up with the screen that
+        // opened them.
         transport.announceLeaving();
+        discovery.stop();
+        if (!transport.accepted()) {
+            transport.reopen();
+        }
         // A round in progress ends here rather than leaking its time into whatever the player does
         // after the reset, and a two-player match in progress is abandoned. The statistics themselves
         // survive the reset, as the top scores do.
@@ -594,6 +608,46 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // link transport rather than from a menu.
     kirpich::systems::installLinkNotice(dispatcher);
 
+    // The connect screens, where two-player Start leads while nobody is linked. They reach the network
+    // through this wiring alone: the transport listens and dials, the discovery announces and hears,
+    // and the waiting screen shows the first address this machine holds off the loopback.
+    const kirpich::systems::ConnectWiring connectWiring{
+        .host = [&transport](std::string_view) -> std::optional<kirpich::systems::HostStarted> {
+            if (const std::optional<std::uint16_t> port = transport.host()) {
+                return kirpich::systems::HostStarted{.port = *port};
+            }
+            return std::nullopt;
+        },
+        .stopHosting =
+            [&transport] {
+                if (!transport.accepted()) transport.reopen();
+            },
+        .announce = [&discovery, &game] {
+            discovery.announce(game.connect.hostPort, game.connect.hostKeyed);
+        },
+        .startSearch = [&discovery] { return discovery.listen(); },
+        .stopSearch  = [&discovery] { discovery.stop(); },
+        .hear        = [&discovery] { return discovery.hear(); },
+        .dial =
+            [&transport](std::string_view host, std::uint16_t port, std::string_view password) {
+                return transport.dial(host, port, password);
+            },
+        .cancelDial =
+            [&transport] {
+                if (!transport.accepted()) transport.reopen();
+            },
+        .ownAddress = []() -> std::optional<std::string> {
+            for (const retropp::net::Interface& iface : retropp::net::localAddresses()) {
+                if (!iface.loopback && iface.address.find(':') == std::string::npos) {
+                    return iface.address;
+                }
+            }
+            return std::nullopt;
+        },
+        .backoffSeed = discovery.tag(),
+    };
+    kirpich::systems::installConnectScreens(dispatcher, connectWiring);
+
     kirpich::systems::SoundSystem sound;
     kirpich::systems::installSoundTick(dispatcher, sound, game);
 
@@ -757,8 +811,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         // seen by this frame's handler - the point in the frame the original takes its serial
         // interrupt. After the dispatch comes the master's once-a-frame send, which the original makes
         // from its vertical-blank handler, and then whatever the frame queued goes out.
+        //
+        // A tick that starts on a text field's row declares text input, so what the player types
+        // reaches the field with this tick's buttons; leaving the row turns it off the next tick.
+        if (kirpich::systems::textFieldFocused(game)) {
+            platform.textInput();
+        }
         transport.drain(game);
-        dispatcher.tick(game, held);
+        dispatcher.tick(game, held, in.textEntered());
         kirpich::systems::linkBeat(game);
         transport.send(game);
 
@@ -836,6 +896,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::render::linkNoticeShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // So are the connect screens. The waiting screen shows this machine's address, asked once a
+        // frame and only while it is up.
+        if (kirpich::render::connectScreenShown(game.flow.gameState)) {
+            std::string ownAddress;
+            if (game.flow.gameState == kirpich::GameState::HOST_WAITING) {
+                ownAddress = connectWiring.ownAddress().value_or(std::string{});
+            }
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ConnectScreen(
+                game.connect, game.flow.gameState, ownAddress, game.screens.cursorVisible, tiles,
+                paletteIndex);
             submit(screen);
             return;
         }

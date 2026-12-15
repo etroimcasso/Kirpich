@@ -83,8 +83,9 @@ SDL_GamepadButton physical(PadButton p, ControllerType family) {
     return retropp::resolvePadButton(p, family);
 }
 
-// (1) The default controls produce exactly the default bindings: the 26 rows of the thirteen actions,
-// keyboard and pad each, and defaultActionMap is that same map.
+// (1) The default controls produce exactly the default bindings: the 26 rows of the thirteen button
+// actions, keyboard and pad each; NextField on Select's pad button and on Tab; LeaveField on Escape - and
+// defaultActionMap is that same map.
 TEST(Controls, DefaultsReproduceTheShippedMap) {
     const std::set<Row> expected = {
         keyRow(Action::MoveLeft, SDL_SCANCODE_LEFT),
@@ -113,10 +114,13 @@ TEST(Controls, DefaultsReproduceTheShippedMap) {
         padRow(Action::Confirm, PadButton::FaceLabelA),
         keyRow(Action::Back, SDL_SCANCODE_Z),
         padRow(Action::Back, PadButton::FaceLabelB),
+        padRow(Action::NextField, PadButton::Select),
+        keyRow(Action::NextField, SDL_SCANCODE_TAB),
+        keyRow(Action::LeaveField, SDL_SCANCODE_ESCAPE),
     };
 
     const retropp::ActionMap derived = kirpich::systems::actionMapFor(kDefaultControls);
-    EXPECT_EQ(derived.rows().size(), 26u);
+    EXPECT_EQ(derived.rows().size(), 29u);
     EXPECT_EQ(rowsOf(derived), expected);
 
     const retropp::ActionMap shipped = kirpich::systems::defaultActionMap();
@@ -146,10 +150,13 @@ TEST(Controls, EachActionFollowsItsButton) {
             expected.insert(padRow(a, pads[i]));
         }
     }
+    expected.insert(keyRow(Action::NextField, kirpich::kNextFieldKey));
+    expected.insert(padRow(Action::NextField, controls[GbButton::SELECT].pad));
+    expected.insert(keyRow(Action::LeaveField, kirpich::kCancelKey));
     EXPECT_EQ(rowsOf(kirpich::systems::actionMapFor(controls)), expected);
 
-    // The table itself: Up walks a menu only, Start and Select are themselves, and each other button
-    // carries a gameplay action and the menu action sharing it.
+    // The table itself: Up walks a menu only, Start and Select are themselves, and
+    // each other button carries a gameplay action and the menu action sharing it.
     using kirpich::systems::actionsFor;
     auto is = [](std::span<const Action> got, std::initializer_list<Action> want) {
         return std::equal(got.begin(), got.end(), want.begin(), want.end());
@@ -162,6 +169,24 @@ TEST(Controls, EachActionFollowsItsButton) {
     EXPECT_TRUE(is(actionsFor(GbButton::B), {Action::RotateCounterClockwise, Action::Back}));
     EXPECT_TRUE(is(actionsFor(GbButton::START), {Action::Start}));
     EXPECT_TRUE(is(actionsFor(GbButton::SELECT), {Action::Select}));
+}
+
+// The field move is Tab on the keyboard and Select's button on a controller, following that button where
+// the player moves it. Select's key never carries it, whichever key that is.
+TEST(Controls, TabAndThePadsSelectMoveBetweenFields) {
+    Controls c = kDefaultControls;
+    const std::set<Row> shipped = rowsOf(kirpich::systems::actionMapFor(c));
+    EXPECT_TRUE(shipped.contains(keyRow(Action::NextField, SDL_SCANCODE_TAB)));
+    EXPECT_TRUE(shipped.contains(padRow(Action::NextField, PadButton::Select)));
+    EXPECT_FALSE(shipped.contains(keyRow(Action::NextField, SDL_SCANCODE_BACKSPACE)));
+
+    ASSERT_TRUE(kirpich::systems::assignKey(c, GbButton::SELECT, SDL_SCANCODE_Q));
+    c[GbButton::SELECT].pad  = PadButton::ShoulderL;
+    const std::set<Row> rows = rowsOf(kirpich::systems::actionMapFor(c));
+    EXPECT_TRUE(rows.contains(keyRow(Action::NextField, SDL_SCANCODE_TAB)));
+    EXPECT_TRUE(rows.contains(padRow(Action::NextField, PadButton::ShoulderL)));
+    EXPECT_FALSE(rows.contains(padRow(Action::NextField, PadButton::Select)));
+    EXPECT_FALSE(rows.contains(keyRow(Action::NextField, SDL_SCANCODE_Q)));
 }
 
 // (3) Binding a key: a free key is simply taken, a held one swaps, the same key changes nothing, and
@@ -291,7 +316,8 @@ TEST(Controls, ActionsOnKeyFollowTheBinding) {
     Controls c = kDefaultControls;
     ASSERT_TRUE(kirpich::systems::assignKey(c, GbButton::START, SDL_SCANCODE_SPACE));
     ASSERT_TRUE(kirpich::systems::assignKey(c, GbButton::SELECT, SDL_SCANCODE_RETURN));
-    EXPECT_EQ(kirpich::systems::actionsOnKey(c, SDL_SCANCODE_RETURN), only({Action::Select}));
+    EXPECT_EQ(kirpich::systems::actionsOnKey(c, SDL_SCANCODE_RETURN),
+              only({Action::Select}));
     EXPECT_EQ(kirpich::systems::actionsOnKey(c, SDL_SCANCODE_SPACE), only({Action::Start}));
     EXPECT_EQ(kirpich::systems::actionsOnKey(c, SDL_SCANCODE_Q), retropp::ActionSet{});
 }

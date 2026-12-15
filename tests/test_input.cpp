@@ -136,12 +136,13 @@ TEST(Input, ConstantsPins) {
 }
 
 // DefaultMapRows — the default bindings: every (action, source) pair present, and no rows for any
-// action beyond the thirteen bound actions (the five piece actions, Start / Select, and the six menu
-// actions).
+// action beyond the fifteen bound actions (the five piece actions, Start / Select, the six menu
+// actions, the field move on the pad's Select and Tab, and the way out of a field on Escape).
 TEST(Input, DefaultMapRows) {
     const auto map = kirpich::systems::defaultActionMap();
     const auto rows = map.rows();
-    ASSERT_EQ(rows.size(), 26u);  // thirteen actions, keyboard + gamepad each
+    // Thirteen actions keyboard + gamepad each, NextField's two and LeaveField's one.
+    ASSERT_EQ(rows.size(), 29u);
 
     auto hasKey = [&](Action a, SDL_Scancode k) {
         return std::any_of(rows.begin(), rows.end(), [&](const retropp::ActionBinding& r) {
@@ -187,8 +188,14 @@ TEST(Input, DefaultMapRows) {
     EXPECT_TRUE(hasKey(Action::Back, SDL_SCANCODE_Z));
     EXPECT_TRUE(hasPad(Action::Back, retropp::PadButton::FaceLabelB));
 
+    // The field move: the pad's Select and Tab, and never Select's key.
+    EXPECT_FALSE(hasKey(Action::NextField, SDL_SCANCODE_BACKSPACE));
+    EXPECT_TRUE(hasPad(Action::NextField, retropp::PadButton::Select));
+    EXPECT_TRUE(hasKey(Action::NextField, SDL_SCANCODE_TAB));
+    EXPECT_TRUE(hasKey(Action::LeaveField, SDL_SCANCODE_ESCAPE));
+
     for (const retropp::ActionBinding& r : rows) {
-        EXPECT_LT(r.action, 13u) << "unexpected row for action id " << int(r.action);
+        EXPECT_LT(r.action, 15u) << "unexpected row for action id " << int(r.action);
     }
 }
 

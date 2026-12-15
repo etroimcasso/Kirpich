@@ -1,15 +1,18 @@
 // The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
 // crossing, the bulk transfer's two messages and the round's rules crossing whole, a reset's
-// announcement read as the peer leaving, and a peer that goes away read as gone.
+// announcement read as the peer leaving, a peer that goes away read as gone, and the pairing - the
+// host's verdict, an open host and a host that wants a password, and reopening.
 //
 // The link moves bytes on a thread of its own, so each wait is bounded by a deadline, the way the
 // engine's own link checks wait.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 #include <kirpich/game_state.h>
@@ -21,6 +24,7 @@
 #include "systems/game_context.h"
 #include "systems/link_transport.h"
 #include "systems/serial_link.h"
+#include "systems/text_field.h"
 
 namespace {
 
@@ -170,4 +174,155 @@ TEST(LinkTransport, AClosedPeerIsReadAsLeavingOnce) {
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
     for (int i = 0; i < 5; ++i) slave.drain(to);
     EXPECT_EQ(to.stats.linkDrops, 1u);
+}
+
+// ── The pairing ─────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+using kirpich::ConnectStatus;
+using sys::HelloFrame;
+using sys::pairingRefusal;
+
+HelloFrame hello(std::string_view password, std::uint8_t version = sys::kLinkWireVersion) {
+    HelloFrame frame;
+    frame.password.fill(' ');
+    std::copy_n(password.begin(), password.size(), frame.password.begin());
+    frame.version = version;
+    return frame;
+}
+
+// A host copy whose password field holds `password`, and whether it wants one.
+GameContext hostCopy(bool keyed, std::string_view password) {
+    GameContext game = atTitle();
+    game.flow.gameState    = GameState::HOST_WAITING;
+    game.connect.hostKeyed = keyed;
+    sys::openTextField(game.connect.password, kirpich::kPasswordLimit);
+    sys::typeIntoTextField(game.connect.password, password);
+    return game;
+}
+
+// Drain the two ends in turn until `done` holds or the deadline passes.
+bool drainBothUntil(LinkTransport& host, GameContext& h, LinkTransport& joiner, GameContext& j,
+                    const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + kDeadline;
+    while (std::chrono::steady_clock::now() < end) {
+        host.drain(h);
+        joiner.drain(j);
+        if (done()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+}  // namespace
+
+// The host's verdict: the version first, then whether a joiner is already accepted, then - only for a
+// host that wants one - the password, compared in lowercase with the padding ignored.
+TEST(LinkTransport, ThePairingVerdictReadsTheVersionThenBusyThenThePassword) {
+    EXPECT_EQ(pairingRefusal(hello("WRONG", 9), true, "secret", false), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("secret", 9), true, "secret", true), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("wrong"), true, "secret", true), sys::kRefusedBusy);
+    EXPECT_EQ(pairingRefusal(hello("anything"), false, "", true), sys::kRefusedBusy);
+
+    EXPECT_FALSE(pairingRefusal(hello("anything"), false, "", false).has_value()) << "open accepts";
+    EXPECT_FALSE(pairingRefusal(hello(""), false, "secret", false).has_value()) << "open ignores it";
+
+    EXPECT_EQ(pairingRefusal(hello("secrex"), true, "secret", false), sys::kRefusedPassword);
+    EXPECT_EQ(pairingRefusal(hello(""), true, "secret", false), sys::kRefusedPassword);
+    EXPECT_FALSE(pairingRefusal(hello("SeCrEt"), true, "secret", false).has_value());
+    EXPECT_FALSE(pairingRefusal(hello("secret"), true, "secret   ", false).has_value());
+}
+
+// An open host accepts the joiner that dials it: the HELLO crosses, the WELCOME comes back, and both
+// read linked.
+TEST(LinkTransport, AnOpenHostAcceptsTheJoiner) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(false, "");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing open", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing open", true, false, "whatever"), retropp::net::Status::Ok);
+    EXPECT_FALSE(host.accepted());
+    EXPECT_FALSE(joiner.accepted());
+
+    ASSERT_TRUE(drainBothUntil(host, h, joiner, j, [&] { return h.link.linked && j.link.linked; }));
+    EXPECT_TRUE(host.accepted());
+    EXPECT_TRUE(joiner.accepted());
+    EXPECT_TRUE(joiner.dialed());
+    EXPECT_FALSE(host.dialed());
+}
+
+// A host that wants a password refuses a joiner that presents the wrong one: the REFUSED reaches the
+// joiner, whose screen reads the wrong password and whose link is given up.
+TEST(LinkTransport, AKeyedHostRefusesAWrongPassword) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(true, "secret");
+    GameContext   j = atTitle();
+    j.connect.status = ConnectStatus::DIALING;
+    ASSERT_EQ(host.openInProcess("pairing wrong", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing wrong", true, false, "guess"), retropp::net::Status::Ok);
+
+    ASSERT_TRUE(drainBothUntil(host, h, joiner, j,
+                               [&] { return j.connect.status == ConnectStatus::REFUSED_PASSWORD; }));
+    EXPECT_FALSE(j.link.linked);
+    EXPECT_FALSE(joiner.accepted());
+    EXPECT_FALSE(joiner.dialed()) << "the refused joiner's link is given up";
+    EXPECT_FALSE(h.link.linked);
+    EXPECT_FALSE(host.accepted());
+}
+
+// The same host accepts the joiner that presents its password.
+TEST(LinkTransport, AKeyedHostAcceptsTheRightPassword) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(true, "secret");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing right", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing right", true, false, "SECRET"), retropp::net::Status::Ok);
+
+    ASSERT_TRUE(drainBothUntil(host, h, joiner, j, [&] { return h.link.linked && j.link.linked; }));
+    EXPECT_TRUE(host.accepted());
+}
+
+// Until a joiner is accepted the protocol's messages do not cross: a CLOCK queued on the unaccepted
+// joiner is dropped rather than sent.
+TEST(LinkTransport, NothingButThePairingCrossesBeforeAcceptance) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(true, "secret");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing quiet", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing quiet", true, false, "guess"), retropp::net::Status::Ok);
+
+    sys::clockOut(j, static_cast<std::uint8_t>(SerialRole::MASTER));
+    joiner.send(j);
+    EXPECT_TRUE(j.link.outgoing.empty());
+    for (int i = 0; i < 20; ++i) {
+        host.drain(h);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(h.multiplayer.transferCompleted, 0);
+    EXPECT_TRUE(h.link.outgoing.empty());
+}
+
+// Reopening leaves a transport with nothing accepted and the drop detection disarmed: the next drain
+// reads no peer leaving.
+TEST(LinkTransport, ReopeningGivesEverythingUp) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("pairing reopen", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("pairing reopen", false), retropp::net::Status::Ok);
+    GameContext from = atTitle();
+    ASSERT_TRUE(drainUntil(master, from, [&from] { return from.link.linked; }));
+    EXPECT_TRUE(master.accepted());
+
+    master.reopen();
+    EXPECT_FALSE(master.accepted());
+    EXPECT_FALSE(master.dialed());
+    EXPECT_EQ(master.listeningPort(), 0);
+    master.drain(from);
+    EXPECT_FALSE(from.link.linked);
+    EXPECT_EQ(from.stats.linkDrops, 0u) << "a reopened link reads no peer leaving";
 }

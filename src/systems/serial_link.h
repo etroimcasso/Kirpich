@@ -44,10 +44,11 @@ void onShiftArrived(GameContext& game, std::uint8_t byte);
 // Start a transfer as a master does: `byte` goes into the shift register and out as a CLOCK.
 void clockOut(GameContext& game, std::uint8_t byte);
 
-// The title screen's two-player Start (tetris.asm:678-682): the MASTER code goes into the shift
-// register and, with a peer linked, out as a clock, and the wait for the answer starts. With no peer the
-// transfer completes at once having read nothing, which is what the cable did with nobody on it: the
-// role stays unset, and the title screen's poll resets the cursor on the next frame.
+// The handshake a master clocks (tetris.asm:678-682): the MASTER code goes into the shift register and,
+// with a peer linked, out as a clock, and the wait for the answer starts. With no peer the transfer
+// completes at once having read nothing, which is what the cable did with nobody on it: the role stays
+// unset. The title screen's two-player Start calls it for two copies already linked, and the host's
+// waiting screen calls it the tick a joiner is accepted (render/screens/connect/connect.h).
 void startHandshake(GameContext& game);
 
 // Call_113F (tetris.asm:2661-2692): hold this side until both have crossed, then let it continue.

@@ -1,38 +1,51 @@
 #pragma once
 
-// The cable, carried by the engine's link: the six messages the two-player protocol crosses between
-// two copies of the game, and the adapter that moves them between a retropp::net::Link and the game's
-// state.
+// The cable, carried by the engine's link: the nine messages two copies of the game exchange, and the
+// adapter that moves them between a retropp::net::Link and the game's state.
 //
-// Two of the messages make up a transfer (systems/serial_link.h): a CLOCK is the byte a master shifts
-// out, and a SHIFT is the byte the other side's shift register held, sent back as the reply. Two carry
-// the round start's bulk transfer whole: BOARD is the master's ten rows of starting garbage, and
-// PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart rule from the master,
-// which sends it at the end of the tick that laid the round. LEFT says this copy is leaving the link
-// though the connection stays up - its reset sends it. On the wire each is the engine's three-byte
-// header and then its fields, so a CLOCK, SHIFT, RULES or LEFT is four bytes, a BOARD 103 and a
-// PIECE_LIST 259.
+// Three of the messages pair two copies before anything else crosses. A joiner that has dialed sends
+// HELLO, carrying its password (spaces when none) and its wire version. The host answers WELCOME and
+// accepts it, or REFUSED with the reason - the version differs (kRefusedVersion), another copy is
+// already accepted (kRefusedBusy), or the password is not the host's (kRefusedPassword) - and hangs up
+// on it. An open host accepts the first joiner whatever its password; a host that wants a password
+// accepts the first joiner that presents it. pairingRefusal is the host's verdict, in that order.
 //
-// The other copy leaving reaches the game as peerLeft (systems/link_notice.h), called by drain when a
-// LEFT arrives or when the connection to a peer that was connected falls.
+// The other six are the two-player protocol's. Two make up a transfer (systems/serial_link.h): a CLOCK
+// is the byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent
+// back as the reply. Two carry the round start's bulk transfer whole: BOARD is the master's ten rows of
+// starting garbage, and PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart
+// rule from the master, which sends it at the end of the tick that laid the round. LEFT says this copy
+// is leaving the link though the connection stays up - its reset sends it. They cross only with the
+// accepted peer.
 //
-// The host owns one LinkTransport and calls it twice a tick, around the frame's dispatch:
+// On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
+// RULES, LEFT, WELCOME or REFUSED is four bytes, a HELLO 20, a BOARD 103 and a PIECE_LIST 259.
 //
-//     transport.drain(game);    // every arrival since the last tick, into the protocol
-//     dispatcher.tick(game, held);
+// LinkState::linked reads true while a peer is accepted and connected. The other copy leaving reaches
+// the game as peerLeft (systems/link_notice.h), called by drain when a LEFT arrives or when the
+// accepted peer's connection falls; a host then accepts the next joiner that dials in.
+//
+// The host owns one LinkTransport. The connect screens open it through their wiring
+// (render/screens/connect/connect.h): host() listens, dial() dials, reopen() gives up a listener or a
+// dial nothing has been accepted on. The frame calls it twice a tick, around the dispatch:
+//
+//     transport.drain(game);    // the pairing, then every arrival since the last tick, into the protocol
+//     dispatcher.tick(game, held, typed);
 //     kirpich::systems::linkBeat(game);
-//     transport.send(game);     // what the protocol queued this tick, to the peer
+//     transport.send(game);     // what the protocol queued this tick, to the accepted peer
 //
 // The host's reset closure calls announceLeaving before it resets. Nothing else reads or writes the
-// link: the state handlers see only MultiplayerState and LinkState.
+// link: the state handlers see only MultiplayerState, LinkState and ConnectState.
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 
+#include "render/screens/connect/connect_state.h"  // kPasswordLimit
 #include "retropp/messages.h"
 #include "systems/game_context.h"
 #include "systems/link_notice.h"  // LinkNoticeWiring
@@ -45,10 +58,27 @@ inline constexpr std::size_t kBoardBlockCells  = 100;
 inline constexpr std::size_t kPieceListEntries = 256;
 
 // The game's messages, as the engine's link names them.
-enum class LinkMessage : std::uint8_t { CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT };
+enum class LinkMessage : std::uint8_t {
+    CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED,
+};
 
 // Why a copy is leaving the link. A reset is the one reason a copy announces.
 inline constexpr std::uint8_t kLeftByReset = 1;
+
+// The version of the messages above. Raised whenever a message's fields or the protocol change; two
+// copies whose versions differ do not pair.
+inline constexpr std::uint8_t kLinkWireVersion = 1;
+
+// The places a HELLO's password holds: the password field's.
+inline constexpr std::size_t kPasswordWire = kPasswordLimit;
+
+// Why a host refused a joiner (RefusedFrame::reason).
+inline constexpr std::uint8_t kRefusedPassword = 1;
+inline constexpr std::uint8_t kRefusedVersion  = 2;
+inline constexpr std::uint8_t kRefusedBusy     = 3;
+
+// The longest a dial waits for the host to answer, inside the tick that makes it.
+inline constexpr std::chrono::milliseconds kDialTimeout{1000};
 
 struct ClockFrame {
     std::uint8_t byte = 0;
@@ -68,9 +98,27 @@ struct RulesFrame {
 struct LeftFrame {
     std::uint8_t reason = 0;  // kLeftByReset
 };
+struct HelloFrame {
+    std::array<char, kPasswordWire> password{};  // the joiner's password, spaces past its end
+    std::uint8_t version = kLinkWireVersion;
+};
+struct WelcomeFrame {
+    std::uint8_t version = kLinkWireVersion;
+};
+struct RefusedFrame {
+    std::uint8_t reason = 0;  // kRefusedPassword, kRefusedVersion or kRefusedBusy
+};
 
-// The six messages and their wire formats, one row each.
+// The nine messages and their wire formats, one row each.
 [[nodiscard]] retropp::net::MessageMap linkMessages();
+
+// The host's verdict on a joiner's HELLO: nothing to accept it, or the reason to refuse it. The version
+// is checked first, then whether a joiner is already accepted, then - only for a host that wants one -
+// the password. Passwords compare in lowercase with trailing spaces ignored, so the HELLO's padding
+// and the field's own spaces never decide it.
+[[nodiscard]] std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
+                                                         std::string_view hostPassword,
+                                                         bool alreadyAccepted) noexcept;
 
 // One end of the link, and the copy's half of the conversation: what arrived goes into the protocol and
 // what the protocol queued goes out. Holds the engine's Link, which is neither copied nor moved, so a
@@ -85,31 +133,63 @@ public:
     LinkTransport& operator=(const LinkTransport&) = delete;
 
     // Open one end of the engine's named in-process pair. `asDialer` says which copy this is for the
-    // tie-break serial_link.h describes: give exactly one of the two ends true. Answers what the
-    // engine's open answered.
-    [[nodiscard]] retropp::net::Status openInProcess(std::string_view pair, bool asDialer);
+    // tie-break serial_link.h describes, and which side of the pairing it takes: give exactly one of
+    // the two ends true. `paired` true treats the far end as already accepted, as a cable plugged in
+    // is; false runs the pairing through drain as a dialed TCP peer does, the dialer sending a HELLO
+    // with `password` at once. Answers what the engine's open answered.
+    [[nodiscard]] retropp::net::Status openInProcess(std::string_view pair, bool asDialer,
+                                                     bool paired = true,
+                                                     std::string_view password = {});
 
-    // LinkState::linked is set from whether the peer is connected. Then every message that arrived
-    // since the last call is applied in the order the peer sent them: a CLOCK to onClockArrived, a
-    // SHIFT to onShiftArrived, a BOARD to onBoardArrived, a PIECE_LIST to onPieceListArrived, a RULES
-    // to onRulesArrived and a LEFT to peerLeft. Last, a peer that was connected at the previous call
-    // and is not now is read as having left, and peerLeft runs; the first call that sees a peer
-    // connected is what arms this.
+    // Listen on a TCP port the operating system picks, on every interface's IPv4 address, and act as
+    // the host: whoever dials in is paired by drain. Answers the port, or nothing when no port could
+    // be taken.
+    [[nodiscard]] std::optional<std::uint16_t> host();
+
+    // Dial `hostName` at `port`, waiting at most kDialTimeout, and act as the joiner: on Ok the host is
+    // sent a HELLO carrying `password`, and drain reads its answer. Answers what the engine's open
+    // answered.
+    [[nodiscard]] retropp::net::Status dial(std::string_view hostName, std::uint16_t port,
+                                            std::string_view password);
+
+    // Give up everything: a fresh link with nothing open, nothing accepted, and the drop detection
+    // disarmed. The way a listener or a dial nothing has been accepted on is given up.
+    void reopen();
+
+    // The pairing first: a host answers every HELLO that arrived (pairingRefusal against
+    // ConnectState::hostKeyed and ConnectState::password) and accepts the first it does not refuse; a
+    // joiner reads the host's WELCOME, or its REFUSED - ConnectState::status takes REFUSED_PASSWORD,
+    // REFUSED_VERSION or REFUSED_BUSY and the link is reopened - or finds the host gone without a word
+    // - NO_ANSWER, and the link is reopened. A peer the host refused is hung up on at the next drain.
+    //
+    // Then LinkState::linked is set from whether the accepted peer is connected, and every message the
+    // accepted peer sent since the last call is applied in the order it sent them: a CLOCK to
+    // onClockArrived, a SHIFT to onShiftArrived, a BOARD to onBoardArrived, a PIECE_LIST to
+    // onPieceListArrived, a RULES to onRulesArrived and a LEFT to peerLeft. Last, an accepted peer that
+    // was connected at the previous call and is not now is read as having left: peerLeft runs, and
+    // nothing is accepted any more, so a host pairs the next joiner. The first call that sees the
+    // accepted peer connected is what arms this.
     void drain(GameContext& game);
 
-    // Send what the protocol queued this tick - LinkState::outgoing in order, then the garbage block if
-    // sendBoard is set, the piece list if sendList is and the heart rule if sendRules is - and clear
-    // all four. A send the link refuses - no peer, or a peer whose outgoing bytes are full - sends
-    // nothing.
+    // Send what the protocol queued this tick to the accepted peer - LinkState::outgoing in order, then
+    // the garbage block if sendBoard is set, the piece list if sendList is and the heart rule if
+    // sendRules is - and clear all four. With nothing accepted, or a peer whose outgoing bytes are
+    // full, nothing is sent.
     void send(GameContext& game);
 
-    // Tell a connected peer that this copy is leaving the link, at once, outside the tick's queue. The
+    // Tell the accepted peer that this copy is leaving the link, at once, outside the tick's queue. The
     // reset calls it before it resets, because the reset empties the queue. Does nothing with no peer
-    // connected.
+    // accepted and connected.
     void announceLeaving();
 
-    // Whether this copy opened the link toward the other.
+    // Whether this copy dialed the other: the joiner, or the in-process end opened as the dialer.
     [[nodiscard]] bool dialed() const noexcept;
+
+    // Whether a peer is accepted. Accepted stays true through a drop until drain reads it.
+    [[nodiscard]] bool accepted() const noexcept;
+
+    // The port host() listens on; 0 when this copy is not hosting.
+    [[nodiscard]] std::uint16_t listeningPort() const noexcept;
 
 private:
     // One message read this tick, by where it sits in what the peer sent.
@@ -119,10 +199,21 @@ private:
         std::size_t   index    = 0;  // into that message's arrived span
     };
 
+    void sendHello(std::string_view password);
+    void pairAsHost(GameContext& game);
+    void pairAsJoiner(GameContext& game);
+    void applyArrivals(GameContext& game);
+
     std::optional<retropp::net::Link> link_;
     LinkNoticeWiring                  wiring_;
+    bool                              hosting_      = false;
     bool                              dialed_       = false;
-    bool                              wasConnected_ = false;  // the peer was connected at the last drain
+    bool                              accepted_     = false;
+    bool                              wasConnected_ = false;  // the accepted peer was connected at the last drain
+    int                               peer_         = -1;     // the accepted peer's index
+    int                               pending_      = -1;     // the joiner's dialed peer, until it is accepted
+    std::uint16_t                     port_         = 0;
+    std::vector<int>                  refused_;   // peers refused this drain, hung up on at the next
     std::vector<Arrival>              arrivals_;  // reused tick to tick
 };
 

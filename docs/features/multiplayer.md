@@ -1,6 +1,6 @@
 # Multiplayer
 
-**Date:** 2026-12-13 **Status:** In progress — the round, the match, the recording and a dropped link are written; connecting two copies and the opponent's field are not
+**Date:** 2026-12-14 **Status:** In progress — connecting two copies, the round, the match, the recording and a dropped link are written; the opponent's field and the two-player options screen are not
 
 ## Concept
 
@@ -66,6 +66,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
 | The recording | `src/systems/stats.{h,cpp}`, `src/state/stats_state.h`, `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
+| Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
 | Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
 
@@ -73,7 +74,7 @@ A round is thirty lines at level 1, Type B. The danger music plays at a stack of
 
 ## Open questions / future work
 
-- **Connecting.** Two copies have to find each other and link; until then two-player play is reached only by the tests.
 - **The opponent's field.** Drawn beside the player's, sent as a message of its own beside the protocol. It needs a picture wider than the Game Boy's, which the engine is to provide.
 - **Two-player achievements.**
+- **Hosting a room, and a server.** Several players in a queue, the winner staying on, a player profile, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).
 - **A garbage option.** *"if there's no garbage mode that drops garbage on you when your opponent does well, we'll want to add that too, as an option for a two-player game"* — the game does send garbage, so the option's shape waits on the two-player options screen.

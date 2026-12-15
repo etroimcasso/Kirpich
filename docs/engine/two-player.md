@@ -1,8 +1,8 @@
 # Two-player play
 
-Two Game Boys playing head to head talk over a link cable, one byte each way at a time. Kirpich keeps that conversation exactly as the game holds it — the handshake that decides which copy is the master, every code, every wait — and carries the bytes between two copies of the game on the engine's link (`<retropp/messages.h>`). This page covers the cable as the port runs it, the setup screens that take two copies from the title screen to the first piece of a round, the round itself, the victory and defeat screens and the rematch, how two-player play is recorded, and what happens when the other copy leaves.
+Two Game Boys playing head to head talk over a link cable, one byte each way at a time. Kirpich keeps that conversation exactly as the game holds it — the handshake that decides which copy is the master, every code, every wait — and carries the bytes between two copies of the game on the engine's link (`<retropp/messages.h>`), over TCP on a local network or across the internet. This page covers how two copies find each other and link, the cable as the port runs it, the setup screens that take two copies from the title screen to the first piece of a round, the round itself, the victory and defeat screens and the rematch, how two-player play is recorded, and what happens when the other copy leaves.
 
-Two things do not exist yet. Nothing in the game connects two copies, so two-player play is reached only by the tests. And the opponent's field is not drawn beside the player's; the height gauge beside the field is the only picture of the other side.
+The opponent's field is not drawn beside the player's; the height gauge beside the field is the only picture of the other side.
 
 The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multiplayer-state.md`](serial-multiplayer-state.md)). The behavioral specification — each code, each state, each quirk, with `tetris.asm` lines — is [`../contracts/serial-multiplayer-state.md`](../contracts/serial-multiplayer-state.md).
 
@@ -13,7 +13,10 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `include/kirpich/serial_code.h` | The wire codes beyond the two role codes and the two end-of-round codes: `kSerialMusicAck`, `kSerialStartGame`, `kSerialPauseToggle`, `kSerialConsumed`, `kAttackFlag`, the three barrier pairs, and the rest. |
 | `src/state/link_state.h` | `LinkState`, the cable's own state — the shift register, whether the serial interrupt is enabled, the handshake's wait, the bulk transfer's step, the bytes queued this tick, and the three whole-message flags — with `LinkByte`, `LinkByteKind` and `BulkStep`. A member of `GameContext` beside `multiplayer`. |
 | `src/systems/serial_link.h` / `.cpp` | The exchange model: `onClockArrived`, `onShiftArrived`, `clockOut`, `startHandshake`, `linkBarrier`, `linkBeat`, `kHandshakeWaitTicks`. |
-| `src/systems/link_transport.h` / `.cpp` | The six messages (`LinkMessage`, `ClockFrame`, `ShiftFrame`, `BoardFrame`, `PieceListFrame`, `RulesFrame`, `LeftFrame`), `linkMessages()`, and `LinkTransport`, which owns the engine's `net::Link`. |
+| `src/systems/link_transport.h` / `.cpp` | The nine messages (`LinkMessage`, `ClockFrame`, `ShiftFrame`, `BoardFrame`, `PieceListFrame`, `RulesFrame`, `LeftFrame`, `HelloFrame`, `WelcomeFrame`, `RefusedFrame`), `linkMessages()`, the pairing's verdict `pairingRefusal` and its constants, and `LinkTransport`, which owns the engine's `net::Link` and listens, dials and pairs. |
+| `src/systems/link_discovery.h` / `.cpp` | The announce a waiting host sends on the local network (`Announce`, `writeAnnounce`, `readAnnounce`, `kDiscoveryPort`, `kAnnounceEveryTicks`) and `LinkDiscovery`, the datagram sockets that send and hear it. |
+| `src/systems/text_field.h` / `.cpp` | `TextField`, the address and password field the pad and the keyboard write together, and its four operations. |
+| `src/render/screens/connect/` | The connect screens: their state (`connect_state.h`, `ConnectState`), their logic and wiring (`connect.h`, `ConnectWiring`, `openConnectMenu`, `textFieldFocused`, `installConnectScreens`), their pictures (`screen.h`, `ConnectScreen`, `connectScreenShown`), their components (`MenuRows`, `TextFieldLines`, `StatusLine`) and `layout.h`, which holds every word and position. |
 | `src/systems/two_player_setup.h` / `.cpp` | The seven setup handlers, the bulk transfer's two arrivals, the heart rule's arrival (`onRulesArrived`), `attackRowHoleColumn`, `TwoPlayerWiring`, `MusicQuery`, and `installTwoPlayerSetupHandlers`. |
 | `src/systems/two_player_round.h` / `.cpp` | The round: `twoPlayerGame` and its four helpers, the gauge's constants, `kDangerHeight`, `kMatchWonTally`, `copyObjects`, and `installTwoPlayerRoundHandler`. |
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
@@ -21,9 +24,9 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/render/screens/link_notice/` | The notice's screen: `LinkNotice`, `linkNoticeShown`, the `WarningIcon` component, and `layout.h`. The icon's art is in `src/render/glyph_extras.h`. |
 | `src/systems/gameplay.h` / `.cpp` | The pause shared with one-player play (`handleStartSelect`, `handlePausedMultiplayer`) and the two-player pause word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
 | `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its tables and the `stats-2p` document ([`statistics.md`](statistics.md)). |
-| `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start, the demo's exit, and the one-player config screen turning the cable off. |
-| `src/main.cpp` | The transport, the link beat around the frame's dispatch, the reset's announcement, the installers, and the notice's frame. |
-| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_transport.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
+| `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start (and `launchMultiplayer`, which the connect screens call too), the demo's exit, and the one-player config screen turning the cable off. |
+| `src/main.cpp` | The transport and the discovery, the connect screens' wiring, the text input a field asks for, the link beat around the frame's dispatch, the reset's announcement, the installers, and the frames of the notice and the connect screens. |
+| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
 
 ## A transfer
 
@@ -71,22 +74,174 @@ A copy with no role yet takes the slave's column.
 
 ## The handshake
 
-A copy at the title screen puts the SLAVE code (`$55`) in its register every frame. Two-player Start on a copy that is not already the master calls `startHandshake`:
+A copy at the title screen, and a copy on a connect screen, puts the SLAVE code (`$55`) in its register every frame. The handshake is clocked by `startHandshake`:
 
 ```cpp
 void startHandshake(GameContext& game);
 inline constexpr std::uint8_t kHandshakeWaitTicks = 60;  // about a second
 ```
 
-It stages the MASTER code (`$29`) and, with a peer linked, sends it as a CLOCK and starts the wait. In the `HANDSHAKE` phase the interrupt elects the role, and only at the title screen: the copy that receives `$29` becomes the slave, and the copy that receives `$55` becomes the master. Any other byte leaves the role alone. A copy on its way to the title screen ignores the byte, and so does a copy showing the dropped-link notice. A copy anywhere else goes to the title screen, because a byte arriving away from it means the other copy has gone back to its own.
+It stages the MASTER code (`$29`) and, with a peer linked, sends it as a CLOCK and starts the wait. Two places call it: two-player Start on a title screen linked to another copy — the two are back at their titles after a match or a notice — and the host's waiting screen, the tick a joiner is accepted ([Connecting](#connecting)). Two-player Start with nobody linked opens the connection menu instead, and a copy that is already the master goes straight to the music screen.
 
-On the next frame the title screen's poll sees the completed transfer. With a role elected, both copies go to the music screen. With none, the cursor goes back to one player.
+In the `HANDSHAKE` phase the interrupt elects the role, at the title screen and on the five connect screens: the copy that receives `$29` becomes the slave, and the copy that receives `$55` becomes the master. Any other byte leaves the role alone. A copy on its way to the title screen ignores the byte, and so does a copy showing the dropped-link notice. A copy anywhere else goes to the title screen, because a byte arriving away from it means the other copy has gone back to its own.
 
-**Nobody there.** With no peer linked, `startHandshake` completes the transfer at once with nothing read. With a peer that never answers, `linkBeat` counts the wait down and completes it the same way after `kHandshakeWaitTicks`. Either way the poll resets the cursor, as a Game Boy with nothing on the cable does.
+On the next frame the poll sees the completed transfer — the title screen's, or the connect screen's. With a role elected, both copies go to the music screen (`launchMultiplayer`). With none, the title screen puts the cursor back on one player, and the waiting host clocks the handshake again.
+
+**Nobody there.** With no peer linked, `startHandshake` completes the transfer at once with nothing read. With a peer that never answers, `linkBeat` counts the wait down and completes it the same way after `kHandshakeWaitTicks`.
 
 **Both press Start at once.** Each copy clocks `$29` and receives the other's. On a cable both would read MASTER, both would become the slave, and they would wait on each other for good. Here the tie is broken by which copy opened the link. A copy still waiting for its own answer that receives a CLOCK yields if it was dialed: it answers SLAVE, becomes the slave and completes its transfer. The copy that dialed ignores the CLOCK and stands as master. The host passes `LinkTransport::dialed()` as `thisCopyDialed`.
 
 **The demo.** A copy in its attract demo puts zero in its register every frame. Leaving the demo on Start sends `kSerialDemoExit` (`$33`) as a CLOCK, and the other copy, if it is in its demo too, follows it back to the title screen.
+
+## Connecting
+
+Two-player Start with no other copy linked opens the connection menu. One copy hosts and the other joins it, by typing the host's address or by finding it on the local network. The moment the host accepts the joiner, the host clocks the handshake — Start hosting was the first press, so the host is the master — and both copies go straight to the music screen.
+
+### The screens
+
+| State | Screen | Rows, top to bottom | Leaves |
+|---|---|---|---|
+| `CONNECT_MENU` | the connection menu | under `connect`: `direct`, `search`; under `host`: `game`, `room` | A or Start opens the row's screen; B goes to the title screen with the cursor on two players |
+| `CONNECT_DIRECT` | `direct` | `address`, `password`, `connect` | dials the address; B from `connect`, and backing out of the address, return to the menu |
+| `CONNECT_SEARCH` | `search` | none until a host that wants a password is found; then `password`, `connect` | dials what it heard; B, and backing out of the password, return to the menu |
+| `HOST_SETUP` | `host game` | `mode` (`open` or `password`), `password`, `start hosting` | `start hosting` opens the waiting screen; B returns to the menu |
+| `HOST_WAITING` | `host game` | none: the status, the address, the port, and the password while the host wants one | goes to the music screen once the handshake elects a role; B returns to the setup screen |
+
+`room` is drawn dimmed and the cursor never stands on it: it is a mode that is not built yet. On the menu Up and Down walk the other three rows. The host's `password` row is dimmed and takes no press while the mode is `open`. Start acts from any row: it dials on the joiner's screens and starts hosting on the setup screen.
+
+```cpp
+void openConnectMenu(GameContext& game);                       // the screens' state reset, the cursor shown
+[[nodiscard]] bool textFieldFocused(const GameContext& game) noexcept;
+void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
+```
+
+Each screen's state is `GameContext::connect`, a `ConnectState`: each screen's row, the two fields, `hostKeyed`, a `ConnectStatus`, the host a search found (`found`), the host's port, the dial count and the earliest tick of the next dial, and the screen's tick count. Opening the menu resets all of it; a cold boot and the reset chord do too.
+
+### The text fields
+
+The address and the password are `TextField`s (`src/systems/text_field.h`): a row of places, one of them picked. The address uses 40 places, drawn as three lines of sixteen inside the screen's margins (`kFieldMargin`, 16 pixels each side); a password uses 16.
+
+| Input | On a field's row |
+|---|---|
+| Up, Down | turn the picked place's wheel — `abcdefghijklmnopqrstuvwxyz0123456789.-:` and the space, round the ring — on the key repeat |
+| A, Right | move the pick forward, stopping at the last place |
+| B, Left | move the pick back; Left stops at the first place, and B there, or in an empty field, backs out |
+| Escape | backs out, wherever the pick is, keeping what is written |
+| Select on a pad, Tab on the keyboard | move to the next row, from the last back to the first |
+| typing | each character lands at the pick and moves it on; Backspace clears the picked place when something is written in it, and otherwise the place before; with nothing to clear it backs out |
+
+Backing out goes to the row above: from the host's password to `mode`, and from the direct screen's password to the address, at its first place so that a Backspace still held clears none of it. From a screen's first row — the address, or the search screen's password — it returns to the menu. Escape is an action of its own, `LeaveField`, bound to `kCancelKey` (`src/state/controls.h`), because B's key is one of those that type.
+
+`NextField` is its own action, bound to Tab (`kNextFieldKey`, `src/state/controls.h`) and to the controller button the player's Select is bound to, but not to Select's key, so Backspace does nothing on a row that is not a field. While a field has the cursor, a keyboard key that types drives no action — with the default controls X, Z and Backspace type rather than act as A, B and Select — so on the keyboard a field row takes the arrows, Enter, Tab and Escape. On a row that is not a field, Up and Down walk the rows and `NextField` does too.
+
+The keyboard writes at the pick through the engine's typed text. Each tick that starts with a field on the cursor, the host declares text input and hands the dispatcher what was typed:
+
+```cpp
+if (kirpich::systems::textFieldFocused(game)) {
+    platform.textInput();
+}
+transport.drain(game);
+dispatcher.tick(game, held, in.textEntered());
+```
+
+The text arrives on `JoypadState::typed`, and the screen writes it into the focused field with `typeIntoTextField`. A letter is written in lowercase; a character the wheel lacks, and every byte of a multi-byte character, is dropped. On the last place a typed character replaces the place and the pick stays.
+
+```cpp
+void openTextField(TextField& field, std::uint8_t limit);           // every place a space, the pick on the first
+void turnTextField(TextField& field, int delta);                     // the wheel, round the ring
+bool moveTextFieldPlace(TextField& field, int delta);                // the pick; false at an end
+bool typeIntoTextField(TextField& field, std::string_view typed);   // the keyboard's text; true when a '\b' had nothing to clear
+[[nodiscard]] std::string_view textFieldValue(const TextField& field);  // up to the last non-space
+```
+
+### Hosting
+
+`start hosting` calls the wiring's `host`, which listens on a TCP port the operating system picks (`LinkTransport::host`). A port that cannot be taken keeps the setup screen and its status reads `cannot host here`. The waiting screen shows this machine's first address off the loopback and the port, and the password while the host wants one, so the host can read them to the other player. Every `kAnnounceEveryTicks` (30) ticks while nobody is linked, it announces itself on the local network.
+
+### Joining
+
+**Direct.** `connect`, or Start from any row, reads the address field as `host:port` (`retropp::net::parseEndpoint`). An address with no host or no port reads `bad address` and dials nothing. Otherwise the wiring's `dial` dials it, waiting inside the tick for at most `kDialTimeout` (one second), and presents the password field. A dial the network refuses reads `no answer`, and the player's next press dials again.
+
+**Search.** Opening the screen binds the discovery port. A host that wants no password is dialed the moment it is heard. A host that wants one shows the `password` row and `connect`, and is dialed when the player presses. Every dial a search makes sets the earliest tick of the next, `dialBackoffTicks(attempt, seed)` — the engine's `backoffDelay`, read at sixty ticks a second, seeded with the discovery's tag — so a host that does not answer is tried less and less often. An open host is tried again only once it is heard again. A port another program holds reads `cannot search here`.
+
+**Two copies on one machine.** The host's announce goes to `127.0.0.1` as well as to every network's broadcast address, so a search on the same machine hears it. Direct works through `127.0.0.1` and the port the waiting screen shows.
+
+**Across networks.** Direct crosses the internet when the host's router forwards the port the waiting screen shows to the host's machine.
+
+### The announce
+
+```cpp
+inline constexpr std::uint16_t kDiscoveryPort      = 47629;
+inline constexpr std::size_t   kAnnounceSize       = 16;
+inline constexpr std::uint32_t kAnnounceEveryTicks = 30;
+struct Announce { std::uint16_t port = 0; bool keyed = false; std::uint32_t tag = 0; };
+```
+
+Sixteen bytes: `KIRPICH1`, the host's TCP port (two bytes, least significant first), whether it wants a password (one byte), the copy's tag (four bytes, least significant first) and one zero byte. A searching copy binds `kDiscoveryPort`; the host sends from a socket on a port the operating system picks, so the two never contend for a port. The searcher takes the address of whoever sent the newest announce that is not its own, and the announce's port, as the host to dial. A datagram of another length or another header is passed over.
+
+### The pairing
+
+A joiner that has dialed sends a **HELLO** carrying its password and its wire version (`kLinkWireVersion`). The host answers each HELLO with `pairingRefusal`:
+
+```cpp
+[[nodiscard]] std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
+                                                         std::string_view hostPassword,
+                                                         bool alreadyAccepted) noexcept;
+```
+
+The version is checked first (`kRefusedVersion`), then whether a joiner is already accepted (`kRefusedBusy`), then — only for a host that wants one — the password (`kRefusedPassword`), compared in lowercase with trailing spaces ignored. Accepted, the joiner is answered **WELCOME**; refused, it is answered **REFUSED** with the reason, and the host hangs up on it at its next drain. An open host accepts the first joiner whatever its password. The joiner's screen reads `wrong password`, `different version` or `host is busy`, its link is given up, and its fields stay the player's to change.
+
+The password crosses the network as it was typed: it decides which joiner a host takes, and keeps nothing secret.
+
+`LinkState::linked` reads true while a peer is accepted and connected. Until then no protocol message crosses: `send` drops what the protocol queued.
+
+### The handshake, and a drop before it
+
+The tick `linked` first reads true on the waiting screen, the host calls `startHandshake` once. The joiner's screen reads `linked` and offers SLAVE; its interrupt elects it the slave when the CLOCK arrives, and it goes to the music screen. The SHIFT that answers elects the host the master, and it goes too.
+
+A joiner that drops before the handshake finishes reads `connection dropped` on the host, and the host goes on waiting for the next; with no role elected the drop shows no notice. A handshake that runs out with no answer reads the same and is clocked again.
+
+| Status | Words |
+|---|---|
+| `SEARCHING` | searching |
+| `FOUND` | found |
+| `DIALING` | dialing |
+| `LINKED` | linked |
+| `WAITING` | waiting |
+| `NO_ANSWER` | no answer |
+| `REFUSED_PASSWORD` | wrong password |
+| `REFUSED_VERSION` | different version |
+| `REFUSED_BUSY` | host is busy |
+| `BAD_ADDRESS` | bad address |
+| `CANNOT_SEARCH` | cannot search here |
+| `CANNOT_HOST` | cannot host here |
+| `DROPPED` | connection dropped |
+
+### The wiring
+
+The screens reach the network only through `ConnectWiring`, so their logic opens nothing itself and the tests drive it with stand-ins:
+
+```cpp
+struct ConnectWiring {
+    std::function<std::optional<HostStarted>(std::string_view password)> host;  // listen; nothing when no port
+    std::function<void()> stopHosting;                                           // close a listener nothing was accepted on
+    std::function<void()> announce;                                              // one announce
+    std::function<bool()> startSearch;                                           // bind the discovery port
+    std::function<void()> stopSearch;
+    std::function<std::optional<FoundHost>()> hear;                              // the newest host heard
+    std::function<retropp::net::Status(std::string_view host, std::uint16_t port,
+                                       std::string_view password)> dial;         // waits up to kDialTimeout
+    std::function<void()> cancelDial;                                            // give up a dial nothing was accepted on
+    std::function<std::optional<std::string>()> ownAddress;                      // for the waiting screen
+    std::uint32_t backoffSeed = 0;                                               // spaces two copies' dials apart
+};
+```
+
+An unset member reads as nothing having happened. The host builds it over its `LinkTransport` and `LinkDiscovery`, and the reset closure stops the discovery and reopens a transport with nothing accepted.
+
+### The pictures
+
+`ConnectScreen(ui, state, ownAddress, blinkOn, atlas, ramp)` returns a backdrop layer (`connect-backdrop`) and a sprite layer (`connect`, z `kConnectContentZ`) holding the picture for `state`; the host's render loop draws it whenever `connectScreenShown(gameState)` holds. A field draws a place to a glyph, and a place nothing is written in shows an underscore (`Glyphs`' `_`, the extras sheet's cell 8) in the field's ink, so the field's length shows before anything is typed; two side by side stand apart, as underscores do. The field the cursor is on draws through the selected font palette, its picked place blinking, with an up arrow over it and a down arrow under it (`connect-field-<name>-up` / `-down`); the host's password while open draws dimmed. Every word, and every position, is in `src/render/screens/connect/layout.h`, with checks that keep them on the screen and clear of each other.
 
 ## The link beat
 
@@ -94,7 +249,7 @@ The protocol meets the link at two calls around the frame's dispatch, in `src/ma
 
 ```cpp
 transport.drain(game);
-dispatcher.tick(game, held);
+dispatcher.tick(game, held, in.textEntered());
 kirpich::systems::linkBeat(game);
 transport.send(game);
 ```
@@ -119,28 +274,40 @@ No handler reads or writes the link. They read `transferCompleted`, `rx` and `tx
 | `LinkMessage::PIECE_LIST` | `PieceListFrame` | `pieces`, 256 piece bytes in play order | 259 bytes |
 | `LinkMessage::RULES` | `RulesFrame` | `heart`, the round's heart rule (`GameFlowState::twoPlayerHeart`) | 4 bytes |
 | `LinkMessage::LEFT` | `LeftFrame` | `reason`, `kLeftByReset` | 4 bytes |
+| `LinkMessage::HELLO` | `HelloFrame` | `password`, 16 characters, spaces past its end; `version`, `kLinkWireVersion` | 20 bytes |
+| `LinkMessage::WELCOME` | `WelcomeFrame` | `version` | 4 bytes |
+| `LinkMessage::REFUSED` | `RefusedFrame` | `reason`: `kRefusedPassword` (1), `kRefusedVersion` (2), `kRefusedBusy` (3) | 4 bytes |
 
-Each frame is the engine's three-byte header and then the fields (see the engine's `messages.md`). `linkMessages()` answers the map with these six rows.
+Each frame is the engine's three-byte header and then the fields (see the engine's `messages.md`). `linkMessages()` answers the map with these nine rows. The last three are the pairing's ([The pairing](#the-pairing)); the first six cross only with the accepted peer.
 
 ```cpp
 class LinkTransport {
 public:
     explicit LinkTransport(LinkNoticeWiring wiring = {});  // a link that speaks linkMessages(), nothing open
-    [[nodiscard]] retropp::net::Status openInProcess(std::string_view pair, bool asDialer);
+    [[nodiscard]] retropp::net::Status openInProcess(std::string_view pair, bool asDialer,
+                                                     bool paired = true, std::string_view password = {});
+    [[nodiscard]] std::optional<std::uint16_t> host();     // listen on a port the OS picks
+    [[nodiscard]] retropp::net::Status dial(std::string_view hostName, std::uint16_t port,
+                                            std::string_view password);
+    void reopen();                                         // give everything up
     void drain(GameContext& game);
     void send(GameContext& game);
     void announceLeaving();
     [[nodiscard]] bool dialed() const noexcept;
+    [[nodiscard]] bool accepted() const noexcept;
+    [[nodiscard]] std::uint16_t listeningPort() const noexcept;
 };
 ```
 
-`drain` sets `LinkState::linked` from whether peer 0 is connected, then reads all six messages and applies them in the order the peer sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, and a LEFT to `peerLeft`. Last, a peer that was connected at the previous `drain` and is not now has left, and `peerLeft` runs. The first `drain` that sees a peer connected is what arms that.
+`host` listens on every interface's IPv4 address, on a port the operating system picks, and answers the port, or nothing when no port could be taken. `dial` dials the host for at most `kDialTimeout` and, on `Ok`, sends a HELLO carrying the password. `reopen` replaces the link with a fresh one: nothing open, nothing accepted, the drop detection disarmed. It is how a listener or a dial nothing was accepted on is given up.
 
-`send` sends `LinkState::outgoing` in order, then the garbage block if `sendBoard` is set, the piece list if `sendList` is and the heart rule if `sendRules` is, and clears all four. A send the link refuses — no peer, or a peer whose outgoing bytes are full — sends nothing. A message missing from the map is a programming error and asserts.
+`drain` runs the pairing first. A hosting transport answers every HELLO that arrived, accepting the first `pairingRefusal` does not refuse, and hangs up at its next drain on every peer it refused. A dialing transport reads the host's WELCOME and is accepted, or its REFUSED — `ConnectState::status` takes the reason and the link is reopened — or finds the host gone without a word, which reads `NO_ANSWER` and reopens the link too. Then it sets `LinkState::linked` from whether the accepted peer is connected, reads the six protocol messages the accepted peer sent and applies them in the order it sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, and a LEFT to `peerLeft`. Last, an accepted peer that was connected at the previous `drain` and is not now has left: `peerLeft` runs, and nothing is accepted any more, so a host pairs the next joiner that dials in. The first `drain` that sees the accepted peer connected is what arms that.
 
-`announceLeaving` sends a LEFT at once, outside the tick's queue, when a peer is connected. The host's reset calls it before it resets (see [A dropped link](#a-dropped-link)).
+`send` sends `LinkState::outgoing` in order to the accepted peer, then the garbage block if `sendBoard` is set, the piece list if `sendList` is and the heart rule if `sendRules` is, and clears all four. With nothing accepted, or a peer whose outgoing bytes are full, nothing is sent. A message missing from the map is a programming error and asserts.
 
-`dialed()` is the `asDialer` the link was opened with, and decides the tie-break above. The in-process pair is how the tests run the real link with no network:
+`announceLeaving` sends a LEFT at once, outside the tick's queue, when a peer is accepted and connected. The host's reset calls it before it resets (see [A dropped link](#a-dropped-link)).
+
+`dialed()` is true on the joiner, and on the in-process end opened as the dialer, and decides the tie-break above. The in-process pair is how the tests run the real link with no network. `paired` true treats the far end as already accepted; false runs the pairing as a dialed peer does:
 
 ```cpp
 kirpich::systems::LinkTransport first;
@@ -373,7 +540,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 | No role elected, or the title or copyright screens | Counts the drop and returns the protocol to boot. Nothing is shown, and the title screen's cursor stays where it was. |
 | Anywhere else — the setup screens, a round, the result screens | Counts the drop, closes the round and abandons the match (each does nothing when none is open), returns the protocol to boot, clears the pause, stops the music, and goes to `LINK_DROPPED`. |
 
-Returning the protocol to boot clears `MultiplayerState` and the cable's protocol fields — `staged`, the handshake wait, the bulk step, the three message flags and the queued bytes — and keeps `LinkState::linked` and `serialEnabled`, which describe the cable rather than the conversation. The link stays open, so the two copies can start another match from their title screens.
+Returning the protocol to boot clears `MultiplayerState` and the cable's protocol fields — `staged`, the handshake wait, the bulk step, the three message flags and the queued bytes — and keeps `LinkState::linked` and `serialEnabled`, which describe the cable rather than the conversation. After a LEFT the connection stays up, so the two copies can start another match from their title screens. After the connection falls nothing is accepted, and two-player Start opens the connection menu again; a host still listening pairs the next joiner that dials in.
 
 `LINK_DROPPED` is the notice: a warning icon and CONNECTION DROPPED on the plain backdrop. Confirm or Start goes to `INIT_TITLE_SCREEN` (`linkNotice`, installed by `installLinkNotice`); every other press does nothing. A handshake byte arriving while it is up changes nothing.
 
@@ -381,7 +548,10 @@ The screen is built from components, as the achievements notice is: `render::Lin
 
 ## Gotchas
 
-- **Nothing opens a link in the game yet.** The host holds a `LinkTransport` with nothing open, so `linked` stays false and two-player Start always finds nobody.
+- **A dial holds its tick.** `dial` waits inside the tick for at most `kDialTimeout`, so a dial that finds nobody holds one frame for up to a second. A search spaces its dials with `dialBackoffTicks`; a direct dial is made once per press.
+- **A field row takes the keyboard's lettered keys as text.** While a field has the cursor, X, Z and Backspace type rather than act as A, B and Select; Tab moves to the next row, Escape backs out, and Enter dials or starts hosting. Moving the cursor off the field turns text input off on the next tick, and a key returns to its actions once it is released.
+- **The password is not secret.** It crosses the network as typed, and the waiting screen shows it.
+- **Windows asks the first time.** The first listen and the first search on a Windows machine raise the system's firewall prompt.
 - **The one-player config screen turns the cable off until the two-player flag is set again.** Moving the title screen's cursor to two players sets it, and `linkBeat` turns the interrupt back on at the end of that frame. In between, a copy answers the other copy's clocks and reads nothing they carry.
 - **Thirty lines and level 1 are the game's own.** A two-player round ignores the levels chosen for one player.
 - **`LinkState::outgoing` holds four bytes.** No tick queues more; one that did would be a protocol error, and the vector asserts.
@@ -407,7 +577,16 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | The stamps' tiles and places, the WINS text's place | the constants at the top of `src/systems/two_player_victory.cpp` |
 | The animations' beats, bounces and sinks | the same constants |
 | What the link carries, or how a message crosses | `linkMessages()` and the frame structs in `src/systems/link_transport.h` |
-| Where the link meets the frame | the four calls around `dispatcher.tick` in `src/main.cpp` |
+| Whether two copies pair, and what a HELLO carries | `kLinkWireVersion`, `pairingRefusal` and `HelloFrame` in `src/systems/link_transport.h` / `.cpp` — raise the version whenever a message's fields change |
+| How long a dial waits | `kDialTimeout` in `src/systems/link_transport.h` |
+| The port a search listens on, how often a host announces, the announce's bytes | `kDiscoveryPort`, `kAnnounceEveryTicks`, `writeAnnounce` / `readAnnounce` in `src/systems/link_discovery.h` / `.cpp` |
+| How far apart a search's dials are | `dialBackoffTicks` in `src/render/screens/connect/connect.cpp` |
+| The connect screens' rows and what each press does | `src/render/screens/connect/connect.cpp` |
+| Every word and position on the connect screens, the status words included | `src/render/screens/connect/layout.h` |
+| The characters a field's wheel turns through | `kTextFieldWheel` in `src/systems/text_field.h` |
+| How many places the address and the password take | `kAddressLimit`, `kPasswordLimit` in `src/render/screens/connect/connect_state.h` |
+| The keyboard key that moves between a field screen's rows | `kNextFieldKey` in `src/state/controls.h` |
+| Where the link meets the frame | the calls around `dispatcher.tick` in `src/main.cpp` |
 | What happens when the other copy leaves | `peerLeft` in `src/systems/link_notice.cpp` |
 | The notice's words or their places | `LinkNotice` in `src/render/screens/link_notice/link_notice.cpp`, and `layout.h` beside it |
 | The warning icon's picture | `kWarningIconArt` in `src/render/glyph_extras.h` |
@@ -416,7 +595,9 @@ The screen is built from components, as the achievements notice is: `render::Lin
 
 ```
 cmake --build build
-ctest --test-dir build -R '^SerialLink\.|^TwoPlayer|^LinkTransport\.|^LinkNotice\.|^StatsTwoPlayer\.'
+ctest --test-dir build -R '^SerialLink\.|^TwoPlayer|^LinkTransport\.|^LinkNotice\.|^StatsTwoPlayer\.|^ConnectScreens\.|^TextField\.|^LinkDiscovery\.'
 ```
 
-Most of the tests are device-free: two `GameContext`s stand for two Game Boys, and `tests/two_player_test_support.h` hands each side's queued bytes and messages to the other as the transport would. `test_two_player_match.cpp` plays whole matches that way, each copy with its own dispatcher and the frame's beats. `test_link_transport.cpp` and the arrival-order test run the real link over the engine's in-process pair.
+Most of the tests are device-free: two `GameContext`s stand for two Game Boys, and `tests/two_player_test_support.h` hands each side's queued bytes and messages to the other as the transport would. `test_two_player_match.cpp` plays whole matches that way, each copy with its own dispatcher and the frame's beats. `test_link_transport.cpp` and the arrival-order test run the real link over the engine's in-process pair, the pairing included. `test_connect_screens.cpp` drives the five screens with a stand-in wiring, and `test_link_discovery.cpp` the announce's bytes.
+
+No test opens a socket. Listening and dialing over TCP, the announce on a real network, two machines, and the Windows firewall prompt are checked by hand: two copies on one machine through `127.0.0.1`, a search on a local network, a host that wants a password given a wrong and then a right one, and a network pulled mid-round.

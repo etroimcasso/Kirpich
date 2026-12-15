@@ -1,19 +1,12 @@
 # Declarative screens
 
-How a screen the port writes itself puts a picture together: as components, each a function that
-returns what it is, assembled into layers the engine reconciles. This page covers the return types,
-the two layer aggregates and the options they forward, the lifetime rule that makes a span safe, the
-components any screen can use, and how a screen reaches the frame.
+How a screen the port writes itself puts a picture together: as components, each a function that returns what it is, assembled into layers the engine reconciles. This page covers the return types, the two layer aggregates and the options they forward, the lifetime rule that makes a span safe, the components any screen can use, and how a screen reaches the frame.
 
-Screens carried over from the cartridge work the other way — they write into a background map and an
-object buffer, and [rendering.md](rendering.md) covers that path. The two are separate: a screen is
-built one way or the other, never half of each.
+Screens carried over from the cartridge work the other way — they write into a background map and an object buffer, and [rendering.md](rendering.md) covers that path. The two are separate: a screen is built one way or the other, never half of each.
 
 ## The shape
 
-A component is a function of what it is given, and it returns the primitives it is. Nothing is
-remembered between frames, and nothing is drawn — the whole picture is a value, computed from state
-each frame, and the engine compares it against last frame's to decide what to upload.
+A component is a function of what it is given, and it returns the primitives it is. Nothing is remembered between frames, and nothing is drawn — the whole picture is a value, computed from state each frame, and the engine compares it against last frame's to decide what to upload.
 
 Three kinds, and what each returns (`src/render/types.h`):
 
@@ -30,8 +23,7 @@ using Regions = std::vector<retropp::Region>;
 using Layers  = std::vector<retropp::DrawLayer>;
 ```
 
-A component is named for the component it is — `AchievementBadge`, `BadgeGrid`, `Glyphs` — not for
-the act of producing one. The call is the declaration.
+A component is named for the component it is — `AchievementBadge`, `BadgeGrid`, `Glyphs` — not for the act of producing one. The call is the declaration.
 
 ## The two aggregates
 
@@ -42,10 +34,7 @@ DrawLayer SpriteLayer(std::string_view key, std::int32_t z,
                       std::initializer_list<Sprites> children, LayerOptions options = {});
 ```
 
-`BackgroundLayer` takes the cells a background component returned; `SpriteLayer` takes its children
-declared as a list and concatenates them in order. Both size the layer to the Game Boy viewport, and
-`BackgroundLayer` wraps with `TileWrap::Blank`, so a layer ends where its cells do rather than
-repeating.
+`BackgroundLayer` takes the cells a background component returned; `SpriteLayer` takes its children declared as a list and concatenates them in order. Both size the layer to the Game Boy viewport, and `BackgroundLayer` wraps with `TileWrap::Blank`, so a layer ends where its cells do rather than repeating.
 
 An aggregate owns a layer's name, its depth and what is on it. Everything else passes through:
 
@@ -61,25 +50,17 @@ struct LayerOptions {
 };
 ```
 
-The defaults are the engine's own, so leaving `options` out draws exactly as the layer would have. A
-caller fades, tints, transforms or confines an effect to a shape without the aggregate knowing what
-any of it means.
+The defaults are the engine's own, so leaving `options` out draws exactly as the layer would have. A caller fades, tints, transforms or confines an effect to a shape without the aggregate knowing what any of it means.
 
 ### Lifetime — why an aggregate keeps what it is handed
 
-`TileContent::cells` and `SpriteContent::sprites` are spans the renderer reads while it draws the
-frame, so the storage behind them has to outlive the submission. Each aggregate keeps what it was
-handed under its own key and replaces it the next time that key is drawn. Nothing is appended, and a
-component never takes storage as an out-parameter.
+`TileContent::cells` and `SpriteContent::sprites` are spans the renderer reads while it draws the frame, so the storage behind them has to outlive the submission. Each aggregate keeps what it was handed under its own key and replaces it the next time that key is drawn. Nothing is appended, and a component never takes storage as an out-parameter.
 
-The consequence for a caller: **a layer key is an identity, not a label.** Two layers submitted under
-one key in the same frame would have the second overwrite the first's content while both still point
-at it.
+The consequence for a caller: **a layer key is an identity, not a label.** Two layers submitted under one key in the same frame would have the second overwrite the first's content while both still point at it.
 
 ## The components any screen can use
 
-These live in `src/render/components/`, one to a file, because more than one screen can use them. A
-screen's own components live in its folder under `src/render/screens/`.
+These live in `src/render/components/`, one to a file, because more than one screen can use them. A screen's own components live in its folder under `src/render/screens/`.
 
 ```cpp
 Sprites Glyphs(std::string_view text, int x, int y, int pitch,
@@ -112,72 +93,33 @@ DrawLayer TextEntry(std::string_view key, std::string_view title, std::string_vi
                     std::size_t place, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
-`Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel
-cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the
-digits, a period and a hyphen; an asterisk and a colon draw from the port's own extras sheet**
-(`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place
-in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity
-between frames without the caller naming it.
+`Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two parentheses and an underscore draw from the port's own extras sheet** (`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity between frames without the caller naming it.
 
-`DimGlyphs` and `SelectedGlyphs` are the same run through the ramp's other two font object palettes,
-under the same names: dim is inked in the light shade, for text present but with nothing to do;
-selected is inked in the dark shade, for text being edited. A run that changes between the three keeps
-its identity.
+`DimGlyphs` and `SelectedGlyphs` are the same run through the ramp's other two font object palettes, under the same names: dim is inked in the light shade, for text present but with nothing to do; selected is inked in the dark shade, for text being edited. A run that changes between the three keeps its identity.
 
-`Arrow` is one sprite: the game's selector tile (`kSelectorTile`, `src/state/display_state.h`) from the
-copyright-and-title art, pointing `RIGHT` as drawn, `LEFT` flipped, `UP` and `DOWN` turned a quarter.
-Every arrow the render layer draws is one. `PageArrows` is a screen's pair of page arrows built from
-it: `<keyStem>-up` above the heading and `<keyStem>-down` below the body, on the center column, each
-only while its flag is set, at `kPageArrowZ` (100).
+`Arrow` is one sprite: the game's selector tile (`kSelectorTile`, `src/state/display_state.h`) from the copyright-and-title art, pointing `RIGHT` as drawn, `LEFT` flipped, `UP` and `DOWN` turned a quarter. Every arrow the render layer draws is one. `PageArrows` is a screen's pair of page arrows built from it: `<keyStem>-up` above the heading and `<keyStem>-down` below the body, on the center column, each only while its flag is set, at `kPageArrowZ` (100).
 
-`PiecePreview` is the seven pieces at their spawn orientation in two centered rows, L J I O over S Z
-T, at a fixed place every screen shares (`kPiecePreviewFirstRowY`, `kPiecePreviewSecondRowY`), each
-part named `<keyStem>-<kind>-<part>`.
+`PiecePreview` is the seven pieces at their spawn orientation in two centered rows, L J I O over S Z T, at a fixed place every screen shares (`kPiecePreviewFirstRowY`, `kPiecePreviewSecondRowY`), each part named `<keyStem>-<kind>-<part>`.
 
 `SlidingPiece` is one piece sliding along a track: the shape of `kind` at `(trackX + offset, y)`, each part named `<keyStem>-<part>`, so it keeps its identity as it moves. The caller owns the offset and moves it in its logic on the tick; the component only places the piece where the offset says. The DMG screen slides the square along the foot of its preview so the ghosting has something to trail behind.
 
-`PalettePreview` is what a palette looks like in use: the words `selected`, `unselected` and `dimmed`,
-each through the ink it names and centered, then `PiecePreview("preview-piece", …)`. `PreviewBackdrop`
-is the backdrop it stands on, with the playfield's brick wall down each edge of the screen — the walls
-are background cells, at `kPreviewWallLeftColumn` and `kPreviewWallRightColumn`. A screen shows the
-two while Select is held, drawn through the palette being judged (see [settings.md](settings.md)).
+`PalettePreview` is what a palette looks like in use: the words `selected`, `unselected` and `dimmed`, each through the ink it names and centered, then `PiecePreview("preview-piece", …)`. `PreviewBackdrop` is the backdrop it stands on, with the playfield's brick wall down each edge of the screen — the walls are background cells, at `kPreviewWallLeftColumn` and `kPreviewWallRightColumn`. A screen shows the two while Select is held, drawn through the palette being judged (see [settings.md](settings.md)).
 
-`ColorSwatch` is a palette's four colors as four opaque `ColorFill` squares of `square` pixels,
-abutting from (x, y), named `<keyStem>-<i>`; it goes in a layer's `regions`. `LevelSelector` is a 0-9
-level picker: the word `level`, its number, and an arrow on each side of the number where a step that
-way exists.
+`ColorSwatch` is a palette's four colors as four opaque `ColorFill` squares of `square` pixels, abutting from (x, y), named `<keyStem>-<i>`; it goes in a layer's `regions`. `LevelSelector` is a 0-9 level picker: the word `level`, its number, and an arrow on each side of the number where a step that way exists.
 
-`YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes
-the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two
-centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while
-`blinkOn`.
+`YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`.
 
-`TextEntry` is a text input screen, as the layer it takes the screen with (key `key`, depth
-`kTextEntryZ`, 10): `title` centered on the heading's line (`kTextEntryTitleY`), and `text` centered as
-a run on its own line (`kTextEntryTextY`), one glyph a place, every place through `SelectedGlyphs`. The
-glyph at `place` is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`,
-stand `kTextEntryArrowRise` above and below it; a space takes its place and draws nothing.
-`textEntryTextX(length)` is where a run of that length starts. The caller supplies the words, the
-characters and the place, and turns the characters itself — the component knows nothing of wheels or
-of what is being named. The rotation editor raises it to name a saved rotation.
+`TextEntry` is a text input screen, as the layer it takes the screen with (key `key`, depth `kTextEntryZ`, 10): `title` centered on the heading's line (`kTextEntryTitleY`), and `text` centered as a run on its own line (`kTextEntryTextY`), one glyph a place, every place through `SelectedGlyphs`. The glyph at `place` is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextEntryArrowRise` above and below it; a space takes its place and draws nothing. `textEntryTextX(length)` is where a run of that length starts. The caller supplies the words, the characters and the place, and turns the characters itself — the component knows nothing of wheels or of what is being named. The rotation editor raises it to name a saved rotation. The connect screens draw their address and password fields in the same picture with their own `TextFieldLines` (`src/render/screens/connect/text_field_lines.h`), laid on the screen's rows rather than taking the screen, three lines for a forty-place address, with an underscore in each empty place.
 
-`wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller
-that then draws each line with `Glyphs`. A word longer than the width takes a line to itself and runs
-past the edge rather than being cut mid-word. The lines point into the text it was given, so that text
-has to outlive them.
+`wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width takes a line to itself and runs past the edge rather than being cut mid-word. The lines point into the text it was given, so that text has to outlive them.
 
-`Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is
-tiles rather than sprites.
+`Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is tiles rather than sprites.
 
-`SelectionCorners` is four corner brackets marking out a box: two bars to a corner, eight regions in
-all, each a rectangle filled through a `ColorFill`. It marks what is selected without touching it, so
-what is inside the box keeps its own colors. `kSelectorThickness` and `kSelectorArm` set how heavy
-the brackets are and how far they run from each corner.
+`SelectionCorners` is four corner brackets marking out a box: two bars to a corner, eight regions in all, each a rectangle filled through a `ColorFill`. It marks what is selected without touching it, so what is inside the box keeps its own colors. `kSelectorThickness` and `kSelectorArm` set how heavy the brackets are and how far they run from each corner.
 
 ## Declaring a screen
 
-A screen returns its layers as a list, and a gate is a ternary inside the declaration
-(`src/render/screens/achievements/screen.cpp`):
+A screen returns its layers as a list, and a gate is a ternary inside the declaration (`src/render/screens/achievements/screen.cpp`):
 
 ```cpp
 Layers AchievementsScreen(const AchievementScreenState& ui, const AchievementState& earned,
@@ -197,16 +139,11 @@ Layers AchievementsScreen(const AchievementScreenState& ui, const AchievementSta
 }
 ```
 
-Nothing is added by one path and cleared by another. A gate going false stops the component being
-asked for, and the engine's reconciliation takes what it drew off the screen. There is no hide call,
-and no cleanup.
+Nothing is added by one path and cleared by another. A gate going false stops the component being asked for, and the engine's reconciliation takes what it drew off the screen. There is no hide call, and no cleanup.
 
 ## Logic is a separate module
 
-The picture is a pure function of state, so the state and the law that moves it live apart from
-anything that draws, in a module with no drawing type in it
-(`src/systems/achievements_screen.h`). Input is a dispatch table — one table per mode, mapping an
-action to what it does — rather than a chain of tests:
+The picture is a pure function of state, so the state and the law that moves it live apart from anything that draws, in a module with no drawing type in it (`src/systems/achievements_screen.h`). Input is a dispatch table — one table per mode, mapping an action to what it does — rather than a chain of tests:
 
 ```cpp
 using Effect = void (*)(GameContext&);
@@ -219,12 +156,11 @@ constexpr std::array kGridBinds{
 };
 ```
 
-The frame handler blinks the cursor and runs whichever table the current mode selects. It mutates
-state and nothing else.
+The frame handler blinks the cursor and runs whichever table the current mode selects. It mutates state and nothing else.
 
-A screen's own state — which page, where the cursor is, what is open — is a `GameContext` member of
-its own, separate from what the game *is*. It does not persist: a cold boot and the reset chord both
-return it to its defaults.
+A screen's own state — which page, where the cursor is, what is open — is a `GameContext` member of its own, separate from what the game *is*. It does not persist: a cold boot and the reset chord both return it to its defaults.
+
+A screen that reaches something outside the game — the settings on disk, the network — reaches it through a wiring of seams the host fills, so its logic stays device-free and a test drives it with stand-ins. The connect screens are the example: they listen, dial, announce and hear only through `ConnectWiring` (`src/render/screens/connect/connect.h`), where an unset seam reads as nothing having happened.
 
 ## Reaching the frame
 
@@ -234,52 +170,36 @@ A declarative screen is handed the whole frame while it is up (`src/main.cpp`):
 if (kirpich::render::achievementScreenShown(game.flow.gameState)) {
     retropp::FrameDrawState screen;
     screen.layers = kirpich::render::AchievementsScreen(/* ... */);
-    renderer.renderFrame(screen);
+    submit(screen);
     return;
 }
 ```
 
-The background compose and the sprite compose below it do not run, and the screen writes neither the
-background map nor the object buffer. Its init empties the object buffer, because whichever screen
-was up before left its own entries there.
+`submit` is the host's one path to the renderer: it adds the DMG look when it is on, so the look covers a declarative screen as it covers every other ([dmg-mode.md](dmg-mode.md)). The background compose and the sprite compose below it do not run, and the screen writes neither the background map nor the object buffer. Its init empties the object buffer, because whichever screen was up before left its own entries there.
 
 ## A screen with one state
 
-A screen needs an init only when something has to be set up before its first frame — the achievements
-screen seeds its section and cursor there, and empties the object buffer the previous screen left. A
-screen whose state is already set when it is reached needs neither, and has one state rather than two.
+A screen needs an init only when something has to be set up before its first frame — the achievements screen seeds its section and cursor there, and empties the object buffer the previous screen left. A screen whose state is already set when it is reached needs neither, and has one state rather than two.
 
-The end-of-round notice is the port's example (`src/systems/achievement_notice.h`). It is not opened
-from a menu: a finished round is routed to it by a seam that has already filled its queue, so an init
-would be a handler with nothing to do. It does not empty the object buffer either — its frame is its
-own layers, so whatever the screen before it left there is simply not drawn.
+The end-of-round notice is the port's example (`src/systems/achievement_notice.h`). It is not opened from a menu: a finished round is routed to it by a seam that has already filled its queue, so an init would be a handler with nothing to do. It does not empty the object buffer either — its frame is its own layers, so whatever the screen before it left there is simply not drawn.
 
 ```cpp
 GameState achievementNoticeExit(GameContext& game, GameState destination);
 ```
 
-The pattern is worth naming: **a screen can be entered by returning its state from a seam**, rather
-than by a handler writing it. The caller passes where it was going, the seam holds that destination
-and returns the screen's state instead, and the screen writes the held destination back when it is
-done. Neither of the two handlers that call it knows the screen exists.
+The pattern is worth naming: **a screen can be entered by returning its state from a seam**, rather than by a handler writing it. The caller passes where it was going, the seam holds that destination and returns the screen's state instead, and the screen writes the held destination back when it is done. Neither of the two handlers that call it knows the screen exists.
 
 The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_notice/`) is the other one-state screen. Nothing in the game's own flow reaches it: the link transport calls `peerLeft` when the other copy leaves a two-player match, and `peerLeft` writes `LINK_DROPPED` itself. Its picture is a warning icon and two lines of text, `LinkNotice(atlas, ramp)` returns its two layers, and Confirm or Start goes to the title screen. Like the achievements notice it empties nothing on the way in.
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components and its preview backdrop; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row and preview-look components. The held preview all three palette screens draw, the text input screen the rotation editor raises, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components and its preview backdrop; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row and preview-look components. The five connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, field and status-line components. The held preview all three palette screens draw, the text input screen the rotation editor raises, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
-1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise
-   `kGameStateCount`.
+1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.
-3. Write the logic module: the cursor law, the input tables, the two handlers, the installer. No
-   drawing type appears in it.
-4. Write `layout.h` — every position the screen uses, in viewport pixels, shared by the components
-   that draw them and the tests that read them back. Nothing a new screen draws is placed on the
-   background's cell grid.
-5. Write the components, one to a file. Anything a second screen could use goes in
-   `src/render/components/` instead of under this screen's folder.
+3. Write the logic module: the cursor law, the input tables, the two handlers, the installer. No drawing type appears in it.
+4. Write `layout.h` — every position the screen uses, in viewport pixels, shared by the components that draw them and the tests that read them back. Nothing a new screen draws is placed on the background's cell grid.
+5. Write the components, one to a file. Anything a second screen could use goes in `src/render/components/` instead of under this screen's folder.
 6. Write the screen function returning its layers, and a predicate naming the state it is shown in.
 7. Give `main.cpp` the branch that hands it the frame.
-8. Test against what the components return — call one with known parameters and read back its
-   sprites or cells. Nothing reads a shared buffer, because there is not one.
+8. Test against what the components return — call one with known parameters and read back its sprites or cells. Nothing reads a shared buffer, because there is not one.

@@ -16,6 +16,7 @@
 #include "data/music.h"     // MusicId
 #include "data/sfx.h"       // SquareSfxId
 #include "data/tilemaps.h"  // kCopyrightScreenTilemap, kTitleScreenTilemap
+#include "render/screens/connect/connect.h"  // openConnectMenu
 #include "retropp/input.h"  // actionId
 #include "state/display_state.h"
 #include "state/playing_field_state.h"
@@ -65,14 +66,14 @@ constexpr std::uint8_t kCursorX2P = 0x60;
 constexpr std::uint8_t kObjectOriginX = 8;
 constexpr std::uint8_t kObjectOriginY = 16;
 
-constexpr std::size_t  kSettingsTextCol = 6;  // "settings" - eight cells, centred in twenty
+constexpr std::size_t  kSettingsTextCol = 6;  // "settings" - eight cells, centered in twenty
 constexpr std::uint8_t kSettingsTextY   = 123 + kObjectOriginY;
 constexpr std::uint8_t kSettingsLineY   = 130 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorY = 123 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorX = 0x30;  // one cell left of the word
 
 // The two words the bottom row can hold. With the statistics switched off it carries the first
-// alone, centred where it has always been; with them on it carries both, one under each player-count
+// alone, centered where it has always been; with them on it carries both, one under each player-count
 // column. Declared in the header beside the span they size, which the copyright's placement depends
 // on.
 constexpr std::string_view kSettingsWord = kTitleSettingsWord;
@@ -172,7 +173,7 @@ std::size_t drawBottomItem(GameContext& game, std::size_t entry, std::size_t col
     return entry;
 }
 
-// The bottom row: the settings item alone, centred where it has always been, or that item and the
+// The bottom row: the settings item alone, centered where it has always been, or that item and the
 // stats item under the two player-count columns. Written inside kBottomRowObjects either way, so what
 // follows it in the buffer keeps its entries.
 void drawBottomRow(GameContext& game, std::size_t entry, bool twoItems) {
@@ -270,11 +271,6 @@ void leaveTitleFor(GameContext& game, GameState next) {
     game.demo.activeDemo       = ActiveDemo::NONE;
 }
 
-// .launchMultiplayer (:686-687): to the two-player music screen.
-void launchMultiplayer(GameContext& game) {
-    leaveTitleFor(game, GameState::INIT_2P_MUSIC_SELECTION);
-}
-
 // Move between the player-count row and the bottom row, leaving the player count where the player
 // left it - and, coming back down, leaving the bottom row's own column where they left that too.
 // Returns whether the cursor moved.
@@ -315,6 +311,11 @@ void toggleHeartMode(GameContext& game) {
 }
 
 }  // namespace
+
+// .launchMultiplayer (:686-687): to the two-player music screen.
+void launchMultiplayer(GameContext& game) {
+    leaveTitleFor(game, GameState::INIT_2P_MUSIC_SELECTION);
+}
 
 void refreshTitleScreenObjects(GameContext& game, bool twoItems) {
     drawTitleObjects(game, twoItems);
@@ -500,12 +501,17 @@ void handleTitleInput(GameContext& game, bool twoItems) {
     }
     if (game.multiplayer.isMultiplayer) {
         // Two-player Start (:672-687). A copy that is already the master goes straight to the music
-        // screen; any other clocks the MASTER code to the other side, and the title screen's poll
-        // reads the answer on a later frame (systems/serial_link.h).
+        // screen. A copy linked to another - the two are back at their titles after a match or a
+        // notice - clocks the MASTER code to it, and the title screen's poll reads the answer on a
+        // later frame (systems/serial_link.h). With nobody linked, the connection menu opens, where
+        // the two copies find each other (render/screens/connect/connect.h).
         if (game.multiplayer.role == SerialRole::MASTER) {
             launchMultiplayer(game);
-        } else {
+        } else if (game.link.linked) {
             startHandshake(game);
+        } else {
+            game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+            openConnectMenu(game);
         }
         return;
     }

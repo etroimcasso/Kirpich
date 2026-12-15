@@ -111,8 +111,13 @@ enum class GameState : uint8_t {
     ROTATION_EDITOR        = 0x5E,  // The player's own rotation: a palette for each of its ten levels, and its presets
     INIT_NAME_DIGITS_SCREEN = 0x5F,  // Lay out the name-digits screen
     NAME_DIGITS_SCREEN      = 0x60,  // The name-digits screen
-    DMG_SCREEN              = 0x61,  // The DMG mode's screen: its switch, its three parts, and a preview that carries the look
+    DMG_SCREEN              = 0x61,  // The DMG mode's screen: its selection, its five parts, its contrast, and a preview that carries the look
     LINK_DROPPED            = 0x62,  // The other copy has left the link; a notice says so until a press
+    CONNECT_MENU            = 0x63,  // Connect: direct, search; Host: game, room - where two-player Start leads with nobody linked
+    CONNECT_DIRECT          = 0x64,  // Dial an address the player types
+    CONNECT_SEARCH          = 0x65,  // Find a host on the local network and dial it
+    HOST_SETUP              = 0x66,  // Open or password, the password, start hosting
+    HOST_WAITING            = 0x67,  // Listening for the other copy; the handshake is clocked when it is accepted
 };
 
 }  // namespace kirpich

@@ -18,7 +18,9 @@
 //   cells 4-7  the dropped-link notice's warning icon, a 16x16 picture in four quarters - top left,
 //           top right, bottom left, bottom right - drawn as one piece of art (kWarningIconArt) and
 //           split into the four cells. It is a picture, not a character: no character maps to it,
-//           and render/screens/link_notice/warning_icon.h draws it.
+//           and render/screens/link_notice/warning_icon.h draws it;
+//   cell 8  the underscore, which marks each place of a text field nothing is written in. It is the
+//           bottom row inked short of both edges, so two side by side stand apart as underscores do.
 //
 // To add a glyph: draw its art here, give it the next cell, raise kGlyphExtraCount, add it to
 // glyphExtraSheet, and map its character in render/components/glyphs.cpp.
@@ -33,7 +35,7 @@ namespace kirpich::render {
 inline constexpr int kGlyphExtraSide = 8;
 
 // How many cells the sheet holds.
-inline constexpr int kGlyphExtraCount = 8;
+inline constexpr int kGlyphExtraCount = 9;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -81,6 +83,17 @@ inline constexpr GlyphArt kCloseParenArt{{
     "........",
 }};
 
+inline constexpr GlyphArt kUnderscoreArt{{
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    ".######.",
+}};
+
 // The warning icon: the settings screen's arrow turned to point up, hollowed to an outline two pixels
 // thick, with an exclamation mark in the hollow. Sixteen rows of sixteen.
 inline constexpr int kWarningIconSide = 2 * kGlyphExtraSide;
@@ -124,6 +137,7 @@ inline constexpr std::uint16_t kWarningTopLeftCell    = 4;
 inline constexpr std::uint16_t kWarningTopRightCell   = 5;
 inline constexpr std::uint16_t kWarningBottomLeftCell = 6;
 inline constexpr std::uint16_t kWarningBottomRightCell = 7;
+inline constexpr std::uint16_t kUnderscoreCell         = 8;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -171,6 +185,7 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         glyphIndices(warningIconQuarter(0, 1)),
         glyphIndices(warningIconQuarter(1, 0)),
         glyphIndices(warningIconQuarter(1, 1)),
+        glyphIndices(kUnderscoreArt),
     };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
@@ -185,7 +200,8 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
 }
 
 static_assert([] {
-    for (const GlyphArt& art : {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt}) {
+    for (const GlyphArt& art :
+         {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt, kUnderscoreArt}) {
         for (const std::string_view row : art) {
             if (row.size() != kGlyphExtraSide) return false;
             for (const char c : row) {
@@ -206,6 +222,6 @@ static_assert([] {
     return true;
 }(), "every row of the warning icon's art is sixteen characters of '#' and '.'");
 
-static_assert(kWarningBottomRightCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
+static_assert(kUnderscoreCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

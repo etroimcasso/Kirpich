@@ -40,6 +40,8 @@ add_library(kirpich-lib STATIC
     systems/serial_link.cpp
     systems/link_notice.cpp
     systems/link_transport.cpp
+    systems/link_discovery.cpp
+    systems/text_field.cpp
     systems/two_player_round.cpp
     systems/two_player_setup.cpp
     systems/two_player_victory.cpp
@@ -93,6 +95,11 @@ add_library(kirpich-lib STATIC
     render/screens/controls/names.cpp
     render/screens/controls/restore_confirm.cpp
     render/screens/controls/screen.cpp
+    render/screens/connect/connect.cpp
+    render/screens/connect/menu_rows.cpp
+    render/screens/connect/screen.cpp
+    render/screens/connect/status_line.cpp
+    render/screens/connect/text_field_lines.cpp
     render/screens/display_settings/screen.cpp
     render/screens/dmg_screen/dmg_screen.cpp
     render/screens/dmg_screen/screen.cpp

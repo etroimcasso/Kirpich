@@ -250,3 +250,26 @@ TEST(GameStateDispatcher, NewActionRows) {
     state.sampleTick(sample, pressed);
     EXPECT_EQ(kirpich::systems::heldActions(state), actions({Action::Start, Action::Select}));
 }
+
+// TypedText — the text typed since the last tick rides with the joypad snapshot, so the handler reads
+// it with the buttons; a tick handed nothing reads it empty, and more than kTypedPerTick bytes is cut.
+TEST(GameStateDispatcher, TypedText) {
+    GameStateDispatcher dispatcher;
+    std::string seen;
+    dispatcher.setHandler(GameState::TITLE_SCREEN, [&seen](GameContext& g) {
+        seen.assign(g.joypad.typed.begin(), g.joypad.typed.end());
+    });
+
+    GameContext game;
+    game.flow.gameState = GameState::TITLE_SCREEN;
+    dispatcher.tick(game, retropp::ActionSet{}, "ab\bc");
+    EXPECT_EQ(seen, "ab\bc");
+
+    dispatcher.tick(game, retropp::ActionSet{});
+    EXPECT_TRUE(seen.empty());
+    EXPECT_TRUE(game.joypad.typed.empty());
+
+    const std::string flood(kirpich::systems::kTypedPerTick + 10, 'x');
+    dispatcher.tick(game, retropp::ActionSet{}, flood);
+    EXPECT_EQ(seen.size(), kirpich::systems::kTypedPerTick);
+}

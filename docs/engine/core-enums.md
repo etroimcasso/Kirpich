@@ -1,8 +1,6 @@
 # Core enums
 
-The fundamental value types the rest of Kirpich is written against: game state, game type, music
-type, the three serial types, and the piece byte. All live as header-only types in
-`include/kirpich/`; there is no `.cpp` and no lookup table behind them.
+The fundamental value types the rest of Kirpich is written against: game state, game type, music type, the three serial types, and the piece byte. All live as header-only types in `include/kirpich/`; there is no `.cpp` and no lookup table behind them.
 
 ## Where each type lives
 
@@ -18,12 +16,9 @@ type, the three serial types, and the piece byte. All live as header-only types 
 
 All are in `namespace kirpich`. Include them as `<kirpich/game_state.h>` and so on.
 
-`GameState` holds the game's 54 states (`$00`–`$35`) and the port's own screens from `$40` up, the last of which is `LINK_DROPPED` (`$62`), the notice raised when the other copy leaves a two-player match. The port's states have no counterpart in the fixture; `tests/test_core_enums.cpp` checks they are distinct, sit at `$40` or above, and that the dispatch table's size, `kGameStateCount` (`$63`, `src/systems/game_state_dispatcher.h`), is one past the highest of them. A new state is added the same way: the enumerator, the list in that test, and `kGameStateCount`.
+`GameState` holds the game's 54 states (`$00`–`$35`) and the port's own screens from `$40` up. The last six are two-player's: `LINK_DROPPED` (`$62`), the notice raised when the other copy leaves a match, and the five connect screens ([`two-player.md`](two-player.md#connecting)) — `CONNECT_MENU` (`$63`), `CONNECT_DIRECT` (`$64`), `CONNECT_SEARCH` (`$65`), `HOST_SETUP` (`$66`) and `HOST_WAITING` (`$67`). The port's states have no counterpart in the fixture; `tests/test_core_enums.cpp` checks they are distinct, sit at `$40` or above, and that the dispatch table's size, `kGameStateCount` (`$68`, `src/systems/game_state_dispatcher.h`), is one past the highest of them. A new state is added the same way: the enumerator, the list in that test, and `kGameStateCount`.
 
-Beside the three serial types, `serial_code.h` names the rest of the bytes the two-player link carries
-as plain `std::uint8_t` constants: the music screen's acknowledge and confirm, the start code, the pause
-code, the bulk transfer's closing pair, the barriers' codes, and the rest. They are hand-written and
-checked by `tests/test_serial_link.cpp`; [`two-player.md`](two-player.md) says where each is sent.
+Beside the three serial types, `serial_code.h` names the rest of the bytes the two-player link carries as plain `std::uint8_t` constants: the music screen's acknowledge and confirm, the start code, the pause code, the bulk transfer's closing pair, the barriers' codes, and the rest. They are hand-written and checked by `tests/test_serial_link.cpp`; [`two-player.md`](two-player.md) says where each is sent.
 
 ## `Piece`
 
@@ -36,14 +31,11 @@ p.rotation();             // 0x0A & 3  == 2   (0..3)
 kirpich::Piece::of(2, 2); // build from kind + rotation
 ```
 
-`sizeof(Piece) == 1` is asserted at the definition. Valid `raw` runs `0..27` (7 kinds × 4 rotations);
-there is no "empty" value. `kind()` returns a `PieceKind` — the seven tetromino shapes (`L, J, I, O, S,
-Z, T`); see [sprites.md](sprites.md).
+`sizeof(Piece) == 1` is asserted at the definition. Valid `raw` runs `0..27` (7 kinds × 4 rotations); there is no "empty" value. `kind()` returns a `PieceKind` — the seven tetromino shapes (`L, J, I, O, S, Z, T`); see [sprites.md](sprites.md).
 
 ## Regenerating the generated headers
 
-`serial_role.h`, `serial_clock_mode.h`, and the test fixture `tests/fixtures/core_enums_expected.h`
-are produced from the disassembly by the parser. Regenerate them after repinning the upstream source:
+`serial_role.h`, `serial_clock_mode.h`, and the test fixture `tests/fixtures/core_enums_expected.h` are produced from the disassembly by the parser. Regenerate them after repinning the upstream source:
 
 ```sh
 python3 tools/asm_parser/parse_core_enums.py \
@@ -54,27 +46,16 @@ python3 tools/asm_parser/parse_core_enums.py \
   --fixture-out           tests/fixtures/core_enums_expected.h
 ```
 
-The parser checks the source's structure as it reads — the serial constants, the 54 game states and
-their trailing over-read slot, and the serial dispatch order — and stops with a citation if anything
-has moved, rather than emitting a wrong file. Python 3 (standard library only); it is a development
-tool and is never needed to build or test Kirpich.
+The parser checks the source's structure as it reads — the serial constants, the 54 game states and their trailing over-read slot, and the serial dispatch order — and stops with a citation if anything has moved, rather than emitting a wrong file. Python 3 (standard library only); it is a development tool and is never needed to build or test Kirpich.
 
 ## Changing values
 
-To change a **hand-written** enum, edit its header. If you change a `GameState` or `SerialState`
-value, the drift check in `tests/test_core_enums.cpp` compares your header against the generated
-fixture, so a value that no longer matches the source fails the test — regenerate the fixture (above)
-if the source genuinely changed, or fix the header if it was a mistake.
+To change a **hand-written** enum, edit its header. If you change a `GameState` or `SerialState` value, the drift check in `tests/test_core_enums.cpp` compares your header against the generated fixture, so a value that no longer matches the source fails the test — regenerate the fixture (above) if the source genuinely changed, or fix the header if it was a mistake.
 
-To change a **generated** header, change nothing here — edit the parser or the source and regenerate;
-a hand edit is overwritten on the next run.
+To change a **generated** header, change nothing here — edit the parser or the source and regenerate; a hand edit is overwritten on the next run.
 
-The exact meaning of every value, with its line in the original, is in
-[`../contracts/core-enums.md`](../contracts/core-enums.md).
+The exact meaning of every value, with its line in the original, is in [`../contracts/core-enums.md`](../contracts/core-enums.md).
 
 ## Testing
 
-`tests/test_core_enums.cpp` asserts every value, drift-checks `GameState` and `SerialState` against
-the fixture, and sweeps every `Piece` decode over `raw = 0..27`. The parser has its own tests
-(`tools/asm_parser/test_parse_core_enums.py`, run with
-`python3 -m unittest tools.asm_parser.test_parse_core_enums`).
+`tests/test_core_enums.cpp` asserts every value, drift-checks `GameState` and `SerialState` against the fixture, and sweeps every `Piece` decode over `raw = 0..27`. The parser has its own tests (`tools/asm_parser/test_parse_core_enums.py`, run with `python3 -m unittest tools.asm_parser.test_parse_core_enums`).

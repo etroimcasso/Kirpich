@@ -5,7 +5,7 @@
 
 #include <kirpich/char_tile.h>
 
-#include "render/glyph_extras.h"  // kAsteriskCell, kColonCell, kOpenParenCell, kCloseParenCell
+#include "render/glyph_extras.h"  // kAsteriskCell, kColonCell, kOpenParenCell, kCloseParenCell, kUnderscoreCell
 
 namespace kirpich::render {
 
@@ -66,6 +66,9 @@ enum class Ink : std::uint8_t {
     }
     if (c == ')') {
         return ResolvedTile{.atlas = atlas.glyphExtras, .cell = kCloseParenCell, .palette = palette};
+    }
+    if (c == '_') {
+        return ResolvedTile{.atlas = atlas.glyphExtras, .cell = kUnderscoreCell, .palette = palette};
     }
     const std::optional<std::uint8_t> glyph = glyphIndexFor(c);
     if (!glyph) {
