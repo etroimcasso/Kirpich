@@ -11,6 +11,7 @@
 
 #include "render/display_fill.h"
 #include "state/settings.h"
+#include "systems/picture.h"
 
 namespace {
 
@@ -20,6 +21,7 @@ using kirpich::Settings;
 using kirpich::render::DisplayFill;
 using kirpich::render::displayFillFor;
 using kirpich::render::kWidePixelAspect;
+using kirpich::systems::Picture;
 using retropp::IntRect;
 using retropp::PixelAspect;
 using retropp::PixelSize;
@@ -94,6 +96,37 @@ TEST(DisplayFill, WideFillsASixteenByNineScreen) {
 TEST(DisplayFill, SquareAtFitKeepsTheGameBoysShape) {
     EXPECT_EQ(retropp::fractionalScaleToFitRect({1920, 1080}, kGameBoy, PixelAspect::GameBoy),
               (IntRect{360, 0, 1200, 1080}));
+}
+
+// (4) The two-player picture in a window: 256 x 144 per step of square pixels, whatever the aspect and
+// the scaling hold.
+TEST(DisplayFill, ATwoPlayerWindowHoldsTheWiderPicture) {
+    for (const FullscreenAspect aspect : {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
+        for (const FullscreenScaling scaling : {FullscreenScaling::FIT, FullscreenScaling::INTEGER}) {
+            const Settings window{.fullscreen = false, .scaling = scaling, .aspect = aspect};
+            EXPECT_FALSE(kirpich::render::drawsWide(window, Picture::TWO_PLAYER));
+            EXPECT_EQ(kirpich::render::windowPictureFor(window, Picture::TWO_PLAYER),
+                      (PixelSize{256, 144}));
+            EXPECT_EQ(displayFillFor(window, Picture::TWO_PLAYER),
+                      (DisplayFill{.scale = ScaleMode::Integer, .aspect = PixelAspect::GameBoy}));
+        }
+    }
+}
+
+// (5) The two-player picture fullscreen: the scaling chooses as it does for the Game Boy's, the pixel is
+// square whatever the aspect says, and at fit that fills a 16:9 screen.
+TEST(DisplayFill, ATwoPlayerPictureFullscreenDrawsSquarePixels) {
+    for (const FullscreenAspect aspect : {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
+        const Settings fit{.fullscreen = true, .scaling = FullscreenScaling::FIT, .aspect = aspect};
+        EXPECT_EQ(displayFillFor(fit, Picture::TWO_PLAYER),
+                  (DisplayFill{.scale = ScaleMode::Fractional, .aspect = PixelAspect::GameBoy}));
+        const Settings integer{
+            .fullscreen = true, .scaling = FullscreenScaling::INTEGER, .aspect = aspect};
+        EXPECT_EQ(displayFillFor(integer, Picture::TWO_PLAYER),
+                  (DisplayFill{.scale = ScaleMode::Integer, .aspect = PixelAspect::GameBoy}));
+    }
+    EXPECT_EQ(retropp::fractionalScaleToFitRect({1920, 1080}, {256, 144}, PixelAspect::GameBoy),
+              (IntRect{0, 0, 1920, 1080}));
 }
 
 }  // namespace

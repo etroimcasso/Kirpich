@@ -65,14 +65,6 @@ std::string directKey(std::size_t index, std::uint16_t tick) {
     return "oam" + std::to_string(index) + tickSuffix(tick);
 }
 
-// Whether an entry puts any pixel on the screen. The buffer's coordinates are offset from the
-// screen's, so an untouched entry sits above and left of the first pixel and a hidden one below the
-// last - both draw nothing, and neither is submitted. An object that draws nothing has no business
-// having a position the next frame can be eased from.
-bool onScreen(int x, int y) {
-    return x > -kSpriteSizePx && x < kScreenWidthPx && y > -kSpriteSizePx && y < kScreenHeightPx;
-}
-
 }  // namespace
 
 std::optional<retropp::Sprite> oamEntrySprite(const EngineState& engine,
@@ -87,6 +79,9 @@ std::optional<retropp::Sprite> oamEntrySprite(const EngineState& engine,
 
     const int x = static_cast<int>(entry.x) - kSpriteScreenOffsetX;
     const int y = static_cast<int>(entry.y) - kSpriteScreenOffsetY;
+    // The buffer's coordinates are offset from the screen's, so an untouched entry sits above and left
+    // of the first pixel and a hidden one below the last. Neither draws anything, and neither is given a
+    // position the next frame could be eased from.
     if (!includeOffScreen && !onScreen(x, y)) {
         return std::nullopt;
     }
@@ -130,7 +125,7 @@ retropp::DrawLayer spriteLayer(const std::vector<retropp::Sprite>& sprites,
         .key = kSpriteLayerKey,
         .z   = kSpriteLayerZ,
         // The objects are placed in screen coordinates and the game never scrolls, so the layer is
-        // the viewport, parked at the origin - the same shape the background layer takes.
+        // parked at the origin, as the background layer is.
         .size    = viewport.size(),
         .scroll  = retropp::LayerScroll{},
         .content = retropp::SpriteContent{.sprites = std::span<const retropp::Sprite>(sprites)},

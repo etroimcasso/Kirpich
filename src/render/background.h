@@ -50,12 +50,13 @@ inline constexpr std::int32_t kBackgroundLayerZ  = 0;
 // changes size is waste. `cells` is resized to kVisibleCells if it is not already.
 //
 // `ramp` is the shade ramp the player has chosen (src/render/palettes.h). It decides only which
-// colours the cells' samples resolve to, never which art they name.
+// colors the cells' samples resolve to, never which art they name.
 void composeBackground(const DisplayState& display, const TileAtlas& atlas,
                        std::vector<retropp::TileCell>& cells,
                        std::uint8_t ramp = kDefaultShadeRamp);
 
-// Wrap composed cells as the frame's background layer.
+// Wrap composed cells as the frame's background layer, `viewport` in size. The host sizes every layer
+// again to the picture it draws into (placeInPicture, render/picture.h).
 //
 // The layer BORROWS the cells - the engine's tile content holds a span, valid only for the
 // renderFrame call that consumes it - so the vector must outlive that call. Keep it alive across the

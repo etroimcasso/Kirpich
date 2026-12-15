@@ -41,6 +41,8 @@ add_library(kirpich-lib STATIC
     systems/link_notice.cpp
     systems/link_transport.cpp
     systems/link_discovery.cpp
+    systems/opponent_field.cpp
+    systems/picture.cpp
     systems/text_field.cpp
     systems/two_player_round.cpp
     systems/two_player_setup.cpp
@@ -69,6 +71,7 @@ add_library(kirpich-lib STATIC
     render/components/backdrop.cpp
     render/components/background_layer.cpp
     render/components/sprite_layer.cpp
+    render/components/tile_layer.cpp
     render/components/selection_corners.cpp
     render/components/glyphs.cpp
     render/components/option_row.cpp
@@ -83,6 +86,8 @@ add_library(kirpich-lib STATIC
     render/components/yes_no_question.cpp
     render/components/text_entry.cpp
     render/components/sliding_piece.cpp
+    render/opponent_field.cpp
+    render/picture.cpp
     render/sprites.cpp
     render/screens/achievements/badge.cpp
     render/screens/achievements/badge_grid.cpp

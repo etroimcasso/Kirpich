@@ -13,11 +13,14 @@
 #include <kirpich/music_type.h>
 #include <kirpich/serial_role.h>
 
+#include "data/tilemaps.h"
 #include "retropp/input.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/gameplay.h"
 #include "systems/line_clear.h"
+#include "systems/opponent_field.h"
+#include "systems/picture.h"
 #include "systems/link_notice.h"
 #include "systems/serial_link.h"
 #include "systems/two_player_round.h"
@@ -237,4 +240,90 @@ TEST(TwoPlayerMatch, TheMastersHeartRuleGovernsBoth) {
     EXPECT_EQ(m.slave.game.flow.twoPlayerHeart, 1);
     EXPECT_EQ(m.slave.game.flow.framesPerDrop, m.master.game.flow.framesPerDrop);
     EXPECT_TRUE(m.slave.game.stats.match.heart);
+}
+
+// Frame by frame through two rounds and the screens between them, the round is called on screen exactly
+// while the displayed map holds its frame. The game state alone does not say so: it names the handler
+// the next frame runs, a frame early at the round's start and for the final board's hold at its end.
+TEST(TwoPlayerMatch, TheRoundIsOnScreenExactlyWhileTheMapHoldsIt) {
+    Match m;
+    int   roundFrames = 0;
+    int   otherFrames = 0;
+    const auto check = [&] {
+        for (const GameContext* g : {&m.master.game, &m.slave.game}) {
+            bool framed = true;
+            for (std::size_t row = 0; row < 18; ++row) {
+                framed = framed &&
+                         g->display.map[row][1] == kirpich::kMultiplayerGameplayTilemap[row][1] &&
+                         g->display.map[row][12] == kirpich::kMultiplayerGameplayTilemap[row][12];
+            }
+            ASSERT_EQ(sys::twoPlayerRoundOnScreen(*g), framed)
+                << "in state " << static_cast<int>(g->flow.gameState);
+            ASSERT_EQ(sys::pictureFor(*g), sys::Picture::TWO_PLAYER);
+            ++(framed ? roundFrames : otherFrames);
+        }
+    };
+    const auto runChecked = [&](const std::function<bool()>& done) {
+        for (int i = 0; i < 4000 && !done(); ++i) {
+            frame(m);
+            ASSERT_NO_FATAL_FAILURE(check());
+        }
+        ASSERT_TRUE(done());
+    };
+    const auto press = [&](Action action) {
+        m.master.held.set(retropp::actionId(action), true);
+        frame(m);
+        ASSERT_NO_FATAL_FAILURE(check());
+        m.master.held = retropp::ActionSet{};
+        frame(m);
+        ASSERT_NO_FATAL_FAILURE(check());
+    };
+
+    ASSERT_NO_FATAL_FAILURE(runChecked([&] { return bothIn(m, GameState::SELECT_2P_MUSIC); }));
+    ASSERT_NO_FATAL_FAILURE(press(Action::Start));
+    ASSERT_NO_FATAL_FAILURE(runChecked([&] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    ASSERT_NO_FATAL_FAILURE(press(Action::Start));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_NO_FATAL_FAILURE(runChecked([&] { return bothIn(m, GameState::TWO_PLAYER_GAME); }));
+        (round == 0 ? m.master : m.slave).game.multiplayer.linesGoalReached = true;
+        ASSERT_NO_FATAL_FAILURE(runChecked(
+            [&] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
+        ASSERT_NO_FATAL_FAILURE(press(Action::Start));
+    }
+    EXPECT_GT(roundFrames, 0);
+    EXPECT_GT(otherFrames, 0);
+}
+
+// Each copy holds the other's field as it stands through the round, wherever its piece has fallen to,
+// and an empty one on the screens before and after it.
+TEST(TwoPlayerMatch, EachCopySeesTheOthersFieldDuringTheRound) {
+    Match m;
+    GameContext& master = m.master.game;
+    GameContext& slave  = m.slave.game;
+    const kirpich::FieldFrame empty{};
+
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_MUSIC); }));
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    EXPECT_EQ(master.link.opponent, empty);
+    EXPECT_EQ(slave.link.opponent, empty);
+
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&] {
+        return bothIn(m, GameState::TWO_PLAYER_GAME) && master.flow.wipeCounter == 0 &&
+               slave.flow.wipeCounter == 0;
+    }));
+    const kirpich::FieldFrame atStart = slave.link.opponent;
+    for (int i = 0; i < 120; ++i) {
+        frame(m);
+        ASSERT_EQ(slave.link.opponent, sys::fieldFrame(master)) << "frame " << i;
+        ASSERT_EQ(master.link.opponent, sys::fieldFrame(slave)) << "frame " << i;
+    }
+    EXPECT_NE(slave.link.opponent, atStart) << "the master's piece has fallen";
+
+    master.multiplayer.linesGoalReached = true;
+    ASSERT_TRUE(runUntil(m, [&] { return onResultScreen(master) && onResultScreen(slave); }));
+    frame(m);
+    EXPECT_EQ(master.link.opponent, empty);
+    EXPECT_EQ(slave.link.opponent, empty);
 }

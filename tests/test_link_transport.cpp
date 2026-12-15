@@ -1,5 +1,5 @@
 // The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
-// crossing, the bulk transfer's two messages and the round's rules crossing whole, a reset's
+// crossing, the bulk transfer's two messages, the round's rules and a field crossing whole, a reset's
 // announcement read as the peer leaving, a peer that goes away read as gone, and the pairing - the
 // host's verdict, an open host and a host that wants a password, and reopening.
 //
@@ -23,6 +23,7 @@
 #include "state/link_state.h"
 #include "systems/game_context.h"
 #include "systems/link_transport.h"
+#include "systems/opponent_field.h"
 #include "systems/serial_link.h"
 #include "systems/text_field.h"
 
@@ -156,6 +157,42 @@ TEST(LinkTransport, TheRulesAndTheLeavingCross) {
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
     EXPECT_EQ(to.stats.linkDrops, 1u);
     EXPECT_TRUE(to.link.linked) << "the link itself stays open through a reset";
+}
+
+// A field crosses whole on every tick its sender's round is on screen, with nothing queued, and the other
+// copy keeps it. Once the receiver's round is over, its next drain forgets it.
+TEST(LinkTransport, TheFieldCrossesWhole) {
+    LinkTransport here;
+    LinkTransport there;
+    ASSERT_EQ(here.openInProcess("link transport field", true), retropp::net::Status::Ok);
+    ASSERT_EQ(there.openInProcess("link transport field", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    from.flow.gameState = GameState::TWO_PLAYER_GAME;
+    to.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    for (std::size_t row = 0; row < 18; ++row) {
+        for (std::size_t col = 0; col < 10; ++col) {
+            from.display.map[row][2 + col] = static_cast<std::uint8_t>(row * 10 + col);
+        }
+    }
+    for (std::uint8_t part = 0; part < 4; ++part) {
+        from.engine.oam[4 + part] = {.y     = static_cast<std::uint8_t>(40 + part),
+                                     .x     = static_cast<std::uint8_t>(60 + part),
+                                     .tile  = static_cast<std::uint8_t>(0x80 + part),
+                                     .xflip = part == 2};
+    }
+    ASSERT_TRUE(drainUntil(here, from, [&from] { return from.link.linked; }));
+
+    const kirpich::FieldFrame sent = sys::fieldFrame(from);
+    here.send(from);
+    ASSERT_TRUE(drainUntil(there, to, [&] { return to.link.opponent == sent; }));
+    EXPECT_EQ(to.link.opponent.cells[179], 179);
+    EXPECT_TRUE(to.link.opponent.pieceXflip[2]);
+
+    to.flow.gameState = GameState::TWO_PLAYER_VICTORY;
+    there.drain(to);
+    EXPECT_EQ(to.link.opponent, kirpich::FieldFrame{});
 }
 
 // A peer that goes away is read as having left, once.

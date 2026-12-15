@@ -1,6 +1,6 @@
 #pragma once
 
-// The cable, carried by the engine's link: the nine messages two copies of the game exchange, and the
+// The cable, carried by the engine's link: the ten messages two copies of the game exchange, and the
 // adapter that moves them between a retropp::net::Link and the game's state.
 //
 // Three of the messages pair two copies before anything else crosses. A joiner that has dialed sends
@@ -10,7 +10,7 @@
 // on it. An open host accepts the first joiner whatever its password; a host that wants a password
 // accepts the first joiner that presents it. pairingRefusal is the host's verdict, in that order.
 //
-// The other six are the two-player protocol's. Two make up a transfer (systems/serial_link.h): a CLOCK
+// Six are the two-player protocol's. Two make up a transfer (systems/serial_link.h): a CLOCK
 // is the byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent
 // back as the reply. Two carry the round start's bulk transfer whole: BOARD is the master's ten rows of
 // starting garbage, and PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart
@@ -18,8 +18,12 @@
 // is leaving the link though the connection stays up - its reset sends it. They cross only with the
 // accepted peer.
 //
+// The tenth is no part of the protocol: FIELD is this copy's field as the other draws it beside its own
+// (systems/opponent_field.h), sent once a tick while the round is on screen, to the accepted peer.
+//
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// RULES, LEFT, WELCOME or REFUSED is four bytes, a HELLO 20, a BOARD 103 and a PIECE_LIST 259.
+// RULES, LEFT, WELCOME or REFUSED is four bytes, a HELLO 20, a BOARD 103, a FIELD 199 and a
+// PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving reaches
 // the game as peerLeft (systems/link_notice.h), called by drain when a LEFT arrives or when the
@@ -32,7 +36,7 @@
 //     transport.drain(game);    // the pairing, then every arrival since the last tick, into the protocol
 //     dispatcher.tick(game, held, typed);
 //     kirpich::systems::linkBeat(game);
-//     transport.send(game);     // what the protocol queued this tick, to the accepted peer
+//     transport.send(game);     // what the protocol queued this tick, then the field, to that peer
 //
 // The host's reset closure calls announceLeaving before it resets; quitting a two-player round to the
 // title screen calls reopen, which closes the connection. Nothing else reads or writes the
@@ -60,7 +64,7 @@ inline constexpr std::size_t kPieceListEntries = 256;
 
 // The game's messages, as the engine's link names them.
 enum class LinkMessage : std::uint8_t {
-    CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED,
+    CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED, FIELD,
 };
 
 // Why a copy is leaving the link. A reset is the one reason a copy announces.
@@ -68,7 +72,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 1;
+inline constexpr std::uint8_t kLinkWireVersion = 2;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -110,7 +114,8 @@ struct RefusedFrame {
     std::uint8_t reason = 0;  // kRefusedPassword, kRefusedVersion or kRefusedBusy
 };
 
-// The nine messages and their wire formats, one row each.
+// The ten messages and their wire formats, one row each. A FIELD's struct is FieldFrame
+// (state/link_state.h).
 [[nodiscard]] retropp::net::MessageMap linkMessages();
 
 // The host's verdict on a joiner's HELLO: nothing to accept it, or the reason to refuse it. The version
@@ -165,10 +170,11 @@ public:
     // REFUSED_VERSION or REFUSED_BUSY and the link is reopened - or finds the host gone without a word
     // - NO_ANSWER, and the link is reopened. A peer the host refused is hung up on at the next drain.
     //
-    // Then LinkState::linked is set from whether the accepted peer is connected, and every message the
-    // accepted peer sent since the last call is applied in the order it sent them: a CLOCK to
-    // onClockArrived, a SHIFT to onShiftArrived, a BOARD to onBoardArrived, a PIECE_LIST to
-    // onPieceListArrived, a RULES to onRulesArrived and a LEFT to peerLeft. Last, an accepted peer that
+    // Then LinkState::linked is set from whether the accepted peer is connected, the opponent's field
+    // of a round that is over is forgotten (forgetOldOpponentField), and every message the accepted
+    // peer sent since the last call is applied in the order it sent them: a CLOCK to onClockArrived, a
+    // SHIFT to onShiftArrived, a BOARD to onBoardArrived, a PIECE_LIST to onPieceListArrived, a RULES
+    // to onRulesArrived, a FIELD to onFieldArrived and a LEFT to peerLeft. Last, an accepted peer that
     // was connected at the previous call and is not now is read as having left: peerLeft runs, and
     // nothing is accepted any more, so a host pairs the next joiner. The first call that sees the
     // accepted peer connected is what arms this.
@@ -176,8 +182,9 @@ public:
 
     // Send what the protocol queued this tick to the accepted peer - LinkState::outgoing in order, then
     // the garbage block if sendBoard is set, the piece list if sendList is and the heart rule if
-    // sendRules is - and clear all four. With nothing accepted, or a peer whose outgoing bytes are
-    // full, nothing is sent.
+    // sendRules is - and clear all four. Then this copy's field, on a tick it crosses
+    // (fieldCrossesThisTick). With nothing accepted, or a peer whose outgoing bytes are full, nothing is
+    // sent; a field dropped that way is replaced by the next tick's.
     void send(GameContext& game);
 
     // Tell the accepted peer that this copy is leaving the link, at once, outside the tick's queue. The

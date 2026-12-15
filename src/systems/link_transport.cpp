@@ -6,6 +6,7 @@
 #include <string>
 
 #include "state/link_state.h"
+#include "systems/opponent_field.h"    // fieldCrossesThisTick, fieldFrame, onFieldArrived, forgetOldOpponentField
 #include "systems/serial_link.h"       // onClockArrived, onShiftArrived
 #include "systems/text_field.h"        // textFieldValue
 #include "systems/two_player_setup.h"  // onBoardArrived, onPieceListArrived, onRulesArrived, roundStartBlock, pieceListFrame
@@ -62,6 +63,8 @@ net::MessageMap linkMessages() {
         {LinkMessage::HELLO, net::wire(&HelloFrame::password, &HelloFrame::version)},
         {LinkMessage::WELCOME, net::wire(&WelcomeFrame::version)},
         {LinkMessage::REFUSED, net::wire(&RefusedFrame::reason)},
+        {LinkMessage::FIELD, net::wire(&FieldFrame::cells, &FieldFrame::pieceY, &FieldFrame::pieceX,
+                                       &FieldFrame::pieceTile, &FieldFrame::pieceXflip)},
     };
 }
 
@@ -208,6 +211,7 @@ void LinkTransport::drain(GameContext& game) {
 
     const bool connected = accepted_ && link_->peer(peer_).connected();
     game.link.linked     = connected;
+    forgetOldOpponentField(game);
 
     if (accepted_) {
         applyArrivals(game);
@@ -227,9 +231,9 @@ void LinkTransport::drain(GameContext& game) {
 void LinkTransport::applyArrivals(GameContext& game) {
     net::Peer from = link_->peer(peer_);
 
-    // Each message is read on its own, so the six reads are merged back into the order the peer sent
+    // Each message is read on its own, so the seven reads are merged back into the order the peer sent
     // them: the interrupt has to see a clock and a reply in the order they crossed, and a block, a list
-    // or the rules in its place between the syncs around it. The six spans stay valid together because
+    // or the rules in its place between the syncs around it. The seven spans stay valid together because
     // each is a different message.
     const std::span<const net::Arrived<ClockFrame>> clocks =
         from.arrived<ClockFrame>(LinkMessage::CLOCK);
@@ -243,6 +247,8 @@ void LinkTransport::applyArrivals(GameContext& game) {
         from.arrived<RulesFrame>(LinkMessage::RULES);
     const std::span<const net::Arrived<LeftFrame>> lefts =
         from.arrived<LeftFrame>(LinkMessage::LEFT);
+    const std::span<const net::Arrived<FieldFrame>> fields =
+        from.arrived<FieldFrame>(LinkMessage::FIELD);
 
     arrivals_.clear();
     const auto collect = [this](const auto& span, LinkMessage message) {
@@ -256,6 +262,7 @@ void LinkTransport::applyArrivals(GameContext& game) {
     collect(lists, LinkMessage::PIECE_LIST);
     collect(rules, LinkMessage::RULES);
     collect(lefts, LinkMessage::LEFT);
+    collect(fields, LinkMessage::FIELD);
     std::sort(arrivals_.begin(), arrivals_.end(),
               [](const Arrival& a, const Arrival& b) { return a.sequence < b.sequence; });
 
@@ -278,6 +285,9 @@ void LinkTransport::applyArrivals(GameContext& game) {
                 break;
             case LinkMessage::LEFT:
                 peerLeft(game, wiring_);
+                break;
+            case LinkMessage::FIELD:
+                onFieldArrived(game, fields[arrival.index].value);
                 break;
             case LinkMessage::HELLO:
             case LinkMessage::WELCOME:
@@ -308,6 +318,9 @@ void LinkTransport::send(GameContext& game) {
         if (state.sendRules) {
             expectDeclared(
                 to.send(LinkMessage::RULES, RulesFrame{.heart = game.flow.twoPlayerHeart}));
+        }
+        if (fieldCrossesThisTick(game)) {
+            expectDeclared(to.send(LinkMessage::FIELD, fieldFrame(game)));
         }
     }
 

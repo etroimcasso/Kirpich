@@ -10,6 +10,8 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-14
 
+- **Multiplayer** 🟡 → 🟡 — the opponent's field is drawn live beside the player's: the picture widens to 256 × 144 for two-player play, each copy sends its field and falling piece once a frame in a message of its own, and every screen but the round is centered in it.
+- **Fullscreen scaling** ✅ → ✅ — the two-player picture is 16:9 with square pixels, so the aspect is locked while it is up; a window resized to its picture when fullscreen is left outside the game.
 - **Multiplayer** 🟡 → 🟡 — quitting a two-player round to the title screen disconnects, on either copy, and the host's unpause closes the settings screen the joiner has open.
 - **Connecting** 🟡 → 🟡 — a copy that hosted a match its joiner left can join another: the connection menu gives up the old listener as it opens.
 - **Statistics** ✅ → ✅ — quitting a round to the title screen records it at the quit, and a round that ends while paused no longer counts the pause as time played.

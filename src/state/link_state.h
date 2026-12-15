@@ -5,7 +5,8 @@
 // interrupt is enabled, the wait a master keeps for the handshake's answer, where the round start's
 // bulk transfer stands, and the frames the protocol asks the link to carry this tick - the one-byte
 // frames in order, and the three whole messages (the garbage block, the piece list and the round's
-// heart rule) by flag. The bytes two Game Boys exchange through the cable are MultiplayerState's
+// heart rule) by flag. It also keeps the opponent's field as the other copy last sent it, which the
+// protocol never reads. The bytes two Game Boys exchange through the cable are MultiplayerState's
 // (state/multiplayer_state.h); this struct is the cable, not the conversation.
 //
 // `staged` is the serial shift register: the byte the OTHER side reads at the next transfer. Game code
@@ -13,13 +14,18 @@
 // the transmit byte; see docs/contracts/serial-multiplayer-state.md and systems/serial_link.h for
 // the lag that makes it a field of its own.
 //
-// Every member defaults to boot: no peer, the interrupt enabled, nothing staged, nothing waiting and
-// nothing queued. reset() returns a live instance there; a whole-image reset of GameContext does the
+// Every member defaults to boot: no peer, the interrupt enabled, nothing staged, nothing waiting,
+// nothing queued and an empty opponent's field. reset() returns a live instance there; a whole-image reset of GameContext does the
 // same.
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
+#include <kirpich/char_tile.h>
+
 #include "data/bounded_vec.h"
+#include "state/playing_field_state.h"  // kPlayingFieldRows, kPlayingFieldCols
 
 namespace kirpich {
 
@@ -49,6 +55,29 @@ enum class BulkStep : std::uint8_t {
     SYNC_DONE,       // the master clocks kSerialBulkDone until it reads kSerialBulkDoneAck; the slave stages the ack
 };
 
+// The cells of one field, and the parts of one falling piece.
+inline constexpr std::size_t kFieldCells =
+    static_cast<std::size_t>(kPlayingFieldRows) * kPlayingFieldCols;
+inline constexpr std::size_t kFieldPieceParts = 4;
+
+// One side's field as the other side sees it: the eighteen rows of ten of its displayed map's field
+// window, top row first, as the tile indices the map holds, and the falling piece's four objects as
+// its object buffer holds them. Defaults to an empty field - every cell the space, which is not tile 0
+// - and a piece with no part on the screen.
+struct FieldFrame {
+    std::array<std::uint8_t, kFieldCells> cells = [] {
+        std::array<std::uint8_t, kFieldCells> empty{};
+        empty.fill(static_cast<std::uint8_t>(CharTile::SPACE));
+        return empty;
+    }();
+    std::array<std::uint8_t, kFieldPieceParts> pieceY{};
+    std::array<std::uint8_t, kFieldPieceParts> pieceX{};
+    std::array<std::uint8_t, kFieldPieceParts> pieceTile{};
+    std::array<bool, kFieldPieceParts>         pieceXflip{};
+
+    friend bool operator==(const FieldFrame&, const FieldFrame&) = default;
+};
+
 struct LinkState {
     bool linked = false;            // a peer is accepted and connected (systems/link_transport.h); the transport writes it each tick
     bool serialEnabled = true;      // the serial interrupt is enabled (rIE bit 3); the one-player config screen disables it, and boot and every frame with the two-player flag set enable it
@@ -59,6 +88,7 @@ struct LinkState {
     bool sendList = false;          // the master has reached LIST this tick and the list goes out
     bool sendRules = false;         // the master has laid a round this tick and its heart rule goes out
     BoundedVec<LinkByte, 4> outgoing{};  // the one-byte frames queued this tick, in order
+    FieldFrame opponent{};          // the other side's field, as it last sent it this round (systems/opponent_field.h)
 
     void reset() { *this = LinkState{}; }
 

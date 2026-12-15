@@ -55,6 +55,11 @@ inline constexpr int kScreenWidthPx  = 160;
 inline constexpr int kScreenHeightPx = 144;
 inline constexpr int kSpriteSizePx   = 8;
 
+// Whether an object with its top left corner at (x, y) puts any pixel on the Game Boy's screen.
+[[nodiscard]] constexpr bool onScreen(int x, int y) noexcept {
+    return x > -kSpriteSizePx && x < kScreenWidthPx && y > -kSpriteSizePx && y < kScreenHeightPx;
+}
+
 // One buffer entry as a placed sprite, or nothing when the entry draws nothing.
 //
 // This is the whole of what composeSprites does per entry, named so that anything needing the shape
@@ -97,7 +102,8 @@ void composeSprites(const EngineState& engine, const OamSourceTable& sources, Ti
                     std::uint16_t tick, const TileAtlas& atlas,
                     std::vector<retropp::Sprite>& sprites, std::uint8_t ramp = kDefaultShadeRamp);
 
-// Wrap composed sprites as the frame's object layer.
+// Wrap composed sprites as the frame's object layer, `viewport` in size. The host sizes every layer
+// again to the picture it draws into (placeInPicture, render/picture.h).
 //
 // The layer BORROWS the sprites - the engine's sprite content holds a span, valid only for the
 // renderFrame call that consumes it - so the vector must outlive that call. Keep it alive across the

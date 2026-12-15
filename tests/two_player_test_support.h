@@ -2,7 +2,7 @@
 
 // What the two-player tests share: a master and a slave GameContext standing for the two Game Boys,
 // presses, stand-in byte sources, and a cable that hands each side's queued bytes and whole messages to
-// the other in the order the link transport sends them. Device-free - no link is opened.
+// the other in the order the link transport sends them, this tick's field last. Device-free - no link is opened.
 
 #include <cstdint>
 #include <functional>
@@ -16,6 +16,7 @@
 #include "state/link_state.h"
 #include "systems/game_context.h"
 #include "systems/link_transport.h"
+#include "systems/opponent_field.h"
 #include "systems/serial_link.h"
 #include "systems/two_player_setup.h"
 
@@ -64,8 +65,10 @@ inline void deliverBytes(GameContext& from, GameContext& to) {
     }
 }
 
-// The transport's order: the queued bytes, then the block, the list and the rules.
+// The transport's order: the queued bytes, then the block, the list, the rules and the field. As the
+// transport does, the field of a round the receiver has left is forgotten before anything is applied.
 inline void deliver(GameContext& from, GameContext& to) {
+    kirpich::systems::forgetOldOpponentField(to);
     deliverBytes(from, to);
     if (from.link.sendBoard) {
         kirpich::systems::onBoardArrived(to, kirpich::systems::roundStartBlock(from));
@@ -79,6 +82,9 @@ inline void deliver(GameContext& from, GameContext& to) {
         kirpich::systems::onRulesArrived(to,
                                          kirpich::systems::RulesFrame{.heart = from.flow.twoPlayerHeart});
         from.link.sendRules = false;
+    }
+    if (kirpich::systems::fieldCrossesThisTick(from)) {
+        kirpich::systems::onFieldArrived(to, kirpich::systems::fieldFrame(from));
     }
 }
 

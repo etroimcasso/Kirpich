@@ -1,12 +1,13 @@
 # Multiplayer
 
-**Date:** 2026-12-14 **Status:** In progress — connecting two copies, the round, the match, the recording and a dropped link are written; the opponent's field and the two-player options screen are not
+**Date:** 2026-12-14
+**Status:** In progress — connecting two copies, the round, the match, the opponent's field, the recording and a dropped link are written; the two-player options screen is not
 
 ## Concept
 
-Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds wins the match. Each player sees the other's stack as a gauge beside their own field, pauses together when the master pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
+Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds wins the match. Each player sees the other's field beside their own, and the other's stack as the game's own gauge, pauses together when the master pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
 
-The requests behind it: *"make sure you understand the game's original serial protocol for connections, because that needs to be implemented and sent over the network"*; *"for 2 player mode, I want it to be like modern tetris, so basically a second instance of the game field running next to yours, showing your opponent's play"*; and *"we do the original as the base, and add the opponent board on top"*. So the round and the match are the game's own, byte for byte over the link ([`serial-protocol.md`](serial-protocol.md)), and the opponent's field is to be drawn on top of that without changing what the link carries.
+The requests behind it: *"make sure you understand the game's original serial protocol for connections, because that needs to be implemented and sent over the network"*; *"for 2 player mode, I want it to be like modern tetris, so basically a second instance of the game field running next to yours, showing your opponent's play"*; and *"we do the original as the base, and add the opponent board on top"*. So the round and the match are the game's own, byte for byte over the link ([`serial-protocol.md`](serial-protocol.md)), and the opponent's field is drawn beside it from a message of its own, without changing a byte of the game's protocol.
 
 Two-player play is recorded too: *"stats for the two player need to be kept as well, with things like 'garbage dropped / received' 'Games won / lost / dropped / etc' and other relevant ones"* ([`statistics.md`](statistics.md)).
 
@@ -60,6 +61,19 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 *"2P should get heart stats too."* The master's heart setting decides the round's gravity on both copies and crosses the link at the round's start, so both copies play one speed and record the round under one heart flag.
 
+### The opponent's field, in a wider picture
+
+*"a second instance of the game field running next to yours, showing your opponent's play"*. The picture widens from the Game Boy's 160 × 144 to 256 × 144, and the added 96 pixels are exactly a field in its frame: the two frame columns of the round's own backdrop and the ten cells between them. The player's own screen is not moved, scaled or redrawn, and the gauge stays beside it, because *"we do the original as the base, and add the opponent board on top"*.
+
+- **The picture is wide for all of two-player play**, from the music screen to the title, rather than for the round alone. The window changes size twice a session instead of twice a round. The screens with no opponent's field beside them are centered, with black margins.
+- **The settings screen over a pause is centered**, *"like the rest"*, and the round returns to the left with both fields when it closes. Leaving the settings where the round was, with the opponent's side black, was built and tried first.
+- **The round's layout holds until the result screen is drawn.** The final board stays up for forty frames after a round ends, and both fields stay with it.
+- **What crosses is the displayed map and the falling piece**, not the board. The other player then sees the wipe, the flash and the curtain with no code of their own for any of them, and the game's protocol is untouched.
+- **One field a frame, only while the round is on screen.** A field that does not get through is replaced by the next one. Sending changes alone was not needed: a field is 199 bytes.
+- **A new round opens on an empty field.** The last round's final board is forgotten on the result screen, so it is never what a player sees while the next round's first field is on its way.
+- **The opponent's field draws through the player's own palette**, so the two fields look alike.
+- **The aspect has nothing to choose**, because the picture is 16:9 with square pixels ([`fullscreen-scaling.md`](fullscreen-scaling.md)).
+
 ### A dropped link is shown, not followed silently
 
 See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a notice. A copy whose opponent leaves mid-match ends its round and its match as abandoned and shows CONNECTION DROPPED until the player presses Confirm or Start.
@@ -70,6 +84,9 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 |---|---|
 | The frame, the stack measure, the status byte, the gauge, the attack's apply, the slave's pause | `src/systems/two_player_round.{h,cpp}` |
 | The round's end, the victory and defeat screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
+| What is sent of a field and what is kept | `src/systems/opponent_field.{h,cpp}`, `FieldFrame` and `LinkState::opponent` (`src/state/link_state.h`) |
+| The opponent's field and piece | `src/render/opponent_field.{h,cpp}`, on a layer from `src/render/components/tile_layer.{h,cpp}` |
+| Which picture is up, and where a screen sits in it | `src/systems/picture.{h,cpp}`, `src/render/picture.{h,cpp}` |
 | The master's pause, the pause word and its erasure | `src/systems/gameplay.{h,cpp}` |
 | The unpause closing the joiner's settings | `closeSettingsOnUnpause` (`src/systems/two_player_round.{h,cpp}`), `closeSettings` (`src/systems/settings_screen.{h,cpp}`) |
 | Quitting to the title screen | `resetConfirmScreen` (`src/systems/settings_screen.cpp`) and `SettingsWiring::leaveRound`, filled in `src/main.cpp` |
@@ -78,13 +95,13 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
-| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
+| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
 
 A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 
 ## Open questions / future work
 
-- **The opponent's field.** Drawn beside the player's, sent as a message of its own beside the protocol. It needs a picture wider than the Game Boy's, which the engine is to provide.
+- **The two-player options screen.**
 - **Two-player achievements.**
 - **Hosting a room, and a server.** Several players in a queue, the winner staying on, a player profile, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).
 - **A garbage option.** *"if there's no garbage mode that drops garbage on you when your opponent does well, we'll want to add that too, as an option for a two-player game"* — the game does send garbage, so the option's shape waits on the two-player options screen.

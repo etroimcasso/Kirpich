@@ -15,7 +15,7 @@ namespace kirpich::render {
 using namespace display_settings;
 
 Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirpich::Settings& s,
-                             bool blinkOn, const TileAtlas& atlas) {
+                             bool twoPlayerPicture, bool blinkOn, const TileAtlas& atlas) {
     // The scales this build offers are all one digit, so the size reads as that digit and an x.
     const std::string scaleText = std::to_string(s.windowScale) + "x";
 
@@ -42,7 +42,7 @@ Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirp
                                    atlas, index)
                 : WideOptionRow(kScalingLabel, fit ? kFitValue : kIntegerValue, kScalingLine,
                                 !fit, fit, atlas, index),
-            kirpich::aspectLocked(s)
+            kirpich::aspectLocked(s, twoPlayerPicture)
                 ? DimWideOptionRow(kAspectLabel, square ? kSquareValue : kWideValue, kAspectLine,
                                    atlas, index)
                 : WideOptionRow(kAspectLabel, square ? kSquareValue : kWideValue, kAspectLine,

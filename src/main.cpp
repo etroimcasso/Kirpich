@@ -1,15 +1,17 @@
 // The boot host: Tetris, on screen.
 //
-// The first program in this port that opens a window and draws. It composes what the simulation
-// layers already ship — the state dispatcher and its handlers, the piece randomizer and the garbage
-// fill on their shared machine, the hosted sound driver, the link cable — and adds the two things a
-// picture needs: the tile art, uploaded once, and a per-frame bridge that turns the board into a layer.
+// The program that opens the window, draws and runs. It composes what the simulation layers hold — the
+// state dispatcher and its handlers, the piece randomizer and the garbage fill on their shared machine,
+// the hosted sound driver, the link cable — and adds the two things a picture needs: the tile art,
+// uploaded once, and a per-frame bridge that turns the game's state into layers.
 //
 // The frame is two beats. simTick advances the machine's divider by one tick's worth of cycles and
-// runs one game frame; renderLoop composes the board and submits it. The engine's run loop owns
+// runs one game frame; renderLoop composes the screen that is up and submits it. The engine's run loop owns
 // pacing at the true Game Boy rate, so the port sets no rate of its own.
 //
-// The frame draws two layers: the board as a tile layer, and the object buffer as sprites over it.
+// The cartridge's screens are two layers: the displayed map as tiles, and the object buffer as sprites
+// over it. The port's own screens return their layers themselves (render/screens/). In two-player play the picture is wider (render/picture.h), and while the round is on screen a third
+// layer draws the opponent's field beside the player's.
 //
 // The machine starts from the ported boot path (systems/boot.h), which is also what the four-button
 // reset chord runs. What that path does NOT do is write the original's display, interrupt, stack and
@@ -59,10 +61,13 @@
 #include "assets/asset_root.h"
 #include "assets/first_start.h"
 #include "render/background.h"
+#include "render/components/tile_layer.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/opponent_field.h"
+#include "render/picture.h"
 #include "render/screens/achievements/notice.h"
 #include "render/screens/link_notice/link_notice.h"
 #include "render/screens/achievements/screen.h"
@@ -113,6 +118,7 @@
 #include "systems/link_transport.h"
 #include "systems/menu_screens.h"
 #include "systems/palette_settings_screen.h"
+#include "systems/picture.h"
 #include "systems/readouts.h"
 #include "systems/rising_floor.h"
 #include "systems/scoring.h"
@@ -131,7 +137,8 @@
 
 namespace {
 
-// The faithful internal resolution, and the one the tile bridge's 20x18 window assumes.
+// The Game Boy's picture: the one the game opens in, and the one the tile bridge's 20x18 window
+// assumes. Two-player play changes it to the wider one, through applySettings.
 constexpr retropp::ViewportResolution kViewport = retropp::ViewportResolution::GameBoy;
 
 // Where LoadFromPath assets resolve from.
@@ -149,7 +156,7 @@ constexpr retropp::ViewportResolution kViewport = retropp::ViewportResolution::G
 void configureAssetRoot() {
 #ifdef KIRPICH_PROJECT_ROOT
     // assetRoot() is the engine's default at this point: an absolute path to the executable's
-    // directory, resolved by EngineConfig::setActive. Both sides are canonicalised so that symlinks
+    // directory, resolved by EngineConfig::setActive. Both sides are canonicalized so that symlinks
     // and `..` cannot make an inside path look like an outside one.
     std::error_code ec;
     const std::filesystem::path here = std::filesystem::weakly_canonical(retropp::assetRoot(), ec);
@@ -194,7 +201,7 @@ struct FullscreenWatch {
 };
 
 // Called by SDL as it pumps, on the pumping thread — the same thread the frame runs on, so the flags
-// need no synchronisation. It records and returns; acting on the change is the frame's business.
+// need no synchronization. It records and returns; acting on the change is the frame's business.
 bool watchFullscreen(void* user, SDL_Event* event) {
     auto& watch = *static_cast<FullscreenWatch*>(user);
     if (event->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) {
@@ -270,8 +277,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
                          .fullscreen  = settings.fullscreen,
                          .scale       = startupFill.scale,
                          .pixelAspect = startupFill.aspect},
-        // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid,
-        // the viewport grid otherwise (src/render/dmg_mode.h).
+        // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid
+        // or its texture, the viewport grid otherwise (src/render/dmg_mode.h).
         .evaluationGrid = kirpich::render::evaluationGridFor(settings),
     };
     retropp::EngineConfig::setActive(config);
@@ -368,32 +375,46 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::systems::GameContext game;
 
 
-    // Put the display choices into effect. Fullscreen is asked for either way, so leaving it turns
-    // the window back on; the size is applied only when windowed, where it is the only thing that
-    // can be seen. The engine ignores a setter handed the value it already has, so this is also what
-    // the startup config above did and repeating it costs nothing.
-    //
-    // How the picture fills the screen goes with them, through applyFill: a window at whole multiples,
-    // fullscreen at the player's scaling and aspect (src/render/display_fill.h). The grid the renderer
-    // evaluates on goes last, outside applyFill because it does not depend on fullscreen: the output
-    // grid while the DMG look draws its dot grid, the viewport grid otherwise (src/render/dmg_mode.h).
-    // Setting it is a plain store, so handing it the value it already holds costs nothing.
-    const auto applyFill = [&renderer](const kirpich::Settings& current) {
-        const kirpich::render::DisplayFill fill = kirpich::render::displayFillFor(current);
-        renderer.scaleMode(fill.scale);
-        renderer.pixelAspect(fill.aspect);
-    };
-    const auto applySettings = [&platform, &renderer, &applyFill](const kirpich::Settings& current) {
+    // Which picture is up: the Game Boy's, or the wider one of two-player play (systems/picture.h). It
+    // decides the viewport, the window's size and the fill. The end of the tick keeps it current.
+    kirpich::systems::Picture appliedPicture = kirpich::systems::Picture::GAME_BOY;
+
+    // The renderer's viewport and the window around it. Fullscreen is asked for either way, so leaving
+    // it turns the window back on; the size is applied only when windowed, where it is the only thing
+    // that can be seen. The engine ignores a setter handed the value it already has, so this is also
+    // what the startup config above did and repeating it costs nothing. Set from the tick, the viewport
+    // and the window's size go into force together, with the next tick's frame.
+    const auto applyWindow = [&platform, &renderer,
+                              &appliedPicture](const kirpich::Settings& current) {
+        renderer.viewport(kirpich::render::viewportFor(appliedPicture));
         retropp::Window& window = platform.window();
         window.fullscreen(current.fullscreen);
         if (!current.fullscreen) {
-            // The window holds its picture exactly - 160 x 144 or, wide, 256 x 144, times the
-            // player's size - stepped down to the largest size that fits the display.
-            const retropp::PixelSize picture = kirpich::render::windowPictureFor(current);
+            // The window holds its picture exactly - 160 x 144 or, wide or in two-player play,
+            // 256 x 144, times the player's size - stepped down to the largest size that fits the
+            // display.
+            const retropp::PixelSize picture =
+                kirpich::render::windowPictureFor(current, appliedPicture);
             const int scale = retropp::fitWindowScale(picture, platform.usableDisplaySize(),
                                                       current.windowScale);
             window.size(retropp::PixelSize{picture.width * scale, picture.height * scale});
         }
+    };
+
+    // How the picture fills the window: a window at whole multiples, fullscreen at the player's scaling
+    // and aspect (src/render/display_fill.h). In force from the next frame drawn.
+    const auto applyFill = [&renderer, &appliedPicture](const kirpich::Settings& current) {
+        const kirpich::render::DisplayFill fill =
+            kirpich::render::displayFillFor(current, appliedPicture);
+        renderer.scaleMode(fill.scale);
+        renderer.pixelAspect(fill.aspect);
+    };
+
+    // Put the display choices into effect: the window, the fill, and the grid the renderer evaluates on,
+    // which is the output grid while the DMG look draws its dot grid or its texture and the viewport grid
+    // otherwise (src/render/dmg_mode.h).
+    const auto applySettings = [&renderer, applyWindow, applyFill](const kirpich::Settings& current) {
+        applyWindow(current);
         applyFill(current);
         renderer.evaluationGrid(kirpich::render::evaluationGridFor(current));
     };
@@ -755,12 +776,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
     FullscreenWatch fullscreen{.observed = settings.fullscreen};
     SDL_AddEventWatch(watchFullscreen, &fullscreen);
 
+    // Set on the tick that changes the picture, for the next one to apply the fill the new picture takes.
+    bool fillOwed = false;
+
     loop.simTick([&](const retropp::InputState& in) {
+        if (fillOwed) {
+            fillOwed = false;
+            applyFill(settings);
+        }
+
         // Adopt whatever the window last reported, rather than trusting the setting to be whatever
         // the game last set it to. Adopted rather than re-applied — the window is already in this
         // state — and written out, because a player who left fullscreen by hand meant it as much as
-        // one who used the settings row. The fill follows the adopted state, so leaving fullscreen
-        // through the system returns the picture to whole multiples.
+        // one who used the settings row. The fill and the window's size follow the adopted state, so
+        // leaving fullscreen through the system returns the picture to whole multiples, in a window
+        // sized to the picture that is up now - which may not be the one it went fullscreen with.
         if (fullscreen.changed) {
             fullscreen.changed = false;
 
@@ -773,7 +803,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
             if (settings.fullscreen != fullscreen.observed) {
                 settings.fullscreen = fullscreen.observed;
-                applyFill(settings);
+                applySettings(settings);
                 kirpich::saveSettings(settings, saves);
             }
         }
@@ -858,6 +888,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 kirpich::render::updateRotationPalette(renderer, tiles, shades);
             });
 
+        // The picture, when this tick's game calls for the other one: wider as two-player play starts,
+        // back as it ends. The frame drawn from this tick keeps its size, and the next tick's frame is
+        // the first at the new one, so the fill waits for that tick.
+        if (const kirpich::systems::Picture now = kirpich::systems::pictureFor(game);
+            now != appliedPicture) {
+            appliedPicture = now;
+            applyWindow(settings);
+            fillOwed = true;
+        }
+
         ++simTicks;
     });
 
@@ -866,9 +906,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
     std::vector<retropp::TileCell> cells;
     std::vector<retropp::Sprite>   sprites;
 
-    // Every frame goes out through here, so the DMG look is on every screen or on none, the DMG screen
-    // included.
-    const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
+    // Every frame goes out through here. It is placed in the picture in force, so no screen knows which
+    // one that is: at the left in the Game Boy's picture and for a two-player round, centered for every
+    // other two-player screen (src/render/picture.h). The DMG look goes over it, on every screen or
+    // on none, the DMG screen included.
+    const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+        const retropp::ViewportResolution picture = renderer.viewport();
+        kirpich::render::placeInPicture(
+            frame, picture,
+            kirpich::render::screenOffsetX(picture, kirpich::systems::twoPlayerRoundOnScreen(game)));
         if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
             frame.postEffects.push_back(*look);
         }
@@ -934,7 +980,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
             case kirpich::GameState::DISPLAY_SETTINGS: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::DisplaySettingsScreen(
-                    game.displaySettings, settings, game.screens.cursorVisible, tiles);
+                    game.displaySettings, settings,
+                    kirpich::systems::pictureFor(game) == kirpich::systems::Picture::TWO_PLAYER,
+                    game.screens.cursorVisible, tiles);
                 submit(screen);
                 return;
             }
@@ -1088,6 +1136,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto shapes =
                 kirpich::render::statsPieceShapeSprites(game.screens, tiles, paletteIndex);
             sprites.insert(sprites.end(), shapes.begin(), shapes.end());
+        }
+
+        // The opponent's side of a two-player round: their falling piece among the sprites, and their
+        // field on a layer of its own, in the width the two-player picture adds.
+        if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
+            const auto piece = kirpich::render::OpponentPiece(game.link.opponent, simTicks, tiles,
+                                                              paletteIndex);
+            sprites.insert(sprites.end(), piece.begin(), piece.end());
+            frame.layers.push_back(kirpich::render::TileLayer(
+                kirpich::render::kOpponentFieldLayerKey, kirpich::render::kOpponentFieldLayerZ,
+                kirpich::render::OpponentField(game.link.opponent, tiles, paletteIndex),
+                kirpich::render::kOpponentFieldCols,
+                static_cast<int>(kirpich::render::kVisibleRows),
+                {.scroll = {.x = -kirpich::render::kOpponentFieldX}}));
         }
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);

@@ -1,6 +1,6 @@
 # Declarative screens
 
-How a screen the port writes itself puts a picture together: as components, each a function that returns what it is, assembled into layers the engine reconciles. This page covers the return types, the two layer aggregates and the options they forward, the lifetime rule that makes a span safe, the components any screen can use, and how a screen reaches the frame.
+How a screen the port writes itself puts a picture together: as components, each a function that returns what it is, assembled into layers the engine reconciles. This page covers the return types, the three layer aggregates and the options they forward, the lifetime rule that makes a span safe, the components any screen can use, and how a screen reaches the frame.
 
 Screens carried over from the cartridge work the other way — they write into a background map and an object buffer, and [rendering.md](rendering.md) covers that path. The two are separate: a screen is built one way or the other, never half of each.
 
@@ -25,16 +25,20 @@ using Layers  = std::vector<retropp::DrawLayer>;
 
 A component is named for the component it is — `AchievementBadge`, `BadgeGrid`, `Glyphs` — not for the act of producing one. The call is the declaration.
 
-## The two aggregates
+## The three aggregates
 
 ```cpp
 DrawLayer BackgroundLayer(std::string_view key, std::int32_t z, Cells cells,
                           LayerOptions options = {});
 DrawLayer SpriteLayer(std::string_view key, std::int32_t z,
                       std::initializer_list<Sprites> children, LayerOptions options = {});
+DrawLayer TileLayer(std::string_view key, std::int32_t z, Cells cells,
+                    int widthInTiles, int heightInTiles, LayerOptions options = {});
 ```
 
-`BackgroundLayer` takes the cells a background component returned; `SpriteLayer` takes its children declared as a list and concatenates them in order. Both size the layer to the Game Boy viewport, and `BackgroundLayer` wraps with `TileWrap::Blank`, so a layer ends where its cells do rather than repeating.
+`BackgroundLayer` takes the 20 × 18 cells a background component returned. `SpriteLayer` takes its children declared as a list and concatenates them in order. `TileLayer` takes cells that are not a whole screen, with the size of their grid, and `options.scroll` places it: screen pixel `(x, y)` shows grid pixel `(x + scroll.x, y + scroll.y)`, so a scroll of `{-160, 0}` puts the grid's top left corner at `(160, 0)`. Both tile layers wrap with `TileWrap::Blank`, so a layer ends where its cells do and what is beneath shows past them.
+
+All three size the layer to the Game Boy's picture. The host sizes it again to the picture it draws into, and moves it when the screen is centered there ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), so a component places everything on the Game Boy's 160 × 144 and never asks which picture is up.
 
 An aggregate owns a layer's name, its depth and what is on it. Everything else passes through:
 
@@ -175,7 +179,7 @@ if (kirpich::render::achievementScreenShown(game.flow.gameState)) {
 }
 ```
 
-`submit` is the host's one path to the renderer: it adds the DMG look when it is on, so the look covers a declarative screen as it covers every other ([dmg-mode.md](dmg-mode.md)). The background compose and the sprite compose below it do not run, and the screen writes neither the background map nor the object buffer. Its init empties the object buffer, because whichever screen was up before left its own entries there.
+`submit` is the host's one path to the renderer. It places the screen in the picture that is up and adds the DMG look when it is on, so both reach a declarative screen as they reach every other ([rendering.md](rendering.md#the-host--srcmaincpp), [dmg-mode.md](dmg-mode.md)). The background compose and the sprite compose below it do not run, and the screen writes neither the background map nor the object buffer. Its init empties the object buffer, because whichever screen was up before left its own entries there.
 
 ## A screen with one state
 
@@ -198,7 +202,7 @@ The palette editor keeps every file it has in its own folder, `src/render/screen
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.
 3. Write the logic module: the cursor law, the input tables, the two handlers, the installer. No drawing type appears in it.
-4. Write `layout.h` — every position the screen uses, in viewport pixels, shared by the components that draw them and the tests that read them back. Nothing a new screen draws is placed on the background's cell grid.
+4. Write `layout.h` — every position the screen uses, in pixels of the Game Boy's 160 × 144 screen, shared by the components that draw them and the tests that read them back. Nothing a new screen draws is placed on the background's cell grid.
 5. Write the components, one to a file. Anything a second screen could use goes in `src/render/components/` instead of under this screen's folder.
 6. Write the screen function returning its layers, and a predicate naming the state it is shown in.
 7. Give `main.cpp` the branch that hands it the frame.

@@ -29,7 +29,7 @@ retropp::DrawLayer backgroundLayer(const std::vector<retropp::TileCell>& cells,
         .key = kBackgroundLayerKey,
         .z   = kBackgroundLayerZ,
         // The original never scrolls the background: there is no camera in this game, and the map
-        // is exactly the screen. So the layer is the viewport, parked at the origin.
+        // is exactly the screen. So the layer is parked at the origin.
         .size   = viewport.size(),
         .scroll = retropp::LayerScroll{},
         .content =
@@ -37,8 +37,8 @@ retropp::DrawLayer backgroundLayer(const std::vector<retropp::TileCell>& cells,
                 .widthInTiles  = static_cast<int>(kVisibleCols),
                 .heightInTiles = static_cast<int>(kVisibleRows),
                 .cells         = std::span<const retropp::TileCell>(cells),
-                // Finite, never toroidal. Map and screen are the same size, so no sample can fall
-                // outside - this states the intent rather than guarding a real edge.
+                // Finite, never toroidal: in the two-player picture the layer is wider than the map,
+                // and past the map's edge it draws nothing.
                 .wrap = retropp::TileWrap::Blank,
             },
     };
