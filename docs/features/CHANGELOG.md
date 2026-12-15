@@ -10,6 +10,9 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-14
 
+- **Multiplayer** 🟡 → 🟡 — quitting a two-player round to the title screen disconnects, on either copy, and the host's unpause closes the settings screen the joiner has open.
+- **Connecting** 🟡 → 🟡 — a copy that hosted a match its joiner left can join another: the connection menu gives up the old listener as it opens.
+- **Statistics** ✅ → ✅ — quitting a round to the title screen records it at the quit, and a round that ends while paused no longer counts the pause as time played.
 - **Connecting** ⬜ → 🟡 — two-player Start with nobody linked opens a connection menu (Connect: direct, search; Host: game, and room dimmed); a host sets open or a password and waits, showing its address and port and announcing itself on the local network; a joiner types the address or finds the host; one field takes the pad's wheel and the keyboard's typing at once, with Tab and Select moving between rows; the host accepts a joiner by its wire version and password and clocks the handshake, and both copies go to the music screen.
 - **Serial protocol** 🟡 → ✅ — two copies now connect from the title screen, the pairing messages joining the protocol's; the opponent's field is two-player play's.
 - **Statistics** ✅ → ✅ — two-player on the screens: a sixth row, `2p`, between `mode c` and `achievements`, opening seven pages of every two-player count under a `height` picker; the All Time pages gain a `players` row and a `heart` row in place of the heart sub-menu, and count two-player as a fourth mode in their totals, their rounds by mode, the favorite mode and the longest round (`2p-3`).

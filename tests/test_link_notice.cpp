@@ -56,7 +56,13 @@ GameContext midRound() {
     game.link.sendRules            = true;
     game.link.outgoing.push_back({kirpich::LinkByteKind::CLOCK, 9});
     game.stats.round = kirpich::RoundInProgress{
-        .active = true, .variant = 2, .hasVariant = true, .twoPlayer = true, .asMaster = true};
+        .active      = true,
+        .variant     = 2,
+        .hasVariant  = true,
+        .twoPlayer   = true,
+        .asMaster    = true,
+        .stampNanos  = 2 * kSecond,
+        .bankedNanos = 2 * kSecond};  // two seconds played, then the pause
     game.stats.match = kirpich::TwoPlayerMatch{.active = true, .height = 2, .asMaster = true};
     return game;
 }
@@ -93,7 +99,7 @@ TEST(LinkNotice, LeavingMidMatchRaisesTheNotice) {
 
     EXPECT_FALSE(game.stats.round.active);
     EXPECT_EQ(game.stats.twoPlayer[2].play.rounds, 1u);
-    EXPECT_EQ(game.stats.twoPlayer[2].play.seconds, 3u);
+    EXPECT_EQ(game.stats.twoPlayer[2].play.seconds, 2u) << "the pause is not played time";
     EXPECT_FALSE(game.stats.match.active);
     EXPECT_EQ(game.stats.twoPlayer[2].match.matchesAbandoned, 1u);
     EXPECT_EQ(game.stats.linkDrops, 1u);

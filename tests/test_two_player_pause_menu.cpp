@@ -1,0 +1,337 @@
+// The settings screen over a paused two-player round: quitting to the title screen from it on either
+// copy, the master's unpause closing it on the slave, the other copy leaving while it is up, and a copy
+// that hosted one match joining the next.
+//
+// The cases that need two copies to part run over the engine's real link on its in-process pair, which
+// moves bytes on a thread of its own, so each wait is bounded by a deadline. The rest hand each side's
+// bytes across with the shared test cable.
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <kirpich/action.h>
+#include <kirpich/game_state.h>
+#include <kirpich/serial_code.h>
+#include <kirpich/serial_role.h>
+#include <kirpich/serial_state.h>
+
+#include "data/scene_sprites.h"
+#include "data/tilemaps.h"
+#include "render/screens/connect/connect.h"
+#include "state/display_state.h"
+#include "state/playing_field_state.h"
+#include "state/screen_ui_state.h"
+#include "systems/game_context.h"
+#include "systems/gameplay.h"
+#include "systems/link_transport.h"
+#include "systems/screen.h"
+#include "systems/settings_screen.h"
+#include "systems/stats.h"
+#include "systems/two_player_round.h"
+#include "two_player_test_support.h"
+
+namespace {
+
+using kirpich::Action;
+using kirpich::GameState;
+using kirpich::RoundOutcome;
+using kirpich::SerialRole;
+using kirpich::SettingsRow;
+using kirpich::systems::GameContext;
+using kirpich::systems::LinkTransport;
+using kirpich::systems::SettingsWiring;
+namespace sys = kirpich::systems;
+using namespace two_player_test;
+
+constexpr std::uint64_t kSecond   = 1'000'000'000ULL;
+constexpr auto          kDeadline = std::chrono::seconds(5);
+constexpr auto          kEmpty    = static_cast<std::uint8_t>(kirpich::CharTile::SPACE);
+
+// Put `game` in the middle of a two-player round that is being recorded.
+void layRound(GameContext& game) {
+    game.flow.gameType             = kirpich::GameType::TYPE_B;
+    game.flow.gameState            = GameState::TWO_PLAYER_GAME;
+    game.multiplayer.protocolState = kirpich::SerialState::EXCHANGE;
+    sys::fillPlayingFieldAndWipe(game, kEmpty);
+    game.flow.wipeCounter = 0;
+    sys::loadScreenTilemap(game.display.map, kirpich::kMultiplayerGameplayTilemap);
+    sys::loadSpriteTemplate(game.spriteRenderer.slots[kirpich::kActivePieceSlot],
+                            kirpich::activePieceSprite());
+    sys::loadSpriteTemplate(game.spriteRenderer.slots[kirpich::kPreviewPieceSlot],
+                            kirpich::previewPieceSprite());
+    sys::beginTwoPlayerRound(game, 0);
+}
+
+void playFrame(GameContext& game) { sys::twoPlayerGame(game, wiring()); }
+
+// A pair in a round the master has paused, and the slave has followed.
+Pair pausedPair() {
+    Pair p = linkedPair();
+    layRound(p.master);
+    layRound(p.slave);
+    press(p.master, {Action::Start});
+    step(p, playFrame, playFrame);
+    release(p.master);
+    step(p, playFrame, playFrame);
+    step(p, playFrame, playFrame);
+    return p;
+}
+
+// Open the settings screen from a paused round: A, then the screen's init.
+void openSettingsFromPause(GameContext& game, const SettingsWiring& w = {}) {
+    press(game, {Action::Confirm});
+    ASSERT_TRUE(sys::handleStartSelect(game));
+    ASSERT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+    sys::initSettingsScreen(game, w);
+    release(game);
+}
+
+// From the settings screen: exit game, then the left answer, "title".
+void quitToTitle(GameContext& game, const SettingsWiring& w) {
+    game.screens.settingsRow = SettingsRow::EXIT_GAME;
+    press(game, {Action::Confirm});
+    sys::settingsScreen(game, w);
+    ASSERT_EQ(game.flow.gameState, GameState::INIT_RESET_CONFIRM);
+    sys::initResetConfirmScreen(game);
+    press(game, {Action::Confirm});
+    sys::resetConfirmScreen(game, w);
+    release(game);
+}
+
+bool waitUntil(const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + kDeadline;
+    while (std::chrono::steady_clock::now() < end) {
+        if (done()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+}  // namespace
+
+// Quitting to the title screen closes the round and the match as they are read here, closes the link,
+// and raises the notice on the other copy - whichever of the two quits.
+TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
+    for (const bool masterQuits : {true, false}) {
+        SCOPED_TRACE(masterQuits ? "the master quits" : "the slave quits");
+        LinkTransport quitting{sys::LinkNoticeWiring{.now = [] { return 90 * kSecond; }}};
+        LinkTransport staying{sys::LinkNoticeWiring{.now = [] { return 90 * kSecond; }}};
+        const char*   name = masterQuits ? "pause menu master quits" : "pause menu slave quits";
+        ASSERT_EQ(quitting.openInProcess(name, true), retropp::net::Status::Ok);
+        ASSERT_EQ(staying.openInProcess(name, false), retropp::net::Status::Ok);
+
+        Pair         p     = pausedPair();
+        GameContext& quits = masterQuits ? p.master : p.slave;
+        GameContext& stays = masterQuits ? p.slave : p.master;
+        quits.link.linked  = false;
+        stays.link.linked  = false;
+        ASSERT_TRUE(waitUntil([&] {
+            quitting.drain(quits);
+            staying.drain(stays);
+            return quits.link.linked && stays.link.linked;
+        }));
+
+        int            left = 0;
+        SettingsWiring w;
+        w.leaveRound = [&] {
+            ++left;
+            EXPECT_TRUE(quits.multiplayer.isMultiplayer) << "called before the machine is reset";
+            quitting.reopen();
+            sys::endRound(quits, 90 * kSecond);
+            sys::recordMatchAbandoned(quits);
+        };
+        openSettingsFromPause(quits, w);
+        quitToTitle(quits, w);
+
+        EXPECT_EQ(left, 1);
+        EXPECT_EQ(quits.flow.gameState, GameState::INIT_TITLE_SCREEN);
+        EXPECT_FALSE(quits.flow.paused);
+        EXPECT_FALSE(quits.stats.round.active);
+        EXPECT_FALSE(quits.stats.match.active);
+        EXPECT_EQ(quits.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+        EXPECT_FALSE(quitting.accepted());
+        quitting.drain(quits);
+        EXPECT_FALSE(quits.link.linked) << "two-player Start opens the connection menu";
+        EXPECT_EQ(quits.flow.gameState, GameState::INIT_TITLE_SCREEN);
+        EXPECT_EQ(quits.stats.linkDrops, 0u) << "the copy that quits is told nothing";
+
+        ASSERT_TRUE(waitUntil([&] {
+            staying.drain(stays);
+            return stays.flow.gameState == GameState::LINK_DROPPED;
+        }));
+        EXPECT_FALSE(stays.link.linked);
+        EXPECT_FALSE(staying.accepted());
+        EXPECT_FALSE(stays.stats.match.active);
+        EXPECT_EQ(stays.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+        EXPECT_EQ(stays.stats.linkDrops, 1u);
+    }
+}
+
+// The master's unpause closes the settings screen on the slave, and both play on.
+TEST(TwoPlayerPauseMenu, TheUnpauseClosesTheSlavesSettings) {
+    Pair p = pausedPair();
+    ASSERT_TRUE(p.slave.flow.paused);
+    const auto mapBefore = p.slave.display.map;
+    const auto oamBefore = p.slave.engine.oam;
+
+    openSettingsFromPause(p.slave);
+    ASSERT_NE(p.slave.display.map, mapBefore);
+
+    // Still paused: the pause byte keeps arriving and the screen stays up.
+    for (int i = 0; i < 5; ++i) {
+        step(p, playFrame, {});
+        sys::closeSettingsOnUnpause(p.slave);
+        ASSERT_EQ(p.slave.flow.gameState, GameState::SETTINGS);
+    }
+
+    press(p.master, {Action::Start});
+    step(p, playFrame, {});
+    release(p.master);
+    ASSERT_FALSE(p.master.flow.paused);
+    int ticks = 0;
+    while (p.slave.screens.settingsOpen && ticks < 5) {
+        sys::closeSettingsOnUnpause(p.slave);
+        if (p.slave.screens.settingsOpen) step(p, playFrame, {});
+        ++ticks;
+    }
+
+    EXPECT_FALSE(p.slave.screens.settingsOpen);
+    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
+    EXPECT_EQ(p.slave.display.map, mapBefore) << "the round's screen is put back";
+    EXPECT_EQ(p.slave.engine.oam, oamBefore);
+
+    step(p, playFrame, playFrame);
+    EXPECT_FALSE(p.slave.flow.paused);
+    EXPECT_EQ(p.slave.display.map[7][14], 0x8E) << "PAUSE is erased";
+    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
+}
+
+// Every screen the settings screen opens is closed the same way, and one whose init has not run leaves
+// the round's screen as it is.
+TEST(TwoPlayerPauseMenu, AnyScreenOverTheRoundIsClosed) {
+    for (const GameState screen :
+         {GameState::RESET_CONFIRM, GameState::PALETTE_EDITOR, GameState::ROTATION_EDITOR,
+          GameState::CONTROLS_SETTINGS, GameState::DMG_SCREEN, GameState::NAME_DIGITS_SCREEN}) {
+        Pair       p         = pausedPair();
+        const auto mapBefore = p.slave.display.map;
+        openSettingsFromPause(p.slave);
+        p.slave.flow.gameState  = screen;
+        p.slave.multiplayer.rx = 3;
+        sys::closeSettingsOnUnpause(p.slave);
+        EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME) << int(screen);
+        EXPECT_EQ(p.slave.display.map, mapBefore) << int(screen);
+    }
+
+    Pair       p         = pausedPair();
+    const auto mapBefore = p.slave.display.map;
+    const auto oamBefore = p.slave.engine.oam;
+    sys::openSettings(p.slave);
+    p.slave.multiplayer.rx = 3;
+    sys::closeSettingsOnUnpause(p.slave);
+    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
+    EXPECT_EQ(p.slave.display.map, mapBefore);
+    EXPECT_EQ(p.slave.engine.oam, oamBefore);
+}
+
+// Nothing is closed on the master, with no settings screen up, or over anything but a two-player round.
+TEST(TwoPlayerPauseMenu, NothingElseIsClosed) {
+    Pair p = pausedPair();
+    openSettingsFromPause(p.master);
+    p.master.multiplayer.rx = 3;
+    sys::closeSettingsOnUnpause(p.master);
+    EXPECT_EQ(p.master.flow.gameState, GameState::SETTINGS) << "the master unpauses from the round";
+
+    p.slave.multiplayer.rx  = 3;
+    const GameContext round = p.slave;
+    sys::closeSettingsOnUnpause(p.slave);
+    EXPECT_EQ(p.slave, round);
+
+    GameContext title;
+    title.flow.gameState = GameState::TITLE_SCREEN;
+    sys::openSettings(title);
+    sys::initSettingsScreen(title, {});
+    sys::closeSettingsOnUnpause(title);
+    EXPECT_EQ(title.flow.gameState, GameState::SETTINGS);
+}
+
+// A pressed on the frame the pause ends opens nothing: the round is already running.
+TEST(TwoPlayerPauseMenu, SettingsDoNotOpenOnTheFrameThePauseEnds) {
+    Pair p = pausedPair();
+    p.slave.multiplayer.rx = 3;
+    press(p.slave, {Action::Confirm});
+    playFrame(p.slave);
+    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
+    EXPECT_FALSE(p.slave.flow.paused);
+    EXPECT_FALSE(p.slave.screens.settingsOpen);
+}
+
+// The other copy leaving while the settings screen is up closes the screen and raises the notice.
+TEST(TwoPlayerPauseMenu, APeerLeavingClosesTheSettings) {
+    Pair       p         = pausedPair();
+    const auto mapBefore = p.master.display.map;
+    const auto sheet     = p.master.display.sheet;
+    openSettingsFromPause(p.master);
+    sys::peerLeft(p.master);
+    EXPECT_EQ(p.master.flow.gameState, GameState::LINK_DROPPED);
+    EXPECT_FALSE(p.master.screens.settingsOpen);
+    EXPECT_EQ(p.master.display.map, mapBefore);
+    EXPECT_EQ(p.master.display.sheet, sheet);
+}
+
+// Leaving the settings screen with B clears the flag and returns to the paused round.
+TEST(TwoPlayerPauseMenu, BackReturnsToThePausedRound) {
+    Pair p = pausedPair();
+    openSettingsFromPause(p.slave);
+    EXPECT_TRUE(p.slave.screens.settingsOpen);
+    press(p.slave, {Action::Back});
+    sys::settingsScreen(p.slave, {});
+    EXPECT_FALSE(p.slave.screens.settingsOpen);
+    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
+    EXPECT_TRUE(p.slave.flow.paused);
+}
+
+// A copy that hosted a match its joiner left can join another: opening the connection menu gives the
+// old listener up, and the dial that follows is accepted.
+TEST(TwoPlayerPauseMenu, AHostCanJoinAfterItsJoinerLeaves) {
+    LinkTransport copy;
+    auto          joiner = std::make_unique<LinkTransport>();
+    GameContext   game;
+    GameContext   other;
+    ASSERT_EQ(copy.openInProcess("pause menu hosted", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner->openInProcess("pause menu hosted", true, false), retropp::net::Status::Ok);
+    ASSERT_TRUE(waitUntil([&] {
+        copy.drain(game);
+        joiner->drain(other);
+        return game.link.linked && other.link.linked;
+    }));
+    joiner.reset();
+    ASSERT_TRUE(waitUntil([&] {
+        copy.drain(game);
+        return !copy.accepted();
+    }));
+
+    const auto giveUp = [&copy] {
+        if (!copy.accepted()) copy.reopen();
+    };
+    sys::ConnectWiring w;
+    w.stopHosting = giveUp;
+    w.cancelDial  = giveUp;
+    sys::openConnectMenu(game);
+    sys::connectMenu(game, w);
+
+    LinkTransport host;
+    GameContext   hosting;
+    ASSERT_EQ(host.openInProcess("pause menu joined", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(copy.openInProcess("pause menu joined", true, false), retropp::net::Status::Ok);
+    EXPECT_TRUE(waitUntil([&] {
+        host.drain(hosting);
+        copy.drain(game);
+        return game.link.linked && hosting.link.linked;
+    }));
+}

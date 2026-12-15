@@ -34,7 +34,8 @@
 //     kirpich::systems::linkBeat(game);
 //     transport.send(game);     // what the protocol queued this tick, to the accepted peer
 //
-// The host's reset closure calls announceLeaving before it resets. Nothing else reads or writes the
+// The host's reset closure calls announceLeaving before it resets; quitting a two-player round to the
+// title screen calls reopen, which closes the connection. Nothing else reads or writes the
 // link: the state handlers see only MultiplayerState, LinkState and ConnectState.
 
 #include <array>
@@ -153,7 +154,9 @@ public:
                                             std::string_view password);
 
     // Give up everything: a fresh link with nothing open, nothing accepted, and the drop detection
-    // disarmed. The way a listener or a dial nothing has been accepted on is given up.
+    // disarmed. The way a listener or a dial nothing has been accepted on is given up, and the way a
+    // copy hangs up on a peer it has: the other copy's next drain sees the connection gone and reads
+    // this one as having left, and this copy reads nothing.
     void reopen();
 
     // The pairing first: a host answers every HELLO that arrived (pairingRefusal against

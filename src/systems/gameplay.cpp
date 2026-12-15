@@ -380,7 +380,14 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     // has no counterpart for. The button is free here because rotation does not run while paused.
     // The frame continues: the pause check below this routine ends it anyway, and the screen's own
     // init runs on the next tick.
-    if (game.flow.paused && pressed(game, Action::Confirm)) {
+    //
+    // Not on the frame a two-player pause ends from the other side: the slave's pause holds only while
+    // the byte it last read is the pause byte (handlePausedMultiplayer), and a screen opened on the
+    // frame that lets go would cover a round already running.
+    const bool resuming = game.multiplayer.isMultiplayer &&
+                          game.multiplayer.role != SerialRole::MASTER &&
+                          game.multiplayer.rx != kSerialPauseToggle;
+    if (game.flow.paused && !resuming && pressed(game, Action::Confirm)) {
         openSettings(game);
         return true;
     }

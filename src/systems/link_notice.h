@@ -5,7 +5,8 @@
 // A copy learns the other has left in one of two ways, and both arrive through the link transport
 // (systems/link_transport.h): the connection falls, or a LEFT message arrives - the other copy's reset
 // sends one before it resets, because its link stays open through a reset and the connection never
-// falls. Either one calls peerLeft.
+// falls. Quitting to the title screen from a paused round closes the link, and the other copy sees the
+// connection fall. Either one calls peerLeft.
 //
 // What peerLeft does depends on where this copy is. On the title screen, the copyright screens, or
 // anywhere a link role has not been elected, the protocol quietly returns to boot and nothing is shown:
@@ -13,7 +14,8 @@
 // Anywhere else - the setup screens, a round, the victory and defeat screens - the round and the match
 // end as abandoned, the protocol returns to boot, the music stops, and the game goes to LINK_DROPPED:
 // a notice with a warning icon and the words CONNECTION DROPPED. Confirm or Start on the notice goes to
-// the title screen. The link itself stays open, so the two copies can start another match.
+// the title screen. After a LEFT the link itself stays open, so the two copies can start another match;
+// after the connection falls, two-player Start opens the connection menu.
 //
 // The notice draws nothing here and names no drawing type: its picture is the screen under
 // src/render/screens/link_notice/.
@@ -40,6 +42,7 @@ struct LinkNoticeWiring {
 // Returning the protocol to boot clears MultiplayerState and the cable's protocol fields - what is
 // staged, the handshake wait, the bulk transfer, the three message flags and the queued bytes - and
 // keeps LinkState::linked and serialEnabled, which describe the cable rather than the conversation.
+// A settings screen open over the round is closed first, so what it borrowed from the round goes back.
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 
 // ── State handler ─────────────────────────────────────────────────────────────────────────────────

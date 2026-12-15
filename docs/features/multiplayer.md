@@ -34,7 +34,15 @@ An attack read from the wire is staged, and the next piece to spawn marks it; th
 
 ### The pause prints over the panel
 
-The one-player pause switches to the paused screen; the two-player pause cannot, because the other side's exchange has to keep running. Instead the game prints PAUSE into the panel's blank strip on both copies and erases it on the unpause. A opens the settings screen from a two-player pause as it does from a one-player one: the exchange is polled, the slave answers clocks whatever screen is up, and the round resumes where it was.
+The one-player pause switches to the paused screen; the two-player pause cannot, because the other side's exchange has to keep running. Instead the game prints PAUSE into the panel's blank strip on both copies and erases it on the unpause. A opens the settings screen from a two-player pause as it does from a one-player one: the exchange is polled, and the slave answers clocks whatever screen is up, so the pause holds underneath it.
+
+### The host's unpause closes the joiner's settings
+
+Either player can open the settings screen during a pause, and only the host can end the pause. The host ending it closes whatever the joiner has open and both play on. Leaving the joiner's screen up would freeze the joiner's field while the host played, and a round the host finished in that time would end without the joiner hearing it.
+
+### Quitting to the title screen disconnects
+
+*"I was able to still open the pause menu, then quit to the title in the middle of a game *as the host* and it didn't disconnect"*. Quitting to the title screen from the pause closes the connection, whichever player does it. The round and the match end as abandoned on both copies, the other player sees CONNECTION DROPPED, and two-player Start opens the connection menu on both. The four-button reset keeps the connection, so two players who reset can start again from their title screens.
 
 ### Recording opens with the pieces and closes where play stops
 
@@ -63,12 +71,14 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The frame, the stack measure, the status byte, the gauge, the attack's apply, the slave's pause | `src/systems/two_player_round.{h,cpp}` |
 | The round's end, the victory and defeat screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
 | The master's pause, the pause word and its erasure | `src/systems/gameplay.{h,cpp}` |
+| The unpause closing the joiner's settings | `closeSettingsOnUnpause` (`src/systems/two_player_round.{h,cpp}`), `closeSettings` (`src/systems/settings_screen.{h,cpp}`) |
+| Quitting to the title screen | `resetConfirmScreen` (`src/systems/settings_screen.cpp`) and `SettingsWiring::leaveRound`, filled in `src/main.cpp` |
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
 | The recording | `src/systems/stats.{h,cpp}`, `src/state/stats_state.h`, `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
-| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
+| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
 
 A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 

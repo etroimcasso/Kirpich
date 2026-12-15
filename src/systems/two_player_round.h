@@ -105,6 +105,14 @@ void readRoundStatus(GameContext& game, std::uint64_t nowNanos);
 // printed over the panel.
 void pauseFromLink(GameContext& game, std::uint64_t nowNanos);
 
+// The port's own step, for the settings screen the cartridge has no counterpart for. Only the master
+// can end a pause, and the slave may have the settings screen up when it does, or any screen that one
+// opens. This closes it (closeSettings, systems/settings_screen.h) once the byte the slave last read is
+// no longer the pause byte, so the frame that follows dispatches TWO_PLAYER_GAME, which unpauses. Does
+// nothing on the master, whose own unpause is made from the round, and nothing while the pause holds.
+// The host calls it every tick between the link's arrivals and the dispatch.
+void closeSettingsOnUnpause(GameContext& game);
+
 // Call_C8C (tetris.asm:1890-1960): received garbage. A staged attack (garbageRowsPending) waits until
 // the next spawn marks it with bit 7; then the field moves up by that many rows - the rows that leave
 // the top are gone - the attack row fills the bottom rows, and the field wipe redraws it. With nothing

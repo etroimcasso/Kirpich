@@ -357,8 +357,7 @@ void drawConfirmCursor(BackgroundMap& map, const ScreenUiState& ui) {
 
 // Put the caller's screen back and hand control to whichever state opened this one.
 void leaveSettings(GameContext& game, const SettingsWiring& wiring) {
-    restoreCallerScreen(game);
-    game.flow.gameState   = game.screens.settingsReturn;
+    closeSettings(game);
     game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
 
     // The title screen's objects are derived from the settings rather than remembered, and the
@@ -494,8 +493,19 @@ void returnToSettings(GameContext& game, const SettingsWiring& wiring) {
 
 void openSettings(GameContext& game) {
     game.screens.settingsReturn = game.flow.gameState;
+    game.screens.settingsOpen   = true;
     game.flow.gameState         = GameState::INIT_SETTINGS;
     game.audioCues.square       = SquareSfxId::CHANGE_SCREEN;
+}
+
+void closeSettings(GameContext& game) {
+    // The init is what saves the caller's screen. Before it has run the caller's screen is still the
+    // one up, and what is saved belongs to an earlier visit.
+    if (game.flow.gameState != GameState::INIT_SETTINGS) {
+        restoreCallerScreen(game);
+    }
+    game.screens.settingsOpen = false;
+    game.flow.gameState       = game.screens.settingsReturn;
 }
 
 void initSettingsScreen(GameContext& game, const SettingsWiring& wiring) {
@@ -663,7 +673,13 @@ void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring) {
                 return;
             }
 
-            // Out of the round instead, which is a soft reset that skips the copyright screen. The
+            // Out of the round instead. The host closes out what is being left first, because the
+            // reset below clears what it reads.
+            if (wiring.leaveRound) {
+                wiring.leaveRound();
+            }
+
+            // Then a soft reset that skips the copyright screen. The
             // machine goes back where the reset chord leaves it - the score tables kept, everything
             // else at its boot value - and then straight to the title rather than through the
             // copyright screens a reset shows first.

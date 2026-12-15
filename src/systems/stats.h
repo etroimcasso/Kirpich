@@ -53,7 +53,8 @@ void beginRound(GameContext& game, std::uint64_t nowNanos);
 
 // Finish the round: add its time, its score and its round to the slice it was started in, and let its
 // length compete for that slice's longest. Idempotent - calling it when no round is open does
-// nothing, so the several ways a round can end may each call it without counting twice.
+// nothing, so the several ways a round can end may each call it without counting twice. A round ended
+// while it is paused (GameFlowState::paused) is as long as it was when the pause began.
 void endRound(GameContext& game, std::uint64_t nowNanos);
 
 // Bank the stretch just played, and start a new one. Called either side of a pause.

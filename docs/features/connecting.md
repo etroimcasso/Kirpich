@@ -47,6 +47,10 @@ A joiner that has dialed sends its password and the game's wire version. The hos
 
 The password decides which joiner a host takes. It crosses the network as typed and the waiting screen shows it, so it keeps nothing secret, and is not meant to.
 
+### The menu starts from a closed link
+
+A host goes on listening after its joiner leaves, and while it listens it cannot join anyone. So opening the connection menu gives up whatever an earlier match left, and a player who hosted the last match can join the next one.
+
 ### Waiting on the network
 
 A dial waits inside the frame for at most a second. A search dials an open host the moment it hears it, and a host that does not answer is tried again less and less often — the engine's growing wait, seeded so two copies retry apart. Direct dials once per press, because a failed dial there usually means a mistyped address.

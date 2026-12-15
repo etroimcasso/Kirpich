@@ -51,7 +51,8 @@ own counts cannot land on different slices.
 row, the window's close button, the platform's own quit gesture — ends the run through one close-out
 the engine drives before it tears down, and that close-out finishes the round in progress first. A
 round abandoned that way counts in full: the score, lines and drops it had earned, and its length.
-Quitting is a way of finishing a round, not a way of discarding one. Only a crash or a force-kill
+Quitting is a way of finishing a round, not a way of discarding one. Quitting to the title screen
+records the round the same way, without ending the run. Only a crash or a force-kill
 skips it, and then only the play since the last save is lost.
 
 **The attract demo records nothing.** A demo plays through the same round pipeline a player does, so

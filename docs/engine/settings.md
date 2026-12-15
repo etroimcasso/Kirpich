@@ -495,6 +495,7 @@ kirpich::systems::installSettingsHandlers(
                     .saveStats  = [&](const StatsState& s) { kirpich::saveStats(s, saves); },
                     .saveAchievements =
                         [&](const AchievementState& a) { kirpich::saveAchievements(a, saves); },
+                    .leaveRound = [&] { /* close out the round being left */ },
                     .exit       = [&] { loop.exitRequest(); },
                 });
 ```
@@ -516,13 +517,23 @@ kirpich::systems::installPaletteSettingsScreen(
     });
 ```
 
-Every seam defaults to inert. `apply` and `save` fire on each change; `exit` fires when the confirm is
-answered yes for quitting. The three save seams each fire for their own reset row, and for the
+Every seam defaults to inert. `apply` and `save` fire on each change. The three save seams each fire for their own reset row, and for the
 all-in row they all fire — a record and its documents go together, which is what lets one row clear
 one kind and leave the others alone.
 
+`leaveRound` and `exit` belong to the `exit game` row, whose question depends on where the settings screen was opened:
+
+| Opened from | Left answer | Right answer |
+|---|---|---|
+| the title screen | `no`: back to the settings screen | `yes`: calls `exit` |
+| a paused round | `title`: calls `leaveRound`, then `softReset`, and goes to `INIT_TITLE_SCREEN` | `desktop`: calls `exit` |
+
+`leaveRound` runs before the reset, while the round's state is still there to read. The host ends the round's recording in it and, in a two-player game, closes the link ([two-player.md](two-player.md#quitting-to-the-title-screen)). The confirm stays on screen after `exit`, until the run ends.
+
 `openSettings(GameContext&)` is how the screen is entered — it records the current state as the one to
-return to and enters `GameState::INIT_SETTINGS`. The title screen and the pause handler both call it.
+return to, sets `ScreenUiState::settingsOpen`, and enters `GameState::INIT_SETTINGS`. The title screen and the pause handler both call it.
+
+`closeSettings(GameContext&)` takes the screen down with no press, whichever screen is up — the settings screen or any it has opened: it puts the caller's screen back, clears `settingsOpen` and returns to the recorded state. B on the settings screen comes through it, a two-player round calls it when the other copy ends the pause, and `peerLeft` calls it when the other copy leaves. Changes already made are kept, because each was written out as it was made. Call it only while `settingsOpen` is set.
 
 ### What the screen borrows
 

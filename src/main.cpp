@@ -414,13 +414,24 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
     kirpich::systems::LinkDiscovery discovery;
 
+    // Close what is being played: a round in progress is ended rather than leaking its time into
+    // whatever the player does next, and a two-player match in progress is abandoned. A round that had
+    // concluded but not yet been checked for achievements (left from the game-over screen before
+    // pressing on) is checked while its state is still there; mid-round there is nothing pending. The
+    // reset, the quit to the title screen and the end of the run each come through here first.
+    const auto closePlay = [&game, nowNanos, nowDate] {
+        kirpich::systems::endRound(game, nowNanos());
+        kirpich::systems::recordMatchAbandoned(game);
+        kirpich::systems::evaluateRoundEnd(game, nowDate);
+    };
+
     // The reset the four-button chord asks for. Both places that detect the chord fire this same
     // closure, because the original reaches one routine from both of its detection sites.
     //
     // The dispatcher's own reset goes with it: the original's startup clears the held-buttons byte, so
     // the frame after a reset derives its presses against nothing and every button still down reads as
     // freshly pressed. That is also what makes a chord held down keep resetting until it is released.
-    const auto reset = [&game, &dispatcher, &transport, &discovery, nowNanos, nowDate] {
+    const auto reset = [&game, &dispatcher, &transport, &discovery, closePlay] {
         // The other copy hears that this one is leaving before anything is reset: the reset empties the
         // queue a message would otherwise wait in, and an accepted link itself stays open through it.
         // A search, a listener and a dial nothing was accepted on are given up with the screen that
@@ -430,15 +441,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (!transport.accepted()) {
             transport.reopen();
         }
-        // A round in progress ends here rather than leaking its time into whatever the player does
-        // after the reset, and a two-player match in progress is abandoned. The statistics themselves
-        // survive the reset, as the top scores do.
-        kirpich::systems::endRound(game, nowNanos());
-        kirpich::systems::recordMatchAbandoned(game);
-        // A round that had concluded but not yet been checked (a chord reset from the game-over screen)
-        // is checked before the reset wipes its state. A mid-round reset has nothing pending, so this
-        // is a no-op there.
-        kirpich::systems::evaluateRoundEnd(game, nowDate);
+        // The statistics themselves survive the reset, as the top scores do.
+        closePlay();
         kirpich::systems::softReset(game);
         dispatcher.reset();
     };
@@ -515,6 +519,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
         .saveAchievements =
             [&saves](const kirpich::AchievementState& earned) {
                 kirpich::saveAchievements(earned, saves);
+            },
+        // Quitting a paused round to the title screen. A two-player round closes the link with it, so
+        // the other copy reads this one as having left and both start again from the connection menu.
+        // A one-player round leaves a link between two copies alone.
+        .leaveRound =
+            [&game, &transport, closePlay] {
+                if (game.multiplayer.isMultiplayer) {
+                    transport.reopen();
+                }
+                closePlay();
             },
         // Submitted rather than performed: the engine ends the run at the next frame boundary, so
         // the frame the player answered on finishes drawing first.
@@ -707,17 +721,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // Everything that ends the run arrives here: the settings screen's exit row, the window's close
     // button, and the platform's own quit gesture all raise the same pending exit, and the engine
-    // drives this guard at a frame boundary before tearing down. A round still being played is closed
-    // into its own combination first, so quitting mid-game records the round rather than discarding
-    // it, a two-player match in progress is recorded as abandoned, and the session's time goes down
-    // with it.
-    loop.exitAction([&game, nowNanos, nowDate, persistStats] {
-        kirpich::systems::endRound(game, nowNanos());
-        kirpich::systems::recordMatchAbandoned(game);
-        // A round that had concluded but not yet been checked (quitting from the game-over screen
-        // before pressing on) is checked before the records are written, so a last-round unlock is
-        // saved. A mid-round quit has nothing pending.
-        kirpich::systems::evaluateRoundEnd(game, nowDate);
+    // drives this guard at a frame boundary before tearing down. What is being played is closed first,
+    // so quitting mid-game records the round rather than discarding it and a last-round unlock is
+    // saved, and the session's time goes down with it.
+    loop.exitAction([closePlay, persistStats] {
+        closePlay();
         persistStats();
         return retropp::ExitVerdict::Proceed;
     });
@@ -814,10 +822,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         //
         // A tick that starts on a text field's row declares text input, so what the player types
         // reaches the field with this tick's buttons; leaving the row turns it off the next tick.
+        //
+        // A pause the other copy has just ended closes the settings screen this one has over it, so
+        // the dispatch finds the round rather than the screen.
         if (kirpich::systems::textFieldFocused(game)) {
             platform.textInput();
         }
         transport.drain(game);
+        kirpich::systems::closeSettingsOnUnpause(game);
         dispatcher.tick(game, held, in.textEntered());
         kirpich::systems::linkBeat(game);
         transport.send(game);

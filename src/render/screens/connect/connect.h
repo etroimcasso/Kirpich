@@ -8,7 +8,8 @@
 // (openConnectMenu). Its rows sit under two headings: under `connect`, `direct` and `search`; under
 // `host`, `game` and `room`. `room` is drawn dimmed and the cursor never stands on it. Up and Down walk
 // the other three, A or Start opens the row's screen, and B returns to the title screen with the cursor
-// still on two players.
+// still on two players. Opening the menu gives up whatever an earlier match left of the link - a
+// listener still waiting, a dial whose host has gone - so every row starts from a closed one.
 //
 //   direct  The joiner types the host's address as `host:port` and, for a host that wants one, the
 //           password; `connect` dials. Start dials from any row.
@@ -69,7 +70,8 @@ struct ConnectWiring {
     // Listen on a port the operating system picks, as the host. Nothing when no port could be taken.
     std::function<std::optional<HostStarted>(std::string_view password)> host;
 
-    // Close the listener and any joiner not yet accepted.
+    // Close the listener and any joiner not yet accepted. Called by the waiting screen's B, and as the
+    // menu opens.
     std::function<void()> stopHosting;
 
     // Send one announce of the host's port and mode on the local network.
@@ -91,7 +93,8 @@ struct ConnectWiring {
                                        std::string_view password)>
         dial;
 
-    // Give up a dial nothing has been accepted on.
+    // Give up a dial nothing has been accepted on. Called on the way out of the direct and search
+    // screens, and as the menu opens.
     std::function<void()> cancelDial;
 
     // This machine's address on its network, for the waiting screen to show; nothing when it has

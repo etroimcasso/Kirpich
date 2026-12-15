@@ -93,7 +93,8 @@ void recordLineClear(GameContext&, std::uint8_t rows);
 
 `beginRound` latches which combination the round is at, stamps the clock, and counts the round under
 the music it is being played to. `endRound` adds the round, its played time, and its score to the
-latched slice, and lets its length compete for that slice's longest. `recordDrop`, `recordPiece` and
+latched slice, and lets its length compete for that slice's longest. A round ended while it is paused
+(`GameFlowState::paused`) is as long as it was when the pause began. `recordDrop`, `recordPiece` and
 `recordLineClear` add to the latched slice as play happens; `recordPiece` is called from the same
 place and for the same event as `recordDrop`, which is what makes the seven per-shape counts sum to
 the drop count, and a kind outside the seven is ignored rather than written anywhere.
@@ -384,12 +385,12 @@ own — so whichever loader is about to read has to be the one that last said wh
 |---|---|
 | `beginRound` | `initGame` (`src/systems/gameplay.cpp`), before the score is cleared |
 | `beginTwoPlayerRound` | the bulk transfer's end (`finishBulkTransfer`, `src/systems/two_player_setup.cpp`), on both copies |
-| `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; `twoPlayerGame`'s lines-done and top-out branches and `readRoundStatus`'s `$AA` (`src/systems/two_player_round.cpp`); `peerLeft` (`src/systems/link_notice.cpp`); the reset closure and the exit guard in `src/main.cpp` |
+| `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; `twoPlayerGame`'s lines-done and top-out branches and `readRoundStatus`'s `$AA` (`src/systems/two_player_round.cpp`); `peerLeft` (`src/systems/link_notice.cpp`); `closePlay` in `src/main.cpp`, which the reset, the settings screen's quit to the title screen and the exit guard each call |
 | `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), both the solo and the master paths; the slave's pause (`pauseFromLink`) and its unpause in `handlePausedMultiplayer` |
 | `recordTwoPlayerOutcome` | the round-end barrier in `twoPlayerRoundEnd` (`src/systems/two_player_victory.cpp`) |
 | `recordGarbageSent` / `recordGarbageReceived` | the attack's compose and its apply in `src/systems/two_player_round.cpp` |
 | `recordMatchEnd` | the rematch barrier in `twoPlayerRematch`, at a tally of five |
-| `recordMatchAbandoned` | `peerLeft`; the reset closure and the exit guard in `src/main.cpp` |
+| `recordMatchAbandoned` | `peerLeft`; `closePlay` in `src/main.cpp` |
 | `recordLinkDropped` | `peerLeft` |
 | `recordDrop`, `recordPiece` | `lockPieceIntoBackground` (`src/systems/piece.cpp`), the same site |
 | `recordLineClear` | the per-kind tally in `src/systems/line_clear.cpp` |
@@ -398,9 +399,10 @@ own — so whichever loader is about to read has to be the one that last said wh
 | `loadStats`, `loadStatsHeart`, `loadStatsTwoPlayer` | `bootGame` (`src/systems/boot.cpp`) |
 | `saveStats`, `saveStatsHeart`, `saveStatsTwoPlayer` | `src/main.cpp`, on a submitted top score, in the exit guard, and from the settings screen's statistics reset |
 
-The exit guard is a `RunLoop::exitAction`. Every exit source routes through it — the settings
-screen's exit row, the window's close button, and the platform's quit gesture — so it is the one
-place a round in progress is closed before the program tears down.
+The exit guard is a `RunLoop::exitAction`. Every way of ending the run routes through it — the settings
+screen's `desktop` and `yes` answers, the window's close button, and the platform's quit gesture — so it is the one
+place a round in progress is closed before the program tears down. The `title` answer ends the round and not the run: it
+closes the round through `SettingsWiring::leaveRound` ([settings.md](settings.md#the-screens)).
 
 `softReset` (`src/systems/boot.cpp`) carries `StatsState` across the reset chord, whole. The session's
 stamp is part of what survives: zeroing it would leave the next reading measuring from the clock's

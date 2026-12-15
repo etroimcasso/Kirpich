@@ -17,6 +17,7 @@
 #include "systems/line_clear.h"    // checkForCompletedRows, moveBlocksDownAfterLineClear
 #include "systems/menu_screens.h"  // switchMusic
 #include "systems/piece.h"         // rotateAndShiftPiece, dropPiece, lockPieceIntoBackground
+#include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
 
@@ -278,6 +279,15 @@ void pauseFromLink(GameContext& game, std::uint64_t nowNanos) {
     multiplayer.savedRx  = 0;
     multiplayer.tx       = 0;
     printTwoPlayerPause(game.display.map);
+}
+
+void closeSettingsOnUnpause(GameContext& game) {
+    const ScreenUiState& ui = game.screens;
+    if (!ui.settingsOpen || ui.settingsReturn != GameState::TWO_PLAYER_GAME ||
+        game.multiplayer.role == SerialRole::MASTER || game.multiplayer.rx == kSerialPauseToggle) {
+        return;
+    }
+    closeSettings(game);
 }
 
 void applyReceivedGarbage(GameContext& game) {

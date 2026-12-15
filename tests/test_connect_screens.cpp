@@ -269,6 +269,19 @@ TEST(ConnectScreens, TheMenuWalkSkipsRoom) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
 }
 
+// Opening the menu gives up what an earlier match left of the link, once.
+TEST(ConnectScreens, OpeningTheMenuGivesUpTheOldLink) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atMenu();
+    frame(game, w);
+    EXPECT_EQ(probe.stoppedHosting, 1);
+    EXPECT_EQ(probe.cancels, 1);
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(probe.stoppedHosting, 1);
+    EXPECT_EQ(probe.cancels, 1);
+}
+
 // Each row opens its screen with the screen-change cue: direct with both fields empty at their
 // limits, search listening, and the host's setup open.
 TEST(ConnectScreens, EachMenuRowOpensItsScreen) {
@@ -419,6 +432,7 @@ TEST(ConnectScreens, BackingOutOfDirectsFields) {
     EXPECT_EQ(game.connect.address.place, 0);
     EXPECT_EQ(sys::textFieldValue(game.connect.address), "10.0.0.2:4000");
 
+    probe.cancels = 0;  // the menu gave the old link up as it opened
     frame(game, w, {Action::LeaveField});
     EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
     EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::DIRECT);
@@ -629,6 +643,7 @@ TEST(ConnectScreens, BackFromDirectGivesUpTheDial) {
     const auto  w    = probe.wiring();
     GameContext game = atDirect(w);
     game.connect.directRow = ConnectDirectRow::CONNECT;
+    probe.cancels = 0;  // the menu gave the old link up as it opened
     frame(game, w, {Action::Back});
     EXPECT_EQ(probe.cancels, 1);
     EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
@@ -713,6 +728,7 @@ TEST(ConnectScreens, BackFromSearchStopsIt) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atSearch(w);
+    probe.cancels = 0;  // the menu gave the old link up as it opened
     frame(game, w, {Action::Back});
     EXPECT_EQ(probe.searchesStopped, 1);
     EXPECT_EQ(probe.cancels, 1);
@@ -861,6 +877,7 @@ TEST(ConnectScreens, BackFromWaitingStopsHosting) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atWaiting(w);
+    probe.stoppedHosting = 0;  // the menu gave the old link up as it opened
     frame(game, w, {Action::Back});
     EXPECT_EQ(probe.stoppedHosting, 1);
     EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);

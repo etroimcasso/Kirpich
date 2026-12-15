@@ -11,6 +11,7 @@
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
 
@@ -95,6 +96,10 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     // Both do nothing when no round or no match is open, which is the case on the setup screens.
     endRound(game, wiring.now ? wiring.now() : 0);
     recordMatchAbandoned(game);
+
+    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+        closeSettings(game);
+    }
 
     resetProtocol(game);
     game.flow.paused              = false;

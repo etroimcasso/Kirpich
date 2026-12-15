@@ -317,7 +317,10 @@ void endRound(GameContext& game, std::uint64_t nowNanos) {
     RoundInProgress& round = game.stats.round;
     if (!round.active) return;
 
-    const std::uint32_t seconds = wholeSeconds(elapsedNanos(round, nowNanos));
+    // A pause banked everything played up to it, and nothing is played until the unpause.
+    const std::uint64_t played =
+        game.flow.paused ? round.bankedNanos : elapsedNanos(round, nowNanos);
+    const std::uint32_t seconds = wholeSeconds(played);
 
     StatSlice& slice = sliceFor(game.stats, round);
     addSaturating(slice.rounds, 1);

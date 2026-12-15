@@ -357,6 +357,23 @@ TEST(StatsRecording, PausedTimeIsNotPlayedTime) {
     EXPECT_EQ(game.stats.typeA[0].longestRoundSeconds, 5u);
 }
 
+// (15a) A round that ends without being unpaused is as long as it was when the pause began: what quits,
+// resets and dropped links do to a paused round.
+TEST(StatsRecording, ARoundEndedWhilePausedLeavesThePauseOut) {
+    GameContext game;
+    selectTypeA(game, 0);
+    kirpich::systems::beginRound(game, 0);
+    kirpich::systems::pauseRound(game, 7 * kSecond);
+    game.flow.paused = true;
+
+    kirpich::systems::endRound(game, 607 * kSecond);
+
+    EXPECT_FALSE(game.stats.round.active);
+    EXPECT_EQ(game.stats.typeA[0].rounds, 1u);
+    EXPECT_EQ(game.stats.typeA[0].seconds, 7u) << "ten minutes paused is not played";
+    EXPECT_EQ(game.stats.typeA[0].longestRoundSeconds, 7u);
+}
+
 // (16) Ending a round twice counts it once.
 TEST(StatsRecording, EndRoundIsIdempotent) {
     GameContext game;

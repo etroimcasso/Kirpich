@@ -148,6 +148,12 @@ struct SettingsWiring {
     std::function<void(const StatsState&)>       saveStats;
     std::function<void(const AchievementState&)> saveAchievements;
 
+    // Closes out the round being left for the title screen. The exit confirm calls it on the "title"
+    // answer, before the machine is reset: the host ends the round's recording and, in a two-player
+    // game, closes the link, which is how the other copy learns this one has gone. Unset, the answer
+    // only resets the machine.
+    std::function<void()> leaveRound;
+
     // Ends the run. The confirm calls it once the player has answered yes; what ending the run means
     // is the host's business, and a build without one simply has an Exit row that does nothing.
     std::function<void()> exit;
@@ -225,6 +231,14 @@ void restoreCallerScreen(GameContext& game);
 // because the init below is what saves and repaints it.
 void openSettings(GameContext& game);
 
+// Take the settings screen down, or whichever screen it has opened, with no press: the caller's screen
+// put back and the caller's state dispatched next. Changes already made stay made. A settings screen
+// whose init has not run has saved nothing, so then only the state goes back. Leaving with B comes
+// through here; so do a two-player round resuming underneath (closeSettingsOnUnpause,
+// systems/two_player_round.h) and the other copy leaving (peerLeft, systems/link_notice.h). Call it
+// only while ScreenUiState::settingsOpen is set.
+void closeSettings(GameContext& game);
+
 // ── State handlers ────────────────────────────────────────────────────────────────────────────────
 
 // INIT_SETTINGS — save the caller's screen and object buffer, empty the buffer, and paint the
@@ -243,12 +257,20 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring);
 // asks for it where it draws a row's label itself.
 [[nodiscard]] std::string_view settingsRowLabel(SettingsRow row);
 
-// INIT_RESET_CONFIRM — paint the confirm over the same map, opening on "no". Enters RESET_CONFIRM.
+// INIT_RESET_CONFIRM — paint the confirm over the same map, opening on its left answer: "no" for a row
+// that erases something and for the exit asked from the title screen, "title" for the exit asked from
+// a round. Enters RESET_CONFIRM.
 void initResetConfirmScreen(GameContext& game);
 
-// RESET_CONFIRM — one frame of the confirm: blink the cursor, move between no and yes, and act.
-// Yes clears both top-score tables and writes the cleared state out; no and Back leave them alone.
-// Every path returns to the settings screen.
+// RESET_CONFIRM — one frame of the confirm: blink the cursor, move between the two answers, and act on
+// Confirm or Start.
+//
+// For a row that erases something, "yes" clears what the row names and writes it out, and both answers
+// return to the settings screen. For the exit, the right answer calls SettingsWiring::exit and the
+// confirm stays up until the run ends. The left one is "no" when the settings screen was opened from
+// the title screen, and returns to it; from a round it is "title", which calls
+// SettingsWiring::leaveRound, resets the machine (softReset, systems/boot.h) and goes to
+// INIT_TITLE_SCREEN. Back returns to the settings screen from every question.
 void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────

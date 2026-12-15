@@ -107,7 +107,7 @@ Two-player Start with no other copy linked opens the connection menu. One copy h
 | `HOST_SETUP` | `host game` | `mode` (`open` or `password`), `password`, `start hosting` | `start hosting` opens the waiting screen; B returns to the menu |
 | `HOST_WAITING` | `host game` | none: the status, the address, the port, and the password while the host wants one | goes to the music screen once the handshake elects a role; B returns to the setup screen |
 
-`room` is drawn dimmed and the cursor never stands on it: it is a mode that is not built yet. On the menu Up and Down walk the other three rows. The host's `password` row is dimmed and takes no press while the mode is `open`. Start acts from any row: it dials on the joiner's screens and starts hosting on the setup screen.
+`room` is drawn dimmed and the cursor never stands on it: it is a mode that is not built yet. On the menu Up and Down walk the other three rows. Opening the menu gives up whatever an earlier match left of the link — `connectMenu`'s first frame calls `stopHosting` and `cancelDial` — because a host goes on listening after its joiner leaves, and a transport that is hosting never reads the answer to a dial. The host's `password` row is dimmed and takes no press while the mode is `open`. Start acts from any row: it dials on the joiner's screens and starts hosting on the setup screen.
 
 ```cpp
 void openConnectMenu(GameContext& game);                       // the screens' state reset, the cursor shown
@@ -224,14 +224,14 @@ The screens reach the network only through `ConnectWiring`, so their logic opens
 ```cpp
 struct ConnectWiring {
     std::function<std::optional<HostStarted>(std::string_view password)> host;  // listen; nothing when no port
-    std::function<void()> stopHosting;                                           // close a listener nothing was accepted on
+    std::function<void()> stopHosting;                                           // close a listener nothing was accepted on; also as the menu opens
     std::function<void()> announce;                                              // one announce
     std::function<bool()> startSearch;                                           // bind the discovery port
     std::function<void()> stopSearch;
     std::function<std::optional<FoundHost>()> hear;                              // the newest host heard
     std::function<retropp::net::Status(std::string_view host, std::uint16_t port,
                                        std::string_view password)> dial;         // waits up to kDialTimeout
-    std::function<void()> cancelDial;                                            // give up a dial nothing was accepted on
+    std::function<void()> cancelDial;                                            // give up a dial nothing was accepted on; also as the menu opens
     std::function<std::optional<std::string>()> ownAddress;                      // for the waiting screen
     std::uint32_t backoffSeed = 0;                                               // spaces two copies' dials apart
 };
@@ -249,6 +249,7 @@ The protocol meets the link at two calls around the frame's dispatch, in `src/ma
 
 ```cpp
 transport.drain(game);
+kirpich::systems::closeSettingsOnUnpause(game);  // see "The pause"
 dispatcher.tick(game, held, in.textEntered());
 kirpich::systems::linkBeat(game);
 transport.send(game);
@@ -299,7 +300,7 @@ public:
 };
 ```
 
-`host` listens on every interface's IPv4 address, on a port the operating system picks, and answers the port, or nothing when no port could be taken. `dial` dials the host for at most `kDialTimeout` and, on `Ok`, sends a HELLO carrying the password. `reopen` replaces the link with a fresh one: nothing open, nothing accepted, the drop detection disarmed. It is how a listener or a dial nothing was accepted on is given up.
+`host` listens on every interface's IPv4 address, on a port the operating system picks, and answers the port, or nothing when no port could be taken. `dial` dials the host for at most `kDialTimeout` and, on `Ok`, sends a HELLO carrying the password. `reopen` replaces the link with a fresh one: nothing open, nothing accepted, the drop detection disarmed. It is how a listener or a dial nothing was accepted on is given up, and how a copy hangs up on a peer it has: the other copy's next `drain` sees the connection gone, and this copy's `drain` reports nothing.
 
 `drain` runs the pairing first. A hosting transport answers every HELLO that arrived, accepting the first `pairingRefusal` does not refuse, and hangs up at its next drain on every peer it refused. A dialing transport reads the host's WELCOME and is accepted, or its REFUSED — `ConnectState::status` takes the reason and the link is reopened — or finds the host gone without a word, which reads `NO_ANSWER` and reopens the link too. Then it sets `LinkState::linked` from whether the accepted peer is connected, reads the six protocol messages the accepted peer sent and applies them in the order it sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, and a LEFT to `peerLeft`. Last, an accepted peer that was connected at the previous `drain` and is not now has left: `peerLeft` runs, and nothing is accepted any more, so a host pairs the next joiner that dials in. The first `drain` that sees the accepted peer connected is what arms that.
 
@@ -468,7 +469,21 @@ void eraseTwoPlayerPause(BackgroundMap& map);
 [[nodiscard]] bool handlePausedMultiplayer(GameContext& game, const NowNanos& now = {});
 ```
 
-A opens the settings screen from a two-player pause as it does from a one-player one. The other copy's exchange is polled, the slave answers the master's clocks from its register whatever screen is up, and the round resumes where it was.
+A opens the settings screen from a two-player pause as it does from a one-player one, on either copy. The other copy's exchange is polled, and the slave answers the master's clocks from its register whatever screen is up, so the pause holds underneath it.
+
+The master unpauses from the round, so it has left its own settings screen by then. The slave may still have one up, and the round cannot run on one copy alone, so the unpause closes it:
+
+```cpp
+void closeSettingsOnUnpause(GameContext& game);
+```
+
+The host calls it every tick between `drain` and the dispatch. On the slave, with the settings screen or any screen it opens over the round, it calls `closeSettings` ([settings.md](settings.md#the-screens)) once `rx` is no longer the pause byte. The dispatch that follows finds `TWO_PLAYER_GAME` and unpauses as above. A press of A on the very frame the slave's pause ends opens nothing (`handleStartSelect`).
+
+### Quitting to the title screen
+
+The settings screen's `exit game` row offers `title` from a paused round, on either copy. The answer calls the host's `SettingsWiring::leaveRound`, which in a two-player game calls `LinkTransport::reopen` — the connection closes — and then ends the round and counts the match as abandoned. The machine is reset and the copy goes to its title screen. The other copy sees the connection fall and shows the notice ([A dropped link](#a-dropped-link)). Nobody is linked afterward, so two-player Start opens the connection menu on both.
+
+Quitting a one-player round leaves a link between two copies open.
 
 ## The round's end and the match
 
@@ -518,14 +533,14 @@ A two-player round is recorded on both copies, into tables of its own (see [`sta
 - The round's drops, pieces and clears go to that slice's `play` counts through the calls every round uses. It is closed where play stops: this side's lines done, its top-out (`initGameOver`), or the other side's top-out read in `readRoundStatus`.
 - `recordGarbageSent` and `recordGarbageReceived` count each attack, at the compose and at the apply.
 - `recordTwoPlayerOutcome` counts the round's result at the round-end barrier.
-- `recordMatchEnd` counts a match a side won, at the rematch barrier; `recordMatchAbandoned` counts one that ended early — the host's reset, the host's exit, or a dropped link.
+- `recordMatchEnd` counts a match a side won, at the rematch barrier; `recordMatchAbandoned` counts one that ended early — a reset, a quit to the title screen, the end of the run, or a dropped link.
 - `recordLinkDropped` counts the other copy leaving.
 
 The tables persist in the `stats-2p` save document. The statistics screen shows them on its `2p` row, a branch of pages read by start height, and the All Time pages count two-player play as a fourth mode under their `players` and `heart` rows ([`statistics.md`](statistics.md#the-screens)).
 
 ## A dropped link
 
-The other copy can leave in two ways, and both arrive through `LinkTransport::drain`. The connection falls when the other copy closes or the network between them fails. A reset does not drop the connection — the link outlives the game state — so the host's reset closure calls `announceLeaving()` before it resets, and the other copy receives a LEFT. Either way the transport calls `peerLeft`:
+The other copy can leave in two ways, and both arrive through `LinkTransport::drain`. The connection falls when the other copy closes, quits the round to its title screen, or the network between them fails. A reset does not drop the connection — the link outlives the game state — so the host's reset closure calls `announceLeaving()` before it resets, and the other copy receives a LEFT. Either way the transport calls `peerLeft`:
 
 ```cpp
 struct LinkNoticeWiring {
@@ -538,7 +553,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 |---|---|
 | On the notice already | Nothing. |
 | No role elected, or the title or copyright screens | Counts the drop and returns the protocol to boot. Nothing is shown, and the title screen's cursor stays where it was. |
-| Anywhere else — the setup screens, a round, the result screens | Counts the drop, closes the round and abandons the match (each does nothing when none is open), returns the protocol to boot, clears the pause, stops the music, and goes to `LINK_DROPPED`. |
+| Anywhere else — the setup screens, a round, the result screens | Counts the drop, closes the round and abandons the match (each does nothing when none is open), closes a settings screen open over the round, returns the protocol to boot, clears the pause, stops the music, and goes to `LINK_DROPPED`. |
 
 Returning the protocol to boot clears `MultiplayerState` and the cable's protocol fields — `staged`, the handshake wait, the bulk step, the three message flags and the queued bytes — and keeps `LinkState::linked` and `serialEnabled`, which describe the cable rather than the conversation. After a LEFT the connection stays up, so the two copies can start another match from their title screens. After the connection falls nothing is accepted, and two-player Start opens the connection menu again; a host still listening pairs the next joiner that dials in.
 
@@ -558,7 +573,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 - **`roundStartBlock` reads the board when the transport sends.** The master sets `sendBoard` one tick and moves its own block the next, so the block that goes out is the one the fill laid.
 - **An attack lags a frame behind an attack.** A frame that reads the other side's attack sends none of its own; this side's waits in `garbageRowsToSend` for the next exchange.
 - **The rows an attack pushes off the top are dropped.** The game writes them into the memory before its board (from `$C7E2` for a two-row attack), which nothing reads; the port's board has no rows there.
-- **A opens the settings screen from a two-player pause.** The round is held by the pause, not by the screen, so it resumes where it was when the master unpauses.
+- **A opens the settings screen from a two-player pause.** The round is held by the pause, not by the screen: the master's unpause closes whatever the slave has open and both play on.
 - **A draw is caught in two places.** `readRoundStatus` marks it when this side has already ended and then reads the other side's matching end code; `twoPlayerRoundEnd` checks the byte that last arrived once more before the barrier. Either one sets `winDoesNotCount`, and the rematch clears it.
 
 ## Where to change things
@@ -588,6 +603,8 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | The keyboard key that moves between a field screen's rows | `kNextFieldKey` in `src/state/controls.h` |
 | Where the link meets the frame | the calls around `dispatcher.tick` in `src/main.cpp` |
 | What happens when the other copy leaves | `peerLeft` in `src/systems/link_notice.cpp` |
+| What quitting to the title screen closes | `leaveRound` in `src/main.cpp`'s settings wiring |
+| What the master's unpause does to the slave's settings screen | `closeSettingsOnUnpause` in `src/systems/two_player_round.cpp` |
 | The notice's words or their places | `LinkNotice` in `src/render/screens/link_notice/link_notice.cpp`, and `layout.h` beside it |
 | The warning icon's picture | `kWarningIconArt` in `src/render/glyph_extras.h` |
 

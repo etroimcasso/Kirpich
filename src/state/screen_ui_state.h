@@ -230,6 +230,10 @@ struct ScreenUiState {
     // screen was opened from.
     GameState settingsReturn = GameState::TITLE_SCREEN;
 
+    // Whether the settings screen is up, or any screen it opens: set by openSettings and cleared by
+    // closeSettings (systems/settings_screen.h). What a two-player round reads to know it is covered.
+    bool settingsOpen = false;
+
     // What the caller's frame timer held. The settings cursor blinks on that timer, so it is put
     // back rather than left wherever the blink happened to stop.
     std::uint8_t savedTimer1 = 0;

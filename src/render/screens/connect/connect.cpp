@@ -375,6 +375,12 @@ bool textFieldFocused(const GameContext& game) noexcept {
 void connectMenu(GameContext& game, const ConnectWiring& wiring) {
     beginFrame(game);
     ConnectState& ui = game.connect;
+    if (ui.tick == 1) {
+        // What an earlier match left behind: a host goes on listening after its joiner has gone, and
+        // a transport that is listening never reads the answer to a dial.
+        if (wiring.stopHosting) wiring.stopHosting();
+        if (wiring.cancelDial) wiring.cancelDial();
+    }
     if (pressed(game, Action::MenuUp)) {
         walkRow(game, ui.menuRow, kMenuWalkRows, -1);
     } else if (pressed(game, Action::MenuDown)) {
