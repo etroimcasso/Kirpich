@@ -29,8 +29,8 @@
 // or leaves, and nothing is cued. On release the editor is where it was, a question still up and an
 // entered value still entered at its place.
 //
-// Input is one dispatch table per mode - the walk, an entered value, a question - so what a button
-// does is data a reader sees in one place. The screen's own state is GameContext::paletteEditor.
+// Input is one dispatch table per mode - the walk and an entered value - so what a button does is data a
+// reader sees in one place; a question's is the shared yesNoQuestionFrame (systems/yes_no_question.h). The screen's own state is GameContext::paletteEditor.
 
 #include <cstdint>
 
@@ -67,7 +67,7 @@ void openPaletteEditor(GameContext& game, const CustomPalettes* palettes);
                                              const CustomPalettes* palettes) noexcept;
 
 // One frame: blink the cursor and record whether Select is held as PaletteEditorState::previewing.
-// While it is held the frame ends there; otherwise the question's table while a question is up, else
+// While it is held the frame ends there; otherwise the question's frame while a question is up, else
 // the entered value's frame while a value is entered, else the walk's table.
 void paletteEditor(GameContext& game, const SettingsWiring& settings,
                    const CustomPaletteWiring& palettes);

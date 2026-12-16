@@ -17,7 +17,7 @@
 
 #include "retropp/input.h"  // ActionSet
 #include "systems/game_context.h"
-#include "systems/input.h"  // InputSystem
+#include "systems/input.h"  // InputSystem, PointerState
 
 namespace kirpich::systems {
 
@@ -51,9 +51,11 @@ public:
     // (retropp::InputState::textEntered, UTF-8 with Backspace as '\b'); it goes into
     // GameContext::joypad.typed after the sample, its first kTypedPerTick bytes, so the handler reads
     // it with the buttons. It is empty when nothing was typed and on every tick the host has not
-    // declared text input (textFieldFocused, systems/text_input.h); the demo path passes
-    // nothing.
-    void tick(GameContext& game, retropp::ActionSet held, std::string_view typed = {});
+    // declared text input (textFieldFocused, systems/text_input.h). `pointer` is the mouse
+    // (pointerState, systems/input.h) and goes into GameContext::joypad.pointer the same way. The demo
+    // path passes neither, which reads as nothing typed and a mouse off the picture.
+    void tick(GameContext& game, retropp::ActionSet held, std::string_view typed = {},
+              PointerState pointer = {});
 
     // Return the input mechanism to boot (previous-held empty). The handler table and the hooks are
     // wiring, not per-run state, so they persist across a reset.

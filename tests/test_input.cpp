@@ -221,3 +221,30 @@ TEST(Input, HeldActionsAdapter) {
     EXPECT_EQ(kirpich::systems::heldActions(state),
               actions({Action::RotateCounterClockwise, Action::Start, Action::Select}));
 }
+
+// PointerAdapter — pointerState reads the cursor, whether it is over the picture, and the left button's level
+// and edge; the edge is gone on the next tick, and the other buttons are not read.
+TEST(Input, PointerAdapter) {
+    retropp::InputState                                        state;
+    const std::array<retropp::ActionSet, retropp::kMaxPlayers> none{};
+
+    retropp::InputSample sample;
+    sample.players[0].analog.cursor         = {12, 34};
+    sample.players[0].analog.cursorOnScreen = true;
+    sample.players[0].analog.mouseHeld =
+        static_cast<std::uint8_t>(1u << static_cast<unsigned>(retropp::MouseButton::Left));
+    state.sampleTick(sample, none);
+    EXPECT_EQ(kirpich::systems::pointerState(state),
+              (kirpich::systems::PointerState{
+                  .cursor = {12, 34}, .onScreen = true, .held = true, .clicked = true}));
+
+    state.sampleTick(sample, none);
+    EXPECT_FALSE(kirpich::systems::pointerState(state).clicked) << "still down, no longer new";
+    EXPECT_TRUE(kirpich::systems::pointerState(state).held);
+
+    sample.players[0].analog.mouseHeld =
+        static_cast<std::uint8_t>(1u << static_cast<unsigned>(retropp::MouseButton::Right));
+    state.sampleTick(sample, none);
+    EXPECT_FALSE(kirpich::systems::pointerState(state).held);
+    EXPECT_FALSE(kirpich::systems::pointerState(state).clicked);
+}

@@ -65,10 +65,13 @@ add_library(kirpich-lib STATIC
     systems/rotation_walk.cpp
     systems/frame_palette.cpp
     systems/profile_figures.cpp
+    systems/yes_no_question.cpp
     systems/sound.cpp
     systems/sprite_renderer.cpp
     systems/stats.cpp
     render/tile_atlas.cpp
+    render/icon_sheet.cpp
+    render/face_pixels.cpp
     render/background.cpp
     render/components/arrow.cpp
     render/components/backdrop.cpp
@@ -89,6 +92,7 @@ add_library(kirpich-lib STATIC
     render/components/yes_no_question.cpp
     render/components/text_field.cpp
     render/components/question_mark.cpp
+    render/components/profile_icon.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
     render/two_player_pause.cpp
@@ -99,6 +103,11 @@ add_library(kirpich-lib STATIC
     render/screens/achievements/badge_panel.cpp
     render/screens/achievements/banner.cpp
     render/screens/achievements/notice.cpp
+    render/screens/icon_editor/canvas.cpp
+    render/screens/icon_editor/icon_editor.cpp
+    render/screens/icon_editor/screen.cpp
+    render/screens/icon_editor/sidebar.cpp
+    render/screens/icon_editor/tool_icon.cpp
     render/screens/link_notice/link_notice.cpp
     render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp

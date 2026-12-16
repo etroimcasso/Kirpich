@@ -80,6 +80,8 @@ std::vector<std::string_view> wrapText(std::string_view text, std::size_t width)
 Cells   Backdrop(const TileAtlas& atlas, std::uint8_t ramp);
 Sprites QuestionMark(std::string_view keyStem, int x, int y,
                      const TileAtlas& atlas, std::uint8_t ramp);
+Sprites ProfileIcon(std::string_view key, int x, int y, const IconSheet& sheet,
+                    const TileAtlas& atlas, std::uint8_t ramp);
 Regions SelectionCorners(std::string_view key, float x, float y, float w, float h,
                          retropp::Rgba8 colour);
 Sprites Arrow(std::string key, int x, int y, ArrowDirection direction, std::int32_t z,
@@ -138,7 +140,7 @@ Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5
 
 `ColorSwatch` is a palette's four colors as four opaque `ColorFill` squares of `square` pixels, abutting from (x, y), named `<keyStem>-<i>`; it goes in a layer's `regions`. `LevelSelector` is a 0-9 level picker: the word `level`, its number, and an arrow on each side of the number where a step that way exists.
 
-`YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`.
+`YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`. What its buttons do is shared too ([A question](#a-question)).
 
 `TextField` is the picture of a text field, `systems::TextField` ([input.md](input.md#a-text-field)), whichever screen holds it: its places a glyph apart from the layout's (x, y), `placesPerLine` to a line, each line `lineGap` below the last. A place nothing is written in draws `emptyPlace`, or nothing where the layout leaves it out.
 
@@ -156,7 +158,7 @@ A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
-`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`.
+`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has drawn theirs: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload.
 
 `Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is tiles rather than sprites.
 
@@ -207,6 +209,29 @@ A screen's own state — which page, where the cursor is, what is open — is a 
 
 A screen that reaches something outside the game — the settings on disk, the network — reaches it through a wiring of seams the host fills, so its logic stays device-free and a test drives it with stand-ins. The connect screens are the example: they listen, dial, announce and hear only through `ConnectWiring` (`src/render/screens/connect/connect.h`), where an unset seam reads as nothing having happened.
 
+### A question
+
+An action that cannot be taken back asks first, and every screen asks the same way: the picture is `YesNoQuestion`, and the input is three calls beside it (`src/systems/yes_no_question.h`).
+
+```cpp
+enum class QuestionResult : std::uint8_t { ASKING, YES, NO };
+void           openYesNoQuestion(GameContext&, bool& yes);     // on "no", the cursor shown, the screen-change cue
+QuestionResult yesNoQuestionFrame(GameContext&, bool& yes);    // one frame while it is up
+void           closeYesNoQuestion(GameContext&, bool& yes);    // back on "no", the cursor shown, the same cue
+```
+
+The screen keeps which question is up and the answer its cursor is on as fields of its own state. While one is up it gives the question the frame, does what the answer calls for, and closes it:
+
+```cpp
+const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
+if (result == QuestionResult::ASKING) return;
+if (result == QuestionResult::YES) { /* the action it guards */ }
+ui.question = Question::NONE;
+closeYesNoQuestion(game, ui.answerYes);
+```
+
+Left is `no` and Right is `yes`, with TINK when the cursor moves; A and Start answer with where it is; B is `no`. Act before closing, so the closing cue is the one heard. The palette editor, the rotation editor, the icon editor and the Controls screen ask through it. The settings screen's own confirm writes the background map and names its own answers ([settings.md](settings.md)).
+
 ## Reaching the frame
 
 A declarative screen is handed the whole frame while it is up (`src/main.cpp`):
@@ -238,7 +263,7 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The profile screens do the same in `src/render/screens/profile/`: two states, one state struct, one logic module, one layout and one screen function, with the face they draw beside them. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The profile screens do the same in `src/render/screens/profile/`: two states, one state struct, one logic module, one layout and one screen function, with the face they draw beside them. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar and the sidebar's icons as components beside its state, logic, layout and screen function. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.

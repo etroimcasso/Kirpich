@@ -48,9 +48,9 @@
 // follows; while a number is entered, the name screen is up or a question is up, no press does anything
 // and nothing typed is written until Select is released.
 //
-// Input is one dispatch table per mode - the walk, an entered number, a question, the held preview - so
-// what a button does is data a reader sees in one place; the name screen's is its field's. The screen's
-// own state is GameContext::rotationEditor.
+// Input is one dispatch table per mode - the walk, an entered number, the held preview - so what a button
+// does is data a reader sees in one place; the name screen's is its field's, and a question's is the shared
+// yesNoQuestionFrame (systems/yes_no_question.h). The screen's own state is GameContext::rotationEditor.
 
 #include <optional>
 #include <string>
@@ -115,7 +115,7 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations);
 
 // One frame: blink the cursor and record whether Select is held as RotationEditorState::previewing.
 // While it is held the held preview's table runs in the walk and nothing runs otherwise; while it is
-// not, the name screen's frame while it is up, else the question's table while a question is up,
+// not, the name screen's frame while it is up, else the question's frame while a question is up,
 // else the entered number's frame while a number is entered, else the walk's table.
 void rotationEditor(GameContext& game, const SettingsWiring& settings,
                     const RotationWiring& rotations, const CustomPalettes* palettes);

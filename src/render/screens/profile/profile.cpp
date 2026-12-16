@@ -86,7 +86,8 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
             openNaming(game, wiring);
             return;
         case EditProfileRow::USER_ICON:
-            return;  // no handler answers ICON_EDITOR, so the row leads nowhere
+            if (wiring.openIconEditor) wiring.openIconEditor(game);
+            return;
         case EditProfileRow::EXIT:
             leaveEditMenu(game, wiring);
             return;

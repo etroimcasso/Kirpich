@@ -87,7 +87,7 @@ kirpich::render::TileAtlas tiles = kirpich::render::uploadTileAtlas(renderer);
 kirpich::render::updateCustomPalette(renderer, tiles, palettes.working);
 ```
 
-Uploads all four extracted sheets, the port's own glyph sheet, and every palette, once, and returns their handles. Call it after the assets are present and before the first frame. It throws whatever the engine's loaders throw when a file is missing or will not decode.
+Uploads all four extracted sheets, the port's own two, and every palette, once, and returns their handles. Call it after the assets are present and before the first frame. It throws whatever the engine's loaders throw when a file is missing or will not decode.
 
 `TileAtlas` holds the four sheets' `retropp::AtlasId`s and a fifth, `glyphExtras`: the glyphs the font lacks (`src/render/glyph_extras.h`), built from index planes in source in the font's own convention (index 0 the ink, 1 the background), so they draw through the font palettes. The glyphs stand side by side, one 8 × 8 cell each:
 
@@ -99,6 +99,11 @@ Uploads all four extracted sheets, the port's own glyph sheet, and every palette
 | 4–7 | the dropped-link notice's warning icon, in four quarters |
 | 8 | the underscore |
 | 9 | the vertical bar |
+| 10 | the underline a run of text can carry |
+| 11–14 | the question mark that stands for a player with no username, in four quarters |
+| 15–18, 19–22, 23–26, 27–30 | the icon editor's pencil, eraser, fill and palette, each in four quarters |
+
+The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas — is drawn from it.
 
 Per shade ramp the atlas holds a `RampPalettes` of nine `retropp::PaletteId`s — plus two live sets whose colors change in place under the same handles. `custom` is the player's own palette, which `updateCustomPalette` writes ([settings.md](settings.md#the-custom-set)). `rotation` is the palette a round is drawn through while its palette follows the level, which `updateRotationPalette` writes; the host's per-tick reconcile is its only writer ([settings.md](settings.md#the-frames-palette)). Index `kCustomRamp` selects the first and `kRotationRamp` the second, and `customShades` / `rotationShades` record what each currently draws. Both are arranged as a built-in ramp's set is:
 
@@ -118,6 +123,10 @@ Backgrounds and objects cannot share a palette: an object's lowest hardware colo
 **The dim pair fades within the ramp rather than swapping to another one**, which is what makes the distinction hold for every ramp. Twenty-nine of the eighty declare `mayBottomOutAtBlack`; on those, an object drawn through some other ramp's darkest shade is the same black as one drawn through this ramp's, so a difference carried by hue alone is not visible at all.
 
 Each ramp's set is uploaded at startup, so switching ramps is choosing between sets — nothing is uploaded or released when a player changes one.
+
+**`preview` is a palette on its own, not a set**: four entries, darkest first, which the icon editor's canvas alone is drawn through. `updatePreviewPalette(renderer, tiles, shades)` changes it in place and records the colors in `previewShades`; the editor calls it when it opens and when its palette is stepped. No palette index names it, so nothing else can be drawn in it.
+
+**One kind of sheet is uploaded after startup**: a player's icon, through `uploadIcon` (`src/render/icon_sheet.h`), which uploads the new one and releases the one it replaces ([player-profile.md](player-profile.md#the-pictures)).
 
 ### Resolving a tile index
 
@@ -322,6 +331,7 @@ The hardware blanks the display while a screen loads, and the port does not. Thr
 | the placement arithmetic | `spritePartPosition` in `src/systems/sprite_renderer.cpp` |
 | what a tile index draws | `locateTile` in `src/render/tile_atlas.cpp` |
 | the colors | the ramps in `src/render/palettes.h` |
+| a glyph or a small picture the font lacks | its art, its cell and `kGlyphExtraCount` in `src/render/glyph_extras.h` |
 | how a ramp becomes the nine palettes | `rampPaletteColors` in `src/render/tile_atlas.cpp` |
 | the visible window, layer key, depth, or wrap | `src/render/background.{h,cpp}` |
 | how objects are named, placed, or ordered | `src/render/sprites.{h,cpp}` |

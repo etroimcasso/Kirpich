@@ -147,6 +147,11 @@ struct TileAtlas {
     // through the font palettes. Uploaded from source, not from an extracted sheet.
     retropp::AtlasId glyphExtras{};
 
+    // Four flat cells, cell `i` filled with index `i` (render/solid_cells.h): a grid of single shades, the
+    // icon editor's canvas, is drawn from it. Uploaded from source with no see-through index, so every
+    // shade shows, the lightest included.
+    retropp::AtlasId solid{};
+
     // One set per shade ramp, all uploaded at startup. Switching ramps is choosing between them, the
     // same way choosing a tile sheet is: nothing is uploaded or released when a player changes one.
     std::array<RampPalettes, kShadeRampCount> palettes{};
@@ -164,6 +169,14 @@ struct TileAtlas {
     // selects it, and `rotationShades` is what it currently draws.
     RampPalettes rotation{};
     ShadeRamp    rotationShades = freshCustomPalette();
+
+    // The icon editor's canvas palette: four entries, darkest first, uploaded at startup from
+    // freshCustomPalette and changed in place by updatePreviewPalette when the editor steps its preview.
+    // One palette rather than a RampPalettes set, because the canvas is the one thing drawn through it and
+    // it needs one arrangement; no palette index names it, so nothing else can be drawn in it by mistake.
+    // `previewShades` is what it currently holds.
+    retropp::PaletteId preview{};
+    ShadeRamp          previewShades = freshCustomPalette();
 };
 
 // The nine palettes one shade ramp produces, as colors: what uploadTileAtlas uploads per ramp and
@@ -205,6 +218,10 @@ void updateCustomPalette(retropp::Renderer& renderer, TileAtlas& atlas, const Sh
 // `rotationShades` records what they now hold. Throws what Renderer::updatePalette throws.
 void updateRotationPalette(retropp::Renderer& renderer, TileAtlas& atlas, const ShadeRamp& shades);
 
+// Give the canvas palette new colors: it draws `shades` from the next frame on, and `previewShades` records
+// them. Throws what Renderer::updatePalette throws.
+void updatePreviewPalette(retropp::Renderer& renderer, TileAtlas& atlas, const ShadeRamp& shades);
+
 // The four DMG shades, darkest first - the order the decode's inversion produces. They are the first
 // shade ramp (src/render/palettes.h), which is what a build draws in until a player picks another.
 inline constexpr retropp::Rgba8 kShadeDarkest  = kShadeRamps[kDefaultShadeRamp].darkest;
@@ -212,8 +229,9 @@ inline constexpr retropp::Rgba8 kShadeDark     = kShadeRamps[kDefaultShadeRamp].
 inline constexpr retropp::Rgba8 kShadeLight    = kShadeRamps[kDefaultShadeRamp].light;
 inline constexpr retropp::Rgba8 kShadeLightest = kShadeRamps[kDefaultShadeRamp].lightest;
 
-// Upload every sheet, the glyphs the font lacks, every ramp's palettes and the two live sets. Call
-// once, after the assets are present. Throws whatever the engine's loaders throw when a file is missing or will not decode.
+// Upload every sheet, the glyphs the font lacks, the solid cells, every ramp's palettes, the two live sets
+// and the canvas palette. Call once, after the assets are present. Throws whatever the engine's loaders
+// throw when a file is missing or will not decode.
 [[nodiscard]] TileAtlas uploadTileAtlas(retropp::Renderer& renderer);
 
 // A resolved cell: everything a TileCell needs to name a picture.

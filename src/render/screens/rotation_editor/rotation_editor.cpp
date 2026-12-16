@@ -18,6 +18,7 @@
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"             // keyRepeatFire
 #include "systems/text_field.h"
+#include "systems/yes_no_question.h"
 
 namespace kirpich::systems {
 
@@ -169,11 +170,8 @@ void sideways(GameContext& game, const RotationWiring& wiring, int delta) {
 }
 
 void openQuestion(GameContext& game, RotationEditorQuestion question) {
-    game.rotationEditor.question  = question;
-    game.rotationEditor.answerYes = false;
-    game.screens.cursorVisible    = true;
-    game.flow.timer1              = kScreenBlinkFrames;
-    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.rotationEditor.question = question;
+    openYesNoQuestion(game, game.rotationEditor.answerYes);
 }
 
 // The name screen, holding the slot's name - or its number where it has none - left-aligned.
@@ -388,33 +386,20 @@ void namingFrame(GameContext& game, const RotationWiring& wiring) {
 
 // ── A question ────────────────────────────────────────────────────────────────────────────────────
 
-void pickAnswer(GameContext& game, bool yes) {
-    if (game.rotationEditor.answerYes == yes) {
-        return;
-    }
-    game.rotationEditor.answerYes = yes;
-    cue(game, SquareSfxId::TINK);
-}
-
 void closeQuestion(GameContext& game) {
-    game.rotationEditor.question  = RotationEditorQuestion::NONE;
-    game.rotationEditor.answerYes = false;
-    game.screens.cursorVisible    = true;
-    game.flow.timer1              = kScreenBlinkFrames;
-    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.rotationEditor.question = RotationEditorQuestion::NONE;
+    closeYesNoQuestion(game, game.rotationEditor.answerYes);
 }
 
-void answer(GameContext& game, const SettingsWiring& settings, const RotationWiring& wiring) {
-    const RotationEditorQuestion question = game.rotationEditor.question;
-    const bool yes = game.rotationEditor.answerYes && wiring.rotations != nullptr;
-    if (yes && question == RotationEditorQuestion::SAVE_OVER) {
-        // The question is answered; the name screen takes the screen in its place.
-        closeQuestion(game);
-        openNaming(game, *wiring.rotations);
+// The question's frame: the answer the cursor is on, and on "yes" the write it guards. B and "no" both
+// leave it with nothing changed.
+void questionFrame(GameContext& game, const SettingsWiring& settings, const RotationWiring& wiring) {
+    const QuestionResult result = yesNoQuestionFrame(game, game.rotationEditor.answerYes);
+    if (result == QuestionResult::ASKING) {
         return;
     }
-    if (yes) {
-        switch (question) {
+    if (result == QuestionResult::YES && wiring.rotations != nullptr) {
+        switch (game.rotationEditor.question) {
             case RotationEditorQuestion::LOAD_UNSAVED:
                 loadPreset(game, wiring);
                 break;
@@ -422,6 +407,10 @@ void answer(GameContext& game, const SettingsWiring& settings, const RotationWir
                 clearPreset(game, settings, wiring);
                 break;
             case RotationEditorQuestion::SAVE_OVER:
+                // The question is answered; the name screen takes the screen in its place.
+                closeQuestion(game);
+                openNaming(game, *wiring.rotations);
+                return;
             case RotationEditorQuestion::NONE:
                 break;
         }
@@ -493,28 +482,6 @@ constexpr std::array kEnteringBinds{
     Bind{Action::Back,
          [](GameContext& g, const SettingsWiring&, const RotationWiring& r, const CustomPalettes*) {
              putBackNumber(g, r);
-         }},
-};
-
-// B and "no" both leave a question with nothing changed.
-constexpr std::array kQuestionBinds{
-    Bind{Action::MenuLeft,
-         [](GameContext& g, const SettingsWiring&, const RotationWiring&, const CustomPalettes*) {
-             pickAnswer(g, false);
-         }},
-    Bind{Action::MenuRight,
-         [](GameContext& g, const SettingsWiring&, const RotationWiring&, const CustomPalettes*) {
-             pickAnswer(g, true);
-         }},
-    Bind{Action::Confirm,
-         [](GameContext& g, const SettingsWiring& s, const RotationWiring& r,
-            const CustomPalettes*) { answer(g, s, r); }},
-    Bind{Action::Start,
-         [](GameContext& g, const SettingsWiring& s, const RotationWiring& r,
-            const CustomPalettes*) { answer(g, s, r); }},
-    Bind{Action::Back,
-         [](GameContext& g, const SettingsWiring&, const RotationWiring&, const CustomPalettes*) {
-             closeQuestion(g);
          }},
 };
 
@@ -677,7 +644,7 @@ void rotationEditor(GameContext& game, const SettingsWiring& settings,
     if (ui.naming) {
         namingFrame(game, rotations);
     } else if (ui.question != RotationEditorQuestion::NONE) {
-        dispatch(game, settings, rotations, palettes, kQuestionBinds);
+        questionFrame(game, settings, rotations);
     } else if (ui.entering) {
         enteringFrame(game, settings, rotations, palettes);
     } else {

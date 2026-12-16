@@ -65,8 +65,10 @@
 #include "render/components/tile_layer.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
+#include "render/face_pixels.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/icon_sheet.h"
 #include "render/opponent_field.h"
 #include "render/picture.h"
 #include "render/screens/achievements/notice.h"
@@ -78,6 +80,8 @@
 #include "render/screens/display_settings/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "render/screens/dmg_screen/screen.h"
+#include "render/screens/icon_editor/icon_editor.h"
+#include "render/screens/icon_editor/screen.h"
 #include "render/screens/palette_editor/palette_editor.h"
 #include "render/screens/palette_editor/screen.h"
 #include "render/screens/palette_rotation/rotation_screen.h"
@@ -374,6 +378,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // from the first frame and stepping onto it later shows what the player left.
     kirpich::render::TileAtlas tiles = kirpich::render::uploadTileAtlas(renderer);
     kirpich::render::updateCustomPalette(renderer, tiles, palettes.working);
+
+    // The player's own icon as a sheet, kept equal to the one in their profile: uploaded here when they have
+    // saved one, and again whenever the icon editor saves.
+    kirpich::render::IconSheet ownIcon;
+    if (profile.iconEdited) {
+        kirpich::render::uploadIcon(renderer, ownIcon, profile.icon);
+    }
 
     // The DMG look, when the player has asked for it: one post-process stage over the composited frame,
     // registered once. Which of its parts the frame carries is read from the settings at each submission
@@ -693,6 +704,26 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
+    // The icon editor, opened from the edit profile menu. Its `save` writes the profile's document and makes
+    // the drawn icon the sheet the profile shows. The palette it shows the canvas under starts as the
+    // player's and is the atlas's canvas palette alone, so stepping it changes no setting.
+    const kirpich::systems::IconEditorWiring iconEditorWiring{
+        .profile = &profile,
+        .save =
+            [&saves, &renderer, &ownIcon](const kirpich::PlayerProfile& current) {
+                kirpich::saveProfile(current, saves);
+                kirpich::render::uploadIcon(renderer, ownIcon, current.icon);
+            },
+        .unpaintedIcon = kirpich::render::marioFacePixels,
+        .settings      = &settings,
+        .palettes      = &palettes,
+        .applyPreview =
+            [&renderer, &tiles](const kirpich::render::ShadeRamp& shades) {
+                kirpich::render::updatePreviewPalette(renderer, tiles, shades);
+            },
+    };
+    kirpich::systems::installIconEditor(dispatcher, iconEditorWiring);
+
     // The profile screens, opened by the connection menu's `profile` row. They edit the player's profile
     // and write its document on every change. The reset chord leaves the profile alone, as it leaves the
     // settings: neither is part of the game state.
@@ -702,6 +733,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
                         .save =
                             [&saves](const kirpich::PlayerProfile& current) {
                                 kirpich::saveProfile(current, saves);
+                            },
+                        .openIconEditor =
+                            [iconEditorWiring](kirpich::systems::GameContext& g) {
+                                kirpich::systems::openIconEditor(g, iconEditorWiring);
                             },
                     });
 
@@ -874,6 +909,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         //
         // A tick that starts with the cursor on a text field declares text input, so what the player
         // types reaches the field with this tick's buttons; leaving the field turns it off the next tick.
+        // The mouse goes in with them, and needs no asking for.
         //
         // A pause the other copy has just started or ended takes effect before the dispatch, and one it
         // has ended closes the settings screen this copy has over the round, so the dispatch finds the
@@ -883,7 +919,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
         transport.drain(game);
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
-        dispatcher.tick(game, held, in.textEntered());
+        dispatcher.tick(game, held, in.textEntered(), kirpich::systems::pointerState(in));
         kirpich::systems::linkBeat(game);
         transport.send(game);
 
@@ -1002,8 +1038,17 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ProfileScreen(
                 game.profileScreen, game.flow.gameState, profile,
-                kirpich::systems::profileFigures(game.stats, game.achievements),
+                kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon,
                 game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The icon editor, which they open.
+        if (kirpich::render::iconEditorShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::IconEditorScreen(
+                game.iconEditor, game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }

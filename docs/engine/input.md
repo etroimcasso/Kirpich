@@ -6,7 +6,7 @@ How the game reads input, how the player's controls become the bindings the engi
 
 | File | Holds |
 |---|---|
-| `src/systems/input.h` / `.cpp` | The `kirpich::systems` input surface — `JoypadState` and `kTypedPerTick`, `InputSystem`, `keyRepeatFire` and its constants, `heldActions`, `defaultActionMap`. |
+| `src/systems/input.h` / `.cpp` | The `kirpich::systems` input surface — `JoypadState` and `kTypedPerTick`, `PointerState` and `pointerState`, `InputSystem`, `keyRepeatFire` and its constants, `heldActions`, `defaultActionMap`. |
 | `src/state/controls.h` / `.cpp` | The player's controls — `GbButton`, `ButtonBinding`, `Controls`, `kDefaultControls`, `kCancelKey`, `kNextFieldKey` — and their save document. |
 | `src/systems/controls.h` / `.cpp` | What a Game Boy button means to the game — `actionsFor`, `actionMapFor`, `actionsOnKey` — and the two rebinding calls, `assignKey` and `assignPad`. |
 | `src/systems/controls_screen.h` / `.cpp` | The Controls screen's logic: the press capture, the binding, and the release guard. |
@@ -14,7 +14,7 @@ How the game reads input, how the player's controls become the bindings the engi
 | `src/render/components/text_field.h` / `.cpp` | A field's picture ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/systems/text_input.h` / `.cpp` | `textFieldFocused`, whether the host declares text input this tick. |
 | `include/kirpich/action.h` | The `Action` enum — the game's input vocabulary: the five piece-control actions, Start and Select, the six menu actions, `NextField` and `LeaveField`. |
-| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's way through the frame. |
+| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's and the mouse's way through the frame. |
 
 The engine (Polyrhythm) owns physical polling, debounce, and per-tick sampling; it delivers input as action state keyed by the game's own `Action` enum. This layer turns that per-tick state into the held/pressed pair the game logic reads and hosts the shared key-repeat core.
 
@@ -23,13 +23,22 @@ The engine (Polyrhythm) owns physical polling, debounce, and per-tick sampling; 
 ```cpp
 namespace kirpich::systems {
 
+// The mouse this tick. `cursor` is in viewport pixels and means something only while `onScreen` is set.
+struct PointerState {                // defaulted ==
+    retropp::Vec2i cursor{};
+    bool           onScreen = false;   // over the picture, not a margin or another window
+    bool           held     = false;   // the left button is down
+    bool           clicked  = false;   // ...and was not on the last tick
+};
+
 // One frame's snapshot: the actions held this tick, the subset newly pressed since the last tick,
-// and the text typed since the last tick (empty unless the host declared text input).
+// the text typed since the last tick (empty unless the host declared text input), and the mouse.
 inline constexpr std::size_t kTypedPerTick = 64;
 struct JoypadState {
     retropp::ActionSet              held;
     retropp::ActionSet              pressed;
     BoundedVec<char, kTypedPerTick> typed{};
+    PointerState                    pointer{};
 };
 
 // Derives the snapshot from a held-action set: pressed = held & ~previouslyHeld, then stores the new
@@ -51,6 +60,9 @@ inline constexpr std::uint8_t kKeyRepeatBlockedRetry = 1;
 // Sample every game action's held level from the engine's per-tick input state into an action set —
 // the held set the live path feeds sample().
 retropp::ActionSet heldActions(const retropp::InputState& in);
+
+// The mouse out of the same state: the cursor, and the left button's level and edge.
+PointerState pointerState(const retropp::InputState& in);
 
 // The action map for the default controls: actionMapFor(kDefaultControls).
 retropp::ActionMap defaultActionMap();
@@ -185,7 +197,7 @@ A text field takes what the keyboard types beside what the pad turns. The game h
 if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
     platform.textInput();
 }
-dispatcher.tick(game, held, in.textEntered());
+dispatcher.tick(game, held, in.textEntered(), kirpich::systems::pointerState(in));
 ```
 
 `textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`) and `profileNaming` (`src/render/screens/profile/profile.h`). A screen that gains a field adds its own there.
@@ -249,6 +261,23 @@ A screen that backs out of one field into another calls `ignoreHeldBackspace` on
 
 While text input is on, a key that types drives no action — the engine's rule. With the default controls that is X, Z and Backspace: on a field they type rather than act as A, B and Select, and the keyboard acts with Enter, Tab, Escape and the arrows. Moving the cursor off the field ends the declaration on the next tick, and a key that was typing returns to its actions once it is released.
 
+## The pointer
+
+The mouse rides into the frame with the buttons. The host hands `pointerState(in)` to `GameStateDispatcher::tick`, which writes it to `JoypadState::pointer` after the sample, and a handler reads it there:
+
+```cpp
+const kirpich::systems::PointerState& mouse = game.joypad.pointer;
+if (mouse.onScreen && mouse.clicked) { /* mouse.cursor is where */ }
+```
+
+Nothing has to be declared for it. A tick handed no pointer — every demo tick, and a test that passes none — reads as a mouse off the picture.
+
+The cursor is in the engine's viewport pixels, whatever size the window is and however the picture is scaled. On the Game Boy's picture a viewport pixel is a screen pixel, so a screen compares it with its own layout directly. Two-player play's wider picture is not that: a screen centered in it stands `kCenteredOffsetX` pixels in ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), and one that read the mouse there would have to take that off.
+
+`clicked` is the engine's own edge, where `pressed` is derived here: the mouse has no counterpart in the original game whose timing would have to be kept. The system's arrow stays visible.
+
+The icon editor is the one screen that reads it ([player-profile.md](player-profile.md#the-icon-editor)).
+
 ## Changing behavior
 
 - **The edge relation** — `pressed = held & ~previouslyHeld` — is `InputSystem::sample` in `src/systems/input.cpp`. It samples held levels only, so a tap shorter than one tick is dropped, on purpose (the engine's never-drop-a-press signal is deliberately not used; see the contract).
@@ -259,13 +288,14 @@ While text input is on, a key that types drives no action — the engine's rule.
 - **A new controls field** changes the save document's shape: raise `kControlsSchemaVersion`, register a migration from the previous version in `loadControls`, and update `encodeControls` / `decodeControls` together.
 - **The key that moves between a field screen's rows** is `kNextFieldKey` in `src/state/controls.h`; **the key that backs out of a field** is `kCancelKey` beside it, which is also the Controls screen's cancel.
 - **What a press does in a field** is `textFieldFrame` in `src/systems/text_field.cpp`, for every field at once; what differs between fields is their `TextFieldEntry`.
+- **What a tick knows of the mouse** is `PointerState` and `pointerState` in `src/systems/input.{h,cpp}`: another button or the wheel is a field there.
 - **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`; **which characters a field keeps** is the wheel its screen hands `openTextField`, both in `src/systems/text_field.h` — `kTextFieldWheel` where it hands none, `kNameWheel` for a rotation's name and the username.
 
 ## Build and test
 
 ```
 cmake --build build
-ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|TextInput)\.|^GameStateDispatcher\.TypedText'
+ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|TextInput)\.|^GameStateDispatcher\.(TypedText|Pointer)'
 ```
 
 The tests are device-free except the controls' store case, which writes to a temporary directory: the edge relation, the key-repeat core, the binding laws and the text field are pure, and the engine input state is exercised by synthesizing a sample and feeding it through the engine's documented test seam.

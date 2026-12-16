@@ -151,13 +151,16 @@ kirpich::render::TileAtlas makeAtlas() {
 
 const kirpich::render::TileAtlas kAtlas = makeAtlas();
 
+// The player's icon as an uploaded sheet.
+constexpr kirpich::render::IconSheet kOwnIcon{.id = static_cast<retropp::AtlasId>(77), .uploaded = true};
+
 // The content of the screen for `state`. The copy keeps it past the next screen built, whose layer takes
 // the same name.
 std::vector<retropp::Sprite> contentOf(const ProfileScreenState& ui, GameState state,
                                        const PlayerProfile& player = {}, const ProfileFigures& figures = {},
                                        bool blinkOn = true) {
     const auto layers =
-        kirpich::render::ProfileScreen(ui, state, player, figures, blinkOn, kAtlas, kRamp);
+        kirpich::render::ProfileScreen(ui, state, player, figures, kOwnIcon, blinkOn, kAtlas, kRamp);
     const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
     return {sprites.begin(), sprites.end()};
 }
@@ -298,7 +301,22 @@ TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
     }
 }
 
-TEST(ProfileScreens, UserIconTakesNoPress) {
+// `user icon` hands the frame to whatever the host opens, and does nothing on a host that opens nothing.
+TEST(ProfileScreens, UserIconOpensTheEditor) {
+    for (const Action press : {Action::Confirm, Action::Start}) {
+        Player        player;
+        ProfileWiring w     = player.wiring();
+        int           opens = 0;
+        w.openIconEditor    = [&opens](GameContext& g) {
+            ++opens;
+            g.flow.gameState = GameState::ICON_EDITOR;
+        };
+        GameContext game = atEditProfile(EditProfileRow::USER_ICON);
+        frame(game, w, {press});
+        EXPECT_EQ(opens, 1);
+        EXPECT_EQ(game.flow.gameState, GameState::ICON_EDITOR);
+    }
+
     Player      player;
     GameContext game = atEditProfile(EditProfileRow::USER_ICON);
     frame(game, player.wiring(), {Action::Confirm});
@@ -463,7 +481,7 @@ TEST(ProfileScreens, TheFaceIsTwoTilesAndTheirMirrors) {
     }
 }
 
-// The question mark is one 16 x 16 picture in the extras sheet's last four cells, through the font's object
+// The question mark is one 16 x 16 picture in four cells of the extras sheet, through the font's object
 // palette.
 TEST(ProfileScreens, TheQuestionMarkIsOnePictureInQuarters) {
     const auto mark = kirpich::render::QuestionMark("q", 50, 60, kAtlas, kRamp);
@@ -533,6 +551,27 @@ TEST(ProfileScreens, APlayerWithNoUsernameIsAQuestionMark) {
     EXPECT_TRUE(named(set, "profile-face-tl").has_value());
     EXPECT_FALSE(named(set, "profile-unnamed-tl").has_value());
     EXPECT_TRUE(drawn(content, Glyphs("0", 144, 80, 8, kAtlas, kRamp))) << "an empty score reads 0";
+}
+
+// The picture is the icon once one is saved, Mario's face before, and the question mark for a player with no
+// username, icon or none.
+TEST(ProfileScreens, ASavedIconStandsInTheFacesPlace) {
+    const auto drawnIcon =
+        contentOf({}, GameState::PROFILE, {.name = nameOf("mario"), .iconEdited = true});
+    const auto icon = named(drawnIcon, "profile-icon");
+    ASSERT_TRUE(icon.has_value());
+    EXPECT_EQ(icon->x, 72);
+    EXPECT_EQ(icon->y, 28);
+    EXPECT_EQ(icon->atlas, kOwnIcon.id);
+    EXPECT_FALSE(named(drawnIcon, "profile-face-tl").has_value());
+
+    const auto undrawn = contentOf({}, GameState::PROFILE, {.name = nameOf("mario")});
+    EXPECT_FALSE(named(undrawn, "profile-icon").has_value());
+    EXPECT_TRUE(named(undrawn, "profile-face-tl").has_value());
+
+    const auto unnamed = contentOf({}, GameState::PROFILE, {.iconEdited = true});
+    EXPECT_FALSE(named(unnamed, "profile-icon").has_value());
+    EXPECT_TRUE(named(unnamed, "profile-unnamed-tl").has_value());
 }
 
 TEST(ProfileScreens, TheProfilesCursorBlinksBeforeEditProfile) {

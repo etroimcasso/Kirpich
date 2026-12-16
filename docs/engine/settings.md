@@ -802,7 +802,7 @@ Up on the `preset` row and B on any row return to the Palette screen through `op
 
 Each frame runs `blinkScreenCursor`, then reads Select as a level: `PaletteEditorState::previewing` is set to whether Select is held this frame, and while it is set the frame ends there. No table runs, so no press moves, steps, answers or leaves, nothing is cued and the key-repeat timer is untouched; on release the editor is where it was, a question still up and an entered value still entered at its place. A tap shows the preview for one frame. `reset()` and `openPaletteEditor` clear the flag.
 
-Otherwise one of three dispatch tables runs: a question's while one is up, an entered value's while a value is entered, and the walk's otherwise.
+Otherwise a question takes the frame while one is up ([declarative-screens.md](declarative-screens.md#a-question)), and one of two dispatch tables runs when none is: an entered value's while a value is entered, and the walk's otherwise.
 
 | Mode | Up / Down | Left / Right | A / Start | B |
 |---|---|---|---|---|
@@ -1054,7 +1054,7 @@ B returns to the rotation screen with the cursor on its editor item, through `op
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, or one table runs: a question's while one is up, an entered number's while a number is entered, and the walk's otherwise.
+Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, a question while one is up ([declarative-screens.md](declarative-screens.md#a-question)), or one table runs: an entered number's while a number is entered, and the walk's otherwise.
 
 | Mode | Up / Down | Left / Right | A / Start | B |
 |---|---|---|---|---|
@@ -1203,7 +1203,7 @@ The cursor's row is a `ControlsRow` (`src/state/controls_screen_state.h`): the e
 
 Confirm or Start on the restore row asks first, the way the settings screen's reset rows do. It sets `ControlsScreenState::confirmingRestore`, puts the answer on "no" (`confirmYes` false), arms the blink and cues the screen change. When the controls already are the defaults there is nothing to restore, so the press is an end stop instead: no question, nothing cued.
 
-While the question is up, the frame runs its own table:
+While the question is up it takes the frame, through `yesNoQuestionFrame` (`src/systems/yes_no_question.h`), which every such question shares ([declarative-screens.md](declarative-screens.md#a-question)):
 
 | Action | Does |
 |---|---|

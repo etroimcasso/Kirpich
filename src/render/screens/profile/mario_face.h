@@ -1,7 +1,7 @@
 #pragma once
 
-// Mario's face, 16 x 16: the picture the Profile screen shows for a player who has set a username and drawn
-// no icon.
+// Mario's face, 16 x 16: the picture the Profile screen shows for a player who has set a username and has no
+// icon of their own saved. The icon editor opens on the same face, as pixels (render/face_pixels.h).
 //
 // It is the face two-player play puts in the master's box, from the same four objects
 // (kMarioFaceObjects, src/data/misc.h): two tiles of the gameplay sheet, each beside its mirror image.

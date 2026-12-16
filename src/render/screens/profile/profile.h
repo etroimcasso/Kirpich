@@ -11,8 +11,9 @@
 //                 the cursor stands on it and nothing moves it: A or Start opens the edit profile menu,
 //                 and B returns to the connection menu with the cursor on `profile`.
 //   EDIT_PROFILE  The menu: `username`, `user icon` and `exit`. Up and Down walk it, stopping at either
-//                 end. A or Start on `username` raises the name screen, and on `exit` returns to the
-//                 profile; `user icon` takes no press. B returns to the profile from any row.
+//                 end. A or Start on `username` raises the name screen, on `user icon` opens the icon
+//                 editor, which returns here, and on `exit` returns to the profile. B returns to the
+//                 profile from any row.
 //
 // The name screen is a mode of EDIT_PROFILE (ProfileScreenState::naming). It is one text field
 // (systems/text_field.h) of eight places on kNameWheel, walked TextFieldEntry::IN_ORDER, so the pad
@@ -35,11 +36,14 @@ namespace kirpich::systems {
 class GameStateDispatcher;
 
 // The profile the screens read and write, and the write that keeps it: `save` is handed the profile
-// after every change. Either may be left unset, and an unset member reads as nothing having happened:
-// with no `profile` the name screen opens empty and finishing it changes nothing.
+// after every change the name screen makes. `openIconEditor` is what `user icon` opens, the cue and the
+// change of state included (openIconEditor, render/screens/icon_editor/icon_editor.h). Any of them may be
+// left unset, and an unset member reads as nothing having happened: with no `profile` the name screen opens
+// empty and finishing it changes nothing, and with no `openIconEditor` the row does nothing.
 struct ProfileWiring {
     PlayerProfile*                            profile = nullptr;
     std::function<void(const PlayerProfile&)> save;
+    std::function<void(GameContext&)>         openIconEditor;
 };
 
 // Open the Profile screen: the screens' state reset, the cursor shown and the shared blink armed. It

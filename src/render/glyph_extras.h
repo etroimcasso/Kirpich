@@ -1,6 +1,6 @@
 #pragma once
 
-// Glyphs the font lacks, and one small picture, drawn here and uploaded as a sheet of their own.
+// Glyphs the font lacks, and a few small pictures, drawn here and uploaded as a sheet of their own.
 //
 // The game's font has letters, digits, a period and a hyphen. A glyph the port needs beyond those is
 // an 8x8 picture in the art below, '#' for ink and '.' for nothing, and becomes an index plane in the
@@ -27,7 +27,10 @@
 //           to it;
 //   cells 11-14  a question mark, a 16x16 picture in four quarters as the warning icon is (kQuestionArt):
 //           the picture of a player who has not said who they are. render/components/question_mark.h
-//           draws it.
+//           draws it;
+//   cells 15-30  the icon editor's four tool icons, each a 16x16 picture in four quarters as the two above
+//           are: the pencil (15-18), the eraser (19-22), the fill (23-26) and the palette (27-30).
+//           render/screens/icon_editor/tool_icon.h draws them.
 //
 // Index 1 is a hole in the sheet itself (kGlyphExtraHoles), not only in the palettes a glyph is drawn
 // through, so a cell can be drawn through any palette and show nothing but its ink.
@@ -47,7 +50,7 @@ namespace kirpich::render {
 inline constexpr int kGlyphExtraSide = 8;
 
 // How many cells the sheet holds.
-inline constexpr int kGlyphExtraCount = 15;
+inline constexpr int kGlyphExtraCount = 31;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -174,6 +177,88 @@ inline constexpr PictureArt kQuestionArt{{
     "................",
 }};
 
+// The icon editor's four tools, in the order its sidebar lists them: a pencil, an eraser, a pouring paint
+// bucket, and a painter's palette.
+inline constexpr PictureArt kPencilArt{{
+    "............##..",
+    "...........#..#.",
+    "..........#.#..#",
+    ".........#...#.#",
+    "........#.....#.",
+    ".......#.....#..",
+    "......#.....#...",
+    ".....#.....#....",
+    "....#.....#.....",
+    "...#.....#......",
+    "..#.....#.......",
+    "..#....#........",
+    "..##..#.........",
+    "..####..........",
+    "..##............",
+    "................",
+}};
+
+inline constexpr PictureArt kEraserArt{{
+    "................",
+    "................",
+    "......#########.",
+    ".....#.......##.",
+    "....#.......#.#.",
+    "...#.......#..#.",
+    "..#########...#.",
+    "..#.......#..#..",
+    "..#.......#.#...",
+    "..#.......##....",
+    "..#########.....",
+    "................",
+    "................",
+    ".##.##.######...",
+    "................",
+    "................",
+}};
+
+inline constexpr PictureArt kFillArt{{
+    "......##........",
+    ".....#..#.......",
+    ".....#..#.......",
+    ".....#.###......",
+    ".....##.#.#.....",
+    "....##..#..#....",
+    "...#.......##...",
+    "..#........###..",
+    ".##############.",
+    "..########..###.",
+    "...######...###.",
+    "....####....###.",
+    ".....##.....###.",
+    ".............#..",
+    "................",
+    "................",
+}};
+
+//
+// The palette has five dots. The sidebar fills four of them with the colors of the palette the canvas is shown
+// under (PaletteDots, render/screens/icon_editor/sidebar.h), so the art leaves those blank: the fourth is the
+// ringed one, which its ring keeps in sight when its color is the background's. The fifth is ink.
+inline constexpr PictureArt kPaletteArt{{
+    "................",
+    ".....######.....",
+    "...##......##...",
+    "..#..........#..",
+    ".#............#.",
+    ".#............#.",
+    "#..........##..#",
+    "#.........#..#.#",
+    "#.........#..#.#",
+    "#..##......##.#.",
+    ".#.##...######..",
+    ".#.....#........",
+    "..#....#........",
+    "...##...#.......",
+    ".....####.......",
+    "................",
+}};
+
 // One quarter of a picture as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
 [[nodiscard]] constexpr GlyphArt pictureQuarter(const PictureArt& picture, std::size_t quarterRow,
                                                 std::size_t quarterCol) noexcept {
@@ -201,6 +286,12 @@ inline constexpr std::uint16_t kQuestionTopLeftCell     = 11;
 inline constexpr std::uint16_t kQuestionTopRightCell    = 12;
 inline constexpr std::uint16_t kQuestionBottomLeftCell  = 13;
 inline constexpr std::uint16_t kQuestionBottomRightCell = 14;
+
+// Each tool icon's first cell, its top left quarter; the other three follow it, left to right and then down.
+inline constexpr std::uint16_t kPencilFirstCell  = 15;
+inline constexpr std::uint16_t kEraserFirstCell  = 19;
+inline constexpr std::uint16_t kFillFirstCell    = 23;
+inline constexpr std::uint16_t kPaletteFirstCell = 27;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -258,6 +349,22 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         glyphIndices(pictureQuarter(kQuestionArt, 0, 1)),
         glyphIndices(pictureQuarter(kQuestionArt, 1, 0)),
         glyphIndices(pictureQuarter(kQuestionArt, 1, 1)),
+        glyphIndices(pictureQuarter(kPencilArt, 0, 0)),
+        glyphIndices(pictureQuarter(kPencilArt, 0, 1)),
+        glyphIndices(pictureQuarter(kPencilArt, 1, 0)),
+        glyphIndices(pictureQuarter(kPencilArt, 1, 1)),
+        glyphIndices(pictureQuarter(kEraserArt, 0, 0)),
+        glyphIndices(pictureQuarter(kEraserArt, 0, 1)),
+        glyphIndices(pictureQuarter(kEraserArt, 1, 0)),
+        glyphIndices(pictureQuarter(kEraserArt, 1, 1)),
+        glyphIndices(pictureQuarter(kFillArt, 0, 0)),
+        glyphIndices(pictureQuarter(kFillArt, 0, 1)),
+        glyphIndices(pictureQuarter(kFillArt, 1, 0)),
+        glyphIndices(pictureQuarter(kFillArt, 1, 1)),
+        glyphIndices(pictureQuarter(kPaletteArt, 0, 0)),
+        glyphIndices(pictureQuarter(kPaletteArt, 0, 1)),
+        glyphIndices(pictureQuarter(kPaletteArt, 1, 0)),
+        glyphIndices(pictureQuarter(kPaletteArt, 1, 1)),
     };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
@@ -286,7 +393,7 @@ static_assert([] {
 }(), "every row of a glyph's art is eight characters of '#' and '.'");
 
 static_assert([] {
-    for (const PictureArt& art : {kWarningIconArt, kQuestionArt}) {
+    for (const PictureArt& art : {kWarningIconArt, kQuestionArt, kPencilArt, kEraserArt, kFillArt, kPaletteArt}) {
         for (const std::string_view row : art) {
             if (row.size() != art.size()) return false;
             for (const char c : row) {
@@ -297,6 +404,6 @@ static_assert([] {
     return true;
 }(), "every row of a picture's art is sixteen characters of '#' and '.'");
 
-static_assert(kQuestionBottomRightCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
+static_assert(kPaletteFirstCell + 4 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

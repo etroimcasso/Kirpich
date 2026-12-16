@@ -11,6 +11,7 @@
 #include "state/controls_screen_state.h"
 #include "systems/controls.h"  // assignKey, assignPad
 #include "systems/game_state_dispatcher.h"
+#include "systems/yes_no_question.h"
 
 namespace kirpich::systems {
 
@@ -104,38 +105,23 @@ void choose(GameContext& game, const ControlsWiring& wiring) {
         return;
     }
     game.controlsScreen.confirmingRestore = true;
-    game.controlsScreen.confirmYes        = false;
-    game.screens.cursorVisible            = true;
-    game.flow.timer1                      = kScreenBlinkFrames;
-    game.audioCues.square                 = SquareSfxId::CHANGE_SCREEN;
+    openYesNoQuestion(game, game.controlsScreen.confirmYes);
 }
 
-// Leave the question, back to the bindings with the cursor still on the restore row.
-void closeConfirm(GameContext& game) {
-    game.controlsScreen.confirmingRestore = false;
-    game.controlsScreen.confirmYes        = false;
-    game.screens.cursorVisible            = true;
-    game.flow.timer1                      = kScreenBlinkFrames;
-    game.audioCues.square                 = SquareSfxId::CHANGE_SCREEN;
-}
-
-// Move the question's cursor to one answer. A press toward the answer already chosen is an edge.
-void pickAnswer(GameContext& game, bool yes) {
-    if (game.controlsScreen.confirmYes == yes) {
+// The restore question's frame: "yes" restores the defaults, put into effect and saved, and "no" and B
+// leave the bindings as they are. An answer closes the question, back to the bindings with the cursor still
+// on the restore row.
+void confirmFrame(GameContext& game, const ControlsWiring& wiring) {
+    const QuestionResult result = yesNoQuestionFrame(game, game.controlsScreen.confirmYes);
+    if (result == QuestionResult::ASKING) {
         return;
     }
-    game.controlsScreen.confirmYes = yes;
-    game.audioCues.square          = SquareSfxId::TINK;
-}
-
-// A or Start on the question: "yes" restores the defaults, put into effect and saved; "no" leaves the
-// bindings as they are. Either way the question closes.
-void answer(GameContext& game, const ControlsWiring& wiring) {
-    if (game.controlsScreen.confirmYes && wiring.controls != nullptr) {
+    if (result == QuestionResult::YES && wiring.controls != nullptr) {
         *wiring.controls = kDefaultControls;
         commit(game, wiring);
     }
-    closeConfirm(game);
+    game.controlsScreen.confirmingRestore = false;
+    closeYesNoQuestion(game, game.controlsScreen.confirmYes);
 }
 
 // One frame of waiting: read what the platform caught, if anything.
@@ -194,20 +180,6 @@ constexpr std::array kBinds{
          }},
 };
 
-// The restore question's own table. B and "no" both leave it with the bindings untouched.
-constexpr std::array kConfirmBinds{
-    Bind{Action::MenuLeft,
-         [](GameContext& g, const SettingsWiring&, const ControlsWiring&) { pickAnswer(g, false); }},
-    Bind{Action::MenuRight,
-         [](GameContext& g, const SettingsWiring&, const ControlsWiring&) { pickAnswer(g, true); }},
-    Bind{Action::Confirm,
-         [](GameContext& g, const SettingsWiring&, const ControlsWiring& c) { answer(g, c); }},
-    Bind{Action::Start,
-         [](GameContext& g, const SettingsWiring&, const ControlsWiring& c) { answer(g, c); }},
-    Bind{Action::Back,
-         [](GameContext& g, const SettingsWiring&, const ControlsWiring&) { closeConfirm(g); }},
-};
-
 void dispatch(GameContext& game, const SettingsWiring& settings, const ControlsWiring& controls,
               std::span<const Bind> binds) {
     for (const Bind& bind : binds) {
@@ -241,7 +213,7 @@ void controlsScreen(GameContext& game, const SettingsWiring& settings,
     }
     blinkScreenCursor(game);
     if (game.controlsScreen.confirmingRestore) {
-        dispatch(game, settings, controls, kConfirmBinds);
+        confirmFrame(game, controls);
     } else {
         dispatch(game, settings, controls, kBinds);
     }

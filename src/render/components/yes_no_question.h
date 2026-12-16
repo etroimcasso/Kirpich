@@ -6,7 +6,8 @@
 // on the heading row, the question on its two lines, and "no" and "yes" on the answer line, centered
 // as a pair by confirmChoiceColumns, with a hyphen cursor kConfirmCursorGap cells before the answer
 // `yes` names - drawn only while `blinkOn`. Every part is centered across the screen. The words are
-// the caller's; the layout is the family's.
+// the caller's; the layout is the family's. What the buttons do to the answer is yesNoQuestionFrame
+// (systems/yes_no_question.h).
 
 #include <cstdint>
 #include <string_view>

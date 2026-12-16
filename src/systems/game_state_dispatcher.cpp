@@ -42,10 +42,12 @@ void GameStateDispatcher::setHandler(GameState state, Handler handler) {
     handlers_[slot] = std::move(handler);
 }
 
-void GameStateDispatcher::tick(GameContext& game, retropp::ActionSet held, std::string_view typed) {
+void GameStateDispatcher::tick(GameContext& game, retropp::ActionSet held, std::string_view typed,
+                               PointerState pointer) {
     // 1. Sample the joypad (ReadJoypad). The snapshot the handler and the chord below both read. The
-    //    typed text rides with it, cut at kTypedPerTick bytes.
-    game.joypad = input_.sample(held);
+    //    typed text rides with it, cut at kTypedPerTick bytes, and so does the mouse.
+    game.joypad         = input_.sample(held);
+    game.joypad.pointer = pointer;
     for (const char c : typed.substr(0, kTypedPerTick)) {
         game.joypad.typed.push_back(c);
     }

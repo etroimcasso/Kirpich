@@ -6,6 +6,7 @@
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
+#include "render/components/profile_icon.h"
 #include "render/components/question_mark.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
@@ -46,24 +47,29 @@ Sprites Cursor(bool blinkOn, int y, const TileAtlas& atlas, std::uint8_t ramp) {
     return blinkOn ? Glyphs(kCursor, kCursorX, y, kGlyph, atlas, ramp) : Sprites{};
 }
 
-// The player's picture: the game's own face for one who has set a username, and a question mark for one
-// who has not.
-Sprites Icon(const PlayerProfile& player, const TileAtlas& atlas, std::uint8_t ramp) {
-    return player.name ? MarioFace(kIconX, kIconY, atlas, ramp)
-                       : QuestionMark("profile-unnamed", kIconX, kIconY, atlas, ramp);
+// The player's picture: a question mark for one who has set no username, whatever icon they have; then the
+// icon they have saved, or the game's own face while they have saved none.
+Sprites Icon(const PlayerProfile& player, const IconSheet& ownIcon, const TileAtlas& atlas,
+             std::uint8_t ramp) {
+    if (!player.name) {
+        return QuestionMark("profile-unnamed", kIconX, kIconY, atlas, ramp);
+    }
+    return player.iconEdited ? ProfileIcon("profile-icon", kIconX, kIconY, ownIcon, atlas, ramp)
+                             : MarioFace(kIconX, kIconY, atlas, ramp);
 }
 
 std::string_view nameText(const PlayerProfile& player) {
     return player.name ? kirpich::usernameText(*player.name) : kirpich::kUnnamedPlayer;
 }
 
-retropp::DrawLayer Profile(const PlayerProfile& player, const ProfileFigures& figures, bool blinkOn,
-                           const TileAtlas& atlas, std::uint8_t ramp) {
+retropp::DrawLayer Profile(const PlayerProfile& player, const ProfileFigures& figures,
+                           const IconSheet& ownIcon, bool blinkOn, const TileAtlas& atlas,
+                           std::uint8_t ramp) {
     return SpriteLayer(
         "profile", kProfileContentZ,
         {
             Heading(kProfileHeading, atlas, ramp),
-            Icon(player, atlas, ramp),
+            Icon(player, ownIcon, atlas, ramp),
             Label(kUsernameLabel, kUsernameRowY, atlas, ramp),
             Value(nameText(player), kUsernameRowY, atlas, ramp),
             Glyphs(kAllTimeWord, centeredX(kAllTimeWord), kGroupLineY, kGlyph, atlas, ramp,
@@ -110,11 +116,11 @@ bool profileScreenShown(GameState state) noexcept {
 }
 
 Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const PlayerProfile& player,
-                     const ProfileFigures& figures, bool blinkOn, const TileAtlas& atlas,
-                     std::uint8_t ramp) {
+                     const ProfileFigures& figures, const IconSheet& ownIcon, bool blinkOn,
+                     const TileAtlas& atlas, std::uint8_t ramp) {
     return {
         BackgroundLayer("profile-backdrop", 0, Backdrop(atlas, ramp)),
-        state == GameState::PROFILE ? Profile(player, figures, blinkOn, atlas, ramp)
+        state == GameState::PROFILE ? Profile(player, figures, ownIcon, blinkOn, atlas, ramp)
         : ui.naming                 ? NameScreen(ui.name, blinkOn, atlas, ramp)
                                     : EditMenu(ui.editRow, blinkOn, atlas, ramp),
     };

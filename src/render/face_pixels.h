@@ -1,0 +1,33 @@
+#pragma once
+
+// Mario's face as an icon's pixels: what the icon editor's canvas holds when the player has drawn no icon.
+//
+// The face is the cartridge's art, so its pixels are in no source file. They are read out of the gameplay
+// sheet extracted from the player's own cartridge, the one the game draws the face from.
+
+#include <array>
+#include <optional>
+
+#include <retropp/image.h>  // LoadedImage
+
+#include "data/misc.h"             // OamObject
+#include "state/player_profile.h"  // ProfileIcon
+
+namespace kirpich::render {
+
+// The 16 x 16 picture `objects` make, out of a decoded gameplay sheet. Each object names its tile as the
+// game does and stands where it stands from the first one, and a mirrored object reads its tile right to
+// left. A sheet's index is an icon's shade already, 0 the darkest; an index past the lightest shade reads
+// as the lightest.
+//
+// Nothing when the image holds no indices, when it is too small for a tile named, when an object's tile is
+// not on the gameplay sheet, or when an object stands outside the picture.
+[[nodiscard]] std::optional<kirpich::ProfileIcon> faceFromSheet(
+    const retropp::LoadedImage& sheet, const std::array<OamObject, 4>& objects);
+
+// Mario's face (kMarioFaceObjects, src/data/misc.h) from the extracted gameplay sheet on disk, or nothing
+// when the file is missing or will not decode, which is logged as a warning. Reads and decodes the file on
+// every call.
+[[nodiscard]] std::optional<kirpich::ProfileIcon> marioFacePixels();
+
+}  // namespace kirpich::render

@@ -21,6 +21,7 @@
 #include <kirpich/action.h>
 
 #include "data/bounded_vec.h"
+#include "retropp/geometry.h"       // Vec2i
 #include "retropp/input.h"          // ActionSet, ActionId, InputState, kMaxActions
 #include "retropp/input_actions.h"  // ActionMap, PadButton, Source
 
@@ -30,8 +31,23 @@ namespace kirpich::systems {
 // tick, a held key's repeats as repeated characters; past this many in one tick the rest is dropped.
 inline constexpr std::size_t kTypedPerTick = 64;
 
+// The mouse as one tick sees it: where it is in pixels of the Game Boy's screen, whether it is over the
+// picture at all, and its left button - held this tick, and newly pressed since the last. `cursor` means
+// something only while `onScreen` is set.
+//
+// Positions are the engine's viewport pixels, handed over as they are. On the Game Boy's picture a viewport
+// pixel is a screen pixel (systems/picture.h), and every screen that reads the pointer is drawn on it.
+struct PointerState {
+    retropp::Vec2i cursor{};
+    bool           onScreen = false;
+    bool           held     = false;
+    bool           clicked  = false;
+
+    friend constexpr bool operator==(const PointerState&, const PointerState&) = default;
+};
+
 // One frame's joypad snapshot: the buttons held this tick and the subset newly pressed since the
-// previous tick, and the text typed since the previous tick. Held and pressed are the two bytes every
+// previous tick, the text typed since the previous tick, and the mouse. Held and pressed are the two bytes every
 // input consumer reads (hJoyHeld / hJoyPressed in the original); here they are action sets rather than
 // raw button bytes.
 //
@@ -41,10 +57,15 @@ inline constexpr std::size_t kTypedPerTick = 64;
 // systems/text_input.h); on every other tick it is empty. The dispatcher writes it after the sample
 // (GameStateDispatcher::tick); a text field reads it with the buttons (textFieldFrame,
 // systems/text_field.h).
+//
+// `pointer` is the mouse, written by the dispatcher on every tick the host hands it one; with none it reads
+// as a mouse off the picture. The icon editor (render/screens/icon_editor/icon_editor.h) is the one screen
+// that reads it.
 struct JoypadState {
     retropp::ActionSet              held;
     retropp::ActionSet              pressed;
     BoundedVec<char, kTypedPerTick> typed{};
+    PointerState                    pointer{};
 
     friend bool operator==(const JoypadState&, const JoypadState&) = default;
 };
@@ -98,10 +119,14 @@ bool keyRepeatFire(std::uint8_t& timer, bool pressed, bool held);
 // ── Bindings ────────────────────────────────────────────────────────────────────────────────────
 
 // Sample the held level of every game action from the engine's per-tick InputState into an
-// ActionSet — the held set InputSystem::sample consumes on the live path. The one place this layer
-// reads InputState. The action walk is spelled explicitly; a new action is added to the walk by the
+// ActionSet — the held set InputSystem::sample consumes on the live path. This and pointerState are the
+// two places this layer reads InputState. The action walk is spelled explicitly; a new action is added to the walk by the
 // system that introduces it.
 retropp::ActionSet heldActions(const retropp::InputState& in);
+
+// The mouse this tick: the cursor and whether it is over the picture, and the left button's level and edge.
+// The edge is the engine's own, taken as it is.
+[[nodiscard]] PointerState pointerState(const retropp::InputState& in);
 
 // The action map for the default controls: actionMapFor(kDefaultControls) (src/systems/controls.h,
 // src/state/controls.h). The player's own controls replace it at startup once they are loaded.

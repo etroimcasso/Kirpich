@@ -290,7 +290,7 @@ The protocol meets the link at two calls around the frame's dispatch, in `src/ma
 ```cpp
 transport.drain(game);
 kirpich::systems::twoPlayerPauseBeat(game, nowNanos);  // see "The pause"
-dispatcher.tick(game, held, in.textEntered());
+dispatcher.tick(game, held, in.textEntered(), kirpich::systems::pointerState(in));
 kirpich::systems::linkBeat(game);
 transport.send(game);
 ```

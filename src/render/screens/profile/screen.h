@@ -5,8 +5,9 @@
 // Two layers: the backdrop (Backdrop) and the content, which is the picture for the state the game is
 // in.
 //
-//   PROFILE       The `profile` heading; under it Mario's face (MarioFace), or a question mark
-//                 (QuestionMark) while the player has set no username; `username` and the player's name, or
+//   PROFILE       The `profile` heading; under it the player's icon (ProfileIcon), Mario's face
+//                 (MarioFace) while they have saved none, or a question mark (QuestionMark) while they
+//                 have set no username, whatever icon they have; `username` and the player's name, or
 //                 `player` while they have none; `all-time`, centered and underlined, over `score`,
 //                 `achievements` and `play time`; and `edit profile` with the cursor before it.
 //   EDIT_PROFILE  The `edit profile` heading over `username`, `user icon` and `exit`, with the cursor
@@ -24,6 +25,7 @@
 
 #include <kirpich/game_state.h>
 
+#include "render/icon_sheet.h"
 #include "render/screens/profile/profile_state.h"
 #include "render/tile_atlas.h"
 #include "render/types.h"
@@ -36,10 +38,12 @@ namespace kirpich::render {
 [[nodiscard]] bool profileScreenShown(kirpich::GameState state) noexcept;
 
 // The screen for `state` and the screens' state `ui`. `player` is the player's profile and `figures`
-// their three figures (profileFigures); `blinkOn` is the shared cursor's blink.
+// their three figures (profileFigures); `ownIcon` is their icon's uploaded sheet, which the host keeps equal
+// to the profile's; `blinkOn` is the shared cursor's blink.
 [[nodiscard]] Layers ProfileScreen(const kirpich::ProfileScreenState& ui, kirpich::GameState state,
                                    const kirpich::PlayerProfile&           player,
-                                   const kirpich::systems::ProfileFigures& figures, bool blinkOn,
+                                   const kirpich::systems::ProfileFigures& figures,
+                                   const IconSheet& ownIcon, bool blinkOn,
                                    const TileAtlas& atlas, std::uint8_t ramp);
 
 }  // namespace kirpich::render

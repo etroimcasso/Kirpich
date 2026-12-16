@@ -9,7 +9,7 @@ A player has a profile: a name they go by, an icon they draw, and a few figures 
 
 The request: *"so we'll need in the profile a Username, the icon, and then stats pulled from their stats, with the primary one being "All-time score" and "Total Achievements" to start"*, and then *"maybe total playtime should be another one there, ALL TIME PLAY TIME"*.
 
-The profile, its screens and its document are built. The icon editor, the profile crossing to the other player, and the names and icons on the two-player screens are the rest of the feature.
+The profile, its screens, its document and the icon editor are built. The profile crossing to the other player, and the names and icons on the two-player screens, are the rest of the feature.
 
 The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
@@ -49,6 +49,28 @@ On the Profile screen an icon that has never been drawn is Mario's face, once th
 
 The icon is 16 × 16, the size of the two faces it takes the place of, in the four shades every palette has. It stores which shade each pixel is, so it is drawn in the palette of whoever is looking at it.
 
+### The tools stand beside the canvas
+
+*"the dpad moves the cursor, A paints, B cycles the shade, select moves between the editor and the tool selector, tools are pencil, erase, and paint bucket / fill"*. The tools could have had a screen of their own, with the canvas larger; a sidebar was chosen — *"sidebar it is, 16 by 16 icons with 8 px gaps to start, see how it looks"* — so the drawing stays in view while a tool is picked. A pixel of the icon is eight on the screen, which is one tile, and leaves the sidebar the 32 pixels its icons need.
+
+### The cursor carries the shade, and the mouse moves the same one
+
+*"The cursor for drawing needs to retain the current shade, and the editor needs to allow for mouse-based cursor movement AND controller movement"*. There is one cursor, drawn in the shade a press would lay down, with a ring of the opposite shade inside it so it never disappears into the drawing. Whichever of the pad and the mouse moved last places it. A drag fills in the pixels between, because a hand moves faster than a pixel a frame.
+
+### The palette preview is the canvas's alone
+
+*"the editor should allow you to change the palette it's currently being viewed in *without* changing the global palette colors"*. An icon is seen in other players' palettes, so the fourth item steps the canvas through every palette the player has, starting from their own. The rest of the screen keeps the player's palette, and the Palette setting is never written. The item's own icon shows which: *"have 4 of the dots each be one of the colors of the palette"*. The lightest one has a ring, because its color is often the background's.
+
+### The editor opens on the face it replaces
+
+A player who has drawn nothing starts from Mario's face rather than an empty canvas. The face is the game's art, so its pixels are read from the sheet extracted from the player's own cartridge and are in no file of this repository.
+
+### Nothing is kept until it is saved
+
+*"you leave the editor from a Start menu that asks if you want to Save, Revert, Or Exit (which then has the yes / no confirmation the palette editors do when you try to leave without saving first). Revert has the same confirmation"*. Saving on the way out, with no menu, was the alternative, and it would have made a drawing nobody wanted the player's icon. **Save** and **Revert** are dimmed while there is nothing to save, and **Exit** asks only when there is. The heading carries an asterisk while the drawing is not saved, as the palette and rotation editors' do.
+
+The question is one component, its picture and its buttons together: *"the confirmation dialog should already be a reusable component, but if not ,it needs to be"*. The palette editor, the rotation editor and the Controls screen ask through the same one.
+
 ## Implementation details
 
 | What | Where |
@@ -56,17 +78,22 @@ The icon is 16 × 16, the size of the two faces it takes the place of, in the fo
 | The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 1, 73 bytes |
 | The figures | `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
 | The menu's `user` group | `ConnectMenuRow::PROFILE` and `SETTINGS`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
-| The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`) and `ICON_EDITOR` (`$6E`, which nothing enters) in `include/kirpich/game_state.h` |
+| The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`) and `ICON_EDITOR` (`$6E`) in `include/kirpich/game_state.h` |
 | The screens' logic | `src/render/screens/profile/profile.{h,cpp}` — `openProfile`, the two handlers, `ProfileWiring`; their state, `ProfileScreenState`, is a member of `GameContext` |
 | The pictures | `src/render/screens/profile/screen.{h,cpp}`, `mario_face.{h,cpp}`, and `layout.h`, which holds every word and position |
+| The icon editor | `src/render/screens/icon_editor/` — `IconEditorState` (a member of `GameContext`), `IconEditorWiring`, `openIconEditor`, the tools in `applyIconTool`, and its canvas, sidebar and tool icons |
+| The icon's picture | `ProfileIcon` (`src/render/components/profile_icon.{h,cpp}`) over an `IconSheet` (`src/render/icon_sheet.{h,cpp}`) |
+| The canvas's tiles and colors | `TileAtlas::solid` (`src/render/solid_cells.h`), `TileAtlas::preview` and `updatePreviewPalette` (`src/render/tile_atlas.{h,cpp}`) |
+| The face as pixels | `marioFacePixels` (`src/render/face_pixels.{h,cpp}`) |
+| The mouse | `PointerState` and `pointerState` (`src/systems/input.{h,cpp}`), through `GameStateDispatcher::tick` |
+| The question | `src/systems/yes_no_question.{h,cpp}`, with its picture in `src/render/components/yes_no_question.{h,cpp}` |
 | The name's wheel | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares |
 | Typed text | `profileNaming`, joined by `textFieldFocused` (`src/systems/text_input.h`) |
-| The host | `src/main.cpp` — the load, the wiring's save, the screens' frame |
-| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp` |
+| The host | `src/main.cpp` — the load, the icon's upload, the two wirings and their saves, the screens' frames |
+| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp` |
 
 ## Open questions / future work
 
-- **The icon editor**, behind **User Icon**: a 16 × 16 canvas drawn on with the pad or the mouse, a pencil, an eraser and a fill, and a way to see the icon in another palette without changing the game's.
 - **The profile on the link.** Each player sees the other's card — the icon, the name and the figures — while they connect: *"_____ wants to join"*. A joiner with no username is *"A player (IP address) wants to join"*, with the question mark, the name **Player** and their figures on the card. The address waits on the engine naming a copy that dials in.
 - **The names and icons on the two-player screens.** The username in place of MARIO and LUIGI, and the icon in place of the face.
 - **What Settings holds** under **User**.

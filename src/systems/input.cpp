@@ -69,6 +69,15 @@ retropp::ActionSet heldActions(const retropp::InputState& in) {
     return held;
 }
 
+PointerState pointerState(const retropp::InputState& in) {
+    return PointerState{
+        .cursor   = in.cursor(),
+        .onScreen = in.cursorOnScreen(),
+        .held     = in.mouseHeld(retropp::MouseButton::Left),
+        .clicked  = in.mouseJustPressed(retropp::MouseButton::Left),
+    };
+}
+
 retropp::ActionMap defaultActionMap() { return actionMapFor(kDefaultControls); }
 
 }  // namespace kirpich::systems
