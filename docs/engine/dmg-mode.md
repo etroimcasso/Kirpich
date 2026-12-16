@@ -19,7 +19,7 @@ How Kirpich draws the original handheld's screen over its picture: one custom po
 The look has five parts and a wheel:
 
 - **The tint** maps every color onto the handheld's four greens by brightness, so whatever palette the game is drawn through comes out green. With the tint off, the picture keeps the palette it was drawn in and the rest of the look applies to that.
-- **The ghosting** blends each frame with what the panel showed the tick before, so anything that moves leaves a fading trail, the lag of the original liquid crystal. It darkens quickly and lightens slowly: a pixel going dark snaps in, and a pixel going light lingers.
+- **The ghosting** blends each frame with what the panel showed on the one before, so anything that moves leaves a fading trail, the lag of the original liquid crystal. It darkens quickly and lightens slowly: a pixel going dark snaps in, and a pixel going light lingers.
 - **The grid** lightens the gaps between the Game Boy's pixels toward the panel's backing where the pixel is dark, the dot matrix of the panel: dark areas show light lines and light areas almost none.
 - **The shadow** gives each pixel its faint shadow, a pixel down and to the right.
 - **The texture** is the room's light on a panel with no backlight: a little brighter and flatter toward the top-left, dimmer toward the bottom-right, with a faint fixed grain from the backing.
@@ -43,7 +43,7 @@ Which parts are drawn is `DmgMode::enabled` (`DmgEnabled`, `src/state/settings.h
 
 ## The stage — `src/shaders/dmg_mode.frag.hlsl`
 
-A fragment written to the engine's custom-stage contract (the engine's `docs/guide/rendering.md`, § Custom shader stages and § History). The engine prepends its preamble, which supplies `sampleSource(uv)`, `sampleHistory(uv)` and the viewport's size as `uViewportW` / `uViewportH`. The file declares that it reads its own previous frame with one comment line:
+A fragment written to the engine's custom-stage contract (the engine's `docs/guide/rendering.md`, § Custom shader stages and § History). The engine prepends its preamble, which supplies `sampleSource(uv)`, `sampleHistory(uv)`, `historySpan()` and the viewport's size as `uViewportW` / `uViewportH`. The file declares that it reads its own previous frame with one comment line:
 
 ```hlsl
 // @retropp:history
@@ -54,8 +54,8 @@ Its parameters are its own cbuffer at `b1, space3`, every field a `float` or `fl
 ```hlsl
 cbuffer Params : register(b1, space3) {
     float  tintOn;           // 1 maps the picture onto the four greens below; 0 leaves its colors
-    float  ghostLightening;  // the share of last tick kept where a pixel is lightening; 0 with ghostDarkening is no ghosting
-    float  ghostDarkening;   // the share of last tick kept where a pixel is darkening
+    float  ghostLightening;  // the share of the panel's last picture kept per tick where a pixel is lightening; 0 with ghostDarkening is no ghosting
+    float  ghostDarkening;   // the share of it kept per tick where a pixel is darkening
     float  gridStrength;     // how far the gaps between pixels lighten toward the backing; 0 is no grid
     float  contrast;         // the panel's bias: below 0 toward the lightest tone, above 0 toward the darkest
     float  shadowStrength;   // how dark the shadow a pixel casts a pixel down and to the right is; 0 is no shadow
@@ -75,14 +75,16 @@ The shader carries no colors of its own. The four greens arrive in the cbuffer f
 The work is done in the panel's own order:
 
 ```hlsl
+float keptOver(float perTick) { return perTick > 0.0f ? pow(perTick, historySpan()) : 0.0f; }
+
 float4 ghosted(float2 uv) {
     const float4 now  = sampleSource(uv);
     const float4 last = sampleHistory(uv);
     const float  kept = luminance(now.rgb) < luminance(last.rgb) ? ghostDarkening : ghostLightening;
-    return lerp(now, last, kept);
+    return lerp(now, last, keptOver(kept));
 }
 
-float4 history(float2 uv) { return ghosted(uv); }   // what the stage keeps for the next tick
+float4 history(float2 uv) { return ghosted(uv); }   // what the stage keeps for the next frame
 
 float4 main(float2 uv : TEXCOORD0) : SV_Target0 {
     const float2 composed = composedSize(uv);
@@ -96,9 +98,11 @@ float4 main(float2 uv : TEXCOORD0) : SV_Target0 {
 }
 ```
 
-**The panel's state is kept, and the optics are drawn over it.** `history()` is what the engine keeps for the next tick's `sampleHistory`: the ghosted picture, before the shadow, the tint, the contrast, the grid and the texture. A trail is therefore never tinted twice and the grid never smears into it. Everything after `ghosted` is applied by `main()` to what the player sees and is never kept.
+**The panel's state is kept, and the optics are drawn over it.** `history()` is what the engine keeps for the next frame's `sampleHistory`: the ghosted picture, before the shadow, the tint, the contrast, the grid and the texture. A trail is therefore never tinted twice and the grid never smears into it. Everything after `ghosted` is applied by `main()` to what the player sees and is never kept.
 
-**`ghosted`** chooses a share of last tick per pixel. Where this frame is darker than what the panel showed, the pixel keeps `ghostDarkening` of it; where it is lighter or the same, `ghostLightening`. The liquid crystal darkens quickly and lightens slowly, so with the darkening share the smaller of the two, a piece's new dark pixels snap in while the dark it leaves behind fades out. With both shares at 0, `ghosted` is the source itself.
+**`ghosted`** chooses, per pixel, how much of the frame before to keep. Where this frame is darker than what the panel showed, the pixel keeps `ghostDarkening` of it; where it is lighter or the same, `ghostLightening`. The liquid crystal darkens quickly and lightens slowly, so with the darkening share the smaller of the two, a piece's new dark pixels snap in while the dark it leaves behind fades out. With both shares at 0, `ghosted` is the source itself.
+
+**`keptOver(perTick)`** turns a share kept per tick into the share to keep since the frame before. That is `historySpan()` ticks of game time: about one at a display refreshing at the tick rate, about a half at twice it, about two on a frame that carried two ticks. Raising the share to it makes a trail fade at the same rate in game time on every display. A share of 0 is answered as 0 apart, because the first frame's span is 0 and a GPU has no one value for 0 to the power 0.
 
 `luminance` is Rec. 601 brightness (`0.299 r + 0.587 g + 0.114 b`). `greens` walks the four greens piecewise-linearly by it: brightness 0 is the darkest green and 1 the lightest, and each third of the range runs between two neighboring shades, so a fading trail passes through greens rather than stepping between them. The alpha channel is passed through untouched.
 
@@ -116,7 +120,7 @@ float4 main(float2 uv : TEXCOORD0) : SV_Target0 {
 
 The grid and the grain read positions inside a Game Boy pixel, which the renderer hands a stage only on its output grid ([below](#the-evaluation-grid)). The shadow and the texture's falloff read whole pixels and show on both grids.
 
-The history advances once per tick the run loop commits, so the trail decays in game time and at the same rate on every display. The first frame the stage runs, and any pixel it did not write the tick before, reads the source itself. The history starts afresh when the picture changes size, as two-player play starts and ends ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), so no trail crosses the change.
+The history advances with every frame drawn, each object at the place it was drawn, so a trail follows its object one frame behind at any refresh. The first frame the stage runs, and any pixel it did not write on the frame before, reads the source itself. The history starts afresh when the picture changes size, as two-player play starts and ends ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), so no trail crosses the change.
 
 ## The C++ side — `src/render/dmg_mode.h`
 
@@ -142,7 +146,7 @@ inline constexpr const ShadeRamp& kDmgGreenRamp = kShadeRamps[kDmgGreenRampIndex
 
 The constants belong to the look, not to the player: the settings say which parts are drawn and where the wheel stands, and these say how strong a part is and how far the wheel turns.
 
-- The ghosting keeps 0.8 of last tick where a pixel is lightening, so the dark a piece leaves behind falls to 80%, 64%, 51%, 41% and 33% over the five ticks after it and is near gone after about ten; and 0.3 where a pixel is darkening, so new dark reaches 70% of the way in one tick and 91% in two.
+- The ghosting keeps 0.8 of the panel's last picture per tick where a pixel is lightening, so the dark a piece leaves behind falls to 80%, 64%, 51%, 41% and 33% over the five ticks after it and is near gone after about ten; and 0.3 where a pixel is darkening, so new dark reaches 70% of the way in one tick and 91% in two.
 - The grid lightens a black pixel's gaps 35% of the way to the backing.
 - The shadow darkens the pixel down and to the right of a black one by 25%.
 - The texture biases the lit corner 7.5% toward the lightest tone and the far corner 7.5% toward the darkest (`kDmgLightFalloff` times half the diagonal), and its grain moves each pixel's brightness by up to 7.5% either way.
@@ -241,7 +245,7 @@ const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawSt
 };
 ```
 
-The effect is content the frame declares, read from the settings at each submission the way the ghost piece is, and the renderer keeps no state for it. What the renderer does keep — the evaluation grid — is set in `applySettings`.
+While the look is on, the engine composes every frame, since a trail can still be fading on a screen where nothing moves. The effect is content the frame declares, read from the settings at each submission the way the ghost piece is, and the renderer keeps no state for it. What the renderer does keep — the evaluation grid — is set in `applySettings`.
 
 ## The screen
 

@@ -1,6 +1,7 @@
 # Connecting
 
-**Date:** 2026-12-14 **Status:** In progress — written and tested; the two-machine check on macOS, Windows and Linux is owed
+**Date:** 2026-12-14
+**Status:** Complete
 
 ## Concept
 

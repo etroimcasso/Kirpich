@@ -5,7 +5,7 @@
 // src/state/settings.h):
 //
 //   - the tint maps every color onto the handheld's four greens by brightness;
-//   - the ghosting blends each frame with what the panel showed the tick before, darkening quickly and
+//   - the ghosting blends each frame with what the panel showed on the one before, darkening quickly and
 //     lightening slowly, so anything that moves leaves a fading trail;
 //   - the grid lightens the gaps between the Game Boy's pixels toward the panel's backing where the
 //     pixel is dark, the dot matrix of the panel;
@@ -41,8 +41,8 @@ class Renderer;
 namespace kirpich::render {
 
 // What each part is when it is on; the settings say which parts are drawn, these say how strong.
-// The ghosting keeps two shares of last tick's picture - much where a pixel is lightening, little where
-// it is darkening, the liquid crystal's own asymmetry. The grid is how far a dark pixel's gaps lighten
+// The ghosting keeps two shares of the panel's last picture, each per tick of game time - much where a
+// pixel is lightening, little where it is darkening, the liquid crystal's own asymmetry. The grid is how far a dark pixel's gaps lighten
 // toward the backing. The shadow is how dark the pixel a pixel up and to the left casts. The texture's
 // light is how far the lit corner is biased light and the far corner dark, and its grain how strong
 // the backing's grain is.

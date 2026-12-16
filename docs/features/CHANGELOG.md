@@ -10,6 +10,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-15
 
+- **DMG mode** ✅ → ✅ — a moving piece no longer jumps ahead of its trail on a display whose refresh is not the game's: the trail follows every frame drawn, and fades at the same rate on every display.
+- **Multiplayer** 🟡 → ✅ — CI green on every platform; on `main`.
+- **Connecting** 🟡 → ✅ — CI green on every platform; on `main`.
+- **Victory / defeat screens** 🟡 → ✅ — CI green on every platform; on `main`.
 - **Multiplayer** 🟡 → 🟡 — either player can pause a two-player round, and only the one who paused can unpause it.
 - **Multiplayer** 🟡 → 🟡 — a two-player pause shows the one-player pause's screen over the field, with the way into the settings screen on it.
 

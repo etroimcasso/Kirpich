@@ -1,6 +1,7 @@
 # Victory / defeat screens
 
-**Date:** 2026-12-13 **Status:** In progress — written as the game draws them; reachable only by the tests until two copies can connect
+**Date:** 2026-12-13
+**Status:** Complete
 
 ## Concept
 
