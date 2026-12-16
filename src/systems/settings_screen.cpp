@@ -21,6 +21,7 @@
 #include "systems/game_state_dispatcher.h"
 #include "systems/palette_settings_screen.h"  // openPaletteSettings
 #include "systems/menu_screens.h"  // clearOamObjects
+#include "systems/picture.h"       // settingsOverTwoPlayerRound
 #include "systems/screen.h"         // writeMapText
 #include "systems/title_screens.h"  // refreshTitleScreenObjects
 
@@ -51,12 +52,13 @@ struct Reach {
     bool right = false;
 };
 
-// The palette row opens nothing while the DMG look holds the palette (paletteLocked,
-// state/settings.h), so it carries no arrow then.
-Reach reachOf(SettingsRow row, const Settings& settings) {
+// A locked row (settingsRowLocked) opens nothing, so it carries no arrow.
+Reach reachOf(SettingsRow row, const Settings& settings, bool overTwoPlayerRound) {
+    if (settingsRowLocked(row, settings, overTwoPlayerRound)) {
+        return {};
+    }
     switch (row) {
         case SettingsRow::PALETTE:
-            return {.left = false, .right = !paletteLocked(settings)};
         case SettingsRow::DISPLAY:
         case SettingsRow::CONTROLS:
         case SettingsRow::GHOST_PIECE:
@@ -78,9 +80,11 @@ Reach reachOf(SettingsRow row, const Settings& settings) {
 // Place every row's arrows, or take them away. Rows off the current page have none, and neither does
 // a row that opens nothing.
 void drawValueArrows(GameContext& game, std::uint8_t page, const Settings& settings) {
+    const bool overTwoPlayerRound = settingsOverTwoPlayerRound(game);
     for (std::uint8_t i = 0; i < kSettingsRowCount; ++i) {
         const auto row = static_cast<SettingsRow>(i);
-        const Reach reach = settingsPageOf(row) == page ? reachOf(row, settings) : Reach{};
+        const Reach reach =
+            settingsPageOf(row) == page ? reachOf(row, settings, overTwoPlayerRound) : Reach{};
         placeScrollerArrows(game, kFirstArrowObject + std::size_t{2} * i, settingsRowLine(row),
                             reach.left, reach.right);
     }
@@ -156,11 +160,12 @@ std::string_view pageTitle(std::uint8_t page) {
     }
 }
 
-// The page's heading and its rows' labels. The palette row's label is left out of the map while the
-// DMG look holds the palette: it is drawn dimmed instead, as a sprite (settingsLockedPaletteLabel,
-// src/render/settings_overlay.h), because a cell of the map has no dimmed form.
-void paintSettings(BackgroundMap& map, const ScreenUiState& ui, const Settings& settings) {
-    const std::uint8_t page = settingsPageOf(ui.settingsRow);
+// The page's heading and its rows' labels. A locked row's label is left out of the map: it is drawn
+// dimmed instead, as a sprite (settingsLockedLabels, src/render/settings_overlay.h), because a cell of
+// the map has no dimmed form.
+void paintSettings(BackgroundMap& map, const GameContext& game, const Settings& settings) {
+    const std::uint8_t page               = settingsPageOf(game.screens.settingsRow);
+    const bool         overTwoPlayerRound = settingsOverTwoPlayerRound(game);
 
     clearVisibleRegion(map);
 
@@ -168,7 +173,7 @@ void paintSettings(BackgroundMap& map, const ScreenUiState& ui, const Settings& 
     writeMapText(map, kScreenTitleRow, centred(title.size()), title);
 
     for (const SettingsRow row : rowsOnPage(page)) {
-        if (row == SettingsRow::PALETTE && paletteLocked(settings)) {
+        if (settingsRowLocked(row, settings, overTwoPlayerRound)) {
             continue;
         }
         writeMapText(map, settingsRowLine(row), kLabelCol, labelFor(row));
@@ -404,6 +409,14 @@ bool moveCursor(GameContext& game, int delta) {
 
 }  // namespace
 
+bool settingsRowLocked(SettingsRow row, const Settings& settings, bool overTwoPlayerRound) noexcept {
+    switch (row) {
+        case SettingsRow::PALETTE:     return paletteLocked(settings);
+        case SettingsRow::GHOST_PIECE: return overTwoPlayerRound;
+        default:                       return false;
+    }
+}
+
 std::string_view settingsRowLabel(SettingsRow row) {
     return labelFor(row);
 }
@@ -481,7 +494,7 @@ void restoreCallerScreen(GameContext& game) {
 void returnToSettings(GameContext& game, const SettingsWiring& wiring) {
     BackgroundMap& map      = game.display.displayedMap();
     const Settings settings = wiring.current();
-    paintSettings(map, game.screens, settings);
+    paintSettings(map, game, settings);
     game.screens.cursorVisible = true;
     drawValueArrows(game, settingsPageOf(game.screens.settingsRow), settings);
     drawSettingsCursor(map, game.screens);
@@ -518,7 +531,7 @@ void initSettingsScreen(GameContext& game, const SettingsWiring& wiring) {
     ui.settingsRow   = SettingsRow::DISPLAY;
     ui.cursorVisible = true;
 
-    paintSettings(map, game.screens, settings);
+    paintSettings(map, game, settings);
     drawSettingsCursor(map, ui);
     drawValueArrows(game, settingsPageOf(ui.settingsRow), settings);
 
@@ -551,6 +564,11 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
     // the screen the row points into - the same thing Confirm and Start do from these rows.
     if (pressed(game, Action::Confirm) || pressed(game, Action::Start) ||
         pressed(game, Action::MenuRight)) {
+        // A locked row's press does nothing and says nothing.
+        if (settingsRowLocked(game.screens.settingsRow, wiring.current(),
+                              settingsOverTwoPlayerRound(game))) {
+            return;
+        }
         const auto openScreen = [&game](GameState init) {
             game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
             game.flow.gameState   = init;
@@ -561,11 +579,6 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
                 openDisplaySettings(game);
                 return;
             case SettingsRow::PALETTE:
-                // Locked while the DMG look holds the palette: the press does nothing and says
-                // nothing.
-                if (paletteLocked(wiring.current())) {
-                    return;
-                }
                 game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
                 openPaletteSettings(game);
                 return;
@@ -606,7 +619,7 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
     // than only the cursor being moved.
     const Settings settings = wiring.current();
     if (turnedPage) {
-        paintSettings(map, game.screens, settings);
+        paintSettings(map, game, settings);
     }
     drawValueArrows(game, settingsPageOf(game.screens.settingsRow), settings);
     drawSettingsCursor(map, game.screens);

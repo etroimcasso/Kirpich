@@ -1,6 +1,6 @@
 # Multiplayer
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Status:** Complete
 
 ## Concept
@@ -55,11 +55,11 @@ Either player can open the settings screen during a pause. The player who paused
 
 ### Quitting to the title screen disconnects
 
-*"I was able to still open the pause menu, then quit to the title in the middle of a game *as the host* and it didn't disconnect"*. Quitting to the title screen from the pause closes the connection, whichever player does it. The round and the match end as abandoned on both copies, the other player sees CONNECTION DROPPED, and two-player Start opens the connection menu on both. The four-button reset keeps the connection, so two players who reset can start again from their title screens.
+*"I was able to still open the pause menu, then quit to the title in the middle of a game *as the host* and it didn't disconnect"*. Quitting to the title screen from the pause closes the connection, whichever player does it. The round and the match end as abandoned on both copies, the other player sees CONNECTION DROPPED, and two-player Start opens the connection menu on both. The four-button reset keeps the connection of a match, so two players who reset can start again from their title screens.
 
 ### Recording opens with the pieces and closes where play stops
 
-A two-player round is opened for recording at the end of the round start's bulk transfer, on both copies — the first moment both the start height and the heart rule are settled on both — and closed where play stops: this side's lines done, its top-out, or the other side's top-out read off the wire. Its result, its attacks and the match are counted by their own calls, which find their slice through a match block that stays open for the whole match, because the round block is already closed when they arrive.
+A two-player round is opened for recording at the end of the round start's bulk transfer, on both copies — the first moment the start height and the rules are settled on both — and closed where play stops: this side's lines done, its top-out, or the other side's top-out read off the wire. Its result, its attacks and the match are counted by their own calls, which find their slice through a match block that stays open for the whole match, because the round block is already closed when they arrive.
 
 ### No achievement round
 
@@ -67,11 +67,25 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 ### Two-player is a fourth mode in the all-time figures
 
-*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in, the `2p` row on the statistics screen opens pages of every two-player count read by start height, and the All Time pages carry a `players` row and a `heart` row ([`statistics.md`](statistics.md)).
+*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in, the `2p` row on the statistics screen opens pages of every two-player count read by start height and by the ghost rule, and the All Time pages carry a `players` row and a `heart` row ([`statistics.md`](statistics.md)).
 
 ### The master's heart setting governs the round
 
 *"2P should get heart stats too."* The master's heart setting decides the round's gravity on both copies and crosses the link at the round's start, so both copies play one speed and record the round under one heart flag.
+
+### The host's rules level the field
+
+*"which will enable the ghost piece for all players regardless of their settings, just as it disables it now despite their settings. This way, the playing field is level, everyone plays the same rules, etc."* The host sets the game's rules on the Game Options screen ([`connecting.md`](connecting.md#game-options-on-host-game)), and they are the round's for everyone in it. The first is the ghost piece, off by default.
+
+- **On, both copies draw the falling piece's shadow; off, neither does.** Neither player's own ghost setting counts in a two-player round, so the settings screen's `ghost` row is dimmed and locked while it is open over one.
+- **The rules cross twice.** The host's welcome gives them to the joiner, whose player accepts them before the match, and the master's rules message restates them at every round's start beside the heart rule, so a round can never be played by two sets.
+- **They last as long as the link.** A rematch keeps them, and so does a reset on either copy while the two stay linked: whichever copy starts the next match, it is still the host's game. Letting a reset clear them was the alternative; a joiner that reset and started first would have turned the host's rule off for both.
+- **The shadow steps aside for the pause**, as it does in a one-player round.
+- **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.
+
+Each round and match is recorded under its rules, so the statistics tell a game with the ghost piece on from one without it ([`statistics.md`](statistics.md)).
+
+Heart is not one of these rules. It is the master's own title-screen setting, read as each round is laid, as on the cartridge.
 
 ### The opponent's field, in a wider picture
 
@@ -104,11 +118,14 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The pause screen | `src/render/two_player_pause.{h,cpp}`; its words, `stampPauseMessage` and `stampSettingsHint` (`src/systems/gameplay.{h,cpp}`) |
 | Quitting to the title screen | `resetConfirmScreen` (`src/systems/settings_screen.cpp`) and `SettingsWiring::leaveRound`, filled in `src/main.cpp` |
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
-| The recording | `src/systems/stats.{h,cpp}`, `src/state/stats_state.h`, `src/state/stats_persistence.{h,cpp}` |
+| The host's rules | `GameRules` (`src/state/game_rules.h`), `GameFlowState::twoPlayerRules`; `WelcomeFrame` and `RulesFrame` (`src/systems/link_transport.{h,cpp}`), `onRulesArrived`; kept through a reset by `softReset` (`src/systems/boot.cpp`) |
+| The shadow in a round | `ghostPieceOn`, `ghostVisible` (`src/render/ghost_piece.{h,cpp}`) |
+| The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), `settingsLockedLabels` (`src/render/settings_overlay.{h,cpp}`) |
+| The recording | `src/systems/stats.{h,cpp}`; the table by rules and start height, `StatsState::twoPlayer` (`src/state/stats_state.h`); `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
-| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
+| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp` |
 
 A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 

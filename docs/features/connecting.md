@@ -1,11 +1,11 @@
 # Connecting
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Status:** Complete
 
 ## Concept
 
-Two copies of the game find each other and link, from the title screen's two-player Start to the music screen. One copy hosts and the other joins it — by typing the host's address, or by finding it on the local network — and the moment the host accepts the joiner, both copies go on into the match as two Game Boys with a cable between them would.
+Two copies of the game find each other and link, from the title screen's two-player Start to the music screen. One copy hosts and the other joins it — by typing the host's address, or by finding it on the local network. The host sets the rules of the game before it starts. When a joiner dials in, the host sees who wants to connect and accepts or denies it; the joiner then sees whose game it has joined, and by what rules, and accepts or denies that. With both agreed, the two copies go on into the match as two Game Boys with a cable between them would.
 
 The requests behind it. Two-player Start with nobody linked opens a screen for this rather than a notice: *"2P start should bring you to a connection screen"*. Direct connection *"lets you either enter an address or let the thing find the other player on the network"*. Pairing works *"like wifi or bluetooth, where you pair either open with no keycode, or you broadcast and only accept a key"*. And it reaches past the local network: *"we need it to allow direct lan and the internet. The goal is for this to be able to host tournaments and stuff over the network. Even if we end up having to create a server application for hosting Kirpich games remotely without the app being required, we can do that"*.
 
@@ -21,11 +21,39 @@ Room is not built: *"the room stuff is going to require functionality where each
 
 ### Hosting opens a setup screen first
 
-Picking Game opens a setup screen, and the waiting screen comes after it: *"when you select 'host ___' the screen that configures it should be the one that has this stuff … the waiting screen comes AFTER that"*. The setup screen is *"'Open | Password' with entry, and a 'Start hosting' button"* — a `mode` row reading `open` or `password`, the password field (dimmed while open), and `start hosting`. The on-screen word is **password**. The waiting screen shows the address and port another copy dials, and the password while the host wants one, so the host can read them out.
+Picking Game opens a setup screen, and the waiting screen comes after it: *"when you select 'host ___' the screen that configures it should be the one that has this stuff … the waiting screen comes AFTER that"*. The setup screen is *"'Open | Password' with entry, and a 'Start hosting' button"* — a `mode` row reading `open` or `password`, the password field (dimmed while open), and `start hosting`, with `game options` before it. The on-screen word is **password**. The waiting screen shows the address and port another copy dials, and the password while the host wants one, so the host can read them out.
+
+### Game Options, on Host Game
+
+*"I want there to be another option on the "Host Game" page, to open a "Game Options" screen, that will be shared with the Host Room stuff later, that allows you to configure game rules and stuff. For now, the first rule will be "Ghost Piece""*. So Host Game carries a `game options` row, before `start hosting` so that starting stays the last row, and A or Start on it opens the screen. The screen is a heading and a row for each rule — `ghost`, at `off` or `on`, under the word the settings screen's own row has — and B goes back to Host Game. What the rule does to a round is [`multiplayer.md`](multiplayer.md#the-hosts-rules-level-the-field)'s.
+
+The rules are not kept between games. They start from off each time Host Game opens, as its mode and password do: they belong to the game being hosted, and are no setting of the player's. A host who wants them sets them.
+
+**Every joiner is shown them before it plays.** The confirm screen lists them, whichever way the joiner found the host. A host's announce carries them too, so the search screen reads `ghost on` or `ghost off` under the found host's port.
+
+### Both players confirm before the game starts
+
+A joiner that connected was once dropped straight into the match, and so was its host: *"The connect screens currently jump RIGHT INTO a game, when that's not the best UX. On the host side, when a connection comes in, the host should see an alert that they have to approve, and the joiner gets a notice as well that says they've joined ____, with ____ rules, and they also confirm."*
+
+The words are the request's: *"_____ wants to connect"* for the host; *"Host ________ Connnected" "Game rules: Ghost | etc"* for the joiner; *"A accept B deny"* under each; *"and while the guest is waiting for the host to approve (host hasn't accepted the connection yet), another screen will say "Awaiting approval from host _______""*.
+
+- **The host answers first, then the joiner.** Both notices at once was the first shape. It would have had a joiner read and accept the rules of a game its host then refused.
+- **A accepts and B denies, on both screens, and nothing else does.** B on the joiner's waiting screen gives the dial up.
+- **A no sends the other player back, not out.** A denied joiner returns to the screen it dialed from, reading `host declined`, with its fields as they were. A host whose joiner says no goes on waiting for the next. So does either when the other simply goes.
+- **A search leaves alone an open host that either side has turned down.** It dials an open host the moment it hears one, and a waiting host is heard every half second, so a host that had just said no would be asked again at once. Opening the search again gives the host another chance.
+- **A host takes a joiner only while it waits for one.** It goes on listening after a match, when no screen would show its player who is asking, so a joiner that dials then reads `host is busy`.
+- **Each joiner gives its own yes.** One that accepts and then drops has not accepted for the next.
+- **A no is not a dropped link.** The statistics count the other copy leaving only once both players have accepted.
+- **The joiner is shown the host as the search shows one**, its address and then its port, under the heading of the screen it came from.
+- **The host sees `a player`.** A joiner's name is the address it connected from until players have profiles, and the engine does not yet name a copy that dials in. Having the joiner say its own address was the alternative: over the internet that is not the address the host sees, and it is only the joiner's word for who is asking.
 
 ### The host clocks the handshake, and nobody goes back to the title
 
-On the cartridge, whoever presses Start on two players first clocks the handshake and is Mario. Over a network nobody can be asked to return to the title screen and press again: *"we can't go back to the title screen and expect them to press a button again, that looks like broken"*. The host's Start hosting was the first press, so the host clocks the handshake the moment it accepts the joiner, and both copies go straight to the music screen. Who is Mario was never a separate question — *"Who is the host in the cartridge?"* — the first press decides, as it does on the cartridge.
+On the cartridge, whoever presses Start on two players first clocks the handshake and is Mario. Over a network nobody can be asked to return to the title screen and press again: *"we can't go back to the title screen and expect them to press a button again, that looks like broken"*. The host's Start hosting was the first press, so the host clocks the handshake when the joiner accepts the game, and both copies go straight to the music screen. Who is Mario was never a separate question — *"Who is the host in the cartridge?"* — the first press decides, as it does on the cartridge.
+
+### Every wait shows its dots
+
+*"there's progress animation from the period dots, so like "Awaiting approval from host ____ ..." and those dots animate, like . then .. then ... then . then .. then ..., and that loading paradigm is the same for teh Searching screen, so it's "Searching." "Searching.." "Searching..." so we always follow the Apple HIG of always providing feedback, so there's no mystery work"*. So every wait carries them — the search, the joiner waiting for the host's answer, the host waiting for a joiner, and the host waiting for the joiner's answer. The words are centered without their dots, so they stay still while the dots grow.
 
 ### One field for the pad and the keyboard
 
@@ -33,20 +61,21 @@ On the cartridge, whoever presses Start on two players first clocks the handshak
 
 The field rows take the buttons their own way: *"up/down do the wheel, A/Right forward B/Left backward, Select moves between the fields"*. While a field has the cursor the keyboard's lettered keys type rather than act, and Select's key is Backspace, so the keyboard needed a key of its own for moving between rows: *"yes, tab for keyboard"*, as an action of its own rather than a second key for Select — *"use the Actions system the engine provides to define a field move action just for that, and assign it to tab and the same button as select"*. Select's key does not carry it: with it, a Backspace on `mode` after backing out of the password walked straight back into the password. On a row that is not a field, Up and Down walk the rows. Three presses back out of a field, to the row above it: B with nowhere further back to go, Backspace with nothing left to delete, and Escape from anywhere in it: *"the escape key needs to back out of text entry as well"*. A screen's first row has no row above, so backing out of it returns to the menu. The keyboard is why all three are needed: B's key types a letter in a field, so a player on the host's password with no pad had only Tab to leave by.
 
-Each empty place shows an underscore, so the field's length shows before anything is typed. The first request was for *"those underlines like the name entry does for high score"*; the owner then: *"honestly would *really* prefer underscores instead though"*, and of the line first tried — the title screen's underline, which inks its cell's whole width — *"there needs to be a space between each one, you know, like an UNDERSCORE actually does"*. So the underscore is a glyph of its own in the port's extras sheet, beside the asterisk and the colon: the place's bottom row, inked short of both edges, in the same ink as the letters.
+Each empty place shows an underscore, so the field's length shows before anything is typed. The first request was for *"those underlines like the name entry does for high score"*, then *"honestly would *really* prefer underscores instead though"*, and of the line first tried — the title screen's underline, which inks its cell's whole width — *"there needs to be a space between each one, you know, like an UNDERSCORE actually does"*. So the underscore is a glyph of its own in the port's extras sheet, beside the asterisk and the colon: the place's bottom row, inked short of both edges, in the same ink as the letters.
+
 The address takes forty places, three lines of sixteen. A field keeps the same margins the rest of the screen's words keep — *"everything else gets nice margins"* — so a line is sixteen places from x 16, not the screen's whole width. The font has no brackets, so a v6 literal — written `[::1]:7654` — cannot be typed; a v4 address or a host name can.
 
 ### The local network, and across it
 
-Search hears a host's announce: sixteen bytes of the game's own, sent every half second by a waiting host to every network's broadcast address and to its own machine. A searcher binds a port both copies know; the host sends from a port the operating system picks, so a host and a searcher on one machine never contend, and the announce to the machine's own address reaches a search running beside the host — two copies on one machine work for trying it out.
+Search hears a host's announce: sixteen bytes of the game's own — the port, whether it wants a password, and its rules — sent every half second by a host waiting for a joiner to every network's broadcast address and to its own machine. A searcher binds a port both copies know; the host sends from a port the operating system picks, so a host and a searcher on one machine never contend, and the announce to the machine's own address reaches a search running beside the host — two copies on one machine work for trying it out.
 
 Across the internet, Direct dials the host's public address, and the host's router has to forward the port the waiting screen shows. *"That's fine, not unexpected either, and is pretty standard."* A server that hosts games with no player's copy running, so nobody needs a forward, is a later piece of the same work.
 
 ### Pairing: open, or a password
 
-A joiner that has dialed sends its password and the game's wire version. The host refuses a joiner whose version differs first — two copies whose messages differ cannot play — then any joiner while one is already accepted, then, only when it wants one, a joiner whose password is not its own. An open host accepts the first joiner whatever it sends. A refused joiner sees why — `wrong password`, `different version` or `host is busy` — and can change its fields and try again.
+A joiner that has dialed sends its password and the game's wire version. The host refuses a joiner whose version differs first — two copies whose messages differ cannot play — then any joiner while it is busy with another or is not waiting for one, then, only when it wants one, a joiner whose password is not its own. An open host lets a joiner through whatever it sends. A refused joiner sees why — `wrong password`, `different version` or `host is busy` — and can change its fields and try again. One let through waits for the host's player.
 
-The password decides which joiner a host takes. It crosses the network as typed and the waiting screen shows it, so it keeps nothing secret, and is not meant to.
+The password decides which joiner reaches the host's player. It crosses the network as typed and the waiting screen shows it, so it keeps nothing secret, and is not meant to.
 
 ### The menu starts from a closed link
 
@@ -58,30 +87,36 @@ A dial waits inside the frame for at most a second. A search dials an open host 
 
 ### The status words
 
-The status lines are the engine's networking example's words where none were given — `searching`, `dialing`, `linked`, `waiting`, `no answer` and the rest — each in one place in the layout, to be kept or changed when they are seen on screen.
+The status lines are the engine's networking example's words where none were given — `searching`, `linked`, `waiting`, `no answer` and the rest — and `host declined` beside them, each in one place in the layout, to be kept or changed when they are seen on screen.
 
 ## Implementation details
 
 | What | Where |
 |---|---|
-| The five states | `CONNECT_MENU` (`$63`), `CONNECT_DIRECT` (`$64`), `CONNECT_SEARCH` (`$65`), `HOST_SETUP` (`$66`), `HOST_WAITING` (`$67`) in `include/kirpich/game_state.h` |
+| The nine states | `CONNECT_MENU` (`$63`), `CONNECT_DIRECT` (`$64`), `CONNECT_SEARCH` (`$65`), `HOST_SETUP` (`$66`), `HOST_WAITING` (`$67`), `GAME_OPTIONS` (`$68`), `HOST_APPROVAL` (`$69`), `JOIN_WAITING` (`$6A`), `JOIN_CONFIRM` (`$6B`) in `include/kirpich/game_state.h` |
 | The screens' state | `ConnectState`, `src/render/screens/connect/connect_state.h`, a member of `GameContext` |
-| The logic and the network wiring | `src/render/screens/connect/connect.{h,cpp}` — `openConnectMenu`, `textFieldFocused`, the five handlers, `ConnectWiring`, `installConnectScreens` |
-| The pictures, every word and position | `src/render/screens/connect/screen.{h,cpp}`, `layout.h`, and the components `MenuRows`, `TextFieldLines`, `StatusLine` |
+| The logic and the network wiring | `src/render/screens/connect/connect.{h,cpp}` — `openConnectMenu`, `textFieldFocused`, the nine handlers, `ConnectWiring`, `installConnectScreens` |
+| The pictures, every word and position | `src/render/screens/connect/screen.{h,cpp}`, `layout.h`, and the components `MenuRows`, `TextFieldLines`, `StatusLine`, `NoticeLines` |
+| The two confirmations | `hostApproval`, `joinWaiting` and `joinConfirm` (`connect.cpp`); the joiner asking, the host dialed and each side's answer in `ConnectState`; `LinkTransport::approve`, `decline` and `confirm`, and the CONFIRM message |
+| What a search passes over | `ConnectState::passedOver`, `passOverFound` in `connect.cpp` |
+| The dots | `statusWaits` and `waitDots` in `layout.h` |
+| The rules a host sets | `GameRules` (`src/state/game_rules.h`); `HostSetupRow::OPTIONS`, `GameOptionsRow` and `ConnectState::rules` (`connect_state.h`); `gameOptions` (`connect.cpp`) |
 | The text field | `src/systems/text_field.{h,cpp}` |
 | The typed text's way into the frame | `JoypadState::typed` (`src/systems/input.h`), `GameStateDispatcher::tick`'s third argument |
 | The field move | `Action::NextField` (`include/kirpich/action.h`), on Tab (`kNextFieldKey`, `src/state/controls.h`) and a controller's Select button |
 | Backing out of a field | `Action::LeaveField`, on Escape (`kCancelKey`); `backsOutOfField` in `connect.cpp` for B and Backspace |
-| The announce | `src/systems/link_discovery.{h,cpp}` — port 47629, every 30 ticks, header `KIRPICH1` |
-| Listening, dialing and the pairing | `LinkTransport::host`, `dial`, `reopen` and `pairingRefusal` in `src/systems/link_transport.{h,cpp}` — the HELLO, WELCOME and REFUSED messages, wire version 1, a one-second dial |
+| The announce | `src/systems/link_discovery.{h,cpp}` — port 47629, every 30 ticks, header `KIRPICH1`; the rules in the last byte, read back into `FoundHost::rules` |
+| Listening, dialing and the pairing | `LinkTransport::host`, `dial`, `reopen` and `pairingRefusal` in `src/systems/link_transport.{h,cpp}` — the HELLO, WELCOME (which carries the rules) and REFUSED messages, wire version 5, a one-second dial |
 | The host's wiring | `src/main.cpp` |
 | Tests | `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, the pairing cases in `tests/test_link_transport.cpp` |
 
-No test opens a socket. Listening and dialing over TCP, the announce on a real network, two machines, and the Windows firewall prompt the first listen and the first search raise are checked by hand on each platform: a search on a local network, a direct link by address (two copies on one machine through `127.0.0.1` and the port the waiting screen shows), a host that wants a password given a wrong and then a right one, a network pulled mid-round, a soft reset mid-round, and the words and places on every connect screen.
+No test opens a socket. Listening and dialing over TCP, the announce on a real network, two machines, and the Windows firewall prompt the first listen and the first search raise are checked by hand on each platform: a search on a local network, a direct link by address (two copies on one machine through `127.0.0.1` and the port the waiting screen shows), a host that wants a password given a wrong and then a right one, a host's rules on the search and confirm screens, each side denying the other, each side backing out or closing while the other waits, a network pulled mid-round, a soft reset mid-round, and the words and places on every connect screen.
 
 ## Open questions / future work
 
 - **Host Room.** Several players, a first-come-first-served queue with the winner staying on, its setup page the host's plus **Max Players**, a player profile, statistics carried across the link and a room screen showing who is there.
+- **The joiner's name on the host's approval screen**, `a player` until the engine names the address a joiner connected from.
+- **More rules** on the game options screen, which Host Room will share.
 - **A server application** that hosts games with no player's copy running, so no player needs a port forward; tournaments on top of it.
 - **The status words**, to be kept or changed once seen on screen.
 - **Windows' firewall prompt** on the first listen and the first search.

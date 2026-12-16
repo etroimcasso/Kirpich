@@ -1,20 +1,25 @@
 #pragma once
 
 // What the connect screens are currently showing: which row each screen's cursor is on, the two text
-// fields, whether the host wants a password, what the joiner's screen is doing, the host a search has
-// found, and the counts the dial's spacing and the host's announce run on.
+// fields, whether the host wants a password, the rules it sets, what the joiner's screen is doing, the
+// host a search has found, the joiner asking to connect, the host this copy dialed, what each of the
+// two has accepted, and the counts the dial's spacing, the host's announce and the waits' dots run on.
 //
 // This is the screens' own state, not the player's: nothing here persists. A cold boot and the reset
 // chord both return it to the values below (GameContext::reset), and opening the connection menu does
 // the same (openConnectMenu, connect.h beside this file). It is a GameContext member of its own,
-// because the five screens own their whole state space in one place.
+// because the nine screens own their whole state space in one place.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
+#include <kirpich/game_state.h>
+
+#include "state/game_rules.h"
 #include "systems/text_field.h"
 
 namespace kirpich {
@@ -36,48 +41,70 @@ enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
 // `connect`.
 enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 
-// The host's setup screen's rows: open or password, the password field, and `start hosting`.
-enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, START };
+// The host's setup screen's rows: open or password, the password field, `game options`, and
+// `start hosting`.
+enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, OPTIONS, START };
+
+// The game options screen's rows, one a rule of GameRules.
+enum class GameOptionsRow : std::uint8_t { GHOST };
 
 // What a joiner's screen, or the host's, is doing, and so what its status line says.
 enum class ConnectStatus : std::uint8_t {
     IDLE,              // nothing yet: the screen has just opened
     SEARCHING,         // listening for a host's announce
     FOUND,             // a host that wants a password was heard
-    DIALING,           // a dial is out, or answered and waiting for the host to accept it
-    LINKED,            // the host accepted this copy, or a joiner was accepted
+    DIALING,           // a host answered the dial, and has not accepted or refused this copy yet
+    LINKED,            // the host accepted this copy, or accepted a joiner it now waits for
     WAITING,           // the host is listening for a joiner
     NO_ANSWER,         // the dial found nobody, or the host closed without a word
     REFUSED_PASSWORD,  // the host refused this copy's password
     REFUSED_VERSION,   // the host runs a version this copy does not pair with
-    REFUSED_BUSY,      // the host has already accepted another copy
+    REFUSED_BUSY,      // the host has another copy, or is on no screen that takes one
+    DECLINED,          // the host denied this copy
     BAD_ADDRESS,       // the address has no host or no port
     CANNOT_SEARCH,     // another program holds the port a search listens on
     CANNOT_HOST,       // no port could be taken to listen on
     DROPPED,           // the copy that was linked has gone
 };
 
+// An address held as text, zeros past its end. 46 places hold a v6 literal's longest spelling.
+using AddressPlaces = std::array<char, 46>;
+
+// The address as text: its places up to the first zero.
+[[nodiscard]] inline std::string_view addressText(const AddressPlaces& places) noexcept {
+    const std::string_view all{places.data(), places.size()};
+    return all.substr(0, all.find('\0'));
+}
+
+// Text as an address holds it. What runs past the last place is left off.
+[[nodiscard]] inline AddressPlaces addressPlaces(std::string_view text) noexcept {
+    AddressPlaces places{};
+    text.copy(places.data(), places.size());
+    return places;
+}
+
 // A host a search heard: its address as the announce's sender named it, the port its link listens on,
-// and whether it wants a password. 46 places hold a v6 literal's longest spelling.
+// whether it wants a password, and the rules of the game it hosts.
 struct FoundHost {
-    std::array<char, 46> host{};
-    std::uint16_t        port  = 0;
-    bool                 keyed = false;
+    AddressPlaces host{};
+    std::uint16_t port  = 0;
+    bool          keyed = false;
+    GameRules     rules{};
 
     friend bool operator==(const FoundHost&, const FoundHost&) = default;
 };
 
-// The found host's address as text: its places up to the first zero.
+// The found host's address as text.
 [[nodiscard]] inline std::string_view foundHostName(const FoundHost& found) noexcept {
-    const std::string_view all{found.host.data(), found.host.size()};
-    return all.substr(0, all.find('\0'));
+    return addressText(found.host);
 }
 
 struct ConnectState {
-    ConnectMenuRow   menuRow   = ConnectMenuRow::DIRECT;
-    ConnectDirectRow directRow = ConnectDirectRow::ADDRESS;
-    ConnectSearchRow searchRow = ConnectSearchRow::PASSWORD;
-    HostSetupRow     hostRow   = HostSetupRow::MODE;
+    ConnectMenuRow   menuRow    = ConnectMenuRow::DIRECT;
+    ConnectDirectRow directRow  = ConnectDirectRow::ADDRESS;
+    ConnectSearchRow searchRow  = ConnectSearchRow::PASSWORD;
+    HostSetupRow     hostRow    = HostSetupRow::MODE;
+    GameOptionsRow   optionsRow = GameOptionsRow::GHOST;
 
     // The joiner's address, kAddressLimit places, and the password: the joiner's on the direct and
     // search screens, the host's own on its setup screen. kPasswordLimit places.
@@ -87,10 +114,19 @@ struct ConnectState {
     // The setup screen's mode: open (false) or password (true).
     bool hostKeyed = false;
 
+    // The rules the host sets on the game options screen. Not a setting and not kept between games:
+    // opening the menu and opening the setup screen from it both return every rule to off. The game
+    // takes them when hosting starts (GameFlowState::twoPlayerRules).
+    GameRules rules{};
+
     ConnectStatus status = ConnectStatus::IDLE;
 
-    // The host the search screen heard, until it is dialed or the screen is left.
+    // The host the search screen heard, until the screen is left or an open host's dial comes to nothing.
     std::optional<FoundHost> found{};
+
+    // The open hosts a search does not dial on its own: each denied this copy, or this copy gave the dial
+    // up or denied the game. Opening the search screen from the menu forgets them.
+    std::vector<FoundHost> passedOver{};
 
     // The port the host listens on while it waits; 0 otherwise.
     std::uint16_t hostPort = 0;
@@ -100,11 +136,31 @@ struct ConnectState {
     std::uint8_t  attempt       = 0;
     std::uint32_t notBeforeTick = 0;
 
-    // Ticks since the screen opened. The host's announce and the dial's spacing count on it.
+    // Ticks since the screen opened; the joiner's waiting and confirm screens go on with the count of the
+    // screen that dialed. The host's announce, the dial's spacing and the waits' dots run on it.
     std::uint32_t tick = 0;
+
+    // A joiner whose hello passed is waiting for the host's answer: set by the transport at the hello,
+    // and cleared when the host answers or the joiner goes. Its name is the address it connected from,
+    // empty while the engine names no accepted peer.
+    bool          joinerKnocking = false;
+    AddressPlaces joinerName{};
+
+    // The joiner the host accepted has accepted the game: set by the transport when its CONFIRM arrives,
+    // cleared when the host accepts a joiner. The host clocks the handshake once it holds this.
+    bool joinerConfirmed = false;
 
     // The host has clocked the handshake for the joiner it accepted.
     bool handshakeClocked = false;
+
+    // The host this copy dialed, its address as typed or heard and its port; and the screen it was dialed
+    // from, where a refusal or a B returns to.
+    AddressPlaces joinedHost{};
+    std::uint16_t joinedPort = 0;
+    GameState     joinedFrom = GameState::CONNECT_DIRECT;
+
+    // This copy has accepted the game on the confirm screen, and waits for the host's handshake.
+    bool joinConfirmed = false;
 
     void reset() { *this = ConnectState{}; }
 

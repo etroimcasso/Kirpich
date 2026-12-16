@@ -37,6 +37,7 @@ using kirpich::kActivePieceSlot;
 using kirpich::kBoardRows;
 using kirpich::SpriteId;
 using kirpich::render::ghostDropRows;
+using kirpich::render::ghostPieceOn;
 using kirpich::render::ghostShadowCells;
 using kirpich::render::ghostVisible;
 using kirpich::systems::activePieceCells;
@@ -207,9 +208,12 @@ TEST(GhostPiece, VisibilityGate) {
         ASSERT_TRUE(ghostVisible(game)) << "the baseline every case below varies one thing from";
     }
 
-    // Not in a round. Every state but the one is refused, swept rather than sampled.
+    // Not in a round. Every state but the two a round is played in is refused, swept rather than sampled.
     for (int state = 0; state < 0x36; ++state) {
-        if (state == static_cast<int>(GameState::NORMAL_GAMEPLAY)) continue;
+        if (state == static_cast<int>(GameState::NORMAL_GAMEPLAY) ||
+            state == static_cast<int>(GameState::TWO_PLAYER_GAME)) {
+            continue;
+        }
         GameContext game    = playing(SpriteId::L_0);
         game.flow.gameState = static_cast<GameState>(state);
         EXPECT_FALSE(ghostVisible(game)) << "state " << state;
@@ -227,6 +231,44 @@ TEST(GhostPiece, VisibilityGate) {
         GameContext game = playing(SpriteId::L_0);
         game.spriteRenderer.slots[kActivePieceSlot].hidden = true;
         EXPECT_FALSE(ghostVisible(game));
+    }
+}
+
+// A two-player round casts the shadow a one-player round casts, landing where the piece would.
+TEST(GhostPiece, ATwoPlayerRoundCastsAShadow) {
+    const GameContext one = playing(SpriteId::L_0);
+    GameContext       two = one;
+    two.flow.gameState    = GameState::TWO_PLAYER_GAME;
+    EXPECT_TRUE(ghostVisible(two));
+    ASSERT_EQ(ghostShadowCells(two).size(), 4u);
+    EXPECT_EQ(ghostDropRows(two), ghostDropRows(one));
+}
+
+// A two-player pause is drawn over the map in play, which stays the displayed one, so the pause itself
+// is what withdraws the shadow. It comes back when the round goes on.
+TEST(GhostPiece, ATwoPlayerPauseWithdrawsTheShadow) {
+    GameContext game    = playing(SpriteId::L_0);
+    game.flow.gameState = GameState::TWO_PLAYER_GAME;
+    game.flow.paused    = true;
+    ASSERT_EQ(game.display.displayed, DisplayedMap::FIRST);
+    EXPECT_FALSE(ghostVisible(game));
+    game.flow.paused = false;
+    EXPECT_TRUE(ghostVisible(game));
+}
+
+// The game's rule decides in a two-player round and the player's setting in a one-player round, each
+// whatever the other says.
+TEST(GhostPiece, TheRoundsKindPicksWhoAsksForTheShadow) {
+    for (const bool rule : {false, true}) {
+        for (const bool setting : {false, true}) {
+            GameContext game               = playing(SpriteId::L_0);
+            game.flow.twoPlayerRules.ghost = rule;
+            kirpich::Settings settings;
+            settings.ghostPiece = setting;
+            EXPECT_EQ(ghostPieceOn(game, settings), setting);
+            game.flow.gameState = GameState::TWO_PLAYER_GAME;
+            EXPECT_EQ(ghostPieceOn(game, settings), rule);
+        }
     }
 }
 

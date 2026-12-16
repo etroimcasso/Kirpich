@@ -206,6 +206,7 @@ TEST(StatsScreens, EveryRowOfTheStatsScreenLeadsSomewhere) {
         ASSERT_EQ(game.flow.gameState, GameState::STATS_PAGE);
         EXPECT_EQ(game.screens.statsLevel, kirpich::kStatAxisAll);
         EXPECT_EQ(game.screens.statsVariant, kirpich::kStatAxisAll);
+        EXPECT_EQ(game.screens.statsGhost, kirpich::StatGhost::ALL);
 
         const auto branch = kirpich::systems::statsBranchOf(static_cast<std::uint8_t>(row));
         const std::string_view heading = kirpich::systems::statsPageTitle(branch, 0);
@@ -383,6 +384,22 @@ TEST(StatsScreens, TheAllTimeRowOpensThePagesDirectlyAtTheWholeGame) {
         EXPECT_EQ(game.screens.statsBranch,
                   static_cast<std::uint8_t>(kirpich::systems::StatsBranch::ALL_TIME));
     }
+}
+
+// (7) Taking a row puts the 2p branch's ghost row back at `all`, however the last visit left it.
+TEST(StatsScreens, TakingARowPutsTheGhostRowBackAtAll) {
+    Settings            settings;
+    GameStateDispatcher dispatcher;
+    kirpich::systems::installStatsScreens(dispatcher, settings, {}, SettingsWiring{});
+
+    GameContext game;
+    game.screens.statsGhost = kirpich::StatGhost::ON;
+    game.flow.gameState     = GameState::INIT_STATS_MENU;
+    dispatcher.tick(game, retropp::ActionSet{});  // init -> STATS_MENU
+    dispatcher.tick(game, retropp::ActionSet{});
+    dispatcher.tick(game, actionSet({Action::Confirm}));
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_STATS_PAGE);
+    EXPECT_EQ(game.screens.statsGhost, kirpich::StatGhost::ALL);
 }
 
 }  // namespace

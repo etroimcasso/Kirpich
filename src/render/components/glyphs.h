@@ -7,9 +7,9 @@
 // ink lands. It is the same way the Type C rise picker puts its digits inside the box's compartments.
 //
 // The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two
-// parentheses and an underscore draw from the port's own extras sheet (render/glyph_extras.h) through
-// the same palettes. A character neither can spell takes its place in the run and draws nothing. Each glyph
-// is named for where it sits, so a run keeps its identity between frames without being handed a name.
+// parentheses, an underscore and a vertical bar draw from the port's own extras sheet
+// (render/glyph_extras.h) through the same palettes. A character neither can spell takes its place in
+// the run and draws nothing. Each glyph is named for where it sits, so a run keeps its identity between frames without being handed a name.
 
 #include <cstddef>
 #include <cstdint>
@@ -38,8 +38,7 @@ namespace kirpich::render {
                                      const TileAtlas& atlas, std::uint8_t ramp);
 
 // Break a passage into lines of at most `width` characters, on word boundaries. A word longer than
-// the width takes a line to itself and runs past the edge rather than being cut in the middle. The
-// lines point into `text`, so it must outlive them.
+// the width is cut into pieces of it. The lines point into `text`, so it must outlive them.
 [[nodiscard]] std::vector<std::string_view> wrapText(std::string_view text, std::size_t width);
 
 }  // namespace kirpich::render

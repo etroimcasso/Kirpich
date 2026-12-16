@@ -10,8 +10,9 @@
 //
 // The announce is sixteen bytes: "KIRPICH1", then the port the host's link listens on (two bytes,
 // least significant first), whether it wants a password (one byte, 0 or 1), the tag that tells one
-// copy's announces from another's (four bytes, least significant first), and one zero byte. Anything
-// else arriving on the port - another length, another header - is passed over.
+// copy's announces from another's (four bytes, least significant first), and the rules of the game it
+// hosts (one byte: bit 0 is GameRules::ghost, the rest zero). Anything else arriving on the port -
+// another length, another header - is passed over.
 //
 // The bytes are pure functions (writeAnnounce, readAnnounce); LinkDiscovery holds the sockets. The
 // connect screens reach it through their wiring (render/screens/connect/connect.h), never directly.
@@ -24,6 +25,7 @@
 
 #include "render/screens/connect/connect_state.h"  // FoundHost
 #include "retropp/net.h"
+#include "state/game_rules.h"
 
 namespace kirpich::systems {
 
@@ -41,6 +43,7 @@ struct Announce {
     std::uint16_t port  = 0;      // the port the host's link listens on
     bool          keyed = false;  // the host wants a password
     std::uint32_t tag   = 0;      // tells this copy's announces from another's
+    GameRules     rules{};        // the rules of the game it hosts
 
     friend bool operator==(const Announce&, const Announce&) = default;
 };
@@ -49,7 +52,8 @@ struct Announce {
 [[nodiscard]] std::array<std::byte, kAnnounceSize> writeAnnounce(const Announce& announce);
 
 // The announce `bytes` carries, or nothing when they are not kAnnounceSize long or do not begin with
-// the header. A keyed byte other than 0 reads as keyed.
+// the header. A keyed byte other than 0 reads as keyed, and a rules bit that names no rule
+// is ignored.
 [[nodiscard]] std::optional<Announce> readAnnounce(std::span<const std::byte> bytes);
 
 // The two datagram sockets. Holds nothing until listen or announce opens one; stop closes both.
@@ -63,14 +67,14 @@ public:
     // listening keeps the socket and answers true.
     [[nodiscard]] bool listen();
 
-    // Send one announce of `hostPort` and `keyed`, with this copy's tag, from a socket on a port the
-    // operating system picks (opened on the first call): to the broadcast address of every network
+    // Send one announce of `hostPort`, `keyed` and `rules`, with this copy's tag, from a socket on a port
+    // the operating system picks (opened on the first call): to the broadcast address of every network
     // this machine is on, and to 127.0.0.1. A send the network refuses is passed over.
-    void announce(std::uint16_t hostPort, bool keyed);
+    void announce(std::uint16_t hostPort, bool keyed, GameRules rules);
 
     // Read every datagram waiting on the listening socket and answer the newest announce that is not
-    // this copy's own: the sender's address and the announce's port and mode. Nothing when no announce
-    // is waiting, or when the socket is not listening.
+    // this copy's own: the sender's address and the announce's port, mode and rules. Nothing when no
+    // announce is waiting, or when the socket is not listening.
     [[nodiscard]] std::optional<FoundHost> hear();
 
     // Close both sockets. The next listen or announce opens them again.

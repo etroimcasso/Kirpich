@@ -3,8 +3,9 @@
 // Where the connect screens put things, in viewport pixels, and every word they draw.
 //
 // Every position here is a pixel. Each screen is a heading, rows of labels with the cursor before the
-// row it is on, text fields drawn a place to a glyph, and a status line. The checks at the bottom keep
-// the words inside the screen and clear of each other. Shared by the screen function and by the tests
+// row it is on, text fields drawn a place to a glyph, and a status line; or, where one copy answers the
+// other, a heading over a notice's centered lines. The checks at the bottom keep the words inside the
+// screen and clear of each other. Shared by the screen function and by the tests
 // that read it back.
 //
 // The words are lowercase in the source, as every string the font draws: the font draws capitals.
@@ -32,10 +33,13 @@ inline constexpr std::string_view kSearchWord     = "search";
 inline constexpr std::string_view kGameWord       = "game";
 inline constexpr std::string_view kRoomWord       = "room";
 
-// The screens' headings: the joiner's two, and the host's two, which share theirs.
+// The screens' headings: the joiner's two, which its waiting and confirm screens keep from the screen it
+// dialed from; the one the host's setup, waiting and approval screens share; and the game options
+// screen's.
 inline constexpr std::string_view kDirectHeading = "direct";
 inline constexpr std::string_view kSearchHeading = "search";
 inline constexpr std::string_view kHostGameHeading = "host game";
+inline constexpr std::string_view kGameOptionsHeading = "game options";
 
 // The rows' labels and the mode's two values.
 inline constexpr std::string_view kAddressLabel  = "address";
@@ -44,10 +48,35 @@ inline constexpr std::string_view kConnectLabel  = "connect";
 inline constexpr std::string_view kModeLabel     = "mode";
 inline constexpr std::string_view kOpenValue     = "open";
 inline constexpr std::string_view kPasswordValue = "password";
+inline constexpr std::string_view kOptionsWord   = "game options";
 inline constexpr std::string_view kStartHosting  = "start hosting";
 
-// The waiting screen's port label, and the search screen's, before the number.
+// The ghost rule's label and its two values, on the game options screen and, with a space between, on
+// the search screen under a found host's port. The settings screen's ghost row reads the same word.
+inline constexpr std::string_view kGhostLabel = "ghost";
+inline constexpr std::string_view kOffValue   = "off";
+inline constexpr std::string_view kOnValue    = "on";
+
+// The port's label, before the number.
 inline constexpr std::string_view kPortLabel = "port";
+
+// The approval screen: the joiner's address, or this while it has none, over the words.
+inline constexpr std::string_view kJoinerPlaceholder = "a player";
+inline constexpr std::string_view kWantsToConnect    = "wants to connect";
+
+// The joiner's waiting screen: these words over the host's address and port.
+inline constexpr std::string_view kAwaitingApproval = "awaiting approval from host";
+
+// The joiner's confirm screen: the host's address and port between the first two, then the rules that are
+// on, one after another, or the word for none.
+inline constexpr std::string_view kHostWord       = "host";
+inline constexpr std::string_view kConnectedWord  = "connected";
+inline constexpr std::string_view kGameRulesLabel = "game rules:";
+inline constexpr std::string_view kNoRulesWord    = "none";
+inline constexpr std::string_view kRuleSeparator  = " | ";
+
+// The two presses the approval and confirm screens take, on one line.
+inline constexpr std::string_view kAcceptDenyWords = "a accept  b deny";
 
 // The cursor, as the DMG screen draws it.
 inline constexpr std::string_view kCursor = "-";
@@ -62,6 +91,7 @@ inline constexpr std::string_view kNoAnswerWords         = "no answer";
 inline constexpr std::string_view kWrongPasswordWords    = "wrong password";
 inline constexpr std::string_view kDifferentVersionWords = "different version";
 inline constexpr std::string_view kHostBusyWords         = "host is busy";
+inline constexpr std::string_view kDeclinedWords         = "host declined";
 inline constexpr std::string_view kBadAddressWords       = "bad address";
 inline constexpr std::string_view kCannotSearchWords     = "cannot search here";
 inline constexpr std::string_view kCannotHostWords       = "cannot host here";
@@ -80,12 +110,29 @@ inline constexpr std::string_view kDroppedWords          = "connection dropped";
         case ConnectStatus::REFUSED_PASSWORD: return kWrongPasswordWords;
         case ConnectStatus::REFUSED_VERSION:  return kDifferentVersionWords;
         case ConnectStatus::REFUSED_BUSY:     return kHostBusyWords;
+        case ConnectStatus::DECLINED:         return kDeclinedWords;
         case ConnectStatus::BAD_ADDRESS:      return kBadAddressWords;
         case ConnectStatus::CANNOT_SEARCH:    return kCannotSearchWords;
         case ConnectStatus::CANNOT_HOST:      return kCannotHostWords;
         case ConnectStatus::DROPPED:          return kDroppedWords;
     }
     return {};
+}
+
+// Whether the screen is waiting on the network in `status`, and so shows its dots.
+[[nodiscard]] constexpr bool statusWaits(kirpich::ConnectStatus status) noexcept {
+    using kirpich::ConnectStatus;
+    return status == ConnectStatus::SEARCHING || status == ConnectStatus::DIALING ||
+           status == ConnectStatus::WAITING || status == ConnectStatus::LINKED;
+}
+
+// The dots after a wait's words: one, two, three and round again, kWaitDotTicks ticks on each. `tick` is
+// the screens' count (ConnectState::tick).
+inline constexpr std::uint32_t kWaitDotTicks = 20;
+inline constexpr int           kMaxWaitDots  = 3;
+
+[[nodiscard]] constexpr int waitDots(std::uint32_t tick) noexcept {
+    return 1 + static_cast<int>(tick / kWaitDotTicks) % kMaxWaitDots;
 }
 
 // ── The menu ────────────────────────────────────────────────────────────────────────────────────
@@ -109,7 +156,7 @@ inline constexpr int kMenuCursorX    = kMenuRowX - 2 * kGlyph;
     return kConnectHeadingY;
 }
 
-// ── The other four screens ──────────────────────────────────────────────────────────────────────
+// ── The other eight screens ─────────────────────────────────────────────────────────────────────
 
 // Each screen's heading, centered on the heading line.
 inline constexpr int kScreenHeadingY = 16;
@@ -149,19 +196,26 @@ inline constexpr int kConnectRowY    = 128;
 inline constexpr int kStatusBottomY = 136;
 inline constexpr int kStatusTopY    = 32;
 
-// The search screen: the found host's address and its port under the status line; the password rows
-// stand where the direct screen's do.
-inline constexpr int kFoundHostY = 48;
-inline constexpr int kFoundPortY = 56;
+// The search screen: the found host's address, its port and its rules under the status line; the
+// password rows stand where the direct screen's do.
+inline constexpr int kFoundHostY  = 48;
+inline constexpr int kFoundPortY  = 56;
+inline constexpr int kFoundRulesY = 64;
 
-// The host's setup: the mode row with its selector, the password label and line, and `start hosting`.
+// The host's setup: the mode row with its selector, the password label and line, `game options`, and
+// `start hosting`.
 inline constexpr int kModeRowY        = 32;
 inline constexpr int kModeLeftArrowX  = 72;
 inline constexpr int kModeValueX      = 80;
 inline constexpr int kModeRightArrowX = 144;
 inline constexpr int kHostPasswordLabelY = 48;
 inline constexpr int kHostPasswordFieldY = 64;
-inline constexpr int kStartHostingY      = 88;
+inline constexpr int kOptionsRowY        = 88;
+inline constexpr int kStartHostingY      = 104;
+
+// The game options screen: its one row stands on the mode row's line, its value and arrows where the
+// mode's are, so the two host screens' selectors line up.
+inline constexpr int kGhostRowY = kModeRowY;
 
 // The waiting screen: the address label and the address, the port, and the password label and the
 // password while the host wants one.
@@ -170,6 +224,16 @@ inline constexpr int kOwnAddressY      = 64;
 inline constexpr int kOwnPortY         = 80;
 inline constexpr int kOwnPasswordLabelY = 96;
 inline constexpr int kOwnPasswordY      = 104;
+
+// A notice, which the approval screen and the joiner's two screens are: centered lines of at most
+// kNoticeWidth characters, kNoticeLineStep apart from kNoticeTextY, and the two presses under them. The
+// confirm screen's is the longest: `host`, the address on up to three lines, the port, `connected`, and
+// the rules on two.
+inline constexpr int kNoticeWidth    = kFieldPlacesPerLine;
+inline constexpr int kNoticeTextY    = 32;
+inline constexpr int kNoticeLineStep = 12;
+inline constexpr int kNoticeMaxLines = 8;
+inline constexpr int kNoticePressesY = 132;
 
 // The content draws over the backdrop; the arrows stand above the glyphs inside it.
 inline constexpr std::int32_t kConnectContentZ = 10;
@@ -205,8 +269,11 @@ static_assert(static_cast<int>(kDroppedWords.size()) * kGlyph <= kScreenWidth,
               "the longest status runs off the screen");
 static_assert(static_cast<int>(kDifferentVersionWords.size()) <= static_cast<int>(kDroppedWords.size()),
               "connection dropped is the longest status");
+static_assert((static_cast<int>(kSearchingWords.size()) + 2 * kMaxWaitDots) * kGlyph <= kScreenWidth,
+              "the longest wait's dots run off the screen");
 static_assert(kStatusTopY + kGlyph <= kFoundHostY, "the status runs into the found host");
-static_assert(kFoundPortY + kGlyph <= kPasswordLabelY, "the found port runs into the password label");
+static_assert(kFoundPortY + kGlyph <= kFoundRulesY, "the found port runs into the rules");
+static_assert(kFoundRulesY + kGlyph <= kPasswordLabelY, "the found rules run into the password label");
 static_assert(kLabelX + static_cast<int>(kModeLabel.size()) * kGlyph <= kModeLeftArrowX,
               "the mode label runs into its arrow");
 static_assert(kModeLeftArrowX + kGlyph <= kModeValueX, "the left arrow runs into the mode");
@@ -216,10 +283,22 @@ static_assert(kModeRightArrowX + kGlyph <= kScreenWidth, "the right arrow runs o
 static_assert(kModeRowY + kGlyph <= kHostPasswordLabelY, "the mode row runs into the password label");
 static_assert(kHostPasswordLabelY + kGlyph <= kHostPasswordFieldY - kFieldArrowRise,
               "the host's password label runs into the arrow over its line");
-static_assert(kHostPasswordFieldY + kFieldArrowRise + kGlyph <= kStartHostingY,
-              "the host's password arrow runs into start hosting");
+static_assert(kHostPasswordFieldY + kFieldArrowRise + kGlyph <= kOptionsRowY,
+              "the host's password arrow runs into game options");
+static_assert(kOptionsWord.size() <= kStartHosting.size(), "start hosting is the longest label");
+static_assert(kOptionsRowY + kGlyph <= kStartHostingY, "game options runs into start hosting");
+static_assert(kLabelX + static_cast<int>(kGhostLabel.size()) * kGlyph <= kModeLeftArrowX,
+              "the ghost label runs into its arrow");
+static_assert(kOffValue.size() <= kPasswordValue.size() && kOnValue.size() <= kPasswordValue.size(),
+              "a rule's value runs into its right arrow");
 static_assert(kStartHostingY + kGlyph <= kStatusBottomY, "start hosting runs into the status line");
 static_assert(kStatusTopY + kGlyph <= kOwnAddressLabelY, "the status runs into the address label");
 static_assert(kOwnPasswordY + kGlyph <= kScreenHeight, "the host's password runs off the screen");
+static_assert(kScreenHeadingY + kGlyph <= kNoticeTextY, "the heading runs into a notice");
+static_assert(kNoticeTextY + (kNoticeMaxLines - 1) * kNoticeLineStep + kGlyph <= kNoticePressesY,
+              "a notice runs into its presses");
+static_assert(kNoticePressesY + kGlyph <= kScreenHeight, "a notice's presses run off the screen");
+static_assert(static_cast<int>(kAcceptDenyWords.size()) <= kNoticeWidth,
+              "the presses run into the margins");
 
 }  // namespace kirpich::render::connect

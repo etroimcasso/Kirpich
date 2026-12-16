@@ -11,12 +11,12 @@ The request was: *"make sure you understand the game's original serial protocol 
 ## What exists
 
 - The cable: a transfer, the shift register, the serial interrupt's phases, the handshake that elects the master and the slave, the master's once-a-frame send, and the barrier.
-- Connecting two copies: the connection menu, hosting and joining by address or on the local network, the pairing that accepts a joiner, and the handshake the host clocks ([`connecting.md`](connecting.md)).
+- Connecting two copies: the connection menu, hosting and joining by address or on the local network, the pairing both players accept, and the handshake the host clocks ([`connecting.md`](connecting.md)).
 - The title screen's two-player Start and its poll, and the attract demo's exit, which tells the other copy to leave its demo too.
 - The music screen, the height screen, the round's own screen, the bulk transfer that gives the slave the master's starting garbage and piece list, and the preparation that ends at the round's first piece.
 - The transport over the engine's link, and the beat that connects it to the frame.
 - The round's status exchange, the attacks, the pause, the round's end and its barrier, the victory and defeat screens, the win tally and the rematch ([`multiplayer.md`](multiplayer.md), [`victory-defeat-screens.md`](victory-defeat-screens.md)).
-- The round's heart rule, sent from the master to the slave.
+- The round's rules, sent from the master to the slave: its heart rule, and the rules the host set for the game.
 - The other copy leaving, and the notice it raises.
 
 The opponent's field drawn beside the player's is two-player play's, on top of the protocol ([`multiplayer.md`](multiplayer.md)). The guide is [`../engine/two-player.md`](../engine/two-player.md).
@@ -49,11 +49,11 @@ If both players press Start on two players in the same instant, both Game Boys c
 
 ### The link outlives the game
 
-The transport belongs to the host, not the game state. A soft reset returns both the game and the cable's state to boot, and leaves two linked copies linked at their title screens, as two Game Boys stay cabled through a reset. A listener or a dial nothing has been accepted on is given up by the reset with the screen that opened it.
+The transport belongs to the host, not the game state. A soft reset returns both the game and the cable's state to boot, and leaves two linked copies linked at their title screens, as two Game Boys stay cabled through a reset. A reset on a connect screen hangs up with the screen instead, because no game has started and the other player may be waiting on this one's answer.
 
 ### Plugging the cable in is the game's own
 
-The cartridge has no step for finding the other Game Boy: the cable is plugged in or it is not. Over a network the two copies have to find each other first, which takes screens the cartridge never had — the connection menu, the host's setup and waiting screens, and the joiner's two. Pairing a joiner uses three messages of the port's own (HELLO, WELCOME, REFUSED) before any of the game's bytes cross, and the host clocks the handshake the moment it accepts, so both copies reach the music screen without another press. The design is [`connecting.md`](connecting.md).
+The cartridge has no step for finding the other Game Boy: the cable is plugged in or it is not. Over a network the two copies have to find each other first, which takes screens the cartridge never had — the connection menu, the host's setup, game options, waiting and approval screens, and the joiner's four. Pairing a joiner uses four messages of the port's own (HELLO, WELCOME, REFUSED, CONFIRM) before any of the game's bytes cross, and the host clocks the handshake once both players have accepted, so both copies reach the music screen with nobody going back to the title. The design is [`connecting.md`](connecting.md).
 
 ### A rematch goes straight to the round
 
@@ -73,6 +73,10 @@ So a copy that sees the other leave — the connection falling, which is also wh
 
 The request was that *"2P should get heart stats too."* A two-player round plays at the master's heart setting: the master sends its rule in a RULES message at the end of the tick that lays the round, before the bulk transfer's first sync, and the slave takes it before anything moves. Both copies then play at one gravity and record the round under one heart flag. Each copy using its own setting was the alternative; it would let two players in one match play at different speeds and record one round two ways.
 
+### The host's rules cross beside it
+
+The host sets rules for the game it hosts, and every player in it plays by them ([`multiplayer.md`](multiplayer.md#the-hosts-rules-level-the-field)). They cross twice: the WELCOME gives them to the joiner as it is accepted, and the RULES message restates them at every round's start beside the heart rule. A reset leaves them standing while the two copies stay linked, so whichever copy starts the next match, it is still the host's game.
+
 ### The music screen's first exchange
 
 The slave's first exchange on the music screen reads whatever its receive byte held — the handshake latched nothing there — so for one exchange its music is a byte outside the four choices. The game's own next byte corrects it. The port keeps the exchange as it is, and the music cursor and the music cue do nothing with a byte outside the four.
@@ -84,7 +88,7 @@ The slave's first exchange on the music screen reads whatever its receive byte h
 | The wire codes | `include/kirpich/serial_code.h` |
 | The cable's state | `src/state/link_state.h` (`LinkState`, a member of `GameContext` beside `multiplayer`) |
 | The exchange model, the handshake, the barrier, the link beat | `src/systems/serial_link.{h,cpp}` |
-| The nine messages, the pairing and the transport | `src/systems/link_transport.{h,cpp}` |
+| The twelve messages, the pairing and the transport | `src/systems/link_transport.{h,cpp}` |
 | Connecting: the connect screens, the text field, the announce | `src/render/screens/connect/`, `src/systems/text_field.{h,cpp}`, `src/systems/link_discovery.{h,cpp}` |
 | The setup screens | `src/systems/two_player_setup.{h,cpp}` |
 | The round, the match | `src/systems/two_player_round.{h,cpp}`, `src/systems/two_player_victory.{h,cpp}` |
@@ -93,8 +97,8 @@ The slave's first exchange on the music screen reads whatever its receive byte h
 | The beat in the frame | `src/main.cpp`, around `dispatcher.tick` |
 | Tests | `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp` |
 
-The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK, SHIFT, RULES, LEFT, WELCOME or REFUSED is four bytes on the wire, a HELLO 20, the garbage block 103 and the piece list 259.
+The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK, SHIFT, LEFT, REFUSED, PAUSE or CONFIRM is four bytes on the wire, a RULES or WELCOME five, a HELLO 20, the garbage block 103, a field 199 and the piece list 259.
 
 ## Open questions / future work
 
-- **The opponent's field.** The opponent's board beside the player's, sent as a message of its own beside the protocol ([`multiplayer.md`](multiplayer.md)).
+None.

@@ -76,12 +76,13 @@ inline constexpr std::size_t kOptionValueEnd = kOptionValueCol + kOptionValueWid
 
 // A row whose values are longer than the field above takes the rotation editor's selector shape: a
 // label of at most seven letters from column 3, the left arrow on column 10, the value from column
-// 11, seven cells, and the right arrow on the same column as every other row's.
+// 11, up to eight cells, and the right arrow on the same column as every other row's. A value of all
+// eight ends on the cell beside that arrow.
 inline constexpr std::size_t kWideOptionLeftArrowCol = 10;
 inline constexpr std::size_t kWideOptionValueCol     = 11;
-inline constexpr std::size_t kWideOptionValueWidth   = 7;
+inline constexpr std::size_t kWideOptionValueWidth   = 8;
 inline constexpr std::size_t kWideOptionLabelWidth   = kWideOptionLeftArrowCol - kLabelCol;  // 7
-static_assert(kWideOptionValueCol + kWideOptionValueWidth < kOptionRightArrowCol,
+static_assert(kWideOptionValueCol + kWideOptionValueWidth <= kOptionRightArrowCol,
               "a wide row's value ends before the right arrow's column");
 
 // Every screen the settings screen owns or opens puts its heading on the same row, and the screens
@@ -248,10 +249,16 @@ void initSettingsScreen(GameContext& game, const SettingsWiring& wiring);
 // SETTINGS — one frame of the screen: blink the cursor, walk it through the rows across the pages,
 // open the screen a row points into (Right, Confirm or Start), open the confirm from a row that
 // erases something or ends the game, or leave. No row holds a value of its own; the values live on
-// the screens the rows open. While the DMG look holds the palette (paletteLocked, state/settings.h)
-// the palette row is locked: it stays in the walk, its label is drawn dimmed, it carries no arrow, and
-// a press on it opens nothing and cues nothing.
+// the screens the rows open. A locked row (settingsRowLocked) stays in the walk, its label is drawn
+// dimmed, it carries no arrow, and a press on it opens nothing and cues nothing.
 void settingsScreen(GameContext& game, const SettingsWiring& wiring);
+
+// Whether a row of the settings screen is locked, because what it opens cannot act. The palette row is
+// while the DMG look holds the palette (paletteLocked, state/settings.h). The ghost row is while the
+// screen is over a two-player round (settingsOverTwoPlayerRound, systems/picture.h), where the game's
+// own rule decides the shadow (GameRules::ghost, state/game_rules.h). No other row locks.
+[[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings,
+                                     bool overTwoPlayerRound) noexcept;
 
 // The label a row reads on the settings screen. The screen writes it into the map; the render layer
 // asks for it where it draws a row's label itself.

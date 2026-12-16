@@ -165,8 +165,9 @@ std::array<std::uint8_t, kStatsTwoPlayerImageBytes> encodeStatsTwoPlayer(const S
     std::array<std::uint8_t, kStatsTwoPlayerImageBytes> image{};
     std::size_t at = 0;
 
-    for (const TwoPlayerSlice& slice : state.twoPlayer) putTwoPlayerSlice(image, at, slice);
-    for (const TwoPlayerSlice& slice : state.twoPlayerHeart) putTwoPlayerSlice(image, at, slice);
+    for (const auto& set : state.twoPlayer) {
+        for (const TwoPlayerSlice& slice : set) putTwoPlayerSlice(image, at, slice);
+    }
     putU32(image, at, state.linkDrops);
 
     return image;
@@ -176,8 +177,9 @@ bool decodeStatsTwoPlayer(std::span<const std::uint8_t> image, StatsState& state
     if (image.size() != kStatsTwoPlayerImageBytes) return false;
 
     std::size_t at = 0;
-    for (TwoPlayerSlice& slice : state.twoPlayer) slice = takeTwoPlayerSlice(image, at);
-    for (TwoPlayerSlice& slice : state.twoPlayerHeart) slice = takeTwoPlayerSlice(image, at);
+    for (auto& set : state.twoPlayer) {
+        for (TwoPlayerSlice& slice : set) slice = takeTwoPlayerSlice(image, at);
+    }
     state.linkDrops = takeU32(image, at);
 
     return true;
@@ -204,6 +206,17 @@ std::vector<std::byte> migrateStatsV1ToV2(std::vector<std::byte> payload) {
     grown.insert(grown.end(), kStatsMusicBytes, std::byte{0});
 
     return grown;
+}
+
+std::vector<std::byte> migrateStatsTwoPlayerV1ToV2(std::vector<std::byte> payload) {
+    if (payload.size() != kStatsTwoPlayerImageBytesV1) return payload;
+
+    // The sets version 1 has no room for go in at zero between its own two and the link-drop count.
+    constexpr std::size_t kSetsV1 = kStatsTwoPlayerImageBytesV1 - kStatsLinkDropsBytes;
+    payload.insert(payload.begin() + static_cast<std::ptrdiff_t>(kSetsV1),
+                   kStatsTwoPlayerImageBytes - kStatsTwoPlayerImageBytesV1, std::byte{0});
+
+    return payload;
 }
 
 bool saveStats(const StatsState& state, retropp::SaveStore& store) {
@@ -280,15 +293,18 @@ bool saveStatsTwoPlayer(const StatsState& state, retropp::SaveStore& store) {
 }
 
 bool loadStatsTwoPlayer(retropp::SaveStore& store, StatsState& state) {
-    // Born at version 1, with nothing to migrate from; declared immediately before its own read for
-    // the reason every loader sharing this store does - the version is the store's.
+    // The version and the migrations are the store's, not the document's, and the store keeps one step
+    // for each version it migrates from: the last one registered. loadStats registers the `stats`
+    // document's step from version 1 on this same store, so this document's own step has to take its
+    // place here, immediately before the read it is for.
     store.setCurrentVersion(kStatsTwoPlayerSchemaVersion);
+    store.registerMigration(1, migrateStatsTwoPlayerV1ToV2);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {
         doc = store.read("stats-2p");
     } catch (const retropp::SaveStoreError& error) {
-        spdlog::error("two-player statistics save is corrupt, starting the two-player tables empty: {}",
+        spdlog::error("two-player statistics save is corrupt, starting the two-player table empty: {}",
                       error.what());
         return false;
     }
@@ -298,7 +314,7 @@ bool loadStatsTwoPlayer(retropp::SaveStore& store, StatsState& state) {
         reinterpret_cast<const std::uint8_t*>(doc->payload.data()), doc->payload.size());
     if (!decodeStatsTwoPlayer(image, state)) {
         spdlog::error("two-player statistics save has wrong length {} (expected {}), starting the "
-                      "two-player tables empty",
+                      "two-player table empty",
                       doc->payload.size(), kStatsTwoPlayerImageBytes);
         return false;
     }

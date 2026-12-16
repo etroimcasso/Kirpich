@@ -109,8 +109,9 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring);
 // RECEIVE for the transfer that follows.
 //
 // The master also sets the round's heart rule (GameFlowState::twoPlayerHeart) from its own heart
-// setting and asks for it to be sent (LinkState::sendRules); the slave keeps its own value until the
-// rule arrives (onRulesArrived). Both take the round's gravity from that rule.
+// setting and asks for it to be sent with the game's rules (GameFlowState::twoPlayerRules), through
+// LinkState::sendRules; the slave keeps its own values until they arrive (onRulesArrived). Both take the
+// round's gravity from the heart rule.
 void initTwoPlayerRound(GameContext& game);
 
 // GameState_19 (tetris.asm:1299-1551) — the bulk transfer, one step per tick (LinkState::bulk): a
@@ -142,9 +143,9 @@ void onBoardArrived(GameContext& game, const BoardFrame& frame);
 // LIST step.
 void onPieceListArrived(GameContext& game, const PieceListFrame& frame);
 
-// The round's heart rule has arrived on the slave: it becomes the slave's own, and the gravity is
-// taken from it again as the round init took it - nothing has moved yet, so the change cannot be seen.
-// Ignored on the master.
+// The round's rules have arrived on the slave: the heart rule and the game's rules become the slave's
+// own, and the gravity is taken from the heart rule again as the round init took it - nothing has moved
+// yet, so the change cannot be seen. Ignored on the master.
 void onRulesArrived(GameContext& game, const RulesFrame& frame);
 
 // Which of the attack row's ten cells is its hole, from the last entry of the piece list: the byte is

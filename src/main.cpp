@@ -455,13 +455,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // freshly pressed. That is also what makes a chord held down keep resetting until it is released.
     const auto reset = [&game, &dispatcher, &transport, &discovery, closePlay] {
         // The other copy hears that this one is leaving before anything is reset: the reset empties the
-        // queue a message would otherwise wait in, and an accepted link itself stays open through it.
-        // A search, a listener and a dial nothing was accepted on are given up with the screen that
-        // opened them.
-        transport.announceLeaving();
+        // queue a message would otherwise wait in, and the link between two copies that are playing
+        // itself stays open through it. On a connect screen nothing has started, and the other copy may
+        // be waiting on this one's answer, so the link is hung up with the screen; so are a search, a
+        // listener and a dial nothing was accepted on.
         discovery.stop();
-        if (!transport.accepted()) {
+        if (transport.accepted() && !kirpich::render::connectScreenShown(game.flow.gameState)) {
+            transport.announceLeaving();
+        } else {
             transport.reopen();
+            game.link.linked = false;
         }
         // The statistics themselves survive the reset, as the top scores do.
         closePlay();
@@ -654,12 +657,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
             }
             return std::nullopt;
         },
-        .stopHosting =
-            [&transport] {
-                if (!transport.accepted()) transport.reopen();
-            },
-        .announce = [&discovery, &game] {
-            discovery.announce(game.connect.hostPort, game.connect.hostKeyed);
+        .stopHosting   = [&transport] { transport.reopen(); },
+        .approveJoiner = [&transport, &game] { transport.approve(game); },
+        .declineJoiner = [&transport] { transport.decline(); },
+        .announce      = [&discovery, &game] {
+            discovery.announce(game.connect.hostPort, game.connect.hostKeyed, game.connect.rules);
         },
         .startSearch = [&discovery] { return discovery.listen(); },
         .stopSearch  = [&discovery] { discovery.stop(); },
@@ -668,10 +670,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             [&transport](std::string_view host, std::uint16_t port, std::string_view password) {
                 return transport.dial(host, port, password);
             },
-        .cancelDial =
-            [&transport] {
-                if (!transport.accepted()) transport.reopen();
-            },
+        .confirmJoin = [&transport] { transport.confirm(); },
+        .cancelDial  = [&transport] { transport.reopen(); },
         .ownAddress = []() -> std::optional<std::string> {
             for (const retropp::net::Interface& iface : retropp::net::localAddresses()) {
                 if (!iface.loopback && iface.address.find(':') == std::string::npos) {
@@ -969,8 +969,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             }
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ConnectScreen(
-                game.connect, game.flow.gameState, ownAddress, game.screens.cursorVisible, tiles,
-                paletteIndex);
+                game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
+                game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }
@@ -1068,9 +1068,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto tintNote =
                 kirpich::render::settingsDmgTintNote(game.screens, settings, paletteIndex, tiles);
             sprites.insert(sprites.end(), tintNote.begin(), tintNote.end());
-            const auto lockedLabel = kirpich::render::settingsLockedPaletteLabel(
-                game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), lockedLabel.begin(), lockedLabel.end());
+            const auto lockedLabels = kirpich::render::settingsLockedLabels(
+                game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
+                paletteIndex, tiles);
+            sprites.insert(sprites.end(), lockedLabels.begin(), lockedLabels.end());
         }
 
         // The heart-mode indicator, beside a difficulty screen's heading. Gated rather than written
@@ -1164,11 +1165,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);
 
-        // The shadow of the falling piece, when the player has asked for one: the silhouette of each
-        // of the piece's own sprites, moved down to where it would land — drawn from the piece rather
-        // than from a description of one. It rides the background layer so the piece passes in front
-        // of it; on the frame it would grade the piece too. Nothing in the simulation knows about it.
-        if (settings.ghostPiece) {
+        // The shadow of the falling piece, when it is asked for - by the player's setting in a
+        // one-player round, by the host's rule in a two-player one: the silhouette of each of the
+        // piece's own sprites, moved down to where it would land — drawn from the piece rather than
+        // from a description of one. It rides the background layer so the piece passes in front of it;
+        // on the frame it would grade the piece too. Nothing in the simulation reads it.
+        if (kirpich::render::ghostPieceOn(game, settings)) {
             background.regions =
                 kirpich::render::ghostPieceRegions(game, tiles, simTicks, paletteIndex);
         }

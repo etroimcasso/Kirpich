@@ -61,6 +61,10 @@ struct Copy {
     }
 };
 
+// The two-player table's rule sets, by the rules a round was played under.
+constexpr std::size_t kNoRules   = kirpich::twoPlayerRuleSet(false, {});
+constexpr std::size_t kGhostRule = kirpich::twoPlayerRuleSet(false, {.ghost = true});
+
 struct Match {
     Copy master{SerialRole::MASTER};
     Copy slave{SerialRole::SLAVE};
@@ -174,7 +178,7 @@ TEST(TwoPlayerMatch, TheMatchIsRecordedOnBothCopies) {
     playRound(m, m.master);
     ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
 
-    const kirpich::TwoPlayerSlice& master = m.master.game.stats.twoPlayer[0];
+    const kirpich::TwoPlayerSlice& master = m.master.game.stats.twoPlayer[kNoRules][0];
     EXPECT_EQ(master.play.rounds, 5u);
     EXPECT_EQ(master.match.roundsWon, 4u);
     EXPECT_EQ(master.match.wonByLines, 4u);
@@ -185,7 +189,7 @@ TEST(TwoPlayerMatch, TheMatchIsRecordedOnBothCopies) {
     EXPECT_EQ(master.match.matchesWon, 1u);
     EXPECT_EQ(master.match.longestMatchRounds, 5u);
 
-    const kirpich::TwoPlayerSlice& slave = m.slave.game.stats.twoPlayer[0];
+    const kirpich::TwoPlayerSlice& slave = m.slave.game.stats.twoPlayer[kNoRules][0];
     EXPECT_EQ(slave.play.rounds, 5u);
     EXPECT_EQ(slave.match.roundsWon, 1u);
     EXPECT_EQ(slave.match.roundsLost, 4u);
@@ -205,8 +209,8 @@ TEST(TwoPlayerMatch, ADrawnRoundCountsForNobody) {
     EXPECT_EQ(m.master.game.multiplayer.theirWins, 0);
     EXPECT_EQ(m.slave.game.multiplayer.ourWins, 0);
     EXPECT_EQ(m.slave.game.multiplayer.theirWins, 0);
-    EXPECT_EQ(m.master.game.stats.twoPlayer[0].match.roundsDrawn, 1u);
-    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].match.roundsDrawn, 1u);
+    EXPECT_EQ(m.master.game.stats.twoPlayer[kNoRules][0].match.roundsDrawn, 1u);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[kNoRules][0].match.roundsDrawn, 1u);
 }
 
 // The loser's top-out curtain runs through the game-over handlers and leaves no achievement check
@@ -227,9 +231,9 @@ TEST(TwoPlayerMatch, APeerLeavingAbandonsTheMatch) {
     playRound(m, m.master);
     sys::peerLeft(m.slave.game);
     EXPECT_EQ(m.slave.game.flow.gameState, GameState::LINK_DROPPED);
-    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].match.matchesAbandoned, 1u);
-    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].match.matches, 1u);
-    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].play.rounds, 2u) << "the round in play closed too";
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[kNoRules][0].match.matchesAbandoned, 1u);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[kNoRules][0].match.matches, 1u);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[kNoRules][0].play.rounds, 2u) << "the round in play closed too";
 }
 
 // The master's heart rule reaches the slave, so both copies play at one gravity.
@@ -241,6 +245,46 @@ TEST(TwoPlayerMatch, TheMastersHeartRuleGovernsBoth) {
     EXPECT_EQ(m.slave.game.flow.twoPlayerHeart, 1);
     EXPECT_EQ(m.slave.game.flow.framesPerDrop, m.master.game.flow.framesPerDrop);
     EXPECT_TRUE(m.slave.game.stats.match.heart);
+}
+
+// The host's ghost rule governs both copies, in the first round and the one after it, over whatever the
+// other copy held.
+TEST(TwoPlayerMatch, TheHostsGhostRuleGovernsBoth) {
+    for (const bool ghost : {true, false}) {
+        Match m;
+        m.master.game.flow.twoPlayerRules.ghost = ghost;
+        m.slave.game.flow.twoPlayerRules.ghost  = !ghost;
+        toFirstRound(m);
+        EXPECT_EQ(m.master.game.flow.twoPlayerRules.ghost, ghost);
+        EXPECT_EQ(m.slave.game.flow.twoPlayerRules.ghost, ghost);
+        playRound(m, m.master);
+        EXPECT_EQ(m.slave.game.flow.twoPlayerRules.ghost, ghost) << "the round after";
+    }
+}
+
+// A match hosted with the ghost piece is filed under that rule on both copies, round after round, and
+// nothing of it reaches the rounds played without a rule.
+TEST(TwoPlayerMatch, AGhostMatchIsFiledUnderItsRuleOnBothCopies) {
+    Match m;
+    m.master.game.flow.twoPlayerRules.ghost = true;
+    toFirstRound(m);
+    playRound(m, m.master);
+    playRound(m, m.slave);
+    playRound(m, m.master);
+    playRound(m, m.master);
+    playRound(m, m.master);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+
+    for (const Copy* c : {&m.master, &m.slave}) {
+        const auto& table = c->game.stats.twoPlayer;
+        EXPECT_EQ(table[kGhostRule][0].play.rounds, 5u);
+        EXPECT_EQ(table[kGhostRule][0].match.roundsWon + table[kGhostRule][0].match.roundsLost, 5u);
+        EXPECT_EQ(table[kGhostRule][0].match.matches, 1u);
+        EXPECT_EQ(table[kGhostRule][0].match.longestMatchRounds, 5u);
+        for (const kirpich::TwoPlayerSlice& slice : table[kNoRules]) {
+            EXPECT_EQ(slice, kirpich::TwoPlayerSlice{});
+        }
+    }
 }
 
 // Frame by frame through two rounds and the screens between them, the round is called on screen exactly

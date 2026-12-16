@@ -9,9 +9,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,7 +29,9 @@
 #include "render/components/glyphs.h"
 #include "render/glyph_extras.h"
 #include "render/screens/connect/connect.h"
+#include "render/screens/connect/notice_lines.h"
 #include "render/screens/connect/screen.h"
+#include "render/screens/connect/status_line.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "state/controls.h"
@@ -50,6 +54,7 @@ using kirpich::ConnectMenuRow;
 using kirpich::ConnectSearchRow;
 using kirpich::ConnectStatus;
 using kirpich::FoundHost;
+using kirpich::GameOptionsRow;
 using kirpich::GameState;
 using kirpich::HostSetupRow;
 using kirpich::SerialRole;
@@ -65,7 +70,7 @@ struct Probe {
     net::Status                     dialAnswer = net::Status::Ok;
 
     int         hosted = 0, stoppedHosting = 0, announced = 0, searches = 0, searchesStopped = 0,
-        cancels = 0;
+        cancels = 0, approved = 0, declined = 0, confirmed = 0;
     std::string hostPassword;
 
     struct Dial {
@@ -83,8 +88,10 @@ struct Probe {
                     hostPassword = std::string{password};
                     return hostAnswer;
                 },
-            .stopHosting = [this] { ++stoppedHosting; },
-            .announce    = [this] { ++announced; },
+            .stopHosting   = [this] { ++stoppedHosting; },
+            .approveJoiner = [this] { ++approved; },
+            .declineJoiner = [this] { ++declined; },
+            .announce      = [this] { ++announced; },
             .startSearch =
                 [this] {
                     ++searches;
@@ -97,6 +104,7 @@ struct Probe {
                     dials.push_back({std::string{host}, port, std::string{password}});
                     return dialAnswer;
                 },
+            .confirmJoin = [this] { ++confirmed; },
             .cancelDial  = [this] { ++cancels; },
             .ownAddress  = [] { return std::optional<std::string>{"192.168.1.42"}; },
             .backoffSeed = 7,
@@ -117,6 +125,10 @@ void run(GameContext& game, const ConnectWiring& w) {
         case GameState::CONNECT_SEARCH: sys::connectSearch(game, w); return;
         case GameState::HOST_SETUP:     sys::hostSetup(game, w); return;
         case GameState::HOST_WAITING:   sys::hostWaiting(game, w); return;
+        case GameState::GAME_OPTIONS:   sys::gameOptions(game, w); return;
+        case GameState::HOST_APPROVAL:  sys::hostApproval(game, w); return;
+        case GameState::JOIN_WAITING:   sys::joinWaiting(game, w); return;
+        case GameState::JOIN_CONFIRM:   sys::joinConfirm(game, w); return;
         default: FAIL() << "not a connect screen: " << static_cast<int>(game.flow.gameState);
     }
 }
@@ -164,6 +176,13 @@ GameContext atSearch(const ConnectWiring& w) {
 GameContext atHostSetup(const ConnectWiring& w) {
     GameContext game = atMenu();
     game.connect.menuRow = ConnectMenuRow::HOST_GAME;
+    frame(game, w, {Action::Confirm});
+    return game;
+}
+
+GameContext atGameOptions(const ConnectWiring& w) {
+    GameContext game     = atHostSetup(w);
+    game.connect.hostRow = HostSetupRow::OPTIONS;
     frame(game, w, {Action::Confirm});
     return game;
 }
@@ -403,7 +422,7 @@ TEST(ConnectScreens, BackspaceOnARowThatIsNotAFieldDoesNothing) {
     const auto  onKey   = sys::actionsOnKey(kirpich::kDefaultControls, SDL_SCANCODE_BACKSPACE);
     GameContext host    = atHostSetup(w);
     host.connect.hostKeyed = true;
-    for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::START}) {
+    for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::OPTIONS, HostSetupRow::START}) {
         host.connect.hostRow = row;
         host.joypad.pressed  = onKey;
         host.joypad.held     = onKey;
@@ -535,9 +554,12 @@ TEST(ConnectScreens, TextFieldFocusedFollowsTheCursor) {
     EXPECT_FALSE(sys::textFieldFocused(host)) << "locked while open";
     host.connect.hostKeyed = true;
     EXPECT_TRUE(sys::textFieldFocused(host));
-    host.connect.hostRow = HostSetupRow::START;
-    EXPECT_FALSE(sys::textFieldFocused(host));
+    for (const HostSetupRow row : {HostSetupRow::OPTIONS, HostSetupRow::START}) {
+        host.connect.hostRow = row;
+        EXPECT_FALSE(sys::textFieldFocused(host));
+    }
 
+    EXPECT_FALSE(sys::textFieldFocused(atGameOptions(w)));
     EXPECT_FALSE(sys::textFieldFocused(atMenu()));
 }
 
@@ -558,7 +580,7 @@ TEST(ConnectScreens, ABadAddressIsNotDialed) {
 }
 
 // Start dials the address's host and port with the password, from any row; Confirm on `connect` does
-// the same.
+// the same. A host that answers takes the joiner to its waiting screen, which names the host.
 TEST(ConnectScreens, StartDialsTheAddress) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -573,6 +595,10 @@ TEST(ConnectScreens, StartDialsTheAddress) {
     EXPECT_EQ(probe.dials[0].port, 4000);
     EXPECT_EQ(probe.dials[0].password, "pw");
     EXPECT_EQ(game.connect.status, ConnectStatus::DIALING);
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_WAITING);
+    EXPECT_EQ(kirpich::addressText(game.connect.joinedHost), "10.0.0.2");
+    EXPECT_EQ(game.connect.joinedPort, 4000);
+    EXPECT_EQ(game.connect.joinedFrom, GameState::CONNECT_DIRECT);
 
     frame(game, w, {Action::Start});
     EXPECT_EQ(probe.dials.size(), 1u) << "nothing is dialed over a dial that is out";
@@ -594,33 +620,13 @@ TEST(ConnectScreens, ARefusedDialReadsNoAnswer) {
     frame(game, w, {}, "10.0.0.2:4000");
     frame(game, w, {Action::Start});
     EXPECT_EQ(game.connect.status, ConnectStatus::NO_ANSWER);
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
     frame(game, w, {Action::Start});
     EXPECT_EQ(probe.dials.size(), 2u);
 }
 
-// Accepted, the joiner reads linked and offers the SLAVE code; the host's handshake elects it the slave
-// and it goes to the music screen.
-TEST(ConnectScreens, TheJoinerLinksAndGoesOnWithTheHostsHandshake) {
-    Probe       probe;
-    const auto  w    = probe.wiring();
-    GameContext game = atDirect(w);
-    frame(game, w, {}, "10.0.0.2:4000");
-    frame(game, w, {Action::Start});
-
-    game.link.linked = true;
-    game.link.staged = 0;
-    frame(game, w);
-    EXPECT_EQ(game.connect.status, ConnectStatus::LINKED);
-    EXPECT_EQ(game.link.staged, static_cast<std::uint8_t>(SerialRole::SLAVE));
-
-    // The host's clock arrives: the connect screen elects as the title screen does.
-    sys::onClockArrived(game, static_cast<std::uint8_t>(SerialRole::MASTER), true);
-    EXPECT_EQ(game.multiplayer.role, SerialRole::SLAVE);
-    frame(game, w);
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_2P_MUSIC_SELECTION);
-}
-
-// A refusal the transport set stays on the screen, and the fields stay the player's to change.
+// A refusal the transport set returns to the screen the dial was made from with its word kept, and the
+// fields stay the player's to change.
 TEST(ConnectScreens, ARefusalIsShownAndTheFieldsStayOpen) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -628,6 +634,9 @@ TEST(ConnectScreens, ARefusalIsShownAndTheFieldsStayOpen) {
     frame(game, w, {}, "10.0.0.2:4000");
     frame(game, w, {Action::Start});
     game.connect.status = ConnectStatus::REFUSED_PASSWORD;  // as the transport writes it
+    frame(game, w);
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+    EXPECT_EQ(game.connect.status, ConnectStatus::REFUSED_PASSWORD);
     frame(game, w, {Action::NextField});
     frame(game, w, {}, "right");
     EXPECT_EQ(game.connect.status, ConnectStatus::REFUSED_PASSWORD);
@@ -664,7 +673,8 @@ TEST(ConnectScreens, ASearchThatCannotListenSaysSo) {
     EXPECT_TRUE(probe.dials.empty());
 }
 
-// An open host is dialed the moment it is heard, with no password.
+// An open host is dialed the moment it is heard, with no password, and the count its backoff runs on is
+// kept through the waiting screen.
 TEST(ConnectScreens, AnOpenHostIsDialedAtOnce) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -679,6 +689,22 @@ TEST(ConnectScreens, AnOpenHostIsDialedAtOnce) {
     EXPECT_EQ(probe.dials[0].port, 4000);
     EXPECT_EQ(probe.dials[0].password, "");
     EXPECT_EQ(game.connect.status, ConnectStatus::DIALING);
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_WAITING);
+    EXPECT_EQ(kirpich::addressText(game.connect.joinedHost), "10.0.0.9");
+    EXPECT_EQ(game.connect.joinedPort, 4000);
+    EXPECT_EQ(game.connect.joinedFrom, GameState::CONNECT_SEARCH);
+    EXPECT_EQ(game.connect.attempt, 1);
+    EXPECT_EQ(game.connect.tick, 2u);
+
+    // The host is busy: back on the search screen, and not dialed again before the wait has passed.
+    game.connect.status = ConnectStatus::REFUSED_BUSY;  // as the transport writes it
+    frame(game, w);
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_SEARCH);
+    EXPECT_EQ(game.connect.status, ConnectStatus::REFUSED_BUSY);
+    while (game.connect.tick + 1 < game.connect.notBeforeTick) frame(game, w);
+    EXPECT_EQ(probe.dials.size(), 1u);
+    frame(game, w);
+    EXPECT_EQ(probe.dials.size(), 2u);
 }
 
 // A dial that fails is not made again until the wait after it has passed, and the wait grows.
@@ -736,6 +762,201 @@ TEST(ConnectScreens, BackFromSearchStopsIt) {
     EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::SEARCH);
 }
 
+// ── The joiner's two screens ────────────────────────────────────────────────────────────────────
+
+// On the waiting screen, having dialed 10.0.0.2:4000 from the direct screen.
+GameContext atJoinWaiting(const ConnectWiring& w) {
+    GameContext game = atDirect(w);
+    frame(game, w, {}, "10.0.0.2:4000");
+    frame(game, w, {Action::Start});
+    return game;
+}
+
+// On the waiting screen, having dialed an open host from the search screen.
+GameContext atJoinWaitingFromSearch(Probe& probe, const ConnectWiring& w) {
+    probe.heardAnswer = found("10.0.0.9", 4000, false);
+    GameContext game  = atSearch(w);
+    frame(game, w);
+    return game;
+}
+
+// On the confirm screen: the host has accepted the copy that was waiting.
+void accept(GameContext& game, const ConnectWiring& w) {
+    game.link.linked = true;  // as the transport writes it when the WELCOME arrives
+    frame(game, w);
+}
+
+// Every way a dial ends without the host accepting returns to the direct screen with its word.
+TEST(ConnectScreens, ADialThatEndsReturnsWithItsReason) {
+    for (const ConnectStatus status :
+         {ConnectStatus::NO_ANSWER, ConnectStatus::REFUSED_PASSWORD, ConnectStatus::REFUSED_VERSION,
+          ConnectStatus::REFUSED_BUSY, ConnectStatus::DECLINED}) {
+        Probe       probe;
+        const auto  w    = probe.wiring();
+        GameContext game = atJoinWaiting(w);
+        frame(game, w);
+        EXPECT_EQ(game.flow.gameState, GameState::JOIN_WAITING) << "it waits for the host's answer";
+        game.connect.status = status;
+        frame(game, w);
+        EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT) << static_cast<int>(status);
+        EXPECT_EQ(game.connect.status, status);
+    }
+}
+
+// The host's yes opens the confirm screen, with the wait between dials back to its shortest.
+TEST(ConnectScreens, TheHostsYesOpensTheConfirmScreen) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atJoinWaitingFromSearch(probe, w);
+    ASSERT_EQ(game.connect.attempt, 1);
+    accept(game, w);
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_CONFIRM);
+    EXPECT_EQ(game.connect.status, ConnectStatus::LINKED);
+    EXPECT_EQ(game.connect.attempt, 0);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.confirmed, 0) << "the player has not answered";
+}
+
+// B on the waiting screen hangs up and returns to the direct screen, which has nothing to say.
+TEST(ConnectScreens, BackFromTheJoinersWaitGivesUpTheDial) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atJoinWaiting(w);
+    probe.cancels    = 0;
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_WAITING) << "B is the only press";
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(probe.cancels, 1);
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+    EXPECT_EQ(game.connect.status, ConnectStatus::IDLE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+// A accepts once. The host's handshake then elects this copy the slave, and it goes to the music screen,
+// giving up the search it came from.
+TEST(ConnectScreens, TheJoinerAcceptsAndGoesOnWithTheHostsHandshake) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atJoinWaitingFromSearch(probe, w);
+    accept(game, w);
+    game.multiplayer.role              = SerialRole::SLAVE;  // as an earlier match left them
+    game.multiplayer.transferCompleted = 1;
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_CONFIRM);
+    EXPECT_EQ(probe.confirmed, 0) << "Start answers nothing";
+
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(probe.confirmed, 1);
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(probe.confirmed, 1) << "the host is told once";
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_CONFIRM) << "the host has not clocked yet";
+    EXPECT_EQ(game.link.staged, static_cast<std::uint8_t>(SerialRole::SLAVE));
+
+    game.multiplayer.role = {};
+    sys::onClockArrived(game, static_cast<std::uint8_t>(SerialRole::MASTER), true);
+    EXPECT_EQ(game.multiplayer.role, SerialRole::SLAVE);
+    frame(game, w);
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_2P_MUSIC_SELECTION);
+    EXPECT_EQ(probe.searchesStopped, 1);
+}
+
+// B on the confirm screen hangs up on the host, which has accepted this copy, and returns.
+TEST(ConnectScreens, DenyingTheGameHangsUp) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atJoinWaiting(w);
+    accept(game, w);
+    probe.cancels = 0;
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(probe.cancels, 1);
+    EXPECT_EQ(probe.confirmed, 0);
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+    EXPECT_EQ(game.connect.status, ConnectStatus::IDLE);
+}
+
+// A host that goes while the joiner reads the rules, or after it has accepted them, reads as dropped.
+TEST(ConnectScreens, AHostThatGoesBeforeTheHandshakeReadsAsDropped) {
+    for (const bool accepted : {false, true}) {
+        Probe       probe;
+        const auto  w    = probe.wiring();
+        GameContext game = atJoinWaiting(w);
+        accept(game, w);
+        if (accepted) frame(game, w, {Action::Confirm});
+        game.link.linked = false;
+        frame(game, w);
+        EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+        EXPECT_EQ(game.connect.status, ConnectStatus::DROPPED);
+    }
+}
+
+// A search leaves alone an open host once either side has said no - the host denied this copy, or this
+// copy gave up the dial or denied the game - and goes on to another. Opening the search again forgets it.
+TEST(ConnectScreens, ASearchPassesOverAHostEitherSideTurnedDown) {
+    enum class No { HOST_DENIED, GAVE_UP, DENIED_GAME };
+    for (const No no : {No::HOST_DENIED, No::GAVE_UP, No::DENIED_GAME}) {
+        Probe       probe;
+        const auto  w    = probe.wiring();
+        GameContext game = atJoinWaitingFromSearch(probe, w);
+        switch (no) {
+            case No::HOST_DENIED:
+                game.connect.status = ConnectStatus::DECLINED;
+                frame(game, w);
+                break;
+            case No::GAVE_UP:
+                frame(game, w, {Action::Back});
+                break;
+            case No::DENIED_GAME:
+                accept(game, w);
+                frame(game, w, {Action::Back});
+                game.link.linked = false;
+                break;
+        }
+        ASSERT_EQ(game.flow.gameState, GameState::CONNECT_SEARCH);
+        EXPECT_EQ(game.connect.status,
+                  no == No::HOST_DENIED ? ConnectStatus::DECLINED : ConnectStatus::SEARCHING);
+
+        for (int i = 0; i < 600; ++i) frame(game, w);
+        EXPECT_EQ(probe.dials.size(), 1u) << "the same host, announcing on";
+        EXPECT_FALSE(game.connect.found.has_value());
+
+        probe.heardAnswer = found("10.0.0.10", 4000, false);
+        frame(game, w);
+        ASSERT_EQ(probe.dials.size(), 2u) << "another host is dialed";
+        frame(game, w, {Action::Back});
+
+        probe.heardAnswer = found("10.0.0.9", 4000, false);
+        for (int i = 0; i < 600; ++i) frame(game, w);
+        EXPECT_EQ(probe.dials.size(), 2u) << "the first is still passed over";
+
+        frame(game, w, {Action::Back});
+        game.connect.menuRow = ConnectMenuRow::SEARCH;
+        frame(game, w, {Action::Confirm});
+        frame(game, w);
+        EXPECT_EQ(probe.dials.size(), 3u) << "a search opened again dials it";
+    }
+}
+
+// A host that wants a password stays on the search screen after a no, its rows ready for another press.
+TEST(ConnectScreens, AKeyedHostStaysAfterANo) {
+    Probe probe;
+    probe.heardAnswer = found("10.0.0.9", 4000, true);
+    const auto  w     = probe.wiring();
+    GameContext game  = atSearch(w);
+    frame(game, w);
+    frame(game, w, {}, "secret");
+    frame(game, w, {Action::Start});
+    game.connect.status = ConnectStatus::DECLINED;
+    frame(game, w);
+    EXPECT_EQ(game.connect.status, ConnectStatus::DECLINED);
+    frame(game, w, {Action::Start});
+    ASSERT_EQ(probe.dials.size(), 2u);
+    EXPECT_EQ(probe.dials[1].password, "secret");
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_SEARCH);
+    EXPECT_EQ(game.connect.status, ConnectStatus::FOUND);
+}
+
 // ── The host ────────────────────────────────────────────────────────────────────────────────────
 
 // Right takes the mode to password and Left back to open, each with the menu move; a press on the
@@ -764,7 +985,130 @@ TEST(ConnectScreens, TheHostsPasswordIsLockedWhileOpen) {
     frame(game, w, {}, "abc");
     EXPECT_TRUE(sys::textFieldValue(game.connect.password).empty());
     frame(game, w, {Action::MenuDown});
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::START);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+}
+
+// The setup screen's rows in order, by Down with an end stop and by NextField with a wrap: the mode, the
+// password, the game options, and start hosting last.
+TEST(ConnectScreens, TheHostsRowsEndAtStartHosting) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostSetup(w);
+    for (const HostSetupRow row : {HostSetupRow::PASSWORD, HostSetupRow::OPTIONS, HostSetupRow::START,
+                                   HostSetupRow::START}) {
+        frame(game, w, {Action::MenuDown});
+        EXPECT_EQ(game.connect.hostRow, row);
+    }
+    for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::PASSWORD, HostSetupRow::OPTIONS,
+                                   HostSetupRow::START}) {
+        frame(game, w, {Action::NextField});
+        EXPECT_EQ(game.connect.hostRow, row);
+    }
+}
+
+// A or Start on the game options row opens the screen, and neither starts hosting.
+TEST(ConnectScreens, TheOptionsRowOpensGameOptions) {
+    for (const Action act : {Action::Confirm, Action::Start}) {
+        Probe       probe;
+        const auto  w        = probe.wiring();
+        GameContext game     = atHostSetup(w);
+        game.connect.hostRow = HostSetupRow::OPTIONS;
+        frame(game, w, {act});
+        EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        EXPECT_EQ(probe.hosted, 0);
+    }
+}
+
+// Right turns the ghost rule on and Left turns it off, each with the menu move; a press on the value
+// already held is an end stop.
+TEST(ConnectScreens, TheGhostRuleStepsBetweenOffAndOn) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
+    EXPECT_FALSE(game.connect.rules.ghost);
+
+    frame(game, w, {Action::MenuLeft});
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, w, {Action::MenuRight});
+    EXPECT_TRUE(game.connect.rules.ghost);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {Action::MenuRight});
+    EXPECT_TRUE(game.connect.rules.ghost);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, w, {Action::MenuLeft});
+    EXPECT_FALSE(game.connect.rules.ghost);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+}
+
+// The screen has one row and one way out: every press but Left, Right and B leaves it as it was.
+TEST(ConnectScreens, GameOptionsIgnoresTheOtherPresses) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    for (const Action act : {Action::MenuUp, Action::MenuDown, Action::Confirm, Action::Start,
+                             Action::NextField, Action::LeaveField}) {
+        frame(game, w, {act});
+        EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+        EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
+        EXPECT_FALSE(game.connect.rules.ghost);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    EXPECT_EQ(probe.hosted, 0);
+}
+
+// B returns to the setup screen on the row that opened the screen, with the rule, the mode and the
+// password as they were set.
+TEST(ConnectScreens, BackFromGameOptionsKeepsTheSetup) {
+    Probe       probe;
+    const auto  w          = probe.wiring();
+    GameContext game       = atHostSetup(w);
+    game.connect.hostKeyed = true;
+    sys::typeIntoTextField(game.connect.password, "secret");
+    game.connect.hostRow = HostSetupRow::OPTIONS;
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(game.connect.rules.ghost);
+    EXPECT_TRUE(game.connect.hostKeyed);
+    EXPECT_EQ(sys::textFieldValue(game.connect.password), "secret");
+}
+
+// The rules are not kept between games: opening the setup screen from the menu returns them to off.
+TEST(ConnectScreens, OpeningHostGameTurnsEveryRuleOff) {
+    Probe       probe;
+    const auto  w            = probe.wiring();
+    GameContext game         = atMenu();
+    game.connect.menuRow     = ConnectMenuRow::HOST_GAME;
+    game.connect.rules.ghost = true;
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(game.connect.rules, kirpich::GameRules{});
+}
+
+// Starting to host makes the screen's rules the game's, on or off, over an earlier game's; a port that
+// cannot be taken leaves them. The waiting screen keeps them for the announce.
+TEST(ConnectScreens, StartHostingMakesTheRulesTheGames) {
+    Probe      probe;
+    const auto w = probe.wiring();
+    for (const bool ghost : {true, false}) {
+        GameContext game               = atHostSetup(w);
+        game.connect.rules.ghost       = ghost;
+        game.flow.twoPlayerRules.ghost = !ghost;
+        frame(game, w, {Action::Start});
+        ASSERT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+        EXPECT_EQ(game.flow.twoPlayerRules.ghost, ghost);
+        EXPECT_EQ(game.connect.rules.ghost, ghost);
+    }
+    probe.hostAnswer         = std::nullopt;
+    GameContext none         = atHostSetup(w);
+    none.connect.rules.ghost = true;
+    frame(none, w, {Action::Start});
+    EXPECT_FALSE(none.flow.twoPlayerRules.ghost);
 }
 
 // Start hosting listens with the password and opens the waiting screen; a port that cannot be taken
@@ -814,12 +1158,106 @@ TEST(ConnectScreens, TheWaitingHostAnnouncesEveryThirtyTicks) {
     EXPECT_EQ(probe.announced, 3);
 }
 
-// The tick a joiner is accepted the host clocks the handshake - once - and goes on as the master.
+// A joiner asking to connect opens the approval screen, whatever the host pressed that frame, and no announce
+// goes out while it is up.
+TEST(ConnectScreens, AKnockOpensTheApprovalScreen) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atWaiting(w);
+    probe.stoppedHosting        = 0;
+    game.connect.joinerKnocking = true;  // as the transport writes it
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_APPROVAL);
+    EXPECT_EQ(probe.stoppedHosting, 0);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+
+    for (std::uint32_t i = 0; i < 2 * sys::kAnnounceEveryTicks; ++i) frame(game, w);
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_APPROVAL) << "A and B are the only presses";
+    EXPECT_EQ(probe.announced, 0);
+    EXPECT_EQ(probe.approved, 0);
+    EXPECT_EQ(probe.declined, 0);
+}
+
+GameContext atApproval(const ConnectWiring& w) {
+    GameContext game            = atWaiting(w);
+    game.connect.joinerKnocking = true;
+    frame(game, w);
+    return game;
+}
+
+// A accepts the joiner, and the host waits for its answer; B denies it, and the host waits for another.
+TEST(ConnectScreens, TheHostAcceptsOrDeniesTheJoiner) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atApproval(w);
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(probe.approved, 1);
+    EXPECT_EQ(probe.declined, 0);
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    EXPECT_EQ(game.connect.status, ConnectStatus::LINKED);
+    EXPECT_FALSE(game.connect.joinerKnocking);
+
+    Probe       no;
+    const auto  w2     = no.wiring();
+    GameContext denied = atApproval(w2);
+    frame(denied, w2, {Action::Back});
+    EXPECT_EQ(no.approved, 0);
+    EXPECT_EQ(no.declined, 1);
+    EXPECT_EQ(denied.flow.gameState, GameState::HOST_WAITING);
+    EXPECT_EQ(denied.connect.status, ConnectStatus::WAITING);
+    frame(denied, w2);
+    EXPECT_EQ(no.announced, 1) << "and it announces again";
+}
+
+// A joiner that goes while the host decides closes the approval screen.
+TEST(ConnectScreens, AJoinerThatGoesClosesTheApprovalScreen) {
+    Probe       probe;
+    const auto  w               = probe.wiring();
+    GameContext game            = atApproval(w);
+    game.connect.joinerKnocking = false;
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(probe.approved, 0);
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    EXPECT_EQ(game.connect.status, ConnectStatus::DROPPED);
+}
+
+// The host clocks nothing until the joiner it accepted has accepted the game; and the yes of a joiner
+// that has gone is not the next one's.
+TEST(ConnectScreens, TheHostWaitsForTheJoinersOwnYes) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atApproval(w);
+    frame(game, w, {Action::Confirm});
+    game.link.linked = true;
+    for (int i = 0; i < 30; ++i) frame(game, w);
+    EXPECT_TRUE(game.link.outgoing.empty());
+    EXPECT_FALSE(game.connect.handshakeClocked);
+    EXPECT_EQ(game.connect.status, ConnectStatus::LINKED);
+
+    game.connect.joinerConfirmed = true;  // as the transport writes it when the CONFIRM arrives
+    frame(game, w);
+    EXPECT_EQ(game.link.outgoing.size(), 1u);
+
+    game.link.linked = false;  // it goes before its answer
+    frame(game, w);
+    EXPECT_EQ(game.connect.status, ConnectStatus::DROPPED);
+    game.link.outgoing          = {};
+    game.connect.joinerKnocking = true;
+    frame(game, w);
+    frame(game, w, {Action::Confirm});
+    game.link.linked = true;
+    for (int i = 0; i < 30; ++i) frame(game, w);
+    EXPECT_TRUE(game.link.outgoing.empty()) << "the next joiner has not answered";
+}
+
+// The tick the host holds the joiner's yes it clocks the handshake - once - and goes on as the master.
 TEST(ConnectScreens, TheHostClocksTheHandshakeOnceAndGoesOn) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atWaiting(w);
-    game.link.linked = true;
+    game.link.linked             = true;
+    game.connect.joinerConfirmed = true;
     frame(game, w);
     ASSERT_EQ(game.link.outgoing.size(), 1u);
     EXPECT_EQ(game.link.outgoing[0].kind, kirpich::LinkByteKind::CLOCK);
@@ -844,7 +1282,8 @@ TEST(ConnectScreens, AJoinerThatDropsLeavesTheHostWaiting) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atWaiting(w);
-    game.link.linked = true;
+    game.link.linked             = true;
+    game.connect.joinerConfirmed = true;
     frame(game, w);
     game.link.linked = false;
     frame(game, w);
@@ -863,13 +1302,17 @@ TEST(ConnectScreens, AnUnansweredHandshakeIsClockedAgain) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atWaiting(w);
-    game.link.linked = true;
+    game.link.linked             = true;
+    game.connect.joinerConfirmed = true;
     frame(game, w);
     game.multiplayer.transferCompleted = 1;  // the wait ran out with nothing read
+    game.link.outgoing                 = {};
     frame(game, w);
     EXPECT_EQ(game.connect.status, ConnectStatus::DROPPED);
     EXPECT_FALSE(game.connect.handshakeClocked);
     EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    frame(game, w);
+    EXPECT_EQ(game.link.outgoing.size(), 1u);
 }
 
 // B stops hosting and returns to the setup screen.
@@ -886,17 +1329,36 @@ TEST(ConnectScreens, BackFromWaitingStopsHosting) {
 
 // ── The installer ───────────────────────────────────────────────────────────────────────────────
 
-TEST(ConnectScreens, TheInstallerFillsTheFiveSlots) {
+TEST(ConnectScreens, TheInstallerFillsTheNineSlots) {
     Probe                    probe;
     sys::GameStateDispatcher dispatcher;
     sys::installConnectScreens(dispatcher, probe.wiring());
     for (const GameState state : {GameState::CONNECT_MENU, GameState::CONNECT_DIRECT,
                                   GameState::CONNECT_SEARCH, GameState::HOST_SETUP,
-                                  GameState::HOST_WAITING}) {
+                                  GameState::HOST_WAITING, GameState::GAME_OPTIONS,
+                                  GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
+                                  GameState::JOIN_CONFIRM}) {
         GameContext game;
-        game.flow.gameState = state;
+        game.flow.gameState         = state;
+        game.connect.joinerKnocking = state == GameState::HOST_APPROVAL;
         dispatcher.tick(game, retropp::ActionSet{});
         EXPECT_EQ(game.connect.tick, 1u) << "state " << static_cast<int>(state);
+    }
+}
+
+// A byte clocked to a copy on any connect screen elects its role and leaves the screen up, as it does on
+// the title screen.
+TEST(ConnectScreens, AClockOnAnyConnectScreenElectsTheRole) {
+    for (const GameState state : {GameState::CONNECT_MENU, GameState::CONNECT_DIRECT,
+                                  GameState::CONNECT_SEARCH, GameState::HOST_SETUP,
+                                  GameState::HOST_WAITING, GameState::GAME_OPTIONS,
+                                  GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
+                                  GameState::JOIN_CONFIRM}) {
+        GameContext game;
+        game.flow.gameState = state;
+        sys::onClockArrived(game, static_cast<std::uint8_t>(SerialRole::MASTER), true);
+        EXPECT_EQ(game.multiplayer.role, SerialRole::SLAVE) << "state " << static_cast<int>(state);
+        EXPECT_EQ(game.flow.gameState, state);
     }
 }
 
@@ -904,7 +1366,7 @@ TEST(ConnectScreens, TheInstallerFillsTheFiveSlots) {
 
 TEST(ConnectScreens, TheMenuDrawsRoomDimmed) {
     kirpich::ConnectState ui;
-    const auto layers = kirpich::render::ConnectScreen(ui, GameState::CONNECT_MENU, {}, true, kAtlas, kRamp);
+    const auto layers = kirpich::render::ConnectScreen(ui, GameState::CONNECT_MENU, {}, {}, true, kAtlas, kRamp);
     ASSERT_EQ(layers.size(), 2u);
     const auto content = contentOf(layers);
     expectDrawn(content,
@@ -921,7 +1383,7 @@ TEST(ConnectScreens, TheAddressFieldDrawsItsPlacesAndArrows) {
     sys::openTextField(ui.address, kirpich::kAddressLimit);
     sys::typeIntoTextField(ui.address, "abcdefghijklmnopqrstuv");  // 22: the pick on place 22
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
 
     expectDrawn(content, kirpich::render::SelectedGlyphs("a", 16, 48, 8, kAtlas, kRamp), "place 0");
     expectDrawn(content, kirpich::render::SelectedGlyphs("p", 136, 48, 8, kAtlas, kRamp), "place 15");
@@ -943,7 +1405,7 @@ TEST(ConnectScreens, TheAddressFieldDrawsItsPlacesAndArrows) {
     // Another row on the cursor: the address draws plainly, with no arrows.
     ui.directRow = ConnectDirectRow::CONNECT;
     const auto plain = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
     expectDrawn(plain, kirpich::render::Glyphs("a", 16, 48, 8, kAtlas, kRamp), "place 0, unfocused");
     EXPECT_FALSE(named(plain, "connect-field-address-up").has_value());
 }
@@ -976,7 +1438,7 @@ TEST(ConnectScreens, AnEmptyPlaceShowsAnUnderscore) {
     sys::typeIntoTextField(ui.address, "ab");
     ui.directRow       = ConnectDirectRow::CONNECT;
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("_", 32, 48, 8, kAtlas, kRamp), "place 2");
     expectDrawn(content, kirpich::render::Glyphs("_", 72, 80, 8, kAtlas, kRamp), "place 39");
     expectDrawn(content, kirpich::render::Glyphs("b", 24, 48, 8, kAtlas, kRamp), "place 1, written");
@@ -985,7 +1447,7 @@ TEST(ConnectScreens, AnEmptyPlaceShowsAnUnderscore) {
     kirpich::ConnectState host;
     sys::openTextField(host.password, kirpich::kPasswordLimit);
     const auto locked = contentOf(
-        kirpich::render::ConnectScreen(host, GameState::HOST_SETUP, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(host, GameState::HOST_SETUP, {}, {}, true, kAtlas, kRamp));
     expectDrawn(locked, kirpich::render::DimGlyphs("_", 16, 64, 8, kAtlas, kRamp), "the locked field");
 }
 
@@ -994,7 +1456,7 @@ TEST(ConnectScreens, TheStatusLineSaysWhatTheScreenIsDoing) {
     kirpich::ConnectState ui;
     ui.status          = ConnectStatus::REFUSED_PASSWORD;
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("wrong password", 24, 136, 8, kAtlas, kRamp),
                 "the status");
 }
@@ -1008,9 +1470,243 @@ TEST(ConnectScreens, TheWaitingScreenShowsWhereToDial) {
     sys::openTextField(ui.password, kirpich::kPasswordLimit);
     sys::typeIntoTextField(ui.password, "secret");
     const auto content = contentOf(kirpich::render::ConnectScreen(
-        ui, GameState::HOST_WAITING, "192.168.1.42", true, kAtlas, kRamp));
+        ui, GameState::HOST_WAITING, {}, "192.168.1.42", true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("192.168.1.42", 24, 64, 8, kAtlas, kRamp), "the address");
     expectDrawn(content, kirpich::render::Glyphs("port 52011", 24, 80, 8, kAtlas, kRamp), "the port");
     expectDrawn(content, kirpich::render::Glyphs("secret", 24, 104, 8, kAtlas, kRamp), "the password");
     expectDrawn(content, kirpich::render::Glyphs("waiting", 52, 32, 8, kAtlas, kRamp), "the status");
+}
+
+// The host's setup draws its four rows, start hosting last, with the cursor before the row it is on.
+TEST(ConnectScreens, TheHostSetupDrawsGameOptionsBeforeStartHosting) {
+    kirpich::ConnectState ui;
+    struct At {
+        HostSetupRow row;
+        int          y;
+    };
+    for (const At at : {At{HostSetupRow::MODE, 32}, At{HostSetupRow::PASSWORD, 48},
+                        At{HostSetupRow::OPTIONS, 88}, At{HostSetupRow::START, 104}}) {
+        ui.hostRow         = at.row;
+        const auto content = contentOf(
+            kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, true, kAtlas, kRamp));
+        expectDrawn(content, kirpich::render::Glyphs("mode", 24, 32, 8, kAtlas, kRamp), "mode");
+        expectDrawn(content, kirpich::render::Glyphs("game options", 24, 88, 8, kAtlas, kRamp),
+                    "game options");
+        expectDrawn(content, kirpich::render::Glyphs("start hosting", 24, 104, 8, kAtlas, kRamp),
+                    "start hosting");
+        expectDrawn(content, kirpich::render::Glyphs("-", 8, at.y, 8, kAtlas, kRamp), "the cursor");
+    }
+}
+
+// The game options screen draws its heading and the ghost row, the value where the mode's value is and
+// one arrow, on the side the rule can step to.
+TEST(ConnectScreens, GameOptionsDrawsTheGhostRule) {
+    EXPECT_TRUE(kirpich::render::connectScreenShown(GameState::GAME_OPTIONS));
+    for (const bool on : {false, true}) {
+        kirpich::ConnectState ui;
+        ui.rules.ghost     = on;
+        const auto layers  = kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, true,
+                                                            kAtlas, kRamp);
+        const auto content = contentOf(layers);
+        expectDrawn(content, kirpich::render::Glyphs("game options", 32, 16, 8, kAtlas, kRamp),
+                    "the heading");
+        expectDrawn(content, kirpich::render::Glyphs("ghost", 24, 32, 8, kAtlas, kRamp), "the label");
+        expectDrawn(content, kirpich::render::Glyphs(on ? "on" : "off", 80, 32, 8, kAtlas, kRamp),
+                    "the value");
+        expectDrawn(content, kirpich::render::Glyphs("-", 8, 32, 8, kAtlas, kRamp), "the cursor");
+
+        const auto left  = named(content, "connect-ghost-left");
+        const auto right = named(content, "connect-ghost-right");
+        EXPECT_EQ(left.has_value(), on);
+        EXPECT_EQ(right.has_value(), !on);
+        if (left) EXPECT_EQ(left->x, 72);
+        if (right) EXPECT_EQ(right->x, 144);
+    }
+}
+
+// The search screen shows a found host's rules under its port, for an open host and a keyed one.
+TEST(ConnectScreens, TheSearchScreenShowsTheHostsRules) {
+    for (const bool keyed : {false, true}) {
+        for (const bool on : {false, true}) {
+            kirpich::ConnectState ui;
+            sys::openTextField(ui.password, kirpich::kPasswordLimit);
+            ui.found              = found("10.0.0.9", 4000, keyed);
+            ui.found->rules.ghost = on;
+            const auto layers  = kirpich::render::ConnectScreen(ui, GameState::CONNECT_SEARCH, {}, {}, true,
+                                                                kAtlas, kRamp);
+            const auto content = contentOf(layers);
+            expectDrawn(content, kirpich::render::Glyphs("port 4000", 24, 56, 8, kAtlas, kRamp),
+                        "the port");
+            expectDrawn(content,
+                        kirpich::render::Glyphs(on ? "ghost on" : "ghost off", 24, 64, 8, kAtlas, kRamp),
+                        "the rules");
+        }
+    }
+}
+
+// ── The notices ─────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// The content's text, a line to a string, top to bottom, read back from where the glyphs stand: what a
+// player reads, with the gap between two words as a space.
+std::vector<std::string> readBack(std::span<const retropp::Sprite> content) {
+    constexpr std::string_view kCharacters = "abcdefghijklmnopqrstuvwxyz0123456789.-:|";
+    std::map<int, std::map<int, char>> placed;
+    for (const retropp::Sprite& s : content) {
+        for (const char c : kCharacters) {
+            const auto one =
+                kirpich::render::Glyphs(std::string_view{&c, 1}, s.x, s.y, 8, kAtlas, kRamp);
+            if (one.size() == 1 && one[0].atlas == s.atlas && one[0].tile == s.tile) {
+                placed[s.y][s.x] = c;
+            }
+        }
+    }
+    std::vector<std::string> lines;
+    for (const auto& [y, row] : placed) {
+        std::string line;
+        int         next = row.begin()->first;
+        for (const auto& [x, c] : row) {
+            line.append(static_cast<std::size_t>((x - next) / 8), ' ');
+            line += c;
+            next = x + 8;
+        }
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+std::vector<std::string> screenText(const kirpich::ConnectState& ui, GameState state,
+                                    const kirpich::GameRules& rules = {}) {
+    return readBack(contentOf(kirpich::render::ConnectScreen(ui, state, rules, {}, true, kAtlas, kRamp)));
+}
+
+using Text = std::vector<std::string>;
+
+}  // namespace
+
+// None of the three notices has a field for the keyboard to type into.
+TEST(ConnectScreens, NoNoticeTakesTyping) {
+    for (const GameState state :
+         {GameState::HOST_APPROVAL, GameState::JOIN_WAITING, GameState::JOIN_CONFIRM}) {
+        GameContext game;
+        game.flow.gameState = state;
+        EXPECT_FALSE(sys::textFieldFocused(game)) << "state " << static_cast<int>(state);
+        EXPECT_TRUE(kirpich::render::connectScreenShown(state)) << "state " << static_cast<int>(state);
+    }
+}
+
+// The approval screen names the joiner by its address, or as a player while it has none.
+TEST(ConnectScreens, TheApprovalScreenNamesTheJoiner) {
+    kirpich::ConnectState ui;
+    EXPECT_EQ(screenText(ui, GameState::HOST_APPROVAL),
+              (Text{"host game", "a player", "wants to connect", "a accept  b deny"}));
+    ui.joinerName = kirpich::addressPlaces("192.168.1.77");
+    EXPECT_EQ(screenText(ui, GameState::HOST_APPROVAL),
+              (Text{"host game", "192.168.1.77", "wants to connect", "a accept  b deny"}));
+}
+
+// The joiner's waiting screen names the host under the heading of the screen it dialed from, and its dots
+// grow from one to three and start again while the words stay put.
+TEST(ConnectScreens, TheJoinersWaitShowsTheHostAndItsDots) {
+    kirpich::ConnectState ui;
+    ui.joinedHost = kirpich::addressPlaces("192.168.1.42");
+    ui.joinedPort = 52011;
+    const auto at = [&ui](std::uint32_t tick, std::string_view dots) {
+        ui.tick = tick;
+        EXPECT_EQ(screenText(ui, GameState::JOIN_WAITING),
+                  (Text{"direct", "awaiting", "approval from", "host", "192.168.1.42",
+                        "port 52011" + std::string{dots}}))
+            << "tick " << tick;
+        const auto layers =
+            kirpich::render::ConnectScreen(ui, GameState::JOIN_WAITING, {}, {}, true, kAtlas, kRamp);
+        expectDrawn(contentOf(layers), kirpich::render::Glyphs("port 52011", 40, 80, 8, kAtlas, kRamp),
+                    "the port");
+    };
+    at(0, ".");
+    at(19, ".");
+    at(20, "..");
+    at(40, "...");
+    at(59, "...");
+    at(60, ".");
+
+    ui.joinedFrom = GameState::CONNECT_SEARCH;
+    EXPECT_EQ(screenText(ui, GameState::JOIN_WAITING).front(), "search");
+}
+
+// The confirm screen shows the host and the rules it was welcomed with: the ones that are on, or none.
+TEST(ConnectScreens, TheConfirmScreenShowsTheHostAndItsRules) {
+    kirpich::ConnectState ui;
+    ui.joinedHost = kirpich::addressPlaces("192.168.1.42");
+    ui.joinedPort = 52011;
+    EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = true}),
+              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules:", "ghost",
+                    "a accept  b deny"}));
+    EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = false}),
+              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules: none",
+                    "a accept  b deny"}));
+}
+
+// The longest host an address holds still leaves every line above the presses and inside the margins.
+TEST(ConnectScreens, TheLongestHostFitsTheConfirmScreen) {
+    kirpich::ConnectState ui;
+    ui.joinedHost = kirpich::addressPlaces("0000:0000:0000:0000:0000:ffff:192.168.100.200x");
+    ui.joinedPort = 65535;
+    const auto layers = kirpich::render::ConnectScreen(ui, GameState::JOIN_CONFIRM, {.ghost = true}, {},
+                                                       true, kAtlas, kRamp);
+    int        lowest = 0;
+    for (const retropp::Sprite& s : contentOf(layers)) {
+        EXPECT_GE(s.x, 16) << s.key.value;
+        EXPECT_LE(s.x + 8, 144) << s.key.value;
+        if (s.y != 132) lowest = std::max(lowest, s.y);
+    }
+    EXPECT_EQ(lowest, 32 + 7 * 12) << "eight lines";
+    EXPECT_LE(lowest + 8, 132);
+}
+
+// A passage wraps on words and starts a line of its own, and a word longer than a line is cut to fit.
+TEST(ConnectScreens, ANoticesPassagesWrapAndNeverShareALine) {
+    const std::vector<std::string_view> passages{"wants to connect now", "host", "abcdefghijklmnopqrst"};
+    const auto lines = readBack(kirpich::render::NoticeLines(passages, 32, 12, 16, 2, kAtlas, kRamp));
+    EXPECT_EQ(lines, (Text{"wants to connect", "now", "host", "abcdefghijklmnop", "qrst.."}));
+    EXPECT_EQ(kirpich::render::noticeLineCount(passages, 16), 5);
+}
+
+// A status that waits on the network has its dots, after words that stay centered; one that does not has
+// none.
+TEST(ConnectScreens, OnlyAWaitHasDots) {
+    using kirpich::render::Glyphs;
+    using kirpich::render::StatusLine;
+    const auto same = [](const kirpich::render::Sprites& got, const kirpich::render::Sprites& want) {
+        EXPECT_EQ(got.size(), want.size());
+        expectDrawn(got, want, "the line");
+    };
+    same(StatusLine(ConnectStatus::SEARCHING, 0, 32, kAtlas, kRamp),
+         Glyphs("searching.", 44, 32, 8, kAtlas, kRamp));
+    same(StatusLine(ConnectStatus::SEARCHING, 40, 32, kAtlas, kRamp),
+         Glyphs("searching...", 44, 32, 8, kAtlas, kRamp));
+    same(StatusLine(ConnectStatus::WAITING, 20, 32, kAtlas, kRamp),
+         Glyphs("waiting..", 52, 32, 8, kAtlas, kRamp));
+    same(StatusLine(ConnectStatus::LINKED, 0, 32, kAtlas, kRamp),
+         Glyphs("linked.", 56, 32, 8, kAtlas, kRamp));
+    same(StatusLine(ConnectStatus::NO_ANSWER, 40, 32, kAtlas, kRamp),
+         Glyphs("no answer", 44, 32, 8, kAtlas, kRamp));
+    same(StatusLine(ConnectStatus::DECLINED, 40, 32, kAtlas, kRamp),
+         Glyphs("host declined", 28, 32, 8, kAtlas, kRamp));
+    EXPECT_TRUE(StatusLine(ConnectStatus::IDLE, 40, 32, kAtlas, kRamp).empty());
+}
+
+// The vertical bar is a two-pixel stroke down its cell, the extras sheet's cell 9.
+TEST(ConnectScreens, TheBarGlyph) {
+    EXPECT_EQ(kirpich::render::kBarCell, 9);
+    const auto plane = kirpich::render::glyphIndices(kirpich::render::kBarArt);
+    for (std::size_t row = 0; row < 8; ++row) {
+        for (std::size_t col = 0; col < 8; ++col) {
+            EXPECT_EQ(plane[row * 8 + col], col == 3 || col == 4 ? 0 : 1) << row << "," << col;
+        }
+    }
+    const kirpich::render::Sprites run = kirpich::render::Glyphs("|", 16, 24, 8, kAtlas, kRamp);
+    ASSERT_EQ(run.size(), 1u);
+    EXPECT_EQ(run[0].atlas, kAtlas.glyphExtras);
+    EXPECT_EQ(run[0].tile, kirpich::render::kBarCell);
 }

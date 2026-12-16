@@ -155,7 +155,7 @@ TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
         EXPECT_FALSE(quits.flow.paused);
         EXPECT_FALSE(quits.stats.round.active);
         EXPECT_FALSE(quits.stats.match.active);
-        EXPECT_EQ(quits.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+        EXPECT_EQ(quits.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][0].match.matchesAbandoned, 1u);
         EXPECT_FALSE(quitting.accepted());
         quitting.drain(quits);
         EXPECT_FALSE(quits.link.linked) << "two-player Start opens the connection menu";
@@ -169,7 +169,7 @@ TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
         EXPECT_FALSE(stays.link.linked);
         EXPECT_FALSE(staying.accepted());
         EXPECT_FALSE(stays.stats.match.active);
-        EXPECT_EQ(stays.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+        EXPECT_EQ(stays.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][0].match.matchesAbandoned, 1u);
         EXPECT_EQ(stays.stats.linkDrops, 1u);
     }
 }
@@ -312,9 +312,11 @@ TEST(TwoPlayerPauseMenu, AHostCanJoinAfterItsJoinerLeaves) {
     GameContext   other;
     ASSERT_EQ(copy.openInProcess("pause menu hosted", false, false), retropp::net::Status::Ok);
     ASSERT_EQ(joiner->openInProcess("pause menu hosted", true, false), retropp::net::Status::Ok);
+    game.flow.gameState = GameState::HOST_WAITING;
     ASSERT_TRUE(waitUntil([&] {
         copy.drain(game);
         joiner->drain(other);
+        if (game.connect.joinerKnocking) copy.approve(game);
         return game.link.linked && other.link.linked;
     }));
     joiner.reset();
@@ -323,9 +325,7 @@ TEST(TwoPlayerPauseMenu, AHostCanJoinAfterItsJoinerLeaves) {
         return !copy.accepted();
     }));
 
-    const auto giveUp = [&copy] {
-        if (!copy.accepted()) copy.reopen();
-    };
+    const auto giveUp = [&copy] { copy.reopen(); };
     sys::ConnectWiring w;
     w.stopHosting = giveUp;
     w.cancelDial  = giveUp;
@@ -336,9 +336,11 @@ TEST(TwoPlayerPauseMenu, AHostCanJoinAfterItsJoinerLeaves) {
     GameContext   hosting;
     ASSERT_EQ(host.openInProcess("pause menu joined", false, false), retropp::net::Status::Ok);
     ASSERT_EQ(copy.openInProcess("pause menu joined", true, false), retropp::net::Status::Ok);
+    hosting.flow.gameState = GameState::HOST_WAITING;
     EXPECT_TRUE(waitUntil([&] {
         host.drain(hosting);
         copy.drain(game);
+        if (hosting.connect.joinerKnocking) host.approve(hosting);
         return game.link.linked && hosting.link.linked;
     }));
 }

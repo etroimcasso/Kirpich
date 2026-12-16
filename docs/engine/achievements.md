@@ -248,8 +248,8 @@ that has been earned, shows its title and description; an earned one also shows 
 time it was earned at.
 
 A description wraps to `kAchPanelTextCells` through the shared `wrapText`
-(`src/render/components/glyphs.h`), on word boundaries; a word longer than the width takes its own line rather
-than being cut mid-word.
+(`src/render/components/glyphs.h`), on word boundaries; a word longer than the width is cut
+into pieces of it.
 
 ## The end-of-round notice
 

@@ -12,8 +12,8 @@
 //
 // Beside them, the settings screen's notes: the words "(dmg mode)" under its display row while the
 // DMG look is not off, and under its palette row either "(dmg tint)" while the look's tint holds the
-// palette or "(rotating)" while a round's palette follows its level - and, while the tint holds the
-// palette, the palette row's label drawn dimmed.
+// palette or "(rotating)" while a round's palette follows its level - and the label of every locked row,
+// drawn dimmed.
 
 #include <cstddef>
 #include <cstdint>
@@ -69,14 +69,16 @@ inline constexpr int kSettingsRotationNoteY =
                                                                std::uint8_t                  ramp,
                                                                const TileAtlas&              atlas);
 
-// The settings screen's palette row label, dimmed (DimGlyphs), where the screen would write it - the
-// label column of the palette row's line - while the palette is locked and the page shown holds the
-// row; nothing otherwise. The screen leaves the label out of the map while the palette is locked, so
-// this is the label then, not a second one over it.
-[[nodiscard]] std::vector<retropp::Sprite> settingsLockedPaletteLabel(const kirpich::ScreenUiState& ui,
-                                                                      const kirpich::Settings&      s,
-                                                                      std::uint8_t                  ramp,
-                                                                      const TileAtlas&              atlas);
+// The labels of the locked rows on the page shown (settingsRowLocked, systems/settings_screen.h),
+// dimmed (DimGlyphs), each where the screen would write it - the label column of its row's line; nothing
+// while no row there is locked. The screen leaves a locked row's label out of the map, so this is the
+// label then, not a second one over it. `overTwoPlayerRound` is whether the screen is over a two-player
+// round (settingsOverTwoPlayerRound, systems/picture.h).
+[[nodiscard]] std::vector<retropp::Sprite> settingsLockedLabels(const kirpich::ScreenUiState& ui,
+                                                                const kirpich::Settings&      s,
+                                                                bool             overTwoPlayerRound,
+                                                                std::uint8_t     ramp,
+                                                                const TileAtlas& atlas);
 
 // The settings screen's page arrows, named `settings-page-up` / `settings-page-down`: up while a page
 // precedes the one shown, down while one follows it. Append the result to the sprites the object

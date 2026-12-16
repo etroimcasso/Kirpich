@@ -167,25 +167,31 @@ std::string_view musicName(MusicType type) {
 //
 // Each row is one axis, and a row's positions are `all` followed by that axis's own values - so
 // position 0 folds the axis and position n + 1 is value n. An axis value is a byte, with kStatAxisAll
-// (or anything past the axis) meaning `all`. There are three kinds of axis:
+// (or anything past the axis) meaning `all`. There are four kinds of axis:
 //
 //   - a game type's level and second axis, on statsLevel and statsVariant. The level axis reaches
 //     twice as far once heart has been unlocked: 0-9 the cartridge levels, 10-19 the same numbers
 //     played in heart mode.
 //   - the 2p height axis, on statsVariant: 0-5, and once heart has been unlocked 6-11, the same
 //     heights played under a heart rule.
-//   - the All Time filter's two rows, on statsFilter: players (one, two) and heart (normal, heart),
-//     each held as the byte for its position so the same arithmetic walks them.
+//   - the 2p ghost axis, on statsGhost: off and on. It is the same length always, because the ghost
+//     piece is an ordinary rule of the game and not something to discover.
+//   - the All Time filter's two rows, on statsFilter: players (one, two, 2p ghost) and heart (normal,
+//     heart).
 //
-// Below the heart gate every axis that carries heart is the length it is without it, so a player who
-// has never played a heart game sees exactly the picker they always have.
+// The rows whose values are named rather than numbered - ghost, players and heart - are held as the
+// byte for their position, so the same arithmetic walks them.
+//
+// Until a heart round has been played, the level axis and the 2p height axis stop at their last normal
+// value. The All Time heart row is there always.
 
-// The All Time rows' values as axis bytes, and back. ALL is the `all` position.
+// Those rows' values as axis bytes, and back. ALL is the `all` position.
 std::uint8_t playersValue(StatPlayers players) noexcept {
     switch (players) {
-        case StatPlayers::ONE: return 0;
-        case StatPlayers::TWO: return 1;
-        case StatPlayers::ALL: break;
+        case StatPlayers::ONE:       return 0;
+        case StatPlayers::TWO:       return 1;
+        case StatPlayers::TWO_GHOST: return 2;
+        case StatPlayers::ALL:       break;
     }
     return kStatAxisAll;
 }
@@ -194,6 +200,7 @@ StatPlayers playersAt(std::uint8_t value) noexcept {
     switch (value) {
         case 0:  return StatPlayers::ONE;
         case 1:  return StatPlayers::TWO;
+        case 2:  return StatPlayers::TWO_GHOST;
         default: return StatPlayers::ALL;
     }
 }
@@ -215,19 +222,45 @@ StatScope heartAt(std::uint8_t value) noexcept {
     }
 }
 
-// The All Time rows' words, in position order after `all`.
-constexpr std::string_view kPlayersWords[] = {"one", "two"};
-constexpr std::string_view kHeartWords[]   = {"normal", "heart"};
-constexpr std::size_t      kAllTimeHeartRow = 1;
+std::uint8_t ghostValue(StatGhost ghost) noexcept {
+    switch (ghost) {
+        case StatGhost::OFF: return 0;
+        case StatGhost::ON:  return 1;
+        case StatGhost::ALL: break;
+    }
+    return kStatAxisAll;
+}
 
-static_assert(std::size(kPlayersWords) == 2 && std::size(kHeartWords) == 2,
-              "each All Time row offers all and two more values");
+StatGhost ghostAt(std::uint8_t value) noexcept {
+    switch (value) {
+        case 0:  return StatGhost::OFF;
+        case 1:  return StatGhost::ON;
+        default: return StatGhost::ALL;
+    }
+}
+
+// Those rows' words, in position order after `all`, and the row each second one is.
+constexpr std::string_view kPlayersWords[] = {"one", "two", "2p ghost"};
+constexpr std::string_view kHeartWords[]   = {"normal", "heart"};
+constexpr std::string_view kGhostWords[]   = {"off", "on"};
+constexpr std::size_t      kAllTimeHeartRow   = 1;
+constexpr std::size_t      kTwoPlayerGhostRow = 1;
+
+static_assert(std::size(kPlayersWords) == 3 && std::size(kHeartWords) == 2 &&
+                  std::size(kGhostWords) == 2,
+              "a word for every value a row steps through after all");
+static_assert(std::ranges::all_of(kPlayersWords,
+                                  [](std::string_view word) {
+                                      return word.size() <= kWideOptionValueWidth;
+                                  }),
+              "every players value fits the wide scroller's field");
 
 std::size_t axisCount(StatsBranch branch, std::size_t row, bool heartUnlocked) noexcept {
     switch (branch) {
         case StatsBranch::ALL_TIME:
             return row == kAllTimeHeartRow ? std::size(kHeartWords) : std::size(kPlayersWords);
         case StatsBranch::TWO_PLAYER:
+            if (row == kTwoPlayerGhostRow) return std::size(kGhostWords);
             return heartUnlocked ? 2 * kStatVariants : kStatVariants;
         case StatsBranch::MODE_A:
         case StatsBranch::MODE_B:
@@ -245,7 +278,7 @@ std::uint8_t axisValue(const ScreenUiState& ui, StatsBranch branch, std::size_t 
             return row == kAllTimeHeartRow ? heartValue(ui.statsFilter.heart)
                                            : playersValue(ui.statsFilter.players);
         case StatsBranch::TWO_PLAYER:
-            return ui.statsVariant;
+            return row == kTwoPlayerGhostRow ? ghostValue(ui.statsGhost) : ui.statsVariant;
         case StatsBranch::MODE_A:
         case StatsBranch::MODE_B:
         case StatsBranch::MODE_C:
@@ -266,7 +299,11 @@ void setAxisValue(ScreenUiState& ui, StatsBranch branch, std::size_t row,
             }
             return;
         case StatsBranch::TWO_PLAYER:
-            ui.statsVariant = value;
+            if (row == kTwoPlayerGhostRow) {
+                ui.statsGhost = ghostAt(value);
+            } else {
+                ui.statsVariant = value;
+            }
             return;
         case StatsBranch::MODE_A:
         case StatsBranch::MODE_B:
@@ -286,7 +323,7 @@ std::uint8_t axisValueAt(std::size_t position) noexcept {
 }
 
 // Whether an axis value is a heart position: a heart level on a game type's level axis, a heart
-// height on the 2p axis, or `heart` on the All Time heart row. This is what draws the heart beside
+// height on the 2p height axis, or `heart` on the All Time heart row. This is what draws the heart beside
 // it. On the two axes the gate extends it is only ever true once heart has been unlocked.
 bool isHeartPosition(StatsBranch branch, std::size_t row, std::uint8_t value,
                      bool heartUnlocked) noexcept {
@@ -294,7 +331,8 @@ bool isHeartPosition(StatsBranch branch, std::size_t row, std::uint8_t value,
         case StatsBranch::ALL_TIME:
             return row == kAllTimeHeartRow && heartAt(value) == StatScope::HEART;
         case StatsBranch::TWO_PLAYER:
-            return heartUnlocked && value >= kStatVariants && value < 2 * kStatVariants;
+            return row == 0 && heartUnlocked && value >= kStatVariants &&
+                   value < 2 * kStatVariants;
         case StatsBranch::MODE_A:
         case StatsBranch::MODE_B:
         case StatsBranch::MODE_C:
@@ -308,7 +346,7 @@ bool isHeartPosition(StatsBranch branch, std::size_t row, std::uint8_t value,
 std::string_view pickerLabel(StatsBranch branch, std::size_t row) noexcept {
     switch (branch) {
         case StatsBranch::ALL_TIME:   return row == kAllTimeHeartRow ? "heart" : "players";
-        case StatsBranch::TWO_PLAYER: return "height";
+        case StatsBranch::TWO_PLAYER: return row == kTwoPlayerGhostRow ? "ghost" : "height";
         case StatsBranch::MODE_A:
         case StatsBranch::MODE_B:
         case StatsBranch::MODE_C:
@@ -328,6 +366,9 @@ ShortText pickerValueText(StatsBranch branch, const ScreenUiState& ui, std::size
     if (branch == StatsBranch::ALL_TIME) {
         return wordText(row == kAllTimeHeartRow ? kHeartWords[value] : kPlayersWords[value]);
     }
+    if (branch == StatsBranch::TWO_PLAYER && row == kTwoPlayerGhostRow) {
+        return wordText(kGhostWords[value]);
+    }
     if (row == 1 && branch == StatsBranch::MODE_C) {
         return numberText(riseValueAt(value));
     }
@@ -342,8 +383,8 @@ ShortText pickerValueText(StatsBranch branch, const ScreenUiState& ui, std::size
 
 // The picker's rows, in the settings screen's own scroller columns: the label, the value, an arrow
 // at each end there is somewhere to go, and the cursor beside the row the player is on. The All Time
-// rows' values are words up to six cells long, wider than the three-cell field, so they take the wide
-// scroller shape; every other row's values are numbers and `all`, and take the narrow one.
+// rows' values are words up to eight cells long, wider than the three-cell field, so they take the wide
+// scroller shape; every other row's values are numbers, `all`, `off` and `on`, and take the narrow one.
 void paintPicker(GameContext& game, StatsBranch branch) {
     const ScreenUiState& ui            = game.screens;
     BackgroundMap&       map           = game.display.displayedMap();
@@ -443,9 +484,10 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
         case 1: {
             // Every mode keeps its line whatever the players row reads, and a mode the row leaves out
             // reads 0: nothing on these pages is hidden or moves, so a figure is always found in the
-            // same place, and a 0 under `one` or `two` is the filter doing what it says.
-            const bool onePlayer = filter.players != StatPlayers::TWO;
-            const bool twoPlayer = filter.players != StatPlayers::ONE;
+            // same place, and a 0 under `one`, `two` or `2p ghost` is the filter doing what it says.
+            // Under `2p ghost` the 2p line is the rounds played with the ghost piece.
+            const bool onePlayer = statReadsOnePlayer(filter.players);
+            const bool twoPlayer = statReadsTwoPlayer(filter.players);
             const auto modeRounds = [&](GameType type) {
                 return onePlayer ? roundsFor(stats, type, filter.heart) : 0u;
             };
@@ -454,7 +496,9 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
             statLine(map, first + 2, "mode b", modeRounds(GameType::TYPE_B), 3);
             statLine(map, first + 3, "mode c", modeRounds(GameType::TYPE_C), 3);
             statLine(map, first + 4, kTwoPlayerName,
-                     twoPlayer ? twoPlayerRounds(stats, filter.heart) : 0u, 3);
+                     twoPlayer ? twoPlayerRounds(stats, filter.heart, statGhostOf(filter.players))
+                               : 0u,
+                     3);
             return;
         }
         case 2:
@@ -482,7 +526,7 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
     const std::string_view modeName = mode.twoPlayer ? kTwoPlayerName : std::string_view{&letter, 1};
     // Favorite mode is a mode and favorite music is global, so neither is heart-split and neither
     // wears the heart. Only the preferred level, which is one identifiable level, does. The level is
-    // a one-player answer, so under the players row's `two` it reads `none`.
+    // a one-player answer, so under the players row's `two` and `2p ghost` it reads `none`.
     statTextLine(map, first + 0, "mode", mode.any ? modeName : kNothingYet);
     statTextLine(map, first + 1, "music", music.any ? musicName(music.type) : kNothingYet);
     statTextLine(map, first + 2, "level", level.any ? numberText(level.level).view() : kNothingYet);
@@ -510,7 +554,7 @@ void paintModePage(GameContext& game, StatsBranch branch, std::size_t page) {
 }
 
 TwoPlayerSelection twoPlayerSelection(const ScreenUiState& ui) noexcept {
-    return TwoPlayerSelection{.height = ui.statsVariant};
+    return TwoPlayerSelection{.height = ui.statsVariant, .ghost = ui.statsGhost};
 }
 
 // The 2p branch's pages. Every count a two-player round or match keeps is on one of them; the
@@ -733,7 +777,7 @@ bool statsPageIsPieces(StatsBranch branch, std::size_t page) noexcept {
 std::size_t statsPickerRowCount(StatsBranch branch) noexcept {
     switch (branch) {
         case StatsBranch::ALL_TIME:   return 2;  // players and heart
-        case StatsBranch::TWO_PLAYER: return 1;  // height
+        case StatsBranch::TWO_PLAYER: return 2;  // height and ghost
         case StatsBranch::MODE_A:     return 1;  // Type A is picked by level alone
         case StatsBranch::MODE_B:
         case StatsBranch::MODE_C:     return 2;

@@ -48,16 +48,24 @@ std::vector<retropp::Sprite> settingsDmgTintNote(const kirpich::ScreenUiState& u
     return DmgTintNote(s, kSettingsRotationNoteX, kSettingsRotationNoteY, kOptionCell, atlas, ramp);
 }
 
-std::vector<retropp::Sprite> settingsLockedPaletteLabel(const kirpich::ScreenUiState& ui,
-                                                        const kirpich::Settings& s,
-                                                        std::uint8_t ramp, const TileAtlas& atlas) {
-    if (!paletteRowShown(ui) || !kirpich::paletteLocked(s)) {
-        return {};
+std::vector<retropp::Sprite> settingsLockedLabels(const kirpich::ScreenUiState& ui,
+                                                  const kirpich::Settings& s,
+                                                  bool overTwoPlayerRound, std::uint8_t ramp,
+                                                  const TileAtlas& atlas) {
+    const std::uint8_t           page = kirpich::settingsPageOf(ui.settingsRow);
+    std::vector<retropp::Sprite> labels;
+    for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
+        const auto row = static_cast<kirpich::SettingsRow>(i);
+        if (kirpich::settingsPageOf(row) != page ||
+            !systems::settingsRowLocked(row, s, overTwoPlayerRound)) {
+            continue;
+        }
+        const auto label = DimGlyphs(systems::settingsRowLabel(row), optionPixels(systems::kLabelCol),
+                                     optionPixels(systems::settingsRowLine(row)), kOptionCell, atlas,
+                                     ramp);
+        labels.insert(labels.end(), label.begin(), label.end());
     }
-    return DimGlyphs(systems::settingsRowLabel(kirpich::SettingsRow::PALETTE),
-                     optionPixels(systems::kLabelCol),
-                     optionPixels(systems::settingsRowLine(kirpich::SettingsRow::PALETTE)),
-                     kOptionCell, atlas, ramp);
+    return labels;
 }
 
 std::vector<retropp::Sprite> settingsPageArrows(const kirpich::ScreenUiState& ui, std::uint8_t ramp,

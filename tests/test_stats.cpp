@@ -636,6 +636,7 @@ TEST(Stats, HeartStoreRoundTripAndCoexistsWithTheMainDocument) {
 // ── The tables the folds read ─────────────────────────────────────────────────────────────────────
 
 using kirpich::StatFilter;
+using kirpich::StatGhost;
 using kirpich::StatPlayers;
 using kirpich::StatScope;
 
@@ -660,7 +661,7 @@ TEST(Stats, ScopedFoldsReadTheMatchingTableSet) {
 
 // (19) The discovery gate: a fold over the heart tables for a single non-zero round count. A boot
 // table has none, a normal round is not a heart round, and one heart round in any of the three game
-// types' heart tables opens it. The two-player heart table is (30)'s.
+// types' heart tables opens it. The two-player table's heart sets are (30)'s.
 TEST(Stats, HeartEverRecordedIsAFoldOverTheHeartTables) {
     EXPECT_FALSE(kirpich::systems::heartEverRecorded(StatsState{}));
 
@@ -776,21 +777,27 @@ TEST(Stats, FavoriteModeReadsItsScopeWhileMusicStaysGlobal) {
 
 namespace {
 
+// The two-player table's rule sets, by the rules a round was played under.
+constexpr std::size_t kNoRules   = kirpich::twoPlayerRuleSet(false, {});
+constexpr std::size_t kHeartRule = kirpich::twoPlayerRuleSet(true, {});
+constexpr std::size_t kGhostRule = kirpich::twoPlayerRuleSet(false, {.ghost = true});
+constexpr std::size_t kHeartAndGhost = kirpich::twoPlayerRuleSet(true, {.ghost = true});
+
 // One-player and two-player rounds in both heart sets, each count distinct, so a fold that reads a
 // table it should not reads a number it should not.
 StatsState fourTableSets() {
     StatsState stats;
     stats.typeA[0].rounds                = 1;
     stats.typeBHeart[0][0].rounds        = 20;
-    stats.twoPlayer[3].play.rounds       = 300;
-    stats.twoPlayerHeart[1].play.rounds  = 4000;
+    stats.twoPlayer[kNoRules][3].play.rounds       = 300;
+    stats.twoPlayer[kHeartRule][1].play.rounds  = 4000;
     return stats;
 }
 
 }  // namespace
 
 // (23) The whole game's totals read the players choice: the three game types' tables, the two-player
-// tables, or both, each under every heart choice.
+// table, or both, each under every heart choice.
 TEST(Stats, LifetimeTotalsReadThePlayersChoice) {
     const StatsState stats = fourTableSets();
     const auto rounds = [&stats](StatPlayers players, StatScope heart) {
@@ -814,8 +821,8 @@ TEST(Stats, LongestRoundFindsATwoPlayerRecord) {
     StatsState stats;
     stats.typeC[9][5].rounds                          = 1;
     stats.typeC[9][5].longestRoundSeconds             = 100;
-    stats.twoPlayerHeart[4].play.rounds               = 1;
-    stats.twoPlayerHeart[4].play.longestRoundSeconds  = 700;
+    stats.twoPlayer[kHeartRule][4].play.rounds               = 1;
+    stats.twoPlayer[kHeartRule][4].play.longestRoundSeconds  = 700;
 
     const auto all = kirpich::systems::longestRound(stats, StatFilter{});
     ASSERT_TRUE(all.any);
@@ -843,16 +850,16 @@ TEST(Stats, LongestRoundTiesKeepTheOnePlayerSliceThenTheCartridgeSet) {
     StatsState withinSet;
     withinSet.typeC[0][0].rounds                     = 1;
     withinSet.typeC[0][0].longestRoundSeconds        = 60;
-    withinSet.twoPlayer[0].play.rounds               = 1;
-    withinSet.twoPlayer[0].play.longestRoundSeconds  = 60;
+    withinSet.twoPlayer[kNoRules][0].play.rounds               = 1;
+    withinSet.twoPlayer[kNoRules][0].play.longestRoundSeconds  = 60;
     const auto tied = kirpich::systems::longestRound(withinSet, StatFilter{});
     ASSERT_TRUE(tied.any);
     EXPECT_FALSE(tied.at.twoPlayer) << "a tie with Type C keeps Type C";
     EXPECT_EQ(tied.at.type, GameType::TYPE_C);
 
     StatsState acrossSets;
-    acrossSets.twoPlayer[5].play.rounds                   = 1;
-    acrossSets.twoPlayer[5].play.longestRoundSeconds      = 60;
+    acrossSets.twoPlayer[kNoRules][5].play.rounds                   = 1;
+    acrossSets.twoPlayer[kNoRules][5].play.longestRoundSeconds      = 60;
     acrossSets.typeAHeart[0].rounds                       = 1;
     acrossSets.typeAHeart[0].longestRoundSeconds          = 60;
     const auto crossed = kirpich::systems::longestRound(acrossSets, StatFilter{});
@@ -866,7 +873,7 @@ TEST(Stats, LongestRoundTiesKeepTheOnePlayerSliceThenTheCartridgeSet) {
 TEST(Stats, FavoriteModeWeighsTwoPlayerAsAFourthMode) {
     StatsState stats;
     stats.typeC[0][0].rounds      = 5;
-    stats.twoPlayer[2].play.rounds = 6;
+    stats.twoPlayer[kNoRules][2].play.rounds = 6;
 
     const auto twoWins = kirpich::systems::favoriteMode(stats, StatFilter{});
     ASSERT_TRUE(twoWins.any);
@@ -876,7 +883,7 @@ TEST(Stats, FavoriteModeWeighsTwoPlayerAsAFourthMode) {
     EXPECT_FALSE(kirpich::systems::favoriteMode(stats, {.players = StatPlayers::ONE}).twoPlayer)
         << "one player never weighs 2p";
 
-    stats.twoPlayer[2].play.rounds = 5;
+    stats.twoPlayer[kNoRules][2].play.rounds = 5;
     const auto tied = kirpich::systems::favoriteMode(stats, StatFilter{});
     EXPECT_FALSE(tied.twoPlayer) << "a tie with Type C keeps Type C";
     EXPECT_EQ(tied.type, GameType::TYPE_C);
@@ -886,7 +893,7 @@ TEST(Stats, FavoriteModeWeighsTwoPlayerAsAFourthMode) {
 // two-player rounds played, and two-player rounds never count toward a level.
 TEST(Stats, PreferredLevelIsAOnePlayerAnswer) {
     StatsState stats;
-    stats.twoPlayer[0].play.rounds = 50;
+    stats.twoPlayer[kNoRules][0].play.rounds = 50;
     EXPECT_FALSE(kirpich::systems::preferredLevel(stats, {.players = StatPlayers::TWO}).any);
     EXPECT_FALSE(kirpich::systems::preferredLevel(stats, StatFilter{}).any)
         << "a two-player round is not a level";
@@ -899,9 +906,9 @@ TEST(Stats, PreferredLevelIsAOnePlayerAnswer) {
 // (28) How many two-player rounds have been played, under each heart choice.
 TEST(Stats, TwoPlayerRoundsReadsItsScope) {
     const StatsState stats = fourTableSets();
-    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::NORMAL), 300u);
-    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::HEART), 4000u);
-    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::ALL), 4300u);
+    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::NORMAL, StatGhost::ALL), 300u);
+    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::HEART, StatGhost::ALL), 4000u);
+    EXPECT_EQ(kirpich::systems::twoPlayerRounds(stats, StatScope::ALL, StatGhost::ALL), 4300u);
 }
 
 // (29) The 2p pages' selection: 0-5 a normal height, 6-11 a heart height, and anything past the axis
@@ -914,18 +921,18 @@ TEST(Stats, TwoPlayerTotalsFollowTheHeightAxis) {
     StatsState stats;
     for (std::size_t height = 0; height < kirpich::kStatVariants; ++height) {
         const auto at = static_cast<std::uint32_t>(height + 1);
-        stats.twoPlayer[height].play                 = sliceAt(100 * at);
-        stats.twoPlayer[height].match.roundsWon      = at;
-        stats.twoPlayerHeart[height].play            = sliceAt(10000 * at);
-        stats.twoPlayerHeart[height].match.roundsWon = 10 * at;
+        stats.twoPlayer[kNoRules][height].play                 = sliceAt(100 * at);
+        stats.twoPlayer[kNoRules][height].match.roundsWon      = at;
+        stats.twoPlayer[kHeartRule][height].play            = sliceAt(10000 * at);
+        stats.twoPlayer[kHeartRule][height].match.roundsWon = 10 * at;
     }
 
     const auto normal3 = twoPlayerTotals(stats, TwoPlayerSelection{.height = 3});
-    EXPECT_EQ(normal3, stats.twoPlayer[3]) << "height 3 is the normal table's height 3";
+    EXPECT_EQ(normal3, stats.twoPlayer[kNoRules][3]) << "height 3 is the normal set's height 3";
 
     const auto heart3 = twoPlayerTotals(
         stats, TwoPlayerSelection{.height = static_cast<std::uint8_t>(3 + kirpich::kStatVariants)});
-    EXPECT_EQ(heart3, stats.twoPlayerHeart[3]) << "height 9 is the heart table's height 3";
+    EXPECT_EQ(heart3, stats.twoPlayer[kHeartRule][3]) << "height 9 is the heart set's height 3";
 
     const auto every = twoPlayerTotals(stats, TwoPlayerSelection{});
     EXPECT_EQ(every.play, kirpich::systems::lifetimeTotals(stats, {.players = StatPlayers::TWO}));
@@ -935,10 +942,127 @@ TEST(Stats, TwoPlayerTotalsFollowTheHeightAxis) {
 // (30) One heart two-player round opens the heart half of every picker, with nothing else played.
 TEST(Stats, AHeartTwoPlayerRoundUnlocksHeart) {
     StatsState normalOnly;
-    normalOnly.twoPlayer[2].play.rounds = 3;
+    normalOnly.twoPlayer[kNoRules][2].play.rounds = 3;
     EXPECT_FALSE(kirpich::systems::heartEverRecorded(normalOnly));
 
-    StatsState heart;
-    heart.twoPlayerHeart[5].play.rounds = 1;
-    EXPECT_TRUE(kirpich::systems::heartEverRecorded(heart));
+    for (const std::size_t set : {kHeartRule, kHeartAndGhost}) {
+        StatsState heart;
+        heart.twoPlayer[set][5].play.rounds = 1;
+        EXPECT_TRUE(kirpich::systems::heartEverRecorded(heart)) << "set " << set;
+    }
+
+    StatsState ghostOnly;
+    ghostOnly.twoPlayer[kGhostRule][5].play.rounds = 1;
+    EXPECT_FALSE(kirpich::systems::heartEverRecorded(ghostOnly));
+}
+
+// ── The ghost axis ────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A count in every set a two-player fold can read, and one one-player round in each heart set, every
+// count a digit place of its own.
+StatsState everyRuleSet() {
+    StatsState stats;
+    stats.typeA[0].rounds                          = 1;
+    stats.typeAHeart[0].rounds                     = 20;
+    stats.twoPlayer[kNoRules][0].play.rounds       = 300;
+    stats.twoPlayer[kHeartRule][1].play.rounds     = 4000;
+    stats.twoPlayer[kGhostRule][2].play.rounds     = 50000;
+    stats.twoPlayer[kHeartAndGhost][3].play.rounds = 600000;
+    return stats;
+}
+
+}  // namespace
+
+// (31) `2p ghost` reads the two-player rounds played with the ghost piece and nothing else, under each
+// heart choice; `two` still reads every two-player round, and everything is still everything.
+TEST(Stats, LifetimeTotalsUnderTwoGhostReadTheGhostSetsAlone) {
+    const StatsState stats = everyRuleSet();
+    const auto rounds = [&stats](StatPlayers players, StatScope heart) {
+        return kirpich::systems::lifetimeTotals(stats, {.players = players, .heart = heart}).rounds;
+    };
+
+    EXPECT_EQ(rounds(StatPlayers::TWO_GHOST, StatScope::NORMAL), 50000u);
+    EXPECT_EQ(rounds(StatPlayers::TWO_GHOST, StatScope::HEART), 600000u);
+    EXPECT_EQ(rounds(StatPlayers::TWO_GHOST, StatScope::ALL), 650000u);
+    EXPECT_EQ(rounds(StatPlayers::TWO, StatScope::ALL), 654300u) << "two is every two-player round";
+    EXPECT_EQ(rounds(StatPlayers::ALL, StatScope::ALL), 654321u);
+    EXPECT_EQ(rounds(StatPlayers::ONE, StatScope::ALL), 21u) << "one player has no ghost axis";
+
+    using kirpich::systems::twoPlayerRounds;
+    EXPECT_EQ(twoPlayerRounds(stats, StatScope::NORMAL, StatGhost::OFF), 300u);
+    EXPECT_EQ(twoPlayerRounds(stats, StatScope::HEART, StatGhost::OFF), 4000u);
+    EXPECT_EQ(twoPlayerRounds(stats, StatScope::ALL, StatGhost::ON), 650000u);
+}
+
+// (32) The longest round under `2p ghost` is the longest played with the ghost piece, whatever was
+// played longer without it; and a tie between the two keeps the round without it.
+TEST(Stats, LongestRoundReadsTheGhostSets) {
+    StatsState stats;
+    stats.twoPlayer[kNoRules][1].play.rounds                = 1;
+    stats.twoPlayer[kNoRules][1].play.longestRoundSeconds   = 900;
+    stats.twoPlayer[kGhostRule][4].play.rounds              = 1;
+    stats.twoPlayer[kGhostRule][4].play.longestRoundSeconds = 200;
+
+    const auto ghost = kirpich::systems::longestRound(stats, {.players = StatPlayers::TWO_GHOST});
+    ASSERT_TRUE(ghost.any);
+    EXPECT_EQ(ghost.seconds, 200u);
+    EXPECT_EQ(ghost.at.variant, 4);
+    EXPECT_TRUE(ghost.at.twoPlayer);
+
+    EXPECT_EQ(kirpich::systems::longestRound(stats, {.players = StatPlayers::TWO}).seconds, 900u);
+
+    stats.twoPlayer[kGhostRule][0].play.rounds              = 1;
+    stats.twoPlayer[kGhostRule][0].play.longestRoundSeconds = 900;
+    EXPECT_EQ(kirpich::systems::longestRound(stats, {.players = StatPlayers::TWO}).at.variant, 1)
+        << "a tie keeps the round played without the ghost piece";
+}
+
+// (33) Under `2p ghost` the favorite mode is two-player play counted by its ghost rounds alone, and no
+// level is preferred, because a two-player round picks none.
+TEST(Stats, TheFavoritesUnderTwoGhost) {
+    const StatsState stats = everyRuleSet();
+    const auto mode = kirpich::systems::favoriteMode(stats, {.players = StatPlayers::TWO_GHOST});
+    ASSERT_TRUE(mode.any);
+    EXPECT_TRUE(mode.twoPlayer);
+    EXPECT_EQ(mode.rounds, 650000u);
+    EXPECT_FALSE(kirpich::systems::preferredLevel(stats, {.players = StatPlayers::TWO_GHOST}).any);
+
+    StatsState noGhost;
+    noGhost.typeA[0].rounds                    = 4;
+    noGhost.twoPlayer[kNoRules][0].play.rounds = 9;
+    EXPECT_FALSE(
+        kirpich::systems::favoriteMode(noGhost, {.players = StatPlayers::TWO_GHOST}).any)
+        << "no round was played with the ghost piece";
+}
+
+// (34) The 2p selection's ghost axis picks the sets at the height the other axis picks, and folded over
+// every height it is the All Time fold for the same choice.
+TEST(Stats, TwoPlayerTotalsFollowTheGhostAxis) {
+    using kirpich::systems::TwoPlayerSelection;
+    using kirpich::systems::twoPlayerTotals;
+
+    StatsState stats;
+    for (std::size_t set = 0; set < kirpich::kTwoPlayerRuleSets; ++set) {
+        stats.twoPlayer[set][3].play = sliceAt(static_cast<std::uint32_t>(1000 * (set + 1)));
+        stats.twoPlayer[set][3].match.roundsWon = static_cast<std::uint32_t>(set + 1);
+        stats.twoPlayer[set][5].play = sliceAt(static_cast<std::uint32_t>(70 * (set + 1)));
+    }
+    constexpr auto kHeart3 = static_cast<std::uint8_t>(3 + kirpich::kStatVariants);
+
+    EXPECT_EQ(twoPlayerTotals(stats, {.height = 3, .ghost = StatGhost::OFF}),
+              stats.twoPlayer[kNoRules][3]);
+    EXPECT_EQ(twoPlayerTotals(stats, {.height = 3, .ghost = StatGhost::ON}),
+              stats.twoPlayer[kGhostRule][3]);
+    EXPECT_EQ(twoPlayerTotals(stats, {.height = kHeart3, .ghost = StatGhost::OFF}),
+              stats.twoPlayer[kHeartRule][3]);
+    EXPECT_EQ(twoPlayerTotals(stats, {.height = kHeart3, .ghost = StatGhost::ON}),
+              stats.twoPlayer[kHeartAndGhost][3]);
+    EXPECT_EQ(twoPlayerTotals(stats, {.height = 3}).match.roundsWon, 1u + 3u);
+
+    EXPECT_EQ(twoPlayerTotals(stats, {.ghost = StatGhost::ON}).play,
+              kirpich::systems::lifetimeTotals(stats, {.players = StatPlayers::TWO_GHOST}));
+    EXPECT_EQ(twoPlayerTotals(stats, TwoPlayerSelection{}).play,
+              kirpich::systems::lifetimeTotals(stats, {.players = StatPlayers::TWO}));
 }

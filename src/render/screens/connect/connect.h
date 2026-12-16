@@ -17,14 +17,35 @@
 //           soon as it is heard; a host that wants a password shows the password row and `connect`,
 //           and is dialed when the player presses.
 //   game    The host's setup: `mode` reads open or password, `password` is the host's password (dimmed
-//           while open), and `start hosting` opens the waiting screen. Start starts hosting from any
-//           row.
+//           while open), `game options` opens the game options screen, and `start hosting` opens the
+//           waiting screen. Start starts hosting from any row but `game options`, which it opens.
+//
+// The game options screen holds the rules of the game about to be hosted (state/game_rules.h), one row
+// a rule: `ghost` reads off or on, Left for off and Right for on. B returns to the setup screen with the
+// cursor on `game options`; no other press leaves it. Opening the setup screen from the menu returns
+// every rule to off, and starting to host makes them the game's (GameFlowState::twoPlayerRules).
 //
 // The waiting screen shows the host's address, its port and its password while it listens, and
-// announces itself on the local network. The tick a joiner is accepted the host clocks the handshake,
-// and both copies go straight to the music screen - the joiner from whichever screen dialed. A joiner
-// that drops before then leaves the host waiting for the next. B returns from each screen to the one
-// that opened it.
+// announces itself on the local network. B stops hosting and returns to the setup screen.
+//
+// Nobody plays before both players have said yes, the host first:
+//
+//   1  The joiner's dial is answered. The joiner goes to its waiting screen, which names the host it
+//      awaits; the host goes from its own waiting screen to the approval screen, which names the joiner.
+//   2  On the approval screen A accepts and B denies, and either returns the host to its waiting screen.
+//      The joiner goes to its confirm screen, which shows the host and the rules of the game, or back to
+//      the screen it dialed from with the reason.
+//   3  On the confirm screen A accepts and B denies. An accepted game has the host clock the handshake,
+//      and both copies go to the music screen. A denied one returns the joiner to the screen it dialed
+//      from, and leaves the host waiting for the next.
+//
+// B on the joiner's waiting screen gives the dial up, and the approval screen closes when its joiner
+// goes. A host that goes before it has answered reads as no answer; after that, a copy that goes returns
+// the other to the screen it started from, reading the connection as dropped. A search does not dial an
+// open host again on its own once either side has said no to it (ConnectState::passedOver). Every wait
+// shows its dots.
+//
+// B returns from every other screen to the one that opened it.
 //
 // A text field's row - the address, a password - takes the buttons its own way. Up and Down turn the
 // picked place's wheel, on the key repeat; A or Right moves the pick forward and B or Left moves it
@@ -70,11 +91,17 @@ struct ConnectWiring {
     // Listen on a port the operating system picks, as the host. Nothing when no port could be taken.
     std::function<std::optional<HostStarted>(std::string_view password)> host;
 
-    // Close the listener and any joiner not yet accepted. Called by the waiting screen's B, and as the
-    // menu opens.
+    // Close the listener and hang up on any joiner. Called by the waiting screen's B, and as the menu
+    // opens.
     std::function<void()> stopHosting;
 
-    // Send one announce of the host's port and mode on the local network.
+    // Accept the joiner that is asking: it is welcomed to the game. Called by the approval screen's A.
+    std::function<void()> approveJoiner;
+
+    // Refuse the joiner that is asking, and hang up on it. Called by the approval screen's B.
+    std::function<void()> declineJoiner;
+
+    // Send one announce of the host's port, mode and rules on the local network.
     std::function<void()> announce;
 
     // Listen for announces. False when another program holds the port they arrive on.
@@ -93,8 +120,12 @@ struct ConnectWiring {
                                        std::string_view password)>
         dial;
 
-    // Give up a dial nothing has been accepted on. Called on the way out of the direct and search
-    // screens, and as the menu opens.
+    // Tell the host this copy accepts the game it was welcomed to. Called by the confirm screen's A.
+    std::function<void()> confirmJoin;
+
+    // Hang up on the host this copy dialed, whether or not it has answered. Called by B on the joiner's
+    // waiting and confirm screens, on the way out of the direct and search screens, and as the menu
+    // opens.
     std::function<void()> cancelDial;
 
     // This machine's address on its network, for the waiting screen to show; nothing when it has
@@ -127,9 +158,13 @@ void connectDirect(GameContext& game, const ConnectWiring& wiring);
 void connectSearch(GameContext& game, const ConnectWiring& wiring);
 void hostSetup(GameContext& game, const ConnectWiring& wiring);
 void hostWaiting(GameContext& game, const ConnectWiring& wiring);
+void gameOptions(GameContext& game, const ConnectWiring& wiring);
+void hostApproval(GameContext& game, const ConnectWiring& wiring);
+void joinWaiting(GameContext& game, const ConnectWiring& wiring);
+void joinConfirm(GameContext& game, const ConnectWiring& wiring);
 
-// Install the five handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP
-// and HOST_WAITING.
+// Install the nine handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP,
+// HOST_WAITING, GAME_OPTIONS, HOST_APPROVAL, JOIN_WAITING and JOIN_CONFIRM.
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
 
 }  // namespace kirpich::systems

@@ -59,3 +59,25 @@ TEST(LinkDiscovery, ThePortAndTagGoLeastSignificantFirst) {
     EXPECT_EQ(bytes[14], std::byte{0x0A});
     EXPECT_EQ(bytes[15], std::byte{0});
 }
+
+// The last byte is the rules of the game the host hosts, a bit a rule, and they read back as sent.
+TEST(LinkDiscovery, TheRulesCrossInTheLastByte) {
+    for (const bool ghost : {false, true}) {
+        const Announce sent{.port = 4000, .tag = 9, .rules = {.ghost = ghost}};
+        const std::array<std::byte, kAnnounceSize> bytes = writeAnnounce(sent);
+        EXPECT_EQ(bytes[15], ghost ? std::byte{1} : std::byte{0});
+        EXPECT_EQ(readAnnounce(bytes), sent);
+    }
+}
+
+// A zero last byte is every rule off, and a bit that names no rule turns none on.
+TEST(LinkDiscovery, AnUnknownRuleBitTurnsNothingOn) {
+    std::array<std::byte, kAnnounceSize> bytes =
+        writeAnnounce({.port = 4000, .rules = {.ghost = true}});
+    for (const std::byte last : {std::byte{0}, std::byte{0xFE}}) {
+        bytes[15]       = last;
+        const auto read = readAnnounce(bytes);
+        ASSERT_TRUE(read.has_value());
+        EXPECT_EQ(read->rules, kirpich::GameRules{});
+    }
+}

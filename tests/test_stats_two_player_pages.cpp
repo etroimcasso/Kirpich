@@ -1,5 +1,5 @@
 // The statistics screens' two-player content - behavioral tests over the 2p branch's pages and its
-// height picker (src/systems/stats_pages.h), the All Time branch's players and heart picker, and the
+// height and ghost picker (src/systems/stats_pages.h), the All Time branch's players and heart picker, and the
 // two-player answers the all-time pages give.
 //
 // Device-free: the pages are pure logic over the game-state aggregate. The screens are the port's own,
@@ -39,11 +39,13 @@ using kirpich::BackgroundMap;
 using kirpich::CharTile;
 using kirpich::GameState;
 using kirpich::StatFilter;
+using kirpich::StatGhost;
 using kirpich::StatPlayers;
 using kirpich::StatScope;
 using kirpich::StatSlice;
 using kirpich::kStatAxisAll;
 using kirpich::systems::GameContext;
+using kirpich::systems::kOptionLeftArrowCol;
 using kirpich::systems::kOptionRightArrowCol;
 using kirpich::systems::kOptionValueCol;
 using kirpich::systems::kStatsLabelCol;
@@ -53,6 +55,11 @@ using kirpich::systems::kStatsValueEndCol;
 using kirpich::systems::kWideOptionLeftArrowCol;
 using kirpich::systems::kWideOptionValueCol;
 using kirpich::systems::StatsBranch;
+
+// The two-player table's rule sets, by the rules a round was played under.
+constexpr std::size_t kNoRules   = kirpich::twoPlayerRuleSet(false, {});
+constexpr std::size_t kHeartRule = kirpich::twoPlayerRuleSet(true, {});
+constexpr std::size_t kGhostRule = kirpich::twoPlayerRuleSet(false, {.ghost = true});
 
 constexpr auto kSpace = static_cast<std::uint8_t>(CharTile::SPACE);
 constexpr auto kZero  = static_cast<std::uint8_t>(CharTile::DIGIT_0);
@@ -116,6 +123,7 @@ struct Screen {
         game.screens.statsVariant   = kStatAxisAll;
         game.screens.statsPickerRow = 0;
         game.screens.statsFilter    = StatFilter{};
+        game.screens.statsGhost     = StatGhost::ALL;
         kirpich::systems::initPageScreen(game, wiring, GameState::STATS_PAGE);
     }
 
@@ -206,12 +214,11 @@ TEST(StatsTwoPlayerPages, The2pRowSitsBetweenModeCAndAchievements) {
 
 // ── The 2p picker ─────────────────────────────────────────────────────────────────────────────────
 
-// (2) The 2p pages carry one picker row, `height`, opening on `all` and stepping through 0-5 with an
-// end stop at 5 while heart is locked.
+// (2) The 2p pages' first picker row is `height`, opening on `all` and stepping through 0-5 with an end
+// stop at 5 while heart is locked.
 TEST(StatsTwoPlayerPages, TheHeightPickerStepsAllThenZeroToFive) {
     Screen screen;
     screen.open(StatsBranch::TWO_PLAYER);
-    EXPECT_EQ(kirpich::systems::statsPickerRowCount(StatsBranch::TWO_PLAYER), 1u);
     EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kStatsLabelCol, "height"));
     EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kOptionValueCol, "all"));
 
@@ -231,7 +238,7 @@ TEST(StatsTwoPlayerPages, TheHeightPickerStepsAllThenZeroToFive) {
 // axis walks on into the heart heights, each its own number wearing the heart.
 TEST(StatsTwoPlayerPages, TheHeightPickerReachesHeartHeightsOnceUnlocked) {
     Screen screen;
-    screen.game.stats.twoPlayerHeart[0].play.rounds = 1;
+    screen.game.stats.twoPlayer[kHeartRule][0].play.rounds = 1;
     screen.open(StatsBranch::TWO_PLAYER);
 
     // all (position 0) -> height 5 (position 6) -> heart height 0 (position 7).
@@ -245,15 +252,15 @@ TEST(StatsTwoPlayerPages, TheHeightPickerReachesHeartHeightsOnceUnlocked) {
         << "heart height 5 is the far end of the axis";
 }
 
-// (4) The figures follow the height axis: a normal height reads the normal table, a heart height the
-// heart table, and `all` both.
+// (4) The figures follow the height axis: a normal height reads the normal sets, a heart height the
+// heart sets, and `all` both.
 TEST(StatsTwoPlayerPages, TheFiguresFollowTheHeightAxis) {
     Screen screen;
-    screen.game.stats.twoPlayer[2].play.rounds      = 1001;
-    screen.game.stats.twoPlayerHeart[2].play.rounds = 5001;
+    screen.game.stats.twoPlayer[kNoRules][2].play.rounds      = 1001;
+    screen.game.stats.twoPlayer[kHeartRule][2].play.rounds = 5001;
     screen.open(StatsBranch::TWO_PLAYER);
 
-    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine), "  6002") << "all folds both tables";
+    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine), "  6002") << "all folds both";
 
     screen.game.screens.statsVariant = 2;
     screen.step({});
@@ -264,13 +271,123 @@ TEST(StatsTwoPlayerPages, TheFiguresFollowTheHeightAxis) {
     EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine), "  5001") << "heart height 2";
 }
 
+// (4b) The second row is `ghost`: all, off and on in the narrow field, with an arrow only where there is
+// somewhere to go and an end stop at each end. Stepping it leaves the height alone.
+TEST(StatsTwoPlayerPages, TheGhostRowStepsAllOffOn) {
+    Screen screen;
+    screen.open(StatsBranch::TWO_PLAYER);
+    ASSERT_EQ(kirpich::systems::statsPickerRowCount(StatsBranch::TWO_PLAYER), 2u);
+    const auto&       map  = screen.map();
+    const auto&       oam  = screen.game.engine.oam;
+    const std::size_t line = kStatsPickerFirstRow + kirpich::systems::kStatsPickerStride;
+
+    screen.game.screens.statsVariant = 2;
+    screen.step({Action::MenuDown});
+    ASSERT_EQ(screen.game.screens.statsPickerRow, 1u);
+    EXPECT_TRUE(holdsText(map, line, kStatsLabelCol, "ghost"));
+    EXPECT_TRUE(holdsText(map, line, kOptionValueCol, "all"));
+    EXPECT_EQ(oam[2], kirpich::OamEntry{}) << "nowhere left of all";
+    EXPECT_EQ(oam[3].x, arrowX(kOptionRightArrowCol));
+
+    screen.step({Action::MenuLeft});
+    EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::ALL) << "an end stop";
+
+    screen.step({Action::MenuRight});
+    EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::OFF);
+    EXPECT_TRUE(holdsText(map, line, kOptionValueCol, "off"));
+    EXPECT_EQ(oam[2].x, arrowX(kOptionLeftArrowCol));
+
+    screen.step({Action::MenuRight});
+    EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::ON);
+    EXPECT_TRUE(holdsText(map, line, kOptionValueCol, "on"));
+    EXPECT_EQ(map[line][kOptionValueCol + 2], kSpace) << "a shorter value leaves nothing behind";
+    EXPECT_EQ(oam[3], kirpich::OamEntry{}) << "the far end has no right arrow";
+
+    screen.step({Action::MenuRight});
+    EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::ON) << "an end stop";
+    EXPECT_EQ(screen.game.screens.statsVariant, 2) << "the ghost row moved the height";
+    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kOptionValueCol, "2"));
+}
+
+// (4c) The figures and the shape counts follow the ghost row at the height the other row reads.
+TEST(StatsTwoPlayerPages, TheFiguresFollowTheGhostRow) {
+    Screen screen;
+    screen.game.stats.twoPlayer[kNoRules][2].play.rounds      = 1001;
+    screen.game.stats.twoPlayer[kGhostRule][2].play.rounds    = 70;
+    screen.game.stats.twoPlayer[kGhostRule][2].play.pieces[0] = 8;
+    screen.game.stats.twoPlayer[kGhostRule][4].play.rounds    = 500;
+    screen.open(StatsBranch::TWO_PLAYER);
+    screen.game.screens.statsVariant = 2;
+
+    const auto shown = [&screen](StatGhost ghost) {
+        screen.game.screens.statsGhost = ghost;
+        screen.step({});
+        return figureAt(screen.map(), kStatsModeFirstLine);
+    };
+    EXPECT_EQ(shown(StatGhost::ALL), "  1071");
+    EXPECT_EQ(shown(StatGhost::OFF), "  1001");
+    EXPECT_EQ(shown(StatGhost::ON), "    70");
+
+    EXPECT_EQ(kirpich::systems::statsPieceCounts(screen.game.stats, screen.game.screens,
+                                                 StatsBranch::TWO_PLAYER)[0],
+              8u);
+    screen.game.screens.statsGhost = StatGhost::OFF;
+    EXPECT_EQ(kirpich::systems::statsPieceCounts(screen.game.stats, screen.game.screens,
+                                                 StatsBranch::TWO_PLAYER)[0],
+              0u);
+}
+
+// (4d) The heart stays beside the height it belongs to: with a heart height picked, no value of the
+// ghost row wears it.
+TEST(StatsTwoPlayerPages, TheGhostRowNeverWearsTheHeart) {
+    Screen screen;
+    screen.game.stats.twoPlayer[kHeartRule][0].play.rounds = 1;
+    screen.open(StatsBranch::TWO_PLAYER);
+    screen.game.screens.statsVariant = kirpich::kStatVariants;
+    const std::size_t line = kStatsPickerFirstRow + kirpich::systems::kStatsPickerStride;
+
+    for (const StatGhost ghost : {StatGhost::ALL, StatGhost::OFF, StatGhost::ON}) {
+        screen.game.screens.statsGhost = ghost;
+        screen.step({});
+        EXPECT_EQ(screen.map()[kStatsPickerFirstRow][kOptionValueCol + 1], kHeart);
+        for (std::size_t col = 0; col < 20; ++col) {
+            EXPECT_NE(screen.map()[line][col], kHeart) << "column " << col;
+        }
+    }
+}
+
+// (4e) Down walks height, ghost and then the next page's height; up comes back to the page before at its
+// ghost row; and up from the first page's height is an end stop. The selection survives the turns.
+TEST(StatsTwoPlayerPages, TheWalkTakesBothRowsAndThenThePage) {
+    Screen screen;
+    screen.open(StatsBranch::TWO_PLAYER);
+    const auto& ui = screen.game.screens;
+
+    screen.step({Action::MenuUp});
+    EXPECT_EQ(ui.statsPage, 0u);
+    EXPECT_EQ(ui.statsPickerRow, 0u);
+
+    screen.step({Action::MenuDown});
+    EXPECT_EQ(ui.statsPage, 0u);
+    EXPECT_EQ(ui.statsPickerRow, 1u);
+    screen.step({Action::MenuRight});
+    screen.step({Action::MenuDown});
+    EXPECT_EQ(ui.statsPage, 1u);
+    EXPECT_EQ(ui.statsPickerRow, 0u);
+    EXPECT_EQ(ui.statsGhost, StatGhost::OFF) << "the turn reset the row";
+
+    screen.step({Action::MenuUp});
+    EXPECT_EQ(ui.statsPage, 0u);
+    EXPECT_EQ(ui.statsPickerRow, 1u);
+}
+
 // ── The 2p pages ──────────────────────────────────────────────────────────────────────────────────
 
 // (5) The figures page: rounds, the time played, the longest round, lines and drops - and no score,
 // because a two-player round scores nothing.
 TEST(StatsTwoPlayerPages, TheFiguresPageHasNoScore) {
     Screen screen;
-    screen.game.stats.twoPlayer[0] = twoPlayerSliceAt(1000);
+    screen.game.stats.twoPlayer[kNoRules][0] = twoPlayerSliceAt(1000);
     screen.open(StatsBranch::TWO_PLAYER);
     const auto& map  = screen.map();
     const auto  play = twoPlayerSliceAt(1000).play;
@@ -296,7 +413,7 @@ TEST(StatsTwoPlayerPages, TheFiguresPageHasNoScore) {
 // (6) The pieces page shows the selection's seven counts in the grid under the picker.
 TEST(StatsTwoPlayerPages, ThePiecesPageShowsTheSevenCountsUnderThePicker) {
     Screen screen;
-    screen.game.stats.twoPlayer[4] = twoPlayerSliceAt(3000);
+    screen.game.stats.twoPlayer[kNoRules][4] = twoPlayerSliceAt(3000);
     screen.open(StatsBranch::TWO_PLAYER);
     screen.game.screens.statsVariant = 4;
     screen.show(6);
@@ -318,7 +435,7 @@ TEST(StatsTwoPlayerPages, ThePiecesPageShowsTheSevenCountsUnderThePicker) {
 // (7) The rounds page: each total followed by its two ways, then the drawn rounds - seven lines.
 TEST(StatsTwoPlayerPages, TheRoundsPageSplitsEachTotalByHow) {
     Screen screen;
-    screen.game.stats.twoPlayer[0] = twoPlayerSliceAt(100);
+    screen.game.stats.twoPlayer[kNoRules][0] = twoPlayerSliceAt(100);
     screen.open(StatsBranch::TWO_PLAYER);
     screen.show(1);
     const auto& map = screen.map();
@@ -338,7 +455,7 @@ TEST(StatsTwoPlayerPages, TheRoundsPageSplitsEachTotalByHow) {
 // no start height.
 TEST(StatsTwoPlayerPages, TheMatchesPageShowsTheLinkDropsWhateverThePickerReads) {
     Screen screen;
-    screen.game.stats.twoPlayer[0] = twoPlayerSliceAt(0);
+    screen.game.stats.twoPlayer[kNoRules][0] = twoPlayerSliceAt(0);
     screen.game.stats.linkDrops    = 17;
     screen.open(StatsBranch::TWO_PLAYER);
     screen.show(2);
@@ -363,7 +480,7 @@ TEST(StatsTwoPlayerPages, TheMatchesPageShowsTheLinkDropsWhateverThePickerReads)
 // (9) The garbage, attacks and sides pages, each under its own labels.
 TEST(StatsTwoPlayerPages, TheGarbageAttacksAndSidesPages) {
     Screen screen;
-    screen.game.stats.twoPlayer[1] = twoPlayerSliceAt(1000);
+    screen.game.stats.twoPlayer[kNoRules][1] = twoPlayerSliceAt(1000);
     screen.open(StatsBranch::TWO_PLAYER);
 
     struct Page {
@@ -420,9 +537,16 @@ TEST(StatsTwoPlayerPages, TheAllTimePickerIsTwoWideRows) {
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO);
     EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kWideOptionValueCol, "two"));
+    EXPECT_EQ(oam[1].x, arrowX(kOptionRightArrowCol));
+    screen.step({Action::MenuRight});
+    EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO_GHOST);
+    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kWideOptionValueCol, "2p ghost"));
+    EXPECT_EQ(map[kStatsPickerFirstRow][kOptionRightArrowCol], kSpace)
+        << "the value ends before the right arrow's column";
+    EXPECT_EQ(oam[0].x, arrowX(kWideOptionLeftArrowCol));
     EXPECT_EQ(oam[1], kirpich::OamEntry{}) << "the far end has no right arrow";
     screen.step({Action::MenuRight});
-    EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO) << "an end stop";
+    EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO_GHOST) << "an end stop";
 
     // The heart row.
     screen.step({Action::MenuDown});
@@ -458,6 +582,7 @@ TEST(StatsTwoPlayerPages, ProgramAndAchievedShowOnlyAtAllAndAll) {
     EXPECT_TRUE(shown(StatFilter{}));
     EXPECT_FALSE(shown({.players = StatPlayers::ONE}));
     EXPECT_FALSE(shown({.players = StatPlayers::TWO}));
+    EXPECT_FALSE(shown({.players = StatPlayers::TWO_GHOST}));
     EXPECT_FALSE(shown({.heart = StatScope::NORMAL}));
     EXPECT_FALSE(shown({.heart = StatScope::HEART}));
 }
@@ -469,7 +594,7 @@ TEST(StatsTwoPlayerPages, ProgramAndAchievedShowOnlyAtAllAndAll) {
 TEST(StatsTwoPlayerPages, TheRoundsPageCountsTwoPlayerAsAFourthMode) {
     Screen screen;
     screen.game.stats.typeB[0][0].rounds    = 12;
-    screen.game.stats.twoPlayer[0].play.rounds = 34;
+    screen.game.stats.twoPlayer[kNoRules][0].play.rounds = 34;
     screen.open(StatsBranch::ALL_TIME);
     screen.game.screens.statsPage = 1;
 
@@ -494,12 +619,34 @@ TEST(StatsTwoPlayerPages, TheRoundsPageCountsTwoPlayerAsAFourthMode) {
     EXPECT_EQ(line(4), "    34");
 }
 
+// (12b) Under `2p ghost` the 2p line is the rounds played with the ghost piece, the total is the same
+// number, and every mode's line reads 0.
+TEST(StatsTwoPlayerPages, TheRoundsPageUnderTwoGhostCountsTheGhostRounds) {
+    Screen screen;
+    screen.game.stats.typeA[0].rounds                      = 5;
+    screen.game.stats.typeB[0][0].rounds                   = 12;
+    screen.game.stats.typeC[0][0].rounds                   = 6;
+    screen.game.stats.twoPlayer[kNoRules][0].play.rounds   = 34;
+    screen.game.stats.twoPlayer[kGhostRule][1].play.rounds = 78;
+    screen.open(StatsBranch::ALL_TIME);
+    screen.game.screens.statsPage           = 1;
+    screen.game.screens.statsFilter.players = StatPlayers::TWO_GHOST;
+    screen.step({});
+
+    const auto line = [&screen](std::size_t n) { return figureAt(screen.map(), kStatsModeFirstLine + n); };
+    EXPECT_EQ(line(0), "    78");
+    EXPECT_EQ(line(1), "     0");
+    EXPECT_EQ(line(2), "     0");
+    EXPECT_EQ(line(3), "     0");
+    EXPECT_EQ(line(4), "    78");
+}
+
 // (13) The favorites page names two-player play `2p` when it is the most played, and the preferred
 // level - a one-player answer - reads `none` under two players.
 TEST(StatsTwoPlayerPages, TheFavoritesPageNames2pAndHasNoLevelForTwoPlayers) {
     Screen screen;
     screen.game.stats.typeA[3].rounds          = 2;
-    screen.game.stats.twoPlayer[1].play.rounds = 9;
+    screen.game.stats.twoPlayer[kNoRules][1].play.rounds = 9;
     screen.open(StatsBranch::ALL_TIME);
     screen.game.screens.statsPage = 5;
     screen.step({});
@@ -517,8 +664,8 @@ TEST(StatsTwoPlayerPages, TheFavoritesPageNames2pAndHasNoLevelForTwoPlayers) {
 // heart view wears the heart when it was a heart match.
 TEST(StatsTwoPlayerPages, ALongestTwoPlayerRoundReadsAsItsHeight) {
     Screen screen;
-    screen.game.stats.twoPlayerHeart[3].play.rounds              = 1;
-    screen.game.stats.twoPlayerHeart[3].play.longestRoundSeconds = 400;
+    screen.game.stats.twoPlayer[kHeartRule][3].play.rounds              = 1;
+    screen.game.stats.twoPlayer[kHeartRule][3].play.longestRoundSeconds = 400;
     screen.open(StatsBranch::ALL_TIME);
 
     // The whole-game view leads with "program", so "at" is the fourth line.

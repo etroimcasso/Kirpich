@@ -16,6 +16,10 @@ constexpr std::string_view kAnnounceHeader = "KIRPICH1";
 constexpr std::size_t kPortAt  = 8;
 constexpr std::size_t kKeyedAt = 10;
 constexpr std::size_t kTagAt   = 11;
+constexpr std::size_t kRulesAt = 15;
+
+// The rules byte's bits, one a rule.
+constexpr unsigned kGhostBit = 0x01;
 
 // Larger than an announce, so a longer datagram reads as itself and is passed over for its length.
 constexpr std::size_t kReadBuffer = 64;
@@ -33,6 +37,7 @@ std::array<std::byte, kAnnounceSize> writeAnnounce(const Announce& announce) {
     for (std::size_t i = 0; i < 4; ++i) {
         bytes[kTagAt + i] = static_cast<std::byte>((announce.tag >> (8U * i)) & 0xFFU);
     }
+    bytes[kRulesAt] = static_cast<std::byte>(announce.rules.ghost ? kGhostBit : 0U);
     return bytes;
 }
 
@@ -52,6 +57,7 @@ std::optional<Announce> readAnnounce(std::span<const std::byte> bytes) {
     for (std::size_t i = 0; i < 4; ++i) {
         announce.tag |= std::to_integer<std::uint32_t>(bytes[kTagAt + i]) << (8U * i);
     }
+    announce.rules.ghost = (std::to_integer<unsigned>(bytes[kRulesAt]) & kGhostBit) != 0;
     return announce;
 }
 
@@ -70,7 +76,7 @@ bool LinkDiscovery::listen() {
     return true;
 }
 
-void LinkDiscovery::announce(std::uint16_t hostPort, bool keyed) {
+void LinkDiscovery::announce(std::uint16_t hostPort, bool keyed, GameRules rules) {
     if (!isSending_) {
         net::Bound bound = net::bindDatagram({.port = 0});
         if (bound.status != net::Status::Ok) {
@@ -80,7 +86,7 @@ void LinkDiscovery::announce(std::uint16_t hostPort, bool keyed) {
         isSending_ = true;
     }
     const std::array<std::byte, kAnnounceSize> bytes =
-        writeAnnounce({.port = hostPort, .keyed = keyed, .tag = tag_});
+        writeAnnounce({.port = hostPort, .keyed = keyed, .tag = tag_, .rules = rules});
     for (const net::Interface& iface : net::localAddresses()) {
         if (iface.loopback) continue;
         if (const std::optional<std::string> everyone = net::broadcastAddress(iface)) {
@@ -105,7 +111,7 @@ std::optional<FoundHost> LinkDiscovery::hear() {
             readAnnounce(std::span<const std::byte>(buffer).first(heard.bytes));
         if (!other || other->tag == tag_) continue;
 
-        FoundHost host{.port = other->port, .keyed = other->keyed};
+        FoundHost host{.port = other->port, .keyed = other->keyed, .rules = other->rules};
         const std::size_t length = std::min(heard.from.host.size(), host.host.size());
         std::copy_n(heard.from.host.begin(), length, host.host.begin());
         found = host;
