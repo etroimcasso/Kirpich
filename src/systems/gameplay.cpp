@@ -8,7 +8,6 @@
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 #include <kirpich/game_type.h>
-#include <kirpich/serial_code.h>
 #include <kirpich/serial_role.h>
 #include <kirpich/sprite_id.h>
 
@@ -139,6 +138,11 @@ void stampPauseMessage(BackgroundMap& map) {
     printWindowBlockToMap(map, kPauseMessageRow, kPauseMessageCol, kPauseMessageTilemap);
 }
 
+void stampSettingsHint(BackgroundMap& map) {
+    writeMapText(map, kSettingsHintRow, kSettingsHintCol + 1, "hit a");
+    writeMapText(map, kSettingsHintRow + 1, kSettingsHintCol, "settings");
+}
+
 void printTwoPlayerPause(BackgroundMap& map) {
     for (std::size_t i = 0; i < kPauseText.size(); ++i) {
         map[kTwoPlayerPauseRow][kTwoPlayerPauseCol + i] = static_cast<std::uint8_t>(kPauseText[i]);
@@ -166,31 +170,10 @@ void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src) {
 
 namespace {
 
-// The port's own hint on the paused screen: the field area, which that screen leaves blank and where
-// a paused player is already looking. It says which button opens the settings screen, because the
-// cartridge has no such screen and so leaves no habit to lean on. It borrows the wording and the
-// centring of the message above it ("hit start to continue game"), and names the button the way the
-// game names its buttons rather than the way any one keyboard spells it.
-constexpr std::size_t kSettingsHintRow      = 14;
-constexpr std::size_t kSettingsHintButtonCol = 4;  // "hit a" centered over the message's own columns
-constexpr std::size_t kSettingsHintWordCol   = 3;  // "settings"
-
 // Show or hide both piece sprites at once (the pause and game-over paths write both status bytes).
 void setPieceSpritesHidden(SpriteRendererState& renderer, bool hidden) {
     renderer.slots[kActivePieceSlot].hidden = hidden;
     renderer.slots[kPreviewPieceSlot].hidden = hidden;
-}
-
-// HandlePausedMultiplayer.unpause (tetris.asm:4538-4554): restore the serial buffers saved across the
-// pause, resume the music, clear the pause flag and erase PAUSE from the panel. Both sides reach it —
-// the master directly when it presses Start again, the slave when it reads anything but the pause
-// byte off the wire.
-void unpauseMultiplayer(GameContext& game) {
-    game.multiplayer.rx = game.multiplayer.savedRx;
-    game.multiplayer.tx = game.multiplayer.savedTx;
-    game.audioCues.pause = AudioPauseCommand::UNPAUSE;
-    game.flow.paused = false;
-    eraseTwoPlayerPause(game.display.map);
 }
 
 // handleSelect (tetris.asm:4423-4438): toggle the preview piece, and hide or show its sprite to match.
@@ -270,8 +253,7 @@ void initGame(GameContext& game, const std::function<std::uint8_t()>& draw,
     // That map is the paused screen: the same panel, no playing field, and a PAUSE label.
     loadScreenTilemap(game.display.secondMap, backdrop);
     stampPauseMessage(game.display.secondMap);
-    writeMapText(game.display.secondMap, kSettingsHintRow, kSettingsHintButtonCol, "hit a");
-    writeMapText(game.display.secondMap, kSettingsHintRow + 1, kSettingsHintWordCol, "settings");
+    stampSettingsHint(game.display.secondMap);
 
     // The level, into the cell its game type uses, in both maps (:4162-4175).
     printLevel(game);
@@ -380,14 +362,7 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     // has no counterpart for. The button is free here because rotation does not run while paused.
     // The frame continues: the pause check below this routine ends it anyway, and the screen's own
     // init runs on the next tick.
-    //
-    // Not on the frame a two-player pause ends from the other side: the slave's pause holds only while
-    // the byte it last read is the pause byte (handlePausedMultiplayer), and a screen opened on the
-    // frame that lets go would cover a round already running.
-    const bool resuming = game.multiplayer.isMultiplayer &&
-                          game.multiplayer.role != SerialRole::MASTER &&
-                          game.multiplayer.rx != kSerialPauseToggle;
-    if (game.flow.paused && !resuming && pressed(game, Action::Confirm)) {
+    if (game.flow.paused && pressed(game, Action::Confirm)) {
         openSettings(game);
         return true;
     }
@@ -398,23 +373,14 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     }
 
     if (game.multiplayer.isMultiplayer) {
-        // Only the master may pause or unpause (tetris.asm:4497-4499).
-        if (game.multiplayer.role != SerialRole::MASTER) {
+        // Either copy may pause, and only the one that paused may unpause. The original gives both to
+        // the master alone (tetris.asm:4496-4512).
+        if (game.flow.paused && !game.link.pausedHere) {
             return true;
         }
-        game.flow.paused = !game.flow.paused;
-        if (!game.flow.paused) {
-            // The master jumps straight into the shared unpause, skipping the protocol wait
-            // (tetris.asm:4500-4503).
-            resumeRound(game, nowFrom(now));
-            unpauseMultiplayer(game);
-            return true;
-        }
-        pauseRound(game, nowFrom(now));
-        game.audioCues.pause = AudioPauseCommand::PAUSE;
-        game.multiplayer.savedRx = game.multiplayer.rx;
-        game.multiplayer.savedTx = game.multiplayer.tx;
-        printTwoPlayerPause(game.display.map);  // (:4511)
+        game.link.pausedHere = !game.link.pausedHere;
+        game.link.sendPause  = true;
+        applyTwoPlayerPause(game, now);
         return true;
     }
 
@@ -448,31 +414,21 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     return true;
 }
 
-bool handlePausedMultiplayer(GameContext& game, const NowNanos& now) {
-    if (!game.flow.paused) {
-        return false;
+void applyTwoPlayerPause(GameContext& game, const NowNanos& now) {
+    const bool paused = game.link.pausedHere || game.link.pausedThere;
+    if (paused == game.flow.paused) {
+        return;
     }
-
-    // The original loads the serial-transfer flag and branches on zero (tetris.asm:4519-4520) — but the
-    // load leaves the condition flags alone, so the branch tests the pause check two lines above, which
-    // already returned when it was zero. The branch can therefore never be taken and the routine always
-    // proceeds regardless of the flag. Preserved as written.
-    game.multiplayer.transferCompleted = 0;
-
-    if (game.multiplayer.role == SerialRole::MASTER) {
-        game.multiplayer.tx = kSerialPauseToggle;
-        game.multiplayer.sendPending = kSerialPauseToggle;
-        return true;
+    game.flow.paused = paused;
+    if (paused) {
+        pauseRound(game, nowFrom(now));
+        game.audioCues.pause = AudioPauseCommand::PAUSE;
+        printTwoPlayerPause(game.display.map);  // (:4511)
+        return;
     }
-
-    game.multiplayer.tx = 0;
-    if (game.multiplayer.rx == kSerialPauseToggle) {
-        return true;
-    }
-
     resumeRound(game, nowFrom(now));
-    unpauseMultiplayer(game);
-    return false;
+    game.audioCues.pause = AudioPauseCommand::UNPAUSE;
+    eraseTwoPlayerPause(game.display.map);  // (:4547-4554)
 }
 
 void initGameOver(GameContext& game, const NowNanos& now) {

@@ -88,6 +88,7 @@
 #include "render/sprites.h"
 #include "render/stats_pages.h"
 #include "render/tile_atlas.h"
+#include "render/two_player_pause.h"
 #include "render/type_c_difficulty.h"
 #include "state/achievement_persistence.h"
 #include "state/controls.h"
@@ -853,13 +854,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         // A tick that starts on a text field's row declares text input, so what the player types
         // reaches the field with this tick's buttons; leaving the row turns it off the next tick.
         //
-        // A pause the other copy has just ended closes the settings screen this one has over it, so
-        // the dispatch finds the round rather than the screen.
+        // A pause the other copy has just started or ended takes effect before the dispatch, and one it
+        // has ended closes the settings screen this copy has over the round, so the dispatch finds the
+        // round rather than the screen.
         if (kirpich::systems::textFieldFocused(game)) {
             platform.textInput();
         }
         transport.drain(game);
-        kirpich::systems::closeSettingsOnUnpause(game);
+        kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
         dispatcher.tick(game, held, in.textEntered());
         kirpich::systems::linkBeat(game);
         transport.send(game);
@@ -1150,6 +1152,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 kirpich::render::kOpponentFieldCols,
                 static_cast<int>(kirpich::render::kVisibleRows),
                 {.scroll = {.x = -kirpich::render::kOpponentFieldX}}));
+        }
+
+        // A two-player pause stays on the map in play, so its pause screen goes over it.
+        if (kirpich::render::twoPlayerPauseShown(game)) {
+            for (retropp::DrawLayer& layer : kirpich::render::TwoPlayerPauseScreen(
+                     /*canContinue=*/game.link.pausedHere, tiles, paletteIndex)) {
+                frame.layers.push_back(std::move(layer));
+            }
         }
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);

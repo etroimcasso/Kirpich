@@ -96,7 +96,9 @@ transfer carries one status byte per side, decoded by context — see the wire v
 `roundOutcome == WE_WON` with `rx == $77` (both finished their lines) (`tetris.asm:1970-1986`).
 
 **Pause sync.** The `$94` code toggles pause on both sides; `tx`/`rx` are parked in `savedTx`/`savedRx`
-across the pause and restored on resume.
+across the pause and restored on resume. The port does not reproduce this: its pause is a message of its own
+that either side may send, and the exchange is left where it stands ([`../engine/two-player.md`](../engine/two-player.md#the-pause)),
+so nothing writes `$94`, `savedTx` or `savedRx`.
 
 ---
 

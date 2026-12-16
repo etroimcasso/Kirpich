@@ -14,7 +14,6 @@ inline constexpr std::uint8_t kSerialDemoExit     = 0x33;  // a copy leaving its
 inline constexpr std::uint8_t kSerialMusicAck     = 0x39;  // the slave's every reply on the music screen
 inline constexpr std::uint8_t kSerialMusicChosen  = 0x50;  // the master confirmed the music
 inline constexpr std::uint8_t kSerialStartGame    = 0x60;  // start the round; leave the victory or defeat screen
-inline constexpr std::uint8_t kSerialPauseToggle  = 0x94;  // the master is paused
 inline constexpr std::uint8_t kSerialBulkDone     = 0x30;  // the master: the piece list has been sent
 inline constexpr std::uint8_t kSerialBulkDoneAck  = 0x56;  // the slave: the piece list has been received
 inline constexpr std::uint8_t kSerialBarrierRetry = 0x02;  // the master, at a barrier it has not crossed

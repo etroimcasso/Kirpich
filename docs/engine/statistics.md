@@ -386,7 +386,7 @@ own — so whichever loader is about to read has to be the one that last said wh
 | `beginRound` | `initGame` (`src/systems/gameplay.cpp`), before the score is cleared |
 | `beginTwoPlayerRound` | the bulk transfer's end (`finishBulkTransfer`, `src/systems/two_player_setup.cpp`), on both copies |
 | `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; `twoPlayerGame`'s lines-done and top-out branches and `readRoundStatus`'s `$AA` (`src/systems/two_player_round.cpp`); `peerLeft` (`src/systems/link_notice.cpp`); `closePlay` in `src/main.cpp`, which the reset, the settings screen's quit to the title screen and the exit guard each call |
-| `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), both the solo and the master paths; the slave's pause (`pauseFromLink`) and its unpause in `handlePausedMultiplayer` |
+| `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), the one-player path; `applyTwoPlayerPause` (the same file), on both copies of a two-player round |
 | `recordTwoPlayerOutcome` | the round-end barrier in `twoPlayerRoundEnd` (`src/systems/two_player_victory.cpp`) |
 | `recordGarbageSent` / `recordGarbageReceived` | the attack's compose and its apply in `src/systems/two_player_round.cpp` |
 | `recordMatchEnd` | the rematch barrier in `twoPlayerRematch`, at a tally of five |

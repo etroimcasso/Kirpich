@@ -87,6 +87,7 @@ add_library(kirpich-lib STATIC
     render/components/text_entry.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
+    render/two_player_pause.cpp
     render/picture.cpp
     render/sprites.cpp
     render/screens/achievements/badge.cpp

@@ -8,6 +8,11 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-15
+
+- **Multiplayer** 🟡 → 🟡 — either player can pause a two-player round, and only the one who paused can unpause it.
+- **Multiplayer** 🟡 → 🟡 — a two-player pause shows the one-player pause's screen over the field, with the way into the settings screen on it.
+
 ## 2026-12-14
 
 - **Multiplayer** 🟡 → 🟡 — the opponent's field is drawn live beside the player's: the picture widens to 256 × 144 for two-player play, each copy sends its field and falling piece once a frame in a message of its own, and every screen but the round is centered in it.

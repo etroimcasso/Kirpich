@@ -18,6 +18,7 @@
 #include "systems/link_transport.h"
 #include "systems/opponent_field.h"
 #include "systems/serial_link.h"
+#include "systems/two_player_round.h"
 #include "systems/two_player_setup.h"
 
 namespace two_player_test {
@@ -65,7 +66,7 @@ inline void deliverBytes(GameContext& from, GameContext& to) {
     }
 }
 
-// The transport's order: the queued bytes, then the block, the list, the rules and the field. As the
+// The transport's order: the queued bytes, then the block, the list, the rules, the pause and the field. As the
 // transport does, the field of a round the receiver has left is forgotten before anything is applied.
 inline void deliver(GameContext& from, GameContext& to) {
     kirpich::systems::forgetOldOpponentField(to);
@@ -82,6 +83,10 @@ inline void deliver(GameContext& from, GameContext& to) {
         kirpich::systems::onRulesArrived(to,
                                          kirpich::systems::RulesFrame{.heart = from.flow.twoPlayerHeart});
         from.link.sendRules = false;
+    }
+    if (from.link.sendPause) {
+        kirpich::systems::onPauseArrived(to, from.link.pausedHere);
+        from.link.sendPause = false;
     }
     if (kirpich::systems::fieldCrossesThisTick(from)) {
         kirpich::systems::onFieldArrived(to, kirpich::systems::fieldFrame(from));
@@ -105,9 +110,11 @@ inline Pair linkedPair() {
     return p;
 }
 
-// One tick: each handler, each beat, then the cable both ways.
+// One tick: the pause kept in step, each handler, each beat, then the cable both ways.
 inline void step(Pair& p, const std::function<void(GameContext&)>& masterHandler,
                  const std::function<void(GameContext&)>& slaveHandler) {
+    kirpich::systems::twoPlayerPauseBeat(p.master);
+    kirpich::systems::twoPlayerPauseBeat(p.slave);
     if (masterHandler) masterHandler(p.master);
     if (slaveHandler) slaveHandler(p.slave);
     kirpich::systems::linkBeat(p.master);

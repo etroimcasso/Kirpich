@@ -91,7 +91,6 @@ TEST(SerialLink, TheCodesAreTheContracts) {
     EXPECT_EQ(kirpich::kSerialMusicAck, 0x39);
     EXPECT_EQ(kirpich::kSerialMusicChosen, 0x50);
     EXPECT_EQ(kirpich::kSerialStartGame, 0x60);
-    EXPECT_EQ(kirpich::kSerialPauseToggle, 0x94);
     EXPECT_EQ(kirpich::kSerialBulkDone, 0x30);
     EXPECT_EQ(kirpich::kSerialBulkDoneAck, 0x56);
     EXPECT_EQ(kirpich::kSerialBarrierRetry, 0x02);

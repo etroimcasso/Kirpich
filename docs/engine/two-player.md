@@ -8,12 +8,13 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 
 | File | Holds |
 |---|---|
-| `include/kirpich/serial_code.h` | The wire codes beyond the two role codes and the two end-of-round codes: `kSerialMusicAck`, `kSerialStartGame`, `kSerialPauseToggle`, `kSerialConsumed`, `kAttackFlag`, the three barrier pairs, and the rest. |
-| `src/state/link_state.h` | `LinkState`, the cable's own state — the shift register, whether the serial interrupt is enabled, the handshake's wait, the bulk transfer's step, the bytes queued this tick, the three whole-message flags, and the opponent's field as it last arrived — with `LinkByte`, `LinkByteKind`, `BulkStep` and `FieldFrame`. A member of `GameContext` beside `multiplayer`. |
+| `include/kirpich/serial_code.h` | The wire codes beyond the two role codes and the two end-of-round codes: `kSerialMusicAck`, `kSerialStartGame`, `kSerialConsumed`, `kAttackFlag`, the three barrier pairs, and the rest. |
+| `src/state/link_state.h` | `LinkState`, the cable's own state — the shift register, whether the serial interrupt is enabled, the handshake's wait, the bulk transfer's step, the bytes queued this tick, the three whole-message flags, which copy is holding the round paused, and the opponent's field as it last arrived — with `LinkByte`, `LinkByteKind`, `BulkStep` and `FieldFrame`. A member of `GameContext` beside `multiplayer`. |
 | `src/systems/serial_link.h` / `.cpp` | The exchange model: `onClockArrived`, `onShiftArrived`, `clockOut`, `startHandshake`, `linkBarrier`, `linkBeat`, `kHandshakeWaitTicks`. |
-| `src/systems/link_transport.h` / `.cpp` | The ten messages (`LinkMessage`, `ClockFrame`, `ShiftFrame`, `BoardFrame`, `PieceListFrame`, `RulesFrame`, `LeftFrame`, `HelloFrame`, `WelcomeFrame`, `RefusedFrame`), `linkMessages()`, the pairing's verdict `pairingRefusal` and its constants, and `LinkTransport`, which owns the engine's `net::Link` and listens, dials and pairs. |
+| `src/systems/link_transport.h` / `.cpp` | The eleven messages (`LinkMessage`, `ClockFrame`, `ShiftFrame`, `BoardFrame`, `PieceListFrame`, `RulesFrame`, `LeftFrame`, `HelloFrame`, `WelcomeFrame`, `RefusedFrame`, `PauseFrame`), `linkMessages()`, the pairing's verdict `pairingRefusal` and its constants, and `LinkTransport`, which owns the engine's `net::Link` and listens, dials and pairs. |
 | `src/systems/opponent_field.h` / `.cpp` | What this copy sends of its field and what it keeps of the other's: `fieldCrossesThisTick`, `fieldFrame`, `onFieldArrived`, `forgetOldOpponentField`. |
 | `src/render/opponent_field.h` / `.cpp` | The opponent's side of the picture: the `OpponentField` and `OpponentPiece` components and their places. |
+| `src/render/two_player_pause.h` / `.cpp` | The pause screen a two-player round shows over the field. |
 | `src/systems/picture.h` / `.cpp`, `src/render/picture.h` / `.cpp` | The two pictures, when each is up, and where a screen sits in the wider one ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)). |
 | `src/systems/link_discovery.h` / `.cpp` | The announce a waiting host sends on the local network (`Announce`, `writeAnnounce`, `readAnnounce`, `kDiscoveryPort`, `kAnnounceEveryTicks`) and `LinkDiscovery`, the datagram sockets that send and hear it. |
 | `src/systems/text_field.h` / `.cpp` | `TextField`, the address and password field the pad and the keyboard write together, and its four operations. |
@@ -23,11 +24,11 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
 | `src/systems/link_notice.h` / `.cpp` | The other copy leaving: `peerLeft`, the notice's handler `linkNotice`, `LinkNoticeWiring`, and `installLinkNotice`. |
 | `src/render/screens/link_notice/` | The notice's screen: `LinkNotice`, `linkNoticeShown`, the `WarningIcon` component, and `layout.h`. The icon's art is in `src/render/glyph_extras.h`. |
-| `src/systems/gameplay.h` / `.cpp` | The pause shared with one-player play (`handleStartSelect`, `handlePausedMultiplayer`) and the two-player pause word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
+| `src/systems/gameplay.h` / `.cpp` | The pause's Start (`handleStartSelect`), a two-player pause taking effect (`applyTwoPlayerPause`), and its word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
 | `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its tables and the `stats-2p` document ([`statistics.md`](statistics.md)). |
 | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start (and `launchMultiplayer`, which the connect screens call too), the demo's exit, and the one-player config screen turning the cable off. |
 | `src/main.cpp` | The transport and the discovery, the connect screens' wiring, the text input a field asks for, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the notice and the connect screens. |
-| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
+| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
 
 ## A transfer
 
@@ -250,7 +251,7 @@ The protocol meets the link at two calls around the frame's dispatch, in `src/ma
 
 ```cpp
 transport.drain(game);
-kirpich::systems::closeSettingsOnUnpause(game);  // see "The pause"
+kirpich::systems::twoPlayerPauseBeat(game, nowNanos);  // see "The pause"
 dispatcher.tick(game, held, in.textEntered());
 kirpich::systems::linkBeat(game);
 transport.send(game);
@@ -280,8 +281,9 @@ No handler reads or writes the link. They read `transferCompleted`, `rx` and `tx
 | `LinkMessage::WELCOME` | `WelcomeFrame` | `version` | 4 bytes |
 | `LinkMessage::REFUSED` | `RefusedFrame` | `reason`: `kRefusedPassword` (1), `kRefusedVersion` (2), `kRefusedBusy` (3) | 4 bytes |
 | `LinkMessage::FIELD` | `FieldFrame` (`src/state/link_state.h`) | `cells`, 180 tile indices: eighteen rows of ten, top row first; `pieceY`, `pieceX`, `pieceTile`, `pieceXflip`, four each | 199 bytes |
+| `LinkMessage::PAUSE` | `PauseFrame` | `held`: 1 while the sender holds the round paused, 0 once it lets go | 4 bytes |
 
-Each frame is the engine's three-byte header and then the fields (see the engine's `messages.md`). `linkMessages()` answers the map with these ten rows. HELLO, WELCOME and REFUSED are the pairing's ([The pairing](#the-pairing)); the rest cross only with the accepted peer. The first six are the protocol's, and FIELD is a picture beside it that the protocol never reads ([The opponent's field](#the-opponents-field)).
+Each frame is the engine's three-byte header and then the fields (see the engine's `messages.md`). `linkMessages()` answers the map with these eleven rows. HELLO, WELCOME and REFUSED are the pairing's ([The pairing](#the-pairing)); the rest cross only with the accepted peer. The first six are the protocol's. FIELD and PAUSE are the port's own, beside it, and change none of its bytes ([The opponent's field](#the-opponents-field), [The pause](#the-pause)).
 
 ```cpp
 class LinkTransport {
@@ -304,9 +306,9 @@ public:
 
 `host` listens on every interface's IPv4 address, on a port the operating system picks, and answers the port, or nothing when no port could be taken. `dial` dials the host for at most `kDialTimeout` and, on `Ok`, sends a HELLO carrying the password. `reopen` replaces the link with a fresh one: nothing open, nothing accepted, the drop detection disarmed. It is how a listener or a dial nothing was accepted on is given up, and how a copy hangs up on a peer it has: the other copy's next `drain` sees the connection gone, and this copy's `drain` reports nothing.
 
-`drain` runs the pairing first. A hosting transport answers every HELLO that arrived, accepting the first `pairingRefusal` does not refuse, and hangs up at its next drain on every peer it refused. A dialing transport reads the host's WELCOME and is accepted, or its REFUSED — `ConnectState::status` takes the reason and the link is reopened — or finds the host gone without a word, which reads `NO_ANSWER` and reopens the link too. Then it sets `LinkState::linked` from whether the accepted peer is connected, forgets the opponent's field of a round that is over (`forgetOldOpponentField`), reads the seven messages an accepted peer sends and applies them in the order it sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, a FIELD to `onFieldArrived`, and a LEFT to `peerLeft`. Last, an accepted peer that was connected at the previous `drain` and is not now has left: `peerLeft` runs, and nothing is accepted any more, so a host pairs the next joiner that dials in. The first `drain` that sees the accepted peer connected is what arms that.
+`drain` runs the pairing first. A hosting transport answers every HELLO that arrived, accepting the first `pairingRefusal` does not refuse, and hangs up at its next drain on every peer it refused. A dialing transport reads the host's WELCOME and is accepted, or its REFUSED — `ConnectState::status` takes the reason and the link is reopened — or finds the host gone without a word, which reads `NO_ANSWER` and reopens the link too. Then it sets `LinkState::linked` from whether the accepted peer is connected, forgets the opponent's field of a round that is over (`forgetOldOpponentField`), reads the eight messages an accepted peer sends and applies them in the order it sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, a FIELD to `onFieldArrived`, a PAUSE to `onPauseArrived`, and a LEFT to `peerLeft`. Last, an accepted peer that was connected at the previous `drain` and is not now has left: `peerLeft` runs, and nothing is accepted any more, so a host pairs the next joiner that dials in. The first `drain` that sees the accepted peer connected is what arms that.
 
-`send` sends `LinkState::outgoing` in order to the accepted peer, then the garbage block if `sendBoard` is set, the piece list if `sendList` is and the heart rule if `sendRules` is, and clears all four. Then it sends this copy's field, on a tick `fieldCrossesThisTick` holds. With nothing accepted, or a peer whose outgoing bytes are full, nothing is sent; a field dropped that way is replaced by the next tick's. A message missing from the map is a programming error and asserts.
+`send` sends `LinkState::outgoing` in order to the accepted peer, then the garbage block if `sendBoard` is set, the piece list if `sendList` is and the heart rule if `sendRules` is, and clears all four. Then it sends whether this copy holds the round paused, if `sendPause` is set, and this copy's field, on a tick `fieldCrossesThisTick` holds. With nothing accepted, or a peer whose outgoing bytes are full, nothing is sent; a field dropped that way is replaced by the next tick's, and a pause is sent again. A message missing from the map is a programming error and asserts.
 
 `announceLeaving` sends a LEFT at once, outside the tick's queue, when a peer is accepted and connected. The host's reset calls it before it resets (see [A dropped link](#a-dropped-link)).
 
@@ -407,8 +409,8 @@ Both boards start from one fill, the master's, and both copies play one piece se
 `installTwoPlayerRoundHandler(dispatcher, wiring)` puts `twoPlayerGame` in `TWO_PLAYER_GAME`'s slot. One frame of two-player play, in this order:
 
 1. Object 39 is written as a heart at `y = 0`. The game writes it every frame; at `y = 0` it is above the screen and nothing shows it.
-2. `handleStartSelect` — the reset chord ends the frame, and the master's Start pauses or unpauses.
-3. `handlePausedMultiplayer` — a paused frame ends here.
+2. `handleStartSelect` — the reset chord ends the frame, and Start pauses or unpauses ([The pause](#the-pause)).
+3. A paused frame ends here.
 4. The piece moves, drops, the rows are scanned, the piece locks and the cleared rows close up: the one-player frame's steps, without its score award and its demo hooks. A two-player round earns no score.
 5. `measureStackHeight` — this side's stack height, and the danger music.
 6. The end tests. This side's thirty lines done (`linesGoalReached`, set by the line clear's wipe end) sends `$77`, stores `WE_WON` and goes to `TWO_PLAYER_END_JINGLE`. A top-out this frame (the lock left the state at `INIT_GAME_OVER`, so the curtain is already on its way) sends `$AA` and stores `WE_LOST`. Either one closes the round's recording, clears the garbage pipeline, and has the master ask for a send.
@@ -433,7 +435,6 @@ Every exchange each side sends `outgoingStatus` and reads the other's. `readRoun
 |---|---|
 | `$AA` | The other side topped out: this side has won — `WE_WON`, `TWO_PLAYER_END_JINGLE`, the gauge full, the round's recording closed. Having topped out itself, the round is drawn instead (`winDoesNotCount`). |
 | `$77` | The other side finished its lines: this side has lost — `WE_LOST`, and `INIT_GAME_OVER` for its own curtain, which closes its recording. Having finished too, the round is drawn instead. |
-| `kSerialPauseToggle` (`$94`) | The master is paused (`pauseFromLink`, below). |
 | `0` | The gauge empties. |
 | `1`–`18` | The gauge shows that height. |
 | `19`–`$7F` | Nothing. |
@@ -461,25 +462,43 @@ The rows that leave the top are gone. Row 0 is never copied from, so its own blo
 
 ### The pause
 
-Only the master's Start pauses and unpauses. Pausing saves `rx` and `tx`, pauses the music, and prints PAUSE (`printTwoPlayerPause`) in row 7, columns 14–18 of the map in play — the panel's blank strip between the height and the lines. Two-player play never switches to the paused screen the one-player pause shows.
+Either copy can pause the round, and only the copy that paused can let it go. That is the port's own law: on the cartridge the pause is the master's alone.
 
-While paused, the master sends `kSerialPauseToggle` every frame (`handlePausedMultiplayer`). The slave reads it in `readRoundStatus` and pauses (`pauseFromLink`): the music pauses, its `tx` is saved and zeroed, PAUSE is printed, and the received byte is left as the pause byte, which keeps `handlePausedMultiplayer` paused on the frames after. The first frame the slave reads anything else, it unpauses. Unpausing, on either copy, restores the two bytes, resumes the music and erases the word (`eraseTwoPlayerPause`).
-
-```cpp
-void printTwoPlayerPause(BackgroundMap& map);
-void eraseTwoPlayerPause(BackgroundMap& map);
-[[nodiscard]] bool handlePausedMultiplayer(GameContext& game, const NowNanos& now = {});
-```
-
-A opens the settings screen from a two-player pause as it does from a one-player one, on either copy. The other copy's exchange is polled, and the slave answers the master's clocks from its register whatever screen is up, so the pause holds underneath it.
-
-The master unpauses from the round, so it has left its own settings screen by then. The slave may still have one up, and the round cannot run on one copy alone, so the unpause closes it:
+Each copy tells the other when it starts holding the pause and when it stops, in a PAUSE message beside the protocol, and the round is paused while either of them holds it:
 
 ```cpp
-void closeSettingsOnUnpause(GameContext& game);
+struct LinkState {                  // src/state/link_state.h
+    bool pausedHere = false;        // this copy is holding the pause
+    bool pausedThere = false;       // the other copy is, as it last said
+    bool sendPause = false;         // pausedHere has changed and has yet to be sent
+    // ...
+};
+
+void onPauseArrived(GameContext& game, bool held);                     // src/systems/two_player_round.h
+void twoPlayerPauseBeat(GameContext& game, const NowNanos& now = {});
+void applyTwoPlayerPause(GameContext& game, const NowNanos& now = {});  // src/systems/gameplay.h
 ```
 
-The host calls it every tick between `drain` and the dispatch. On the slave, with the settings screen or any screen it opens over the round, it calls `closeSettings` ([settings.md](settings.md#the-screens)) once `rx` is no longer the pause byte. The dispatch that follows finds `TWO_PLAYER_GAME` and unpauses as above. A press of A on the very frame the slave's pause ends opens nothing (`handleStartSelect`).
+Start (`handleStartSelect`) turns `pausedHere` on or off; on a copy the other one has paused, it does nothing. `applyTwoPlayerPause` puts the result into effect when it changes: pausing banks the round's played time, pauses the music and prints PAUSE (`printTwoPlayerPause`) in row 7, columns 14–18 of the map in play — the panel's blank strip between the height and the lines; unpausing re-stamps the time, resumes the music and erases the word (`eraseTwoPlayerPause`). The round never leaves its map.
+
+The host calls `twoPlayerPauseBeat` every tick between `drain` and the dispatch. In a round, or under the settings screen over one, it puts what the other copy said into effect, takes down a settings screen the pause was holding up, and settles a tie: when both copies pause at once the master keeps the pause, and the slave lets go of its own and says so.
+
+**The exchange stands still.** A paused frame reads nothing and sends nothing, so a status byte that has already arrived waits, an attack in it included, and is read when the round resumes. The same holds for a round that ends on one copy just as the other pauses: the copy that paused learns how it ended when it lets go.
+
+**The pause screen.** On both copies the field gives way to what a one-player pause shows: a blank field, the message that Start continues the game, `hit a` over `settings` under it, and neither piece on screen. The message is there only on the copy that paused, because Start does nothing on the other. The face, the gauge, the panel and the opponent's field stay as they are.
+
+```cpp
+// src/render/two_player_pause.h
+[[nodiscard]] bool   twoPlayerPauseShown(const systems::GameContext& game) noexcept;  // a two-player round, up and paused
+[[nodiscard]] Cells  PausedField(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp);
+[[nodiscard]] Layers TwoPlayerPauseScreen(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp);
+```
+
+`TwoPlayerPauseScreen` is two layers over the sprites: `pause-field`, the field's ten columns, stamped by the same calls that write the one-player paused screen (`stampPauseMessage`, `stampSettingsHint`), and `pause-preview`, the next-piece box's inside, blank. It is drawn and never written into the map, because the map is what the other copy is sent of this field: the opponent goes on seeing the field, not the pause.
+
+A opens the settings screen from a two-player pause as it does from a one-player one, on either copy.
+
+The copy that paused has left its own settings screen by the time it unpauses, because Start is read only from the round. The other copy may still have one up, and the round cannot run on one copy alone, so the end of the pause closes it: `twoPlayerPauseBeat` calls `closeSettings` ([settings.md](settings.md#the-screens)) on whatever is over the round, and the dispatch that follows finds `TWO_PLAYER_GAME` already running. A press of A on that same frame opens nothing.
 
 ### Quitting to the title screen
 
@@ -627,7 +646,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 - **`roundStartBlock` reads the board when the transport sends.** The master sets `sendBoard` one tick and moves its own block the next, so the block that goes out is the one the fill laid.
 - **An attack lags a frame behind an attack.** A frame that reads the other side's attack sends none of its own; this side's waits in `garbageRowsToSend` for the next exchange.
 - **The rows an attack pushes off the top are dropped.** The game writes them into the memory before its board (from `$C7E2` for a two-row attack), which nothing reads; the port's board has no rows there.
-- **A opens the settings screen from a two-player pause.** The round is held by the pause, not by the screen: the master's unpause closes whatever the slave has open and both play on.
+- **A opens the settings screen from a two-player pause.** The round is held by the pause, not by the screen: the copy that paused letting go closes whatever the other has open, and both play on.
 - **A draw is caught in two places.** `readRoundStatus` marks it when this side has already ended and then reads the other side's matching end code; `twoPlayerRoundEnd` checks the byte that last arrived once more before the barrier. Either one sets `winDoesNotCount`, and the rematch clears it.
 
 ## Where to change things
@@ -648,6 +667,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | What the link carries, or how a message crosses | `linkMessages()` and the frame structs in `src/systems/link_transport.h` |
 | What a field carries, or when it crosses | `FieldFrame` in `src/state/link_state.h`, its row in `linkMessages()`, and `src/systems/opponent_field.cpp` — raise `kLinkWireVersion` with it |
 | The opponent's field's place, its frame, or its piece's offset | `kOpponentFieldX`, `kFieldFrameLeftCol` and `kOpponentPieceOffsetX` in `src/render/opponent_field.h` |
+| What a pause shows | its words and their places in `src/systems/gameplay.{h,cpp}`, shared with the one-player pause; what it covers and when it shows, `src/render/two_player_pause.{h,cpp}` |
 | The palette the opponent's field draws through | the `OpponentField` and `OpponentPiece` calls in `src/main.cpp` |
 | When the picture widens, its width, and which screens are centered | [rendering.md](rendering.md#where-to-change-things) |
 | Whether two copies pair, and what a HELLO carries | `kLinkWireVersion`, `pairingRefusal` and `HelloFrame` in `src/systems/link_transport.h` / `.cpp` — raise the version whenever a message's fields change |
@@ -662,7 +682,8 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | Where the link meets the frame | the calls around `dispatcher.tick` in `src/main.cpp` |
 | What happens when the other copy leaves | `peerLeft` in `src/systems/link_notice.cpp` |
 | What quitting to the title screen closes | `leaveRound` in `src/main.cpp`'s settings wiring |
-| What the master's unpause does to the slave's settings screen | `closeSettingsOnUnpause` in `src/systems/two_player_round.cpp` |
+| Who may pause and unpause | the two-player branch of `handleStartSelect` in `src/systems/gameplay.cpp` |
+| Which copy keeps the pause when both press Start at once, and what the end of a pause does to an open settings screen | `twoPlayerPauseBeat` in `src/systems/two_player_round.cpp` |
 | The notice's words or their places | `LinkNotice` in `src/render/screens/link_notice/link_notice.cpp`, and `layout.h` beside it |
 | The warning icon's picture | `kWarningIconArt` in `src/render/glyph_extras.h` |
 
@@ -673,6 +694,6 @@ cmake --build build
 ctest --test-dir build -R '^SerialLink\.|^TwoPlayer|^LinkTransport\.|^LinkNotice\.|^StatsTwoPlayer\.|^ConnectScreens\.|^TextField\.|^LinkDiscovery\.|^OpponentField\.|^Picture\.'
 ```
 
-Most of the tests are device-free: two `GameContext`s stand for two Game Boys, and `tests/two_player_test_support.h` hands each side's queued bytes and messages to the other as the transport would. `test_two_player_match.cpp` plays whole matches that way, each copy with its own dispatcher and the frame's beats. `test_link_transport.cpp` and the arrival-order test run the real link over the engine's in-process pair, the pairing included. `test_connect_screens.cpp` drives the five screens with a stand-in wiring, and `test_link_discovery.cpp` the announce's bytes. `test_opponent_field.cpp` reads back what a field carries and what its components return, and `test_picture.cpp` which picture is up and where a screen is placed in it; the match test holds the round's layout to the map, frame by frame.
+Most of the tests are device-free: two `GameContext`s stand for two Game Boys, and `tests/two_player_test_support.h` hands each side's queued bytes and messages to the other as the transport would. `test_two_player_match.cpp` plays whole matches that way, each copy with its own dispatcher and the frame's beats. `test_link_transport.cpp` and the arrival-order test run the real link over the engine's in-process pair, the pairing included. `test_connect_screens.cpp` drives the five screens with a stand-in wiring, and `test_link_discovery.cpp` the announce's bytes. `test_opponent_field.cpp` reads back what a field carries and what its components return, and `test_picture.cpp` which picture is up and where a screen is placed in it; `test_two_player_pause_screen.cpp` holds the pause screen to the one-player one, cell for cell; the match test holds the round's layout to the map, frame by frame.
 
 No test opens a socket or a window. The picture widening and narrowing, listening and dialing over TCP, the announce on a real network, two machines, and the Windows firewall prompt are checked by hand: two copies on one machine through `127.0.0.1`, a search on a local network, a host that wants a password given a wrong and then a right one, a network pulled mid-round, and the settings screen opened by each copy over a pause.

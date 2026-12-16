@@ -69,7 +69,7 @@ A slot with no handler installed holds one that logs the state at debug level an
 
 ```cpp
 transport.drain(game);          // the pairing, then what arrived from the other copy since the last tick
-kirpich::systems::closeSettingsOnUnpause(game);  // a pause the other copy ended closes the settings screen over it
+kirpich::systems::twoPlayerPauseBeat(game, nowNanos);  // the two copies' one pause, kept in step
 dispatcher.tick(game, held, in.textEntered());
 kirpich::systems::linkBeat(game);  // the master's once-a-frame send, and the handshake's wait
 transport.send(game);           // what this tick queued, to the other copy

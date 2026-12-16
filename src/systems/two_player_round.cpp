@@ -13,10 +13,11 @@
 #include "data/sfx.h"    // WaveSfxId
 #include "state/playing_field_state.h"
 #include "systems/game_state_dispatcher.h"
-#include "systems/gameplay.h"      // handleStartSelect, handlePausedMultiplayer, printTwoPlayerPause
+#include "systems/gameplay.h"      // handleStartSelect, applyTwoPlayerPause
 #include "systems/line_clear.h"    // checkForCompletedRows, moveBlocksDownAfterLineClear
 #include "systems/menu_screens.h"  // switchMusic
 #include "systems/piece.h"         // rotateAndShiftPiece, dropPiece, lockPieceIntoBackground
+#include "systems/picture.h"          // settingsOverTwoPlayerRound
 #include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
@@ -135,7 +136,7 @@ void twoPlayerGame(GameContext& game, const TwoPlayerWiring& wiring) {
     if (!handleStartSelect(game, wiring.softReset, wiring.now)) {
         return;
     }
-    if (handlePausedMultiplayer(game, wiring.now)) {
+    if (game.flow.paused) {
         return;
     }
 
@@ -237,11 +238,6 @@ void readRoundStatus(GameContext& game, std::uint64_t nowNanos) {
         return;
     }
 
-    if (byte == kSerialPauseToggle) {
-        pauseFromLink(game, nowNanos);
-        return;
-    }
-
     if (byte == 0) {
         setGauge(game, 0);
         composeAndSend(game);
@@ -266,28 +262,24 @@ void readRoundStatus(GameContext& game, std::uint64_t nowNanos) {
     composeAndSend(game);
 }
 
-void pauseFromLink(GameContext& game, std::uint64_t nowNanos) {
-    MultiplayerState& multiplayer = game.multiplayer;
-    if (isMaster(game)) {
-        composeAndSend(game);
-        return;
-    }
-    pauseRound(game, nowNanos);
-    game.audioCues.pause = AudioPauseCommand::PAUSE;
-    game.flow.paused     = true;
-    multiplayer.savedTx  = multiplayer.tx;
-    multiplayer.savedRx  = 0;
-    multiplayer.tx       = 0;
-    printTwoPlayerPause(game.display.map);
-}
+void onPauseArrived(GameContext& game, bool held) { game.link.pausedThere = held; }
 
-void closeSettingsOnUnpause(GameContext& game) {
-    const ScreenUiState& ui = game.screens;
-    if (!ui.settingsOpen || ui.settingsReturn != GameState::TWO_PLAYER_GAME ||
-        game.multiplayer.role == SerialRole::MASTER || game.multiplayer.rx == kSerialPauseToggle) {
+void twoPlayerPauseBeat(GameContext& game, const NowNanos& now) {
+    const bool covered = settingsOverTwoPlayerRound(game);
+    if (game.flow.gameState != GameState::TWO_PLAYER_GAME && !covered) {
         return;
     }
-    closeSettings(game);
+
+    LinkState& link = game.link;
+    if (link.pausedHere && link.pausedThere && !isMaster(game)) {
+        link.pausedHere = false;
+        link.sendPause  = true;
+    }
+    // The round is about to run again, so whatever is over it comes down first.
+    if (covered && !link.pausedHere && !link.pausedThere) {
+        closeSettings(game);
+    }
+    applyTwoPlayerPause(game, now);
 }
 
 void applyReceivedGarbage(GameContext& game) {

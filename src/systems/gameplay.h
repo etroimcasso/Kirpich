@@ -24,6 +24,7 @@
 // game-flow timers, counters, and state. Demo playback and recording, garbage filling, and the whole
 // reset are seams other systems fill (see the hooks below and the contract).
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 
@@ -113,19 +114,18 @@ void state0CUnknown(GameContext& game);
 // paused time - and time on a screen opened from a pause - is not counted as play.
 //
 // While paused, A opens the settings screen, in one-player and two-player play alike. In two-player
-// play only the master's Start pauses and unpauses (tetris.asm:4496-4512): pausing saves the two
-// serial bytes and prints PAUSE over the panel of the screen in play (printTwoPlayerPause) rather than
-// switching to the paused screen; unpausing restores the bytes and erases the word.
+// play Start pauses on either copy, and unpauses only on the copy that paused: it changes
+// LinkState::pausedHere, asks for the other copy to be told, and puts the change into effect
+// (applyTwoPlayerPause). On a copy the other one has paused, Start does nothing.
 [[nodiscard]] bool handleStartSelect(GameContext& game, const SoftResetHook& softReset = {},
                                      const NowNanos& now = {});
 
-// HandlePausedMultiplayer (tetris.asm:4515-4559) — the two-player pause, once per frame while paused:
-// the master sends the pause byte every frame, and the slave stays paused while it reads that byte and
-// unpauses on the first frame it reads anything else. Returns true when the caller must return
-// immediately without running its remaining work — the original expresses that by discarding the
-// caller's return address (tetris.asm:4529 / :4557), which has no direct equivalent here. `now`
-// re-stamps the round's played time when the slave unpauses.
-[[nodiscard]] bool handlePausedMultiplayer(GameContext& game, const NowNanos& now = {});
+// Put a two-player pause into effect: the round is paused while either copy holds it so
+// (LinkState::pausedHere, pausedThere). On the change to paused, the round's played time is banked, the
+// music pauses and PAUSE is printed over the panel of the map in play (printTwoPlayerPause), which the
+// round never leaves; on the change back, the time is re-stamped against `now`, the music resumes and
+// the word is erased. Does nothing while `paused` already says what the two copies do.
+void applyTwoPlayerPause(GameContext& game, const NowNanos& now = {});
 
 // ── Shared board helpers ────────────────────────────────────────────────────────────────────────────
 
@@ -145,6 +145,18 @@ void clearBelowFieldRows(PlayingFieldState& field);
 // Stamp the PAUSE message into `map` at row 3, column 3 ($9C63, tetris.asm:4158-4161) - the paused
 // screen's label, which both round inits write into the second map.
 void stampPauseMessage(BackgroundMap& map);
+
+// The port's own hint on a pause, "hit a" over "settings", and where it goes: the field area's lower
+// part, where a paused player is already looking. It says which button opens the settings screen,
+// because the cartridge has no such screen and so leaves no habit to lean on. It borrows the wording and
+// the centering of the message above it on the paused screen ("hit start to continue game"), and names
+// the button the way the game names its buttons rather than the way any one keyboard spells it.
+inline constexpr std::size_t kSettingsHintRow = 14;
+inline constexpr std::size_t kSettingsHintCol = 3;
+
+// Write the hint's words into `map`. The one-player round init writes them into the second map, the
+// paused screen; a two-player pause draws the same picture over the round (render/two_player_pause.h).
+void stampSettingsHint(BackgroundMap& map);
 
 // PrintPauseText (tetris.asm:4561-4575): the word PAUSE in the five cells at row 7, columns 14-18 of
 // `map` ($98EE), the panel's blank strip between the height and the lines. A two-player pause prints

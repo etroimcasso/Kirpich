@@ -1,6 +1,6 @@
 #pragma once
 
-// The cable, carried by the engine's link: the ten messages two copies of the game exchange, and the
+// The cable, carried by the engine's link: the eleven messages two copies of the game exchange, and the
 // adapter that moves them between a retropp::net::Link and the game's state.
 //
 // Three of the messages pair two copies before anything else crosses. A joiner that has dialed sends
@@ -18,11 +18,13 @@
 // is leaving the link though the connection stays up - its reset sends it. They cross only with the
 // accepted peer.
 //
-// The tenth is no part of the protocol: FIELD is this copy's field as the other draws it beside its own
-// (systems/opponent_field.h), sent once a tick while the round is on screen, to the accepted peer.
+// The last two are no part of the protocol, and go to the accepted peer. PAUSE says that this copy has
+// started holding the round paused or has stopped (systems/two_player_round.h). FIELD is this copy's
+// field as the other draws it beside its own (systems/opponent_field.h), sent once a tick while the
+// round is on screen.
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// RULES, LEFT, WELCOME or REFUSED is four bytes, a HELLO 20, a BOARD 103, a FIELD 199 and a
+// RULES, LEFT, WELCOME, REFUSED or PAUSE is four bytes, a HELLO 20, a BOARD 103, a FIELD 199 and a
 // PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving reaches
@@ -36,7 +38,7 @@
 //     transport.drain(game);    // the pairing, then every arrival since the last tick, into the protocol
 //     dispatcher.tick(game, held, typed);
 //     kirpich::systems::linkBeat(game);
-//     transport.send(game);     // what the protocol queued this tick, then the field, to that peer
+//     transport.send(game);     // what this tick queued, then the field, to that peer
 //
 // The host's reset closure calls announceLeaving before it resets; quitting a two-player round to the
 // title screen calls reopen, which closes the connection. Nothing else reads or writes the
@@ -64,7 +66,7 @@ inline constexpr std::size_t kPieceListEntries = 256;
 
 // The game's messages, as the engine's link names them.
 enum class LinkMessage : std::uint8_t {
-    CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED, FIELD,
+    CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED, FIELD, PAUSE,
 };
 
 // Why a copy is leaving the link. A reset is the one reason a copy announces.
@@ -72,7 +74,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 2;
+inline constexpr std::uint8_t kLinkWireVersion = 3;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -113,8 +115,11 @@ struct WelcomeFrame {
 struct RefusedFrame {
     std::uint8_t reason = 0;  // kRefusedPassword, kRefusedVersion or kRefusedBusy
 };
+struct PauseFrame {
+    std::uint8_t held = 0;  // 1 while this copy holds the round paused, LinkState::pausedHere
+};
 
-// The ten messages and their wire formats, one row each. A FIELD's struct is FieldFrame
+// The eleven messages and their wire formats, one row each. A FIELD's struct is FieldFrame
 // (state/link_state.h).
 [[nodiscard]] retropp::net::MessageMap linkMessages();
 
@@ -174,7 +179,7 @@ public:
     // of a round that is over is forgotten (forgetOldOpponentField), and every message the accepted
     // peer sent since the last call is applied in the order it sent them: a CLOCK to onClockArrived, a
     // SHIFT to onShiftArrived, a BOARD to onBoardArrived, a PIECE_LIST to onPieceListArrived, a RULES
-    // to onRulesArrived, a FIELD to onFieldArrived and a LEFT to peerLeft. Last, an accepted peer that
+    // to onRulesArrived, a FIELD to onFieldArrived, a PAUSE to onPauseArrived and a LEFT to peerLeft. Last, an accepted peer that
     // was connected at the previous call and is not now is read as having left: peerLeft runs, and
     // nothing is accepted any more, so a host pairs the next joiner. The first call that sees the
     // accepted peer connected is what arms this.
@@ -182,9 +187,10 @@ public:
 
     // Send what the protocol queued this tick to the accepted peer - LinkState::outgoing in order, then
     // the garbage block if sendBoard is set, the piece list if sendList is and the heart rule if
-    // sendRules is - and clear all four. Then this copy's field, on a tick it crosses
-    // (fieldCrossesThisTick). With nothing accepted, or a peer whose outgoing bytes are full, nothing is
-    // sent; a field dropped that way is replaced by the next tick's.
+    // sendRules is - and clear all four. Then whether this copy holds the round paused, if sendPause is
+    // set, and this copy's field, on a tick it crosses (fieldCrossesThisTick). With nothing accepted, or
+    // a peer whose outgoing bytes are full, nothing is sent. A pause kept back that way is sent on the
+    // next tick, since the other copy would wait on it for good; a field is replaced by the next tick's.
     void send(GameContext& game);
 
     // Tell the accepted peer that this copy is leaving the link, at once, outside the tick's queue. The

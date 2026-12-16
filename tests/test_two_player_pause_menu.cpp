@@ -1,5 +1,5 @@
 // The settings screen over a paused two-player round: quitting to the title screen from it on either
-// copy, the master's unpause closing it on the slave, the other copy leaving while it is up, and a copy
+// copy, the end of the pause closing it on the copy that did not pause, the other copy leaving while it is up, and a copy
 // that hosted one match joining the next.
 //
 // The cases that need two copies to part run over the engine's real link on its in-process pair, which
@@ -70,14 +70,15 @@ void layRound(GameContext& game) {
 
 void playFrame(GameContext& game) { sys::twoPlayerGame(game, wiring()); }
 
-// A pair in a round the master has paused, and the slave has followed.
-Pair pausedPair() {
+// A pair in a round one copy has paused - the master unless told otherwise - and the other has followed.
+Pair pausedPair(bool masterPauses = true) {
     Pair p = linkedPair();
     layRound(p.master);
     layRound(p.slave);
-    press(p.master, {Action::Start});
+    GameContext& holder = masterPauses ? p.master : p.slave;
+    press(holder, {Action::Start});
     step(p, playFrame, playFrame);
-    release(p.master);
+    release(holder);
     step(p, playFrame, playFrame);
     step(p, playFrame, playFrame);
     return p;
@@ -173,43 +174,46 @@ TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
     }
 }
 
-// The master's unpause closes the settings screen on the slave, and both play on.
-TEST(TwoPlayerPauseMenu, TheUnpauseClosesTheSlavesSettings) {
-    Pair p = pausedPair();
-    ASSERT_TRUE(p.slave.flow.paused);
-    const auto mapBefore = p.slave.display.map;
-    const auto oamBefore = p.slave.engine.oam;
+// Ending the pause closes the settings screen the other copy has open, and both play on - whichever of
+// the two paused.
+TEST(TwoPlayerPauseMenu, TheUnpauseClosesTheOtherCopysSettings) {
+    for (const bool masterPauses : {true, false}) {
+        SCOPED_TRACE(masterPauses ? "the master paused" : "the slave paused");
+        Pair         p      = pausedPair(masterPauses);
+        GameContext& holder = masterPauses ? p.master : p.slave;
+        GameContext& other  = masterPauses ? p.slave : p.master;
+        ASSERT_TRUE(other.flow.paused);
+        const auto mapBefore = other.display.map;
+        const auto oamBefore = other.engine.oam;
 
-    openSettingsFromPause(p.slave);
-    ASSERT_NE(p.slave.display.map, mapBefore);
+        openSettingsFromPause(other);
+        ASSERT_NE(other.display.map, mapBefore);
 
-    // Still paused: the pause byte keeps arriving and the screen stays up.
-    for (int i = 0; i < 5; ++i) {
-        step(p, playFrame, {});
-        sys::closeSettingsOnUnpause(p.slave);
-        ASSERT_EQ(p.slave.flow.gameState, GameState::SETTINGS);
+        // While the pause holds the screen stays up.
+        const auto stepHolder = [&] {
+            step(p, masterPauses ? std::function<void(GameContext&)>{playFrame} : nullptr,
+                 masterPauses ? nullptr : std::function<void(GameContext&)>{playFrame});
+        };
+        for (int i = 0; i < 5; ++i) {
+            stepHolder();
+            ASSERT_EQ(other.flow.gameState, GameState::SETTINGS);
+        }
+
+        press(holder, {Action::Start});
+        stepHolder();
+        release(holder);
+        ASSERT_FALSE(holder.flow.paused);
+        sys::twoPlayerPauseBeat(other);
+
+        EXPECT_FALSE(other.screens.settingsOpen);
+        EXPECT_EQ(other.flow.gameState, GameState::TWO_PLAYER_GAME);
+        EXPECT_FALSE(other.flow.paused);
+        EXPECT_EQ(other.engine.oam, oamBefore);
+        EXPECT_EQ(other.display.map[7][14], 0x8E) << "PAUSE is erased";
+        auto withWord = other.display.map;
+        sys::printTwoPlayerPause(withWord);
+        EXPECT_EQ(withWord, mapBefore) << "the round's screen is put back";
     }
-
-    press(p.master, {Action::Start});
-    step(p, playFrame, {});
-    release(p.master);
-    ASSERT_FALSE(p.master.flow.paused);
-    int ticks = 0;
-    while (p.slave.screens.settingsOpen && ticks < 5) {
-        sys::closeSettingsOnUnpause(p.slave);
-        if (p.slave.screens.settingsOpen) step(p, playFrame, {});
-        ++ticks;
-    }
-
-    EXPECT_FALSE(p.slave.screens.settingsOpen);
-    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
-    EXPECT_EQ(p.slave.display.map, mapBefore) << "the round's screen is put back";
-    EXPECT_EQ(p.slave.engine.oam, oamBefore);
-
-    step(p, playFrame, playFrame);
-    EXPECT_FALSE(p.slave.flow.paused);
-    EXPECT_EQ(p.slave.display.map[7][14], 0x8E) << "PAUSE is erased";
-    EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
 }
 
 // Every screen the settings screen opens is closed the same way, and one whose init has not run leaves
@@ -221,10 +225,11 @@ TEST(TwoPlayerPauseMenu, AnyScreenOverTheRoundIsClosed) {
         Pair       p         = pausedPair();
         const auto mapBefore = p.slave.display.map;
         openSettingsFromPause(p.slave);
-        p.slave.flow.gameState  = screen;
-        p.slave.multiplayer.rx = 3;
-        sys::closeSettingsOnUnpause(p.slave);
+        p.slave.flow.gameState = screen;
+        sys::onPauseArrived(p.slave, false);
+        sys::twoPlayerPauseBeat(p.slave);
         EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME) << int(screen);
+        sys::printTwoPlayerPause(p.slave.display.map);
         EXPECT_EQ(p.slave.display.map, mapBefore) << int(screen);
     }
 
@@ -232,39 +237,41 @@ TEST(TwoPlayerPauseMenu, AnyScreenOverTheRoundIsClosed) {
     const auto mapBefore = p.slave.display.map;
     const auto oamBefore = p.slave.engine.oam;
     sys::openSettings(p.slave);
-    p.slave.multiplayer.rx = 3;
-    sys::closeSettingsOnUnpause(p.slave);
+    sys::onPauseArrived(p.slave, false);
+    sys::twoPlayerPauseBeat(p.slave);
     EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
+    sys::printTwoPlayerPause(p.slave.display.map);
     EXPECT_EQ(p.slave.display.map, mapBefore);
     EXPECT_EQ(p.slave.engine.oam, oamBefore);
 }
 
-// Nothing is closed on the master, with no settings screen up, or over anything but a two-player round.
+// Nothing is closed on the copy that holds the pause, whatever the other says, or over anything but a
+// two-player round.
 TEST(TwoPlayerPauseMenu, NothingElseIsClosed) {
-    Pair p = pausedPair();
-    openSettingsFromPause(p.master);
-    p.master.multiplayer.rx = 3;
-    sys::closeSettingsOnUnpause(p.master);
-    EXPECT_EQ(p.master.flow.gameState, GameState::SETTINGS) << "the master unpauses from the round";
-
-    p.slave.multiplayer.rx  = 3;
-    const GameContext round = p.slave;
-    sys::closeSettingsOnUnpause(p.slave);
-    EXPECT_EQ(p.slave, round);
+    for (const bool masterPauses : {true, false}) {
+        Pair         p      = pausedPair(masterPauses);
+        GameContext& holder = masterPauses ? p.master : p.slave;
+        openSettingsFromPause(holder);
+        sys::onPauseArrived(holder, false);
+        sys::twoPlayerPauseBeat(holder);
+        EXPECT_EQ(holder.flow.gameState, GameState::SETTINGS) << "its own pause is ended from the round";
+        EXPECT_TRUE(holder.flow.paused);
+    }
 
     GameContext title;
     title.flow.gameState = GameState::TITLE_SCREEN;
     sys::openSettings(title);
     sys::initSettingsScreen(title, {});
-    sys::closeSettingsOnUnpause(title);
+    sys::twoPlayerPauseBeat(title);
     EXPECT_EQ(title.flow.gameState, GameState::SETTINGS);
 }
 
 // A pressed on the frame the pause ends opens nothing: the round is already running.
 TEST(TwoPlayerPauseMenu, SettingsDoNotOpenOnTheFrameThePauseEnds) {
     Pair p = pausedPair();
-    p.slave.multiplayer.rx = 3;
+    sys::onPauseArrived(p.slave, false);
     press(p.slave, {Action::Confirm});
+    sys::twoPlayerPauseBeat(p.slave);
     playFrame(p.slave);
     EXPECT_EQ(p.slave.flow.gameState, GameState::TWO_PLAYER_GAME);
     EXPECT_FALSE(p.slave.flow.paused);

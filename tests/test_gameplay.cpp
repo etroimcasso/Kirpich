@@ -55,7 +55,6 @@ constexpr std::uint8_t kBonusFrames = 144;
 constexpr std::uint8_t kScoreboardFrames = 5;
 constexpr std::uint16_t kTypeBLines = 25;
 constexpr std::uint8_t kTypeBDropTimer = 52;
-constexpr std::uint8_t kUnpauseCommand = 0x94;
 constexpr std::size_t kActive = kirpich::kActivePieceSlot;
 constexpr std::size_t kPreview = kirpich::kPreviewPieceSlot;
 
@@ -433,111 +432,47 @@ TEST(Gameplay, PauseVectors) {
 }
 
 // ── Test 4: PauseMultiplayerVectors ─────────────────────────────────────────────────────────────────
-// The two-player pause path (tetris.asm:4496-4559), including both preserved oddities.
+// Start in a two-player round: either copy pauses, only the copy that paused unpauses, and each change
+// asks for the other copy to be told. The exchange's bytes are left where they stand throughout.
 TEST(Gameplay, PauseMultiplayerVectors) {
-    // Only the master may pause (:4497-4499).
-    {
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
         GameContext game;
-        game.multiplayer.isMultiplayer = true;
-        game.multiplayer.role = SerialRole::SLAVE;
-        press(game, {Action::Start});
-        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
-        EXPECT_FALSE(game.flow.paused);
-        EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::NONE);
-    }
+        game.multiplayer.isMultiplayer     = true;
+        game.multiplayer.role              = role;
+        game.multiplayer.rx                = 0x82;
+        game.multiplayer.tx                = 0x22;
+        game.multiplayer.transferCompleted = 1;
+        const auto exchange                = game.multiplayer;
 
-    // The master pauses and banks the serial buffers across it (:4504-4511).
-    {
-        GameContext game;
-        game.multiplayer.isMultiplayer = true;
-        game.multiplayer.role = SerialRole::MASTER;
-        game.multiplayer.rx = 0x11;
-        game.multiplayer.tx = 0x22;
         press(game, {Action::Start});
-
         EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
         EXPECT_TRUE(game.flow.paused);
+        EXPECT_TRUE(game.link.pausedHere);
+        EXPECT_TRUE(game.link.sendPause);
         EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::PAUSE);
-        EXPECT_EQ(game.multiplayer.savedRx, 0x11);
-        EXPECT_EQ(game.multiplayer.savedTx, 0x22);
-    }
+        EXPECT_EQ(game.multiplayer, exchange);
 
-    // The master takes the short path out: pressing Start again restores and resumes immediately,
-    // without waiting for the protocol (:4500-4503).
-    {
-        GameContext game;
-        game.multiplayer.isMultiplayer = true;
-        game.multiplayer.role = SerialRole::MASTER;
-        game.flow.paused = true;
-        game.multiplayer.savedRx = 0x33;
-        game.multiplayer.savedTx = 0x44;
+        game.link.sendPause = false;
         press(game, {Action::Start});
-
         EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
         EXPECT_FALSE(game.flow.paused);
-        EXPECT_EQ(game.multiplayer.rx, 0x33);
-        EXPECT_EQ(game.multiplayer.tx, 0x44);
+        EXPECT_FALSE(game.link.pausedHere);
+        EXPECT_TRUE(game.link.sendPause);
         EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::UNPAUSE);
-    }
+        EXPECT_EQ(game.multiplayer, exchange);
 
-    // Not paused: the routine reports that the caller may continue (:4516-4518).
-    {
-        GameContext game;
-        EXPECT_FALSE(kirpich::systems::handlePausedMultiplayer(game));
-    }
-
-    // The serial-flag test can never be taken, so the routine proceeds and clears the flag even when it
-    // is already zero (:4519-4522) — see contract section 5.
-    {
-        GameContext game;
-        game.flow.paused = true;
-        game.multiplayer.role = SerialRole::MASTER;
-        game.multiplayer.transferCompleted = 0;
-
-        EXPECT_TRUE(kirpich::systems::handlePausedMultiplayer(game));
-        EXPECT_EQ(game.multiplayer.tx, kUnpauseCommand);
-        EXPECT_EQ(game.multiplayer.sendPending, kUnpauseCommand);
-    }
-
-    // The master keeps sending the command and tells its caller to return (:4526-4530).
-    {
-        GameContext game;
-        game.flow.paused = true;
-        game.multiplayer.role = SerialRole::MASTER;
-        game.multiplayer.transferCompleted = 1;
-
-        EXPECT_TRUE(kirpich::systems::handlePausedMultiplayer(game));
-        EXPECT_EQ(game.multiplayer.transferCompleted, 0);
+        // Paused by the other copy: Start does nothing here, whichever copy this is.
+        game.link.pausedThere = true;
+        kirpich::systems::applyTwoPlayerPause(game);
+        ASSERT_TRUE(game.flow.paused);
+        game.link.sendPause = false;
+        game.audioCues      = {};
+        press(game, {Action::Start});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
         EXPECT_TRUE(game.flow.paused);
-    }
-
-    // The slave's test reads inverted against the command's name: reading the unpause command leaves it
-    // paused, any other value unpauses it (:4532-4546) — preserved, see contract section 5.
-    {
-        GameContext game;
-        game.flow.paused = true;
-        game.multiplayer.role = SerialRole::SLAVE;
-        game.multiplayer.transferCompleted = 1;
-        game.multiplayer.rx = kUnpauseCommand;
-
-        EXPECT_TRUE(kirpich::systems::handlePausedMultiplayer(game));
-        EXPECT_TRUE(game.flow.paused);
-        EXPECT_EQ(game.multiplayer.tx, 0);
-    }
-    {
-        GameContext game;
-        game.flow.paused = true;
-        game.multiplayer.role = SerialRole::SLAVE;
-        game.multiplayer.transferCompleted = 1;
-        game.multiplayer.rx = 0x00;
-        game.multiplayer.savedRx = 0x55;
-        game.multiplayer.savedTx = 0x66;
-
-        EXPECT_FALSE(kirpich::systems::handlePausedMultiplayer(game));
-        EXPECT_FALSE(game.flow.paused);
-        EXPECT_EQ(game.multiplayer.rx, 0x55);
-        EXPECT_EQ(game.multiplayer.tx, 0x66);
-        EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::UNPAUSE);
+        EXPECT_FALSE(game.link.pausedHere);
+        EXPECT_FALSE(game.link.sendPause);
+        EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::NONE);
     }
 }
 

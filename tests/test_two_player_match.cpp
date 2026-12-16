@@ -70,6 +70,7 @@ struct Match {
 // beats - the line-clear flash and the field wipe - as the host runs them.
 void frame(Match& m) {
     for (Copy* c : {&m.master, &m.slave}) {
+        sys::twoPlayerPauseBeat(c->game);
         c->dispatcher.tick(c->game, c->held);
         sys::linkBeat(c->game);
     }
@@ -326,4 +327,91 @@ TEST(TwoPlayerMatch, EachCopySeesTheOthersFieldDuringTheRound) {
     frame(m);
     EXPECT_EQ(master.link.opponent, empty);
     EXPECT_EQ(slave.link.opponent, empty);
+}
+
+// Either copy pauses the round for both, and only that copy can let it go: the other's Start does
+// nothing. The round then runs on both again.
+TEST(TwoPlayerMatch, EitherCopyPausesAndOnlyThatCopyUnpauses) {
+    for (const bool masterPauses : {true, false}) {
+        SCOPED_TRACE(masterPauses ? "the master paused" : "the slave paused");
+        Match m;
+        toFirstRound(m);
+        Copy& holder = masterPauses ? m.master : m.slave;
+        Copy& other  = masterPauses ? m.slave : m.master;
+        const auto start = [&m](Copy& who) {
+            who.held.set(retropp::actionId(Action::Start), true);
+            frame(m);
+            who.held = retropp::ActionSet{};
+            frame(m);
+            frame(m);
+        };
+
+        start(holder);
+        ASSERT_TRUE(holder.game.flow.paused);
+        ASSERT_TRUE(other.game.flow.paused);
+        start(other);
+        EXPECT_TRUE(holder.game.flow.paused);
+        EXPECT_TRUE(other.game.flow.paused);
+        start(holder);
+        EXPECT_FALSE(holder.game.flow.paused);
+        EXPECT_FALSE(other.game.flow.paused);
+
+        // And the other way round, in the same round.
+        start(other);
+        EXPECT_TRUE(holder.game.flow.paused);
+        EXPECT_TRUE(other.game.link.pausedHere);
+        start(other);
+        EXPECT_FALSE(holder.game.flow.paused);
+        EXPECT_FALSE(other.game.flow.paused);
+
+        playRound(m, m.master);
+        EXPECT_EQ(m.master.game.multiplayer.ourWins, 1) << "the round is played on to its end";
+    }
+}
+
+// Both pressing Start on one frame leaves one copy holding the pause, the master, and both run again
+// when it lets go.
+TEST(TwoPlayerMatch, BothPausingAtOnceLeavesTheMasterHolding) {
+    Match m;
+    toFirstRound(m);
+    for (Copy* c : {&m.master, &m.slave}) c->held.set(retropp::actionId(Action::Start), true);
+    frame(m);
+    for (Copy* c : {&m.master, &m.slave}) c->held = retropp::ActionSet{};
+    frame(m);
+    frame(m);
+    EXPECT_TRUE(m.master.game.link.pausedHere);
+    EXPECT_FALSE(m.slave.game.link.pausedHere);
+    EXPECT_TRUE(m.slave.game.flow.paused);
+
+    masterPresses(m, Action::Start);
+    frame(m);
+    EXPECT_FALSE(m.master.game.flow.paused);
+    EXPECT_FALSE(m.slave.game.flow.paused);
+}
+
+// The round ending on one copy as the other pauses: the copy that paused learns how it ended when it
+// lets the pause go, and both reach the result screens.
+TEST(TwoPlayerMatch, ARoundThatEndsAsTheOtherCopyPausesStillEnds) {
+    for (const bool masterPauses : {true, false}) {
+        SCOPED_TRACE(masterPauses ? "the master paused" : "the slave paused");
+        Match m;
+        toFirstRound(m);
+        Copy& holder = masterPauses ? m.master : m.slave;
+        Copy& other  = masterPauses ? m.slave : m.master;
+        holder.held.set(retropp::actionId(Action::Start), true);
+        other.game.multiplayer.linesGoalReached = true;
+        frame(m);
+        holder.held = retropp::ActionSet{};
+        for (int i = 0; i < 200; ++i) frame(m);
+        ASSERT_TRUE(holder.game.flow.paused);
+        ASSERT_EQ(other.game.flow.gameState, GameState::TWO_PLAYER_END_JINGLE);
+
+        holder.held.set(retropp::actionId(Action::Start), true);
+        frame(m);
+        holder.held = retropp::ActionSet{};
+        ASSERT_TRUE(runUntil(
+            m, [&m] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
+        EXPECT_EQ(other.game.multiplayer.ourWins, 1);
+        EXPECT_EQ(holder.game.multiplayer.theirWins, 1);
+    }
 }

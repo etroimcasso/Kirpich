@@ -59,7 +59,7 @@ struct MultiplayerState {
     uint8_t garbageRowsToSend = 0;       // rows to send this clear, by clear kind {0,1,2,4}
     bool    winDoesNotCount = false;     // simultaneous round end; suppress the tally
     bool    musicSelectionChanged = false;  // slave-side music-select redraw flag
-    uint8_t savedTx = 0, savedRx = 0;    // tx / rx saved across a pause
+    uint8_t savedTx = 0, savedRx = 0;    // the original's save slots across a pause; the port's pause does not use them
 
     void reset();
     friend bool operator==(const MultiplayerState&, const MultiplayerState&) = default;

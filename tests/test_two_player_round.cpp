@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <optional>
 
 #include <kirpich/action.h>
@@ -241,31 +242,124 @@ TEST(TwoPlayerRound, TheOtherSidesLinesLoseTheRound) {
     EXPECT_EQ(both.flow.gameState, GameState::TWO_PLAYER_END_JINGLE);
 }
 
-// pauseMultiplayerGame (tetris.asm:1768-1781): the slave pauses and prints; the master sends on.
-TEST(TwoPlayerRound, ThePauseByteStopsTheSlave) {
-    GameContext slave = inRound(SerialRole::SLAVE);
-    slave.multiplayer.tx = 0x0C;
-    received(slave, kirpich::kSerialPauseToggle);
-    sys::readRoundStatus(slave, 0);
+// What the other copy says about its pause takes effect on the next beat, on either copy: the music
+// pauses, the round's time is banked and PAUSE is printed, and the exchange is left where it stands.
+TEST(TwoPlayerRound, TheOtherCopysPauseStopsThisOne) {
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
+        GameContext game = inRound(role);
+        sys::loadScreenTilemap(game.display.map, kirpich::kMultiplayerGameplayTilemap);
+        received(game, kirpich::kAttackFlag | 2);
+        game.multiplayer.tx = 0x0C;
+        const auto exchange = game.multiplayer;
 
-    EXPECT_TRUE(slave.flow.paused);
-    EXPECT_EQ(slave.audioCues.pause, sys::AudioPauseCommand::PAUSE);
-    EXPECT_EQ(slave.multiplayer.savedTx, 0x0C);
-    EXPECT_EQ(slave.multiplayer.savedRx, 0);
-    EXPECT_EQ(slave.multiplayer.tx, 0);
-    EXPECT_EQ(slave.multiplayer.rx, kirpich::kSerialPauseToggle) << "kept, so the pause holds";
-    for (std::size_t i = 0; i < kirpich::kPauseText.size(); ++i) {
-        EXPECT_EQ(slave.display.map[7][14 + i], static_cast<std::uint8_t>(kirpich::kPauseText[i]));
+        sys::onPauseArrived(game, true);
+        EXPECT_FALSE(game.flow.paused) << "nothing happens until the beat";
+        sys::twoPlayerPauseBeat(game);
+        EXPECT_TRUE(game.flow.paused);
+        EXPECT_FALSE(game.link.pausedHere);
+        EXPECT_EQ(game.audioCues.pause, sys::AudioPauseCommand::PAUSE);
+        for (std::size_t i = 0; i < kirpich::kPauseText.size(); ++i) {
+            EXPECT_EQ(game.display.map[7][14 + i], static_cast<std::uint8_t>(kirpich::kPauseText[i]));
+        }
+        sys::twoPlayerGame(game, wiring());
+        EXPECT_EQ(game.multiplayer, exchange) << "a paused frame reads and sends nothing";
+
+        sys::onPauseArrived(game, false);
+        sys::twoPlayerPauseBeat(game);
+        EXPECT_FALSE(game.flow.paused);
+        EXPECT_EQ(game.audioCues.pause, sys::AudioPauseCommand::UNPAUSE);
+        EXPECT_EQ(game.display.map[7][14], 0x8E) << "PAUSE is erased";
+        sys::twoPlayerGame(game, wiring());
+        EXPECT_EQ(game.multiplayer.garbageRowsPending, 2) << "the attack that was waiting is read";
     }
+}
 
-    GameContext master = inRound(SerialRole::MASTER);
-    master.multiplayer.outgoingStatus = 4;
-    received(master, kirpich::kSerialPauseToggle);
-    sys::readRoundStatus(master, 0);
-    EXPECT_FALSE(master.flow.paused);
-    EXPECT_EQ(master.multiplayer.rx, kirpich::kSerialConsumed);
-    EXPECT_EQ(master.multiplayer.tx, 4);
-    EXPECT_EQ(master.multiplayer.sendPending, 1);
+// Both copies holding the pause: the slave lets go and says so, and the master keeps it.
+TEST(TwoPlayerRound, TheMastersPauseWinsATie) {
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
+        GameContext game      = inRound(role);
+        game.link.pausedHere  = true;
+        game.link.pausedThere = true;
+        sys::twoPlayerPauseBeat(game);
+        EXPECT_TRUE(game.flow.paused);
+        EXPECT_EQ(game.link.pausedHere, role == SerialRole::MASTER);
+        EXPECT_EQ(game.link.sendPause, role == SerialRole::SLAVE);
+    }
+}
+
+// Start pressed at any moment on either copy, with what they tell each other taking up to eight ticks to
+// arrive: once everything has arrived, both copies are paused or both are running, a pause has exactly
+// one copy holding it, and that copy's Start sets both running.
+TEST(TwoPlayerRound, NoTimingLeavesAPauseThatNobodyHolds) {
+    struct Sent {
+        int  arrives;
+        bool held;
+    };
+    std::uint32_t random = 1;
+    const auto    next   = [&random] {  // xorshift, so a failure repeats
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        return random;
+    };
+
+    int pauses = 0;
+    for (int run = 0; run < 4000; ++run) {
+        std::array<GameContext, 2>      copies{inRound(SerialRole::MASTER), inRound(SerialRole::SLAVE)};
+        std::array<std::deque<Sent>, 2> wires;  // what each copy has sent
+        const int                       delay = static_cast<int>(next() % 9);
+        const int                       busy  = 24;  // ticks in which Start may be pressed
+
+        const auto tick = [&](int now, const std::array<bool, 2>& starts) {
+            for (std::size_t i = 0; i < 2; ++i) {
+                std::deque<Sent>& wire = wires[1 - i];
+                while (!wire.empty() && wire.front().arrives <= now) {
+                    sys::onPauseArrived(copies[i], wire.front().held);
+                    wire.pop_front();
+                }
+                sys::twoPlayerPauseBeat(copies[i]);
+                release(copies[i]);
+                if (starts[i]) press(copies[i], {Action::Start});
+                (void)sys::handleStartSelect(copies[i]);
+            }
+            for (std::size_t i = 0; i < 2; ++i) {
+                if (copies[i].link.sendPause) {
+                    copies[i].link.sendPause = false;
+                    wires[i].push_back({now + delay, copies[i].link.pausedHere});
+                }
+            }
+        };
+
+        int now = 0;
+        for (; now < busy; ++now) tick(now, {next() % 6 == 0, next() % 6 == 0});
+        for (int i = 0; i < 40; ++i) tick(now++, {false, false});
+
+        ASSERT_EQ(copies[0].flow.paused, copies[1].flow.paused) << "run " << run << " delay " << delay;
+        if (!copies[0].flow.paused) continue;
+        ++pauses;
+        ASSERT_NE(copies[0].link.pausedHere, copies[1].link.pausedHere) << "run " << run;
+        tick(now++, {copies[0].link.pausedHere, copies[1].link.pausedHere});
+        for (int i = 0; i < 40; ++i) tick(now++, {false, false});
+        ASSERT_FALSE(copies[0].flow.paused) << "run " << run;
+        ASSERT_FALSE(copies[1].flow.paused) << "run " << run;
+    }
+    EXPECT_GT(pauses, 500) << "the runs reach a pause often enough to say anything";
+}
+
+// Outside a round the beat does nothing: a pause waits for a round that has not started, and is not
+// shown on one that has ended here.
+TEST(TwoPlayerRound, APauseReachesOnlyARoundInPlay) {
+    GameContext game = inRound(SerialRole::SLAVE);
+    sys::onPauseArrived(game, true);
+    for (const GameState state : {GameState::PREPARE_GARBAGE, GameState::GAME_OVER_CURTAIN,
+                                  GameState::TWO_PLAYER_END_JINGLE}) {
+        game.flow.gameState = state;
+        sys::twoPlayerPauseBeat(game);
+        EXPECT_FALSE(game.flow.paused) << static_cast<int>(state);
+    }
+    game.flow.gameState = GameState::TWO_PLAYER_GAME;
+    sys::twoPlayerPauseBeat(game);
+    EXPECT_TRUE(game.flow.paused);
 }
 
 // .label_C82 (tetris.asm:1883-1888): an attack under five rows is staged, and that exchange sends no
@@ -443,7 +537,7 @@ TEST(TwoPlayerRound, TheChordAndThePauseEndTheFrame) {
     paused.multiplayer.outgoingStatus = 99;
     sys::twoPlayerGame(paused, wiring());
     EXPECT_EQ(paused.multiplayer.outgoingStatus, 99);
-    EXPECT_EQ(paused.multiplayer.tx, kirpich::kSerialPauseToggle);
+    EXPECT_EQ(paused.multiplayer.sendPending, 0) << "a paused frame asks for no send";
 }
 
 // PrintPauseText (tetris.asm:4561-4575) and its erasure (:4547-4554).
@@ -463,10 +557,10 @@ TEST(TwoPlayerRound, ThePauseWordIsPrintedAndErased) {
     for (std::size_t i = 0; i < 5; ++i) EXPECT_EQ(map[7][14 + i], 0x8E);
 }
 
-// HandleStartSelect (tetris.asm:4504-4512) and the unpause (:4538-4554): the master's pause prints the
-// word in the map in play, and unpausing erases it.
-TEST(TwoPlayerRound, TheMastersPausePrintsAndItsUnpauseErases) {
-    GameContext game = inRound(SerialRole::MASTER);
+// HandleStartSelect (tetris.asm:4504-4512) and the unpause (:4538-4554): a pause prints the word in the
+// map in play, and unpausing erases it.
+TEST(TwoPlayerRound, APausePrintsAndItsUnpauseErases) {
+    GameContext game = inRound(SerialRole::SLAVE);
     sys::loadScreenTilemap(game.display.map, kirpich::kMultiplayerGameplayTilemap);
     press(game, {Action::Start});
     ASSERT_TRUE(sys::handleStartSelect(game));

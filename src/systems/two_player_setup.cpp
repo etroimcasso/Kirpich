@@ -437,6 +437,8 @@ void initTwoPlayerRound(GameContext& game) {
     // The protocol's bytes (tetris.asm:1226-1231).
     multiplayer.transferCompleted = 0;
     game.link.staged              = 0;
+    game.link.pausedHere          = false;
+    game.link.pausedThere         = false;
     multiplayer.sendPending       = 0;
     multiplayer.rx                = 0;
     multiplayer.tx                = 0;

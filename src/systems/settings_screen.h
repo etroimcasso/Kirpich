@@ -234,7 +234,7 @@ void openSettings(GameContext& game);
 // Take the settings screen down, or whichever screen it has opened, with no press: the caller's screen
 // put back and the caller's state dispatched next. Changes already made stay made. A settings screen
 // whose init has not run has saved nothing, so then only the state goes back. Leaving with B comes
-// through here; so do a two-player round resuming underneath (closeSettingsOnUnpause,
+// through here; so do a two-player round resuming underneath (twoPlayerPauseBeat,
 // systems/two_player_round.h) and the other copy leaving (peerLeft, systems/link_notice.h). Call it
 // only while ScreenUiState::settingsOpen is set.
 void closeSettings(GameContext& game);

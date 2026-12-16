@@ -11,9 +11,11 @@
 // exchange counts for nobody.
 //
 // The status byte each side sends every exchange is one byte read by value: its stack height 0-18, an
-// attack of kAttackFlag | rows, $77 or $AA at the end, or kSerialPauseToggle while the master is
-// paused. An attack is composed when this side's clear has rows to send, goes out on the next
-// exchange, stages on the other side, and rises into its field when the next piece spawns.
+// attack of kAttackFlag | rows, or $77 or $AA at the end. An attack is composed when this side's clear
+// has rows to send, goes out on the next exchange, stages on the other side, and rises into its field
+// when the next piece spawns.
+//
+// Either copy can pause the round, and only the one that paused can let it go (The pause, below).
 //
 // Each handler and helper names its tetris.asm anchor; the exact protocol is in
 // docs/contracts/serial-multiplayer-state.md, and the guide is docs/engine/two-player.md.
@@ -59,8 +61,8 @@ void copyObjects(GameContext& game, std::size_t first, std::span<const OamObject
 //
 //   1. object 39 is written as a heart at y = 0, off screen - the original writes it every frame and
 //      nothing shows it;
-//   2. HandleStartSelect - the soft-reset chord abandons the frame, and the master's Start pauses;
-//   3. HandlePausedMultiplayer - a paused frame ends here;
+//   2. HandleStartSelect - the soft-reset chord abandons the frame, and Start pauses;
+//   3. a paused frame ends here;
 //   4. the piece moves, drops, the rows are scanned, the piece locks and the cleared rows close up -
 //      the one-player frame's steps without its score award and its demo hooks;
 //   5. the stack is measured (measureStackHeight);
@@ -88,7 +90,6 @@ void measureStackHeight(GameContext& game, const MusicQuery& currentMusic);
 //            gauge full - or, having topped out itself, the round is drawn;
 //   $77      the other side finished its lines: this side has lost and starts its own curtain - or,
 //            having finished too, the round is drawn;
-//   $94      the master is paused (pauseFromLink);
 //   0        the gauge empties;
 //   1-18     the gauge shows that height; 19 and up leave it alone;
 //   $80|rows an attack. Under five rows it is staged in garbageRowsReceived, and this exchange sends
@@ -96,22 +97,35 @@ void measureStackHeight(GameContext& game, const MusicQuery& currentMusic);
 //
 // Then the send: a pending attack of this side's own becomes the status byte, the received byte is
 // marked consumed, the status byte is staged, and the master asks for a send. `nowNanos` closes the
-// round's recording when the $AA ends it here, and banks the time a pause starts.
+// round's recording when the $AA ends it here.
 void readRoundStatus(GameContext& game, std::uint64_t nowNanos);
 
-// pauseMultiplayerGame (tetris.asm:1768-1781): the master's own pause byte coming back is only sent
-// on. The slave pauses: the music pauses, the transmit byte is saved and zeroed, the received byte is
-// left as the pause byte (which is what keeps HandlePausedMultiplayer paused next frame), and PAUSE is
-// printed over the panel.
-void pauseFromLink(GameContext& game, std::uint64_t nowNanos);
+// ── The pause ───────────────────────────────────────────────────────────────────────────────────────
+//
+// The port's own law, in place of the original's, where only the master pauses and tells the slave so by
+// sending one byte every frame. Either copy can pause the round, and only the one that paused can let it
+// go. Each copy says when it starts holding the pause and when it stops, in a message of its own beside
+// the protocol (LinkMessage::PAUSE), and the round is paused while either of them holds it.
+//
+// A paused round runs none of its frame, so the status exchange stands where it was: a byte that has
+// arrived waits to be read, an attack in it included, and goes on from there when the round resumes.
 
-// The port's own step, for the settings screen the cartridge has no counterpart for. Only the master
-// can end a pause, and the slave may have the settings screen up when it does, or any screen that one
-// opens. This closes it (closeSettings, systems/settings_screen.h) once the byte the slave last read is
-// no longer the pause byte, so the frame that follows dispatches TWO_PLAYER_GAME, which unpauses. Does
-// nothing on the master, whose own unpause is made from the round, and nothing while the pause holds.
-// The host calls it every tick between the link's arrivals and the dispatch.
-void closeSettingsOnUnpause(GameContext& game);
+// The other copy has started or stopped holding the round paused. The next beat puts it into effect.
+void onPauseArrived(GameContext& game, bool held);
+
+// Keep the pause in step with the two copies, once a tick between the link's arrivals and the dispatch.
+// In a two-player round, or under the settings screen over one, and nowhere else:
+//
+//   - both copies pausing at once leaves the master holding the pause: the slave lets go of its own and
+//     says so;
+//   - a pause that has ended takes the settings screen down, and any screen it opened, so the dispatch
+//     that follows finds the round (closeSettings, systems/settings_screen.h). Only the other copy can
+//     end a pause while one of those is up;
+//   - the pause or the end of one is put into effect (applyTwoPlayerPause, systems/gameplay.h).
+//
+// A pause that arrives before this copy's round has started waits for it, and one that arrives after
+// this copy's round has ended is not shown: the other copy reads how the round ended when it resumes.
+void twoPlayerPauseBeat(GameContext& game, const NowNanos& now = {});
 
 // Call_C8C (tetris.asm:1890-1960): received garbage. A staged attack (garbageRowsPending) waits until
 // the next spawn marks it with bit 7; then the field moves up by that many rows - the rows that leave

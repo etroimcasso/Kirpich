@@ -1,5 +1,5 @@
 // The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
-// crossing, the bulk transfer's two messages, the round's rules and a field crossing whole, a reset's
+// crossing, the bulk transfer's two messages, the round's rules, a field crossing whole and the pause crossing from either end, a reset's
 // announcement read as the peer leaving, a peer that goes away read as gone, and the pairing - the
 // host's verdict, an open host and a host that wants a password, and reopening.
 //
@@ -193,6 +193,31 @@ TEST(LinkTransport, TheFieldCrossesWhole) {
     to.flow.gameState = GameState::TWO_PLAYER_VICTORY;
     there.drain(to);
     EXPECT_EQ(to.link.opponent, kirpich::FieldFrame{});
+}
+
+// Whether this copy holds the round paused crosses each time it changes, from either end, and only then.
+TEST(LinkTransport, ThePauseCrossesBothWays) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("link transport pause", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport pause", false), retropp::net::Status::Ok);
+    GameContext a;
+    GameContext b;
+    ASSERT_TRUE(drainUntil(master, a, [&a] { return a.link.linked; }));
+    ASSERT_TRUE(drainUntil(slave, b, [&b] { return b.link.linked; }));
+
+    const auto crosses = [](LinkTransport& from, GameContext& sender, LinkTransport& to,
+                            GameContext& receiver, bool held) {
+        sender.link.pausedHere = held;
+        sender.link.sendPause  = true;
+        from.send(sender);
+        EXPECT_FALSE(sender.link.sendPause);
+        return drainUntil(to, receiver, [&] { return receiver.link.pausedThere == held; });
+    };
+    for (const bool held : {true, false}) {
+        EXPECT_TRUE(crosses(slave, b, master, a, held)) << "from the slave, held " << held;
+        EXPECT_TRUE(crosses(master, a, slave, b, held)) << "from the master, held " << held;
+    }
 }
 
 // A peer that goes away is read as having left, once.

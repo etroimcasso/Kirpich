@@ -99,6 +99,8 @@ struct MultiplayerState {
     bool musicSelectionChanged = false; // $FFF0: slave-side music-select redraw flag (domain {0,1})
 
     // --- Pause save slots ----------------------------------------------------------------------
+    // The original parks the two buffers here across a pause. The port's pause leaves the exchange where
+    // it stands instead (twoPlayerPauseBeat, systems/two_player_round.h), so nothing reads these.
     uint8_t savedTx = 0;             // $FFF1: tx saved across a pause
     uint8_t savedRx = 0;             // $FFF2: rx saved across a pause
 
