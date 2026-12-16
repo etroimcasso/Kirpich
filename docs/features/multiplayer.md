@@ -1,7 +1,7 @@
 # Multiplayer
 
 **Date:** 2026-12-14
-**Status:** In progress — connecting two copies, the round, the match, the opponent's field, the pause with its way into the settings, the recording and a dropped link are all written
+**Status:** Complete
 
 ## Concept
 

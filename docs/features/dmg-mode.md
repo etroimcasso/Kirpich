@@ -77,7 +77,7 @@ The handheld's wheel moved the LCD's bias: turned down the picture washed out, t
 
 ### The crystal darkens quickly and lightens slowly
 
-The ghosting keeps two shares of the last tick and chooses between them per pixel: much of it where a pixel is getting lighter, little where it is getting darker. A piece's new dark pixels snap in and the dark it leaves behind fades out, which is how the handheld's trails look. The shares are part of what the stage keeps from tick to tick, so the trail is still decayed once per tick. This reshapes the fade; it does not lengthen what the stage can remember, which is one image. A fade that holds and then falls needs the frames themselves, which is the engine's to provide (below).
+The ghosting keeps two shares of the panel's last picture and chooses between them per pixel: much of it where a pixel is getting lighter, little where it is getting darker. A piece's new dark pixels snap in and the dark it leaves behind fades out, which is how the handheld's trails look. Each share is kept per tick of game time, so a trail fades at the same rate on every display. This reshapes the fade; it does not lengthen what the stage can remember, which is one image. A fade that holds and then falls needs the frames themselves, which is the engine's to provide (below).
 
 ### The grid shows the backing
 
@@ -146,7 +146,7 @@ The engine-side detail — the shader's parameters, the effect, the contrast, th
 
 Every strength is judged by eye: the trail's lightening and darkening shares, 0.8 and 0.3; the grid, 0.35; the shadow, 0.25; the texture's falloff, 0.15, and its grain, 0.15; the contrast wheel's reach, 0.6 at either end. The trail started at a single share of 0.6, which faded within about three ticks and read as a single frame of ghosting; at 0.8 the dark a piece leaves behind falls 80%, 64%, 51%, 41% and 33% over the five ticks after it and is near gone after about ten — the original panel's lag, just slow enough to be on the edge of getting in the way.
 
-Two things are the engine's to settle: the sliding piece, and any moving thing under the look, jumps now and then on a display whose refresh is not the tick rate, because on a frame that runs no tick the piece is drawn further along while its trail stays where the last tick left it; and the ghosting keeps one image, so however its two shares are set its fade is a decay from one remembered frame, where the frames themselves would let it take the panel's own shape.
+One thing is the engine's to settle: the ghosting keeps one image, so however its two shares are set its fade is a decay from one remembered frame, where the frames themselves would let it take the panel's own shape.
 
 ### More of the handheld's feel
 

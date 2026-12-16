@@ -2,10 +2,11 @@
 // the room's light on an unlit panel, over the composited frame.
 //
 // The panel's state is retained and the optics are drawn on top of it, in that order: ghosting blends
-// this frame with what the panel showed last tick - darkening quickly, lightening slowly - and is what
-// the stage retains, so a trail is never tinted twice and the grid never smears; the shadow, the tint,
-// the contrast, the grid and the light are applied to the result and never retained. Each part is a
-// parameter the game sets from its settings, and a part at zero is that part off. The grid and the
+// this frame with what the panel showed on the frame before - darkening quickly, lightening slowly, at
+// one rate in game time whatever the display's refresh - and is what the stage retains, so a trail is
+// never tinted twice and the grid never smears; the shadow, the tint, the contrast, the grid and the
+// light are applied to the result and never retained. Each part is a parameter the game sets from its
+// settings, and a part at zero is that part off. The grid and the
 // light's grain read the position inside a Game Boy pixel, which the renderer hands this stage only on
 // its Output evaluation grid; on the Viewport grid every fragment is a cell's center, the gap is
 // nowhere and the grain falls back to one value per Game Boy pixel. The shadow and the light's falloff
@@ -15,8 +16,8 @@
 
 cbuffer Params : register(b1, space3) {
     float  tintOn;           // 1 maps the picture onto the four greens below; 0 leaves its colors
-    float  ghostLightening;  // the share of last tick kept where a pixel is lightening; 0 with ghostDarkening is no ghosting
-    float  ghostDarkening;   // the share of last tick kept where a pixel is darkening
+    float  ghostLightening;  // the share of the panel's last picture kept per tick where a pixel is lightening; 0 with ghostDarkening is no ghosting
+    float  ghostDarkening;   // the share of it kept per tick where a pixel is darkening
     float  gridStrength;     // how far the gaps between pixels lighten toward the backing; 0 is no grid
     float  contrast;         // the panel's bias: below 0 toward the lightest tone, above 0 toward the darkest
     float  shadowStrength;   // how dark the shadow a pixel casts a pixel down and to the right is; 0 is no shadow
@@ -38,16 +39,22 @@ float luminance(float3 c) { return dot(c, float3(0.299f, 0.587f, 0.114f)); }
 float3 lightestTone() { return tintOn > 0.5f ? tintLightest.rgb : float3(1.0f, 1.0f, 1.0f); }
 float3 darkestTone()  { return tintOn > 0.5f ? tintDarkest.rgb  : float3(0.0f, 0.0f, 0.0f); }
 
-// This frame blended with what the panel showed last tick. The liquid crystal darkens quickly and
-// lightens slowly, so a pixel going darker keeps little of last tick and one going lighter keeps much.
+// A share kept per tick, as the share to keep over the time since the frame before. That is
+// historySpan() ticks - about one at a display refreshing at the tick rate, a half at twice it - so a
+// trail fades at one rate in game time on every display. A share of 0 keeps nothing over any time; it is
+// answered apart because the first frame's span is 0, and 0 to the power 0 has no one value on a GPU.
+float keptOver(float perTick) { return perTick > 0.0f ? pow(perTick, historySpan()) : 0.0f; }
+
+// This frame blended with what the panel showed on the frame before. The liquid crystal darkens quickly
+// and lightens slowly, so a pixel going darker keeps little of it and one going lighter keeps much.
 float4 ghosted(float2 uv) {
     const float4 now  = sampleSource(uv);
     const float4 last = sampleHistory(uv);
     const float  kept = luminance(now.rgb) < luminance(last.rgb) ? ghostDarkening : ghostLightening;
-    return lerp(now, last, kept);
+    return lerp(now, last, keptOver(kept));
 }
 
-// What the stage retains for the next tick: the panel's state, before the optics.
+// What the stage retains for the next frame: the panel's state, before the optics.
 float4 history(float2 uv) { return ghosted(uv); }
 
 // The shadow the pixel one up and one to the left casts onto this one: the fragment darkened by that
