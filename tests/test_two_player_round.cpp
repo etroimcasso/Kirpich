@@ -404,8 +404,8 @@ TEST(TwoPlayerRound, OurAttackIsComposedAndSent) {
     EXPECT_EQ(game.multiplayer.garbageRowsToSend, 0);
     EXPECT_EQ(game.multiplayer.rx, kirpich::kSerialConsumed);
     EXPECT_EQ(game.multiplayer.sendPending, 1);
-    EXPECT_EQ(game.stats.twoPlayer[2].match.garbageRowsSent, 2u);
-    EXPECT_EQ(game.stats.twoPlayer[2].match.attacksSent, 1u);
+    EXPECT_EQ(game.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][2].match.garbageRowsSent, 2u);
+    EXPECT_EQ(game.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][2].match.attacksSent, 1u);
 }
 
 // Call_C8C (tetris.asm:1890-1960): a marked attack raises the field and lays the attack row.

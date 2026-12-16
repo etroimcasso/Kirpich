@@ -15,9 +15,9 @@
 // beginRound refuses while one is running and leaves the round inactive; every other call here does
 // nothing while inactive. That is why a title screen left alone all night records nothing.
 //
-// A two-player round opens through beginTwoPlayerRound instead, into the two-player tables, and then
+// A two-player round opens through beginTwoPlayerRound instead, into the two-player table, and then
 // runs through the same calls as any other round: the drops, the pieces and the clears it records go
-// to its own start height's slice, and endRound closes it. What only two-player has - wins, losses,
+// to the slice its rules and its own start height name, and endRound closes it. What only two-player has - wins, losses,
 // matches and garbage - is recorded by the calls in the two-player section below, which find their
 // slice through the match block rather than the round block, because they arrive after the round has
 // been closed.
@@ -78,11 +78,13 @@ void recordLineClear(GameContext& game, std::uint8_t rows);
 // so a call reached outside two-player play records nothing.
 
 // Start recording a two-player round, on both copies, once the round start's bulk transfer has
-// finished. Closes any round still open first, as beginRound does. The round goes to this side's own
-// start height (marioStartHeight on the master, luigiStartHeight on the slave) in the normal or the
-// heart table by GameFlowState::twoPlayerHeart, and counts its music as beginRound does. It does not
-// arm an achievement round: the achievement set has nothing for two-player play, so a two-player round
-// that tops out raises no round-end check. Opens the match block if no match is open.
+// finished. Closes any round still open first, as beginRound does. The round goes to the rule set that
+// GameFlowState::twoPlayerHeart and GameFlowState::twoPlayerRules name, at this side's own start
+// height (marioStartHeight on the master, luigiStartHeight on the slave), and counts its music as
+// beginRound does. Both rules are latched here, so a change to either afterwards leaves the round
+// where it started. It does not arm an achievement round: the achievement set has nothing for
+// two-player play, so a two-player round that tops out raises no round-end check. Opens the match
+// block, under the same rules and height, if no match is open.
 void beginTwoPlayerRound(GameContext& game, std::uint64_t nowNanos);
 
 // Both copies have crossed the round-end barrier: count how the round ended for this side - won, lost
@@ -124,21 +126,40 @@ void bankApplicationTime(GameContext& game, std::uint64_t nowNanos);
 // ── Reading it back ───────────────────────────────────────────────────────────────────────────────
 //
 // The four whole-game folds - lifetimeTotals, longestRound, favoriteMode and preferredLevel - take a
-// StatFilter: its `players` picks the one-player tables (the three game types), the two-player tables,
-// or both, and its `heart` picks the cartridge tables, the heart tables, or both. Two-player counts as
-// a fourth mode beside the three game types wherever the whole game is folded. The folds that read
-// one game type take a StatScope alone, because a game type is one-player by definition. Every
-// argument is explicit rather than defaulted, so that every call site states which tables it means.
+// StatFilter: its `players` picks the one-player tables (the three game types), the two-player table,
+// the two-player table's ghost sets alone, or everything, and its `heart` picks the cartridge tables,
+// the heart tables, or both. Two-player counts as a fourth mode beside the three game types wherever
+// the whole game is folded. The folds that read one game type take a StatScope alone, because a game
+// type is one-player by definition. Every argument is explicit rather than defaulted, so that every
+// call site states which tables it means.
+//
+// The ghost axis (StatGhost) reaches only the two-player table, because the ghost rule exists only in
+// a two-player game.
 //
 // The All Time pages carry the filter on their two picker rows (ScreenUiState::statsFilter); a game
-// type's pages carry heart on their level axis (totalsForSelection), and the 2p pages on their height
-// axis (twoPlayerTotals). favoriteMusic takes neither: music is not part of a combination and is not
-// split by heart, so it is always the whole game's.
+// type's pages carry heart on their level axis (totalsForSelection), and the 2p pages carry heart on
+// their height axis and the ghost piece on a row of its own (twoPlayerTotals). favoriteMusic takes
+// neither: music is not part of a combination and is not split by heart, so it is always the whole
+// game's.
+
+// What a `players` choice reads: whether it takes in the three game types' tables, whether it takes in
+// the two-player table, and which of that table's ghost sets - ON for TWO_GHOST, ALL for every other
+// choice. The folds and the pages that list the modes side by side both ask here.
+[[nodiscard]] constexpr bool statReadsOnePlayer(StatPlayers players) noexcept {
+    return players == StatPlayers::ONE || players == StatPlayers::ALL;
+}
+[[nodiscard]] constexpr bool statReadsTwoPlayer(StatPlayers players) noexcept {
+    return players != StatPlayers::ONE;
+}
+[[nodiscard]] constexpr StatGhost statGhostOf(StatPlayers players) noexcept {
+    return players == StatPlayers::TWO_GHOST ? StatGhost::ON : StatGhost::ALL;
+}
 
 // One game type's totals, and the whole game's. Both are folds over the slices - the running counts
 // add, and the longest round takes the larger of the two rather than their sum. The whole game's
-// totals read the three game types' tables unless `filter.players` is TWO, and the two-player
-// tables' play slices unless it is ONE, each under `filter.heart`.
+// totals read the three game types' tables where statReadsOnePlayer(filter.players), and the
+// two-player table's play slices where statReadsTwoPlayer(filter.players), in the ghost sets
+// statGhostOf(filter.players) names; each under `filter.heart`.
 [[nodiscard]] StatSlice totalsFor(const StatsState& stats, GameType type, StatScope scope);
 [[nodiscard]] StatSlice lifetimeTotals(const StatsState& stats, StatFilter filter);
 
@@ -146,9 +167,10 @@ void bankApplicationTime(GameContext& game, std::uint64_t nowNanos);
 // found in rather than a stored field, so the length and the label it is shown under cannot disagree.
 //
 // Within each table set the walk takes Type A by level, Type B and Type C by level and then by their
-// second axis, and then the two-player tables by start height; the cartridge set is walked before the
-// heart set. A tie goes to the first slice in that order. A two-player winner has `at.twoPlayer` set
-// and its start height in `at.variant`, with `at.type` and `at.level` not consulted. `at.heart` is the
+// second axis, and then the two-player rounds without the ghost piece and those with it, each by start
+// height; the cartridge set is walked before the heart set. A tie goes to the first slice in that
+// order. A two-player winner has `at.twoPlayer` set and its start height in `at.variant`, with
+// `at.type` and `at.level` not consulted; the ghost rule is not part of `at`. `at.heart` is the
 // winning slice's own heart-ness, which is what lets an all-time record wear the heart. `any` is false
 // when nothing the filter reads has been played.
 struct LongestRound {
@@ -163,12 +185,13 @@ struct LongestRound {
 // the pages that compare the modes want only this one number out of it.
 [[nodiscard]] std::uint32_t roundsFor(const StatsState& stats, GameType type, StatScope scope);
 
-// How many two-player rounds have been played, under a scope. The 2p line on the all-time rounds
-// page, and two-player's candidate in favoriteMode.
-[[nodiscard]] std::uint32_t twoPlayerRounds(const StatsState& stats, StatScope scope);
+// How many two-player rounds have been played, in the heart sets `heart` names and the ghost sets
+// `ghost` names. The 2p line on the all-time rounds page, and two-player's candidate in favoriteMode.
+[[nodiscard]] std::uint32_t twoPlayerRounds(const StatsState& stats, StatScope heart, StatGhost ghost);
 
 // Whether any heart round has ever been recorded: a fold over the three one-player heart tables and
-// the two-player heart table for a single non-zero round count. This is the discovery gate the stats
+// the two-player table's heart sets, with the ghost piece and without it, for a single non-zero round
+// count. This is the discovery gate the stats
 // screens read - the heart half of a picker's axis stays hidden until a heart game has actually been
 // played - and it needs no stored flag, because the heart tables themselves persist. It does NOT gate
 // the difficulty-screen leaderboard, which is only reached with heart mode already switched on.
@@ -215,8 +238,9 @@ struct PreferredLevel {
 };
 
 // The favorite mode and the preferred starting level take a filter; the favorite music does not,
-// because music is global and not heart-split. favoriteMode weighs the three game types unless
-// `filter.players` is TWO, and two-player play unless it is ONE.
+// because music is global and not heart-split. favoriteMode weighs the three game types where
+// statReadsOnePlayer(filter.players), and two-player play where statReadsTwoPlayer(filter.players),
+// counting the ghost rounds alone under TWO_GHOST.
 [[nodiscard]] FavoriteMode  favoriteMode(const StatsState& stats, StatFilter filter);
 [[nodiscard]] FavoriteMusic favoriteMusic(const StatsState& stats);
 
@@ -226,8 +250,8 @@ struct PreferredLevel {
 // levels before the heart ones, so a tie keeps the cartridge level.
 //
 // A one-player answer: a two-player round picks a start height rather than a level, so the
-// two-player tables are never candidates, and under `filter.players == TWO` the answer is `any ==
-// false`, as it is when nothing has been played.
+// two-player table is never a candidate, and under a `filter.players` of TWO or TWO_GHOST the answer
+// is `any == false`, as it is when nothing has been played.
 [[nodiscard]] PreferredLevel preferredLevel(const StatsState& stats, StatFilter filter);
 
 // What a game type's pages are currently reading: one type, and each of its two axes either at one
@@ -248,18 +272,21 @@ struct StatSelection {
 
 [[nodiscard]] StatSlice totalsForSelection(const StatsState& stats, const StatSelection& selection);
 
-// What the 2p pages are reading: one start height, or every one folded away, with heart carried on
-// the same axis a game type's pages carry it on their level: 0-5 a normal height, 6-11 the same height
-// under a heart rule, and kStatAxisAll - or any value past the axis - every height of both.
+// What the 2p pages are reading. `height` is one start height or every one folded away, with heart
+// carried on the same axis a game type's pages carry it on their level: 0-5 a normal height, 6-11 the
+// same height under a heart rule, and kStatAxisAll - or any value past the axis - every height of
+// both. `ghost` is the ghost piece on an axis of its own: the rounds without it, with it, or both.
 struct TwoPlayerSelection {
     std::uint8_t height = kStatAxisAll;
+    StatGhost    ghost  = StatGhost::ALL;
 
     friend constexpr bool operator==(const TwoPlayerSelection&, const TwoPlayerSelection&) = default;
 };
 
 // The two-player record for a selection: `play` folded as every slice folds, and `match` folded by
-// foldTwoPlayerCounts. With the height folded away, `play` is exactly what lifetimeTotals returns for
-// the two-player tables alone under the heart scope ALL.
+// foldTwoPlayerCounts. With the height folded away, `play` is exactly what lifetimeTotals returns
+// under the heart scope ALL: for StatPlayers::TWO with `ghost` at ALL, and for StatPlayers::TWO_GHOST
+// with it at ON.
 [[nodiscard]] TwoPlayerSlice twoPlayerTotals(const StatsState& stats, TwoPlayerSelection selection);
 
 // ── Showing a duration ────────────────────────────────────────────────────────────────────────────

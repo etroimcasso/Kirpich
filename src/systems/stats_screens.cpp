@@ -108,6 +108,7 @@ ListWiring chooserWiring() {
                 ui.statsVariant   = kStatAxisAll;
                 ui.statsPickerRow = 0;
                 ui.statsFilter    = StatFilter{};
+                ui.statsGhost     = StatGhost::ALL;
 
                 game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
 

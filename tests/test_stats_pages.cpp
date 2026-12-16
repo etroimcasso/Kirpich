@@ -749,17 +749,25 @@ TEST(StatsPages, AnAllTimeRecordWearsTheHeartInTheCombinedView) {
 
 // (17b) The all-time pages read their filter: each heart choice reads its own tables, each players
 // choice its own, and `all` folds them. Rendered through the screen under every pair, with distinct
-// data in each of the four table sets, so a figure read from the wrong set cannot match.
+// data in each of the table sets, so a figure read from the wrong set cannot match.
 TEST(StatsPages, TheAllTimePagesReadTheirFilter) {
     using kirpich::StatFilter;
     using kirpich::StatPlayers;
     using kirpich::StatScope;
 
+    constexpr std::size_t kNoRules       = kirpich::twoPlayerRuleSet(false, {});
+    constexpr std::size_t kHeartRule     = kirpich::twoPlayerRuleSet(true, {});
+    constexpr std::size_t kGhostRule     = kirpich::twoPlayerRuleSet(false, {.ghost = true});
+    constexpr std::size_t kHeartAndGhost = kirpich::twoPlayerRuleSet(true, {.ghost = true});
+
     Screen screen;
-    screen.game.stats.typeA[0]                = sliceAt(1000);  // 1001 one-player normal rounds
-    screen.game.stats.typeAHeart[0]           = sliceAt(9000);  // 9001 one-player heart rounds
-    screen.game.stats.twoPlayer[0].play       = sliceAt(300);   //  301 two-player normal rounds
-    screen.game.stats.twoPlayerHeart[0].play  = sliceAt(40);    //   41 two-player heart rounds
+    auto&  stats = screen.game.stats;
+    stats.typeA[0]                          = sliceAt(1000);   //  1001 one-player normal rounds
+    stats.typeAHeart[0]                     = sliceAt(9000);   //  9001 one-player heart rounds
+    stats.twoPlayer[kNoRules][0].play       = sliceAt(300);    //   301 two-player rounds, no rules
+    stats.twoPlayer[kHeartRule][0].play     = sliceAt(40);     //    41 under heart
+    stats.twoPlayer[kGhostRule][0].play     = sliceAt(20000);  // 20001 with the ghost piece
+    stats.twoPlayer[kHeartAndGhost][0].play = sliceAt(50000);  // 50001 with both
     screen.open(StatsBranch::ALL_TIME);
     screen.game.screens.statsPage = 1;  // the "rounds" page: line 0 is the lifetime round count
 
@@ -771,12 +779,15 @@ TEST(StatsPages, TheAllTimePagesReadTheirFilter) {
         {{.players = StatPlayers::ONE, .heart = StatScope::NORMAL}, "  1001"},
         {{.players = StatPlayers::ONE, .heart = StatScope::HEART}, "  9001"},
         {{.players = StatPlayers::ONE, .heart = StatScope::ALL}, " 10002"},
-        {{.players = StatPlayers::TWO, .heart = StatScope::NORMAL}, "   301"},
-        {{.players = StatPlayers::TWO, .heart = StatScope::HEART}, "    41"},
-        {{.players = StatPlayers::TWO, .heart = StatScope::ALL}, "   342"},
-        {{.players = StatPlayers::ALL, .heart = StatScope::NORMAL}, "  1302"},
-        {{.players = StatPlayers::ALL, .heart = StatScope::HEART}, "  9042"},
-        {{.players = StatPlayers::ALL, .heart = StatScope::ALL}, " 10344"},
+        {{.players = StatPlayers::TWO, .heart = StatScope::NORMAL}, " 20302"},
+        {{.players = StatPlayers::TWO, .heart = StatScope::HEART}, " 50042"},
+        {{.players = StatPlayers::TWO, .heart = StatScope::ALL}, " 70344"},
+        {{.players = StatPlayers::TWO_GHOST, .heart = StatScope::NORMAL}, " 20001"},
+        {{.players = StatPlayers::TWO_GHOST, .heart = StatScope::HEART}, " 50001"},
+        {{.players = StatPlayers::TWO_GHOST, .heart = StatScope::ALL}, " 70002"},
+        {{.players = StatPlayers::ALL, .heart = StatScope::NORMAL}, " 21303"},
+        {{.players = StatPlayers::ALL, .heart = StatScope::HEART}, " 59043"},
+        {{.players = StatPlayers::ALL, .heart = StatScope::ALL}, " 80346"},
     };
     for (const Case& c : kCases) {
         screen.game.screens.statsFilter = c.filter;

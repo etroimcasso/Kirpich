@@ -25,7 +25,7 @@
 #include "state/demo_state.h"     // ActiveDemo
 #include "state/display_state.h"  // BackgroundMap
 #include "state/engine_state.h"   // EngineState::oam
-#include "state/stats_state.h"    // StatFilter
+#include "state/stats_state.h"    // StatFilter, StatGhost
 
 namespace kirpich {
 
@@ -203,7 +203,7 @@ struct ScreenUiState {
     // the cartridge levels and 10-19 the same numbers played in heart mode (totalsForSelection,
     // systems/stats.cpp). The 2p branch reads a start height from statsVariant the same way - 0-5
     // normal, 6-11 heart (twoPlayerTotals) - and leaves statsLevel alone. So neither needs a separate
-    // heart field.
+    // heart field; the 2p branch's second row, the ghost piece, is statsGhost below.
     std::uint8_t statsLevel     = kStatAxisAll;
     std::uint8_t statsVariant   = kStatAxisAll;
     std::uint8_t statsPickerRow = 0;
@@ -213,6 +213,11 @@ struct ScreenUiState {
     // them whenever a branch is chosen. The 2p branch and the game types' branches carry heart on
     // their own picker axis instead (statsVariant and statsLevel above), so they never read this.
     StatFilter statsFilter{};
+
+    // The 2p branch's second picker row, the ghost piece: the rounds without it, with it, or both
+    // folded together. It opens on ALL, and the chooser resets it with the rest of the picker whenever
+    // a branch is chosen. No other branch reads it.
+    StatGhost statsGhost = StatGhost::ALL;
 
     // Where the stacking screens came from, deepest last, and how many of them are on it.
     //

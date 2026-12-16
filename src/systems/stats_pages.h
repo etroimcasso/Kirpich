@@ -16,11 +16,12 @@
 // Every page carries its branch's picker at the top, and the figures under it are read for what the
 // picker says, so they change as it moves:
 //
-//   - All Time: `players` (all / one / two) and `heart` (all / normal / heart), the two halves of
-//     ScreenUiState::statsFilter.
+//   - All Time: `players` (all / one / two / 2p ghost) and `heart` (all / normal / heart), the two
+//     halves of ScreenUiState::statsFilter.
 //   - Mode A: `level`. Mode B: `level` and `height`. Mode C: `level` and `rise`. The level axis
 //     reaches into the heart levels once heart has been played.
-//   - 2p: `height`, which reaches into the heart heights the same way.
+//   - 2p: `height`, which reaches into the heart heights the same way, and `ghost` (all / off / on),
+//     whether the round was played with the ghost piece.
 //
 // The rows are scrollers in the settings screen's own columns, so they line up with every other
 // scroller the player walked through to get here; the All Time rows, whose values are words, take the
@@ -181,8 +182,8 @@ static_assert(kStatsPieceFirstRowUnderPicker >
 
 // ── The picker ────────────────────────────────────────────────────────────────────────────────────
 
-// How many picker rows a branch's pages carry: two on All Time (players and heart), one on 2p
-// (height), one for Type A, which is picked by level alone, two for the other two game types, and
+// How many picker rows a branch's pages carry: two on All Time (players and heart), two on 2p (height
+// and ghost), one for Type A, which is picked by level alone, two for the other two game types, and
 // none on the achievements branch, which never reaches the paged readout.
 [[nodiscard]] std::size_t statsPickerRowCount(StatsBranch branch) noexcept;
 

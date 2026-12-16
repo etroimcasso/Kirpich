@@ -67,7 +67,7 @@ Two other ways of keeping `integer` and `wide` apart were rejected. Leaving ever
 
 ### The words
 
-The rows read `scaling` and `aspect`, and their values `fit`, `integer`, `square` and `wide`. They are longer than the three cells a standard settings row gives its value, so both rows take the rotation editor's selector shape: the label from column 3, the left arrow on column 10, the value from column 11 with up to seven cells, and the right arrow on column 19, the same column as every other row's right arrow.
+The rows read `scaling` and `aspect`, and their values `fit`, `integer`, `square` and `wide`. They are longer than the three cells a standard settings row gives its value, so both rows take the rotation editor's selector shape: the label from column 3, the left arrow on column 10, the value from column 11 with up to eight cells, and the right arrow on column 19, the same column as every other row's right arrow.
 
 The window-size row reads `wndw size`. `window size` is eleven cells, one more than a standard row's label holds before its left arrow; `wndw size` keeps the word recognizable and the arrows in line. `win size` was not taken because in a game "win" reads as winning.
 

@@ -98,10 +98,10 @@ TEST(LinkNotice, LeavingMidMatchRaisesTheNotice) {
     EXPECT_TRUE(game.link.serialEnabled) << "the cable's own facts are kept";
 
     EXPECT_FALSE(game.stats.round.active);
-    EXPECT_EQ(game.stats.twoPlayer[2].play.rounds, 1u);
-    EXPECT_EQ(game.stats.twoPlayer[2].play.seconds, 2u) << "the pause is not played time";
+    EXPECT_EQ(game.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][2].play.rounds, 1u);
+    EXPECT_EQ(game.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][2].play.seconds, 2u) << "the pause is not played time";
     EXPECT_FALSE(game.stats.match.active);
-    EXPECT_EQ(game.stats.twoPlayer[2].match.matchesAbandoned, 1u);
+    EXPECT_EQ(game.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][2].match.matchesAbandoned, 1u);
     EXPECT_EQ(game.stats.linkDrops, 1u);
 }
 

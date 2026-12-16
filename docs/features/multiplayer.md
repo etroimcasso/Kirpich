@@ -59,7 +59,7 @@ Either player can open the settings screen during a pause. The player who paused
 
 ### Recording opens with the pieces and closes where play stops
 
-A two-player round is opened for recording at the end of the round start's bulk transfer, on both copies — the first moment both the start height and the heart rule are settled on both — and closed where play stops: this side's lines done, its top-out, or the other side's top-out read off the wire. Its result, its attacks and the match are counted by their own calls, which find their slice through a match block that stays open for the whole match, because the round block is already closed when they arrive.
+A two-player round is opened for recording at the end of the round start's bulk transfer, on both copies — the first moment the start height and the rules are settled on both — and closed where play stops: this side's lines done, its top-out, or the other side's top-out read off the wire. Its result, its attacks and the match are counted by their own calls, which find their slice through a match block that stays open for the whole match, because the round block is already closed when they arrive.
 
 ### No achievement round
 
@@ -67,7 +67,7 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 ### Two-player is a fourth mode in the all-time figures
 
-*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in, the `2p` row on the statistics screen opens pages of every two-player count read by start height, and the All Time pages carry a `players` row and a `heart` row ([`statistics.md`](statistics.md)).
+*"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals take two-player rounds in, the `2p` row on the statistics screen opens pages of every two-player count read by start height and by the ghost rule, and the All Time pages carry a `players` row and a `heart` row ([`statistics.md`](statistics.md)).
 
 ### The master's heart setting governs the round
 
@@ -82,6 +82,8 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 - **They last as long as the link.** A rematch keeps them, and so does a reset on either copy while the two stay linked: whichever copy starts the next match, it is still the host's game. Letting a reset clear them was the alternative; a joiner that reset and started first would have turned the host's rule off for both.
 - **The shadow steps aside for the pause**, as it does in a one-player round.
 - **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.
+
+Each round and match is recorded under its rules, so the statistics tell a game with the ghost piece on from one without it ([`statistics.md`](statistics.md)).
 
 Heart is not one of these rules. It is the master's own title-screen setting, read as each round is laid, as on the cartridge.
 
@@ -119,7 +121,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The host's rules | `GameRules` (`src/state/game_rules.h`), `GameFlowState::twoPlayerRules`; `WelcomeFrame` and `RulesFrame` (`src/systems/link_transport.{h,cpp}`), `onRulesArrived`; kept through a reset by `softReset` (`src/systems/boot.cpp`) |
 | The shadow in a round | `ghostPieceOn`, `ghostVisible` (`src/render/ghost_piece.{h,cpp}`) |
 | The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), `settingsLockedLabels` (`src/render/settings_overlay.{h,cpp}`) |
-| The recording | `src/systems/stats.{h,cpp}`, `src/state/stats_state.h`, `src/state/stats_persistence.{h,cpp}` |
+| The recording | `src/systems/stats.{h,cpp}`; the table by rules and start height, `StatsState::twoPlayer` (`src/state/stats_state.h`); `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
@@ -129,6 +131,5 @@ A round is thirty lines at level 1, Type B. The danger music plays at a stack of
 
 ## Open questions / future work
 
-- **Statistics by rule.** A round is recorded by its start height and its heart rule; the game's other rules are not recorded, so a round with the ghost piece on counts beside the rest.
 - **Two-player achievements.**
 - **Hosting a room, and a server.** Several players in a queue, the winner staying on, a player profile, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).

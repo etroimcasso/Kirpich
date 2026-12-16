@@ -76,12 +76,13 @@ inline constexpr std::size_t kOptionValueEnd = kOptionValueCol + kOptionValueWid
 
 // A row whose values are longer than the field above takes the rotation editor's selector shape: a
 // label of at most seven letters from column 3, the left arrow on column 10, the value from column
-// 11, seven cells, and the right arrow on the same column as every other row's.
+// 11, up to eight cells, and the right arrow on the same column as every other row's. A value of all
+// eight ends on the cell beside that arrow.
 inline constexpr std::size_t kWideOptionLeftArrowCol = 10;
 inline constexpr std::size_t kWideOptionValueCol     = 11;
-inline constexpr std::size_t kWideOptionValueWidth   = 7;
+inline constexpr std::size_t kWideOptionValueWidth   = 8;
 inline constexpr std::size_t kWideOptionLabelWidth   = kWideOptionLeftArrowCol - kLabelCol;  // 7
-static_assert(kWideOptionValueCol + kWideOptionValueWidth < kOptionRightArrowCol,
+static_assert(kWideOptionValueCol + kWideOptionValueWidth <= kOptionRightArrowCol,
               "a wide row's value ends before the right arrow's column");
 
 // Every screen the settings screen owns or opens puts its heading on the same row, and the screens

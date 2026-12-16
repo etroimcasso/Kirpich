@@ -3,9 +3,9 @@
 // Statistics persistence: the wire codecs that turn the tables into flat byte images (and back), and
 // the calls that carry those images through the engine's durable SaveStore. Three documents: `stats`
 // holds the three one-player tables, the application total and the music counts; `stats-heart` the
-// three heart tables; `stats-2p` the two-player tables and the link-drop count.
+// three heart tables; `stats-2p` the two-player table and the link-drop count.
 //
-// The payload is the three tables in the top-score document's own order - Type B, then Type A, then
+// The `stats` payload is the three tables in the top-score document's own order - Type B, then Type A, then
 // Type C - followed by the application total and the per-music round counts. Reusing that order
 // rather than minting a second convention means one answer to "which block comes first" across both
 // documents.
@@ -49,10 +49,14 @@ inline constexpr std::uint32_t    kStatsSchemaVersion = 2;
 inline constexpr std::string_view kStatsHeartDocument      = "stats-heart";
 inline constexpr std::uint32_t    kStatsHeartSchemaVersion = 1;
 
-// The two-player tables live in a document of their own, so the released `stats` and `stats-heart`
-// documents are never touched. Born at version 1, it has no older format to migrate from.
+// The two-player table lives in a document of its own, so the released `stats` and `stats-heart`
+// documents are never touched.
+//
+// Version 2 files the records by rule set: four sets of six start heights, in set order
+// (twoPlayerRuleSet, src/state/stats_state.h). Version 1 holds two, normal then heart, which are sets
+// 0 and 1, so its migration adds the two ghost sets at zero behind them, before the link-drop count.
 inline constexpr std::string_view kStatsTwoPlayerDocument      = "stats-2p";
-inline constexpr std::uint32_t    kStatsTwoPlayerSchemaVersion = 1;
+inline constexpr std::uint32_t    kStatsTwoPlayerSchemaVersion = 2;
 
 // What one slice costs on the wire, and what each block and the whole document cost.
 inline constexpr std::size_t kStatSliceCounts = 10 + kPieceKindCount;
@@ -71,20 +75,26 @@ inline constexpr std::size_t kStatsImageBytes = kStatsTypeBBytes + kStatsTypeABy
 inline constexpr std::size_t kStatsHeartImageBytes =
     kStatsTypeBBytes + kStatsTypeABytes + kStatsTypeCBytes;
 
-// The two-player document: the six normal start heights then the six heart ones, each its play slice
-// and then its two-player counts (little-endian 32-bit, in the order TwoPlayerCounts declares them),
-// and then the link-drop count.
-inline constexpr std::size_t kTwoPlayerCountsBytes   = 18 * 4;
-inline constexpr std::size_t kStatsLinkDropsBytes    = 4;
+// The two-player document: every rule set in order - no rules, heart, ghost, heart and ghost - and
+// within a set the six start heights, each its play slice and then its two-player counts
+// (little-endian 32-bit, in the order TwoPlayerCounts declares them), and then the link-drop count.
+inline constexpr std::size_t kTwoPlayerCountsBytes = 18 * 4;
+inline constexpr std::size_t kStatsLinkDropsBytes  = 4;
+inline constexpr std::size_t kTwoPlayerRuleSetBytes =
+    kStatVariants * (kStatSliceBytes + kTwoPlayerCountsBytes);
 inline constexpr std::size_t kStatsTwoPlayerImageBytes =
-    2 * kStatVariants * (kStatSliceBytes + kTwoPlayerCountsBytes) + kStatsLinkDropsBytes;
+    kTwoPlayerRuleSets * kTwoPlayerRuleSetBytes + kStatsLinkDropsBytes;
 
-// What version 1 wrote: the same three tables and the application total, with ten counts to a slice
+// What version 1 of the `stats` document wrote: the same three tables and the application total, with ten counts to a slice
 // and no music block. Named so the migration and its test say the same numbers.
 inline constexpr std::size_t kStatSliceBytesV1  = 10 * 4;
 inline constexpr std::size_t kStatsImageBytesV1 =
     kStatLevels * kStatVariants * kStatSliceBytesV1 * 2 + kStatLevels * kStatSliceBytesV1 +
     kStatsApplicationBytes;
+
+// What version 1 of the `stats-2p` document wrote: the first two rule sets and the link-drop count.
+inline constexpr std::size_t kStatsTwoPlayerImageBytesV1 =
+    2 * kTwoPlayerRuleSetBytes + kStatsLinkDropsBytes;
 
 // Encode the tables and the application total into the wire image.
 [[nodiscard]] std::array<std::uint8_t, kStatsImageBytes> encodeStats(const StatsState& state);
@@ -94,7 +104,7 @@ inline constexpr std::size_t kStatsImageBytesV1 =
 // is never written.
 [[nodiscard]] bool decodeStats(std::span<const std::uint8_t> image, StatsState& state);
 
-// Bring a version 1 image up to version 2.
+// Bring a version 1 `stats` image up to version 2.
 //
 // Not an append: version 2 widened the slice itself, so every one of the 130 slices grows in place -
 // its ten counts survive and the seven piece counts arrive at zero behind them - and the music block
@@ -134,16 +144,25 @@ bool loadStats(retropp::SaveStore& store, StatsState& state);
 bool saveStatsHeart(const StatsState& state, retropp::SaveStore& store);
 bool loadStatsHeart(retropp::SaveStore& store, StatsState& state);
 
-// Encode / decode the two-player tables and the link-drop count (kStatsTwoPlayerImageBytes).
-// decodeStatsTwoPlayer returns false and leaves `state` untouched on a wrong length; it writes only
-// the two two-player tables and linkDrops.
+// Encode / decode the two-player table, set by set and height by height, and the link-drop count
+// (kStatsTwoPlayerImageBytes). decodeStatsTwoPlayer returns false and leaves `state` untouched on a
+// wrong length; it writes only the two-player table and linkDrops.
 [[nodiscard]] std::array<std::uint8_t, kStatsTwoPlayerImageBytes> encodeStatsTwoPlayer(
     const StatsState& state);
 [[nodiscard]] bool decodeStatsTwoPlayer(std::span<const std::uint8_t> image, StatsState& state);
 
-// Persist / load the two-player tables as document "stats-2p" at version 1. Same absent / valid /
-// corrupt / wrong-length behavior as loadStats; an absent document is ordinary until the first
-// two-player round is recorded.
+// Bring a version 1 `stats-2p` image up to version 2: its two sets stay where they are, the two ghost
+// sets arrive at zero behind them, and the link-drop count closes the image. Every figure recorded
+// before the ghost rule was kept stays in the set it was recorded in.
+//
+// A payload that is not version 1's length is handed back untouched, as migrateStatsV1ToV2 does, and
+// decodeStatsTwoPlayer refuses it downstream. Exposed so the step can be tested on its own.
+[[nodiscard]] std::vector<std::byte> migrateStatsTwoPlayerV1ToV2(std::vector<std::byte> payload);
+
+// Persist / load the two-player table as document "stats-2p" at the current schema version. Same
+// absent / valid / corrupt / wrong-length behavior as loadStats; an absent document is ordinary until
+// the first two-player round is recorded. The loader registers its own migration immediately before
+// its read, as loadStats does.
 bool saveStatsTwoPlayer(const StatsState& state, retropp::SaveStore& store);
 bool loadStatsTwoPlayer(retropp::SaveStore& store, StatsState& state);
 

@@ -636,7 +636,7 @@ A wide row is the rotation editor's selector shape on the settings grid (`system
 |---|---|---|
 | `kWideOptionLeftArrowCol` | 10 | the left arrow |
 | `kWideOptionValueCol` | 11 | the value's first cell |
-| `kWideOptionValueWidth` | 7 | the longest value, `integer` |
+| `kWideOptionValueWidth` | 8 | the most cells a value takes, up to the right arrow's column; the statistics pages' `2p ghost` fills it, and the longest value here is `integer`, seven |
 | `kWideOptionLabelWidth` | 7 | `kWideOptionLeftArrowCol - kLabelCol`: the longest label, `scaling` |
 
 The right arrow stays on `kOptionRightArrowCol` (19), so it lines up with every other row's. The Display screen's `layout.h` names each wide row's words (`kScalingLabel`, `kFitValue`, `kIntegerValue`, `kAspectLabel`, `kSquareValue`, `kWideValue`) and checks each against these widths with a `static_assert`, so a word that does not fit fails the build. The palette number is counted from one and starts on the value column, one or two digits; a saved custom palette reads `C` and its slot as two digits (`C01`, `C47`), and a custom palette saved in no slot reads `C` — three cells at most, which is the value field's width. Every part of the Palette screen draws through `paletteIndexOf(s)`, the custom set included. While the DMG look holds the palette (`paletteLocked`) the row reads `dmg` (`kLockedValue`), drawn as `DimOptionRow` with no arrows, and Left and Right change nothing and cue nothing; the settings screen's palette row does not open the screen then, so this is the screen's own guard rather than a state a player reaches.

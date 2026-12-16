@@ -4,8 +4,8 @@
 // program's own running time.
 //
 // A round belongs to the combination it was started in — a Type A level, a Type B level and start
-// height, a Type C level and rise, or a two-player round's own start height — which is the same slice
-// its top score would land in. Nothing above that level is stored: a game type's totals are the sum
+// height, a Type C level and rise, or a two-player round's rules and own start height — which for the
+// three game types is the same slice its top score would land in. Nothing above that level is stored: a game type's totals are the sum
 // of its slices, the whole game's are the sum of all of them, and the longest round anywhere is the
 // largest of them, whose identity is the slice it was found in. Storing those rollups as well would
 // be three levels that can disagree.
@@ -29,6 +29,8 @@
 #include <kirpich/game_type.h>
 #include <kirpich/music_type.h>
 #include <kirpich/piece_kind.h>
+
+#include "state/game_rules.h"  // GameRules
 
 namespace kirpich {
 
@@ -65,11 +67,26 @@ struct StatSlice {
 inline constexpr std::size_t kStatLevels   = 10;
 inline constexpr std::size_t kStatVariants = 6;
 
+// How many sets of rules a two-player round can be played under, and which set a round's rules name.
+// A set is one bit per rule: bit 0 the heart rule (the master's own setting,
+// GameFlowState::twoPlayerHeart), bit 1 the ghost piece (GameRules::ghost). A further rule is the next
+// bit, and doubles the count. Sets 0 and 1 - no rules, and heart alone - are the two tables the
+// stats-2p document's version 1 holds, in that order, which is what lets its migration keep every
+// figure where it is (src/state/stats_persistence.h).
+inline constexpr std::size_t kTwoPlayerRuleSets = 4;
+
+[[nodiscard]] constexpr std::size_t twoPlayerRuleSet(bool heart, const GameRules& rules) noexcept {
+    return (heart ? std::size_t{1} : std::size_t{0}) | (rules.ghost ? std::size_t{2} : std::size_t{0});
+}
+
+static_assert(twoPlayerRuleSet(true, GameRules{.ghost = true}) + 1 == kTwoPlayerRuleSets,
+              "every combination of the rules has a set");
+
 // Which set of tables a fold reads. Heart rounds keep their own tables (typeAHeart / typeBHeart /
-// typeCHeart and twoPlayerHeart below), so a rollup either reads the cartridge tables, the heart
-// tables, or folds both together.
+// typeCHeart, and the twoPlayer table's heart sets below), so a rollup either reads the cartridge
+// tables, the heart tables, or folds both together.
 //
-// This and the two types after it live here, in the stats data header, rather than beside the folds
+// This and the three types after it live here, in the stats data header, rather than beside the folds
 // in systems/stats.h, because ScreenUiState carries a StatFilter and systems/stats.h already includes
 // this header - putting them there instead would make the two headers include each other.
 enum class StatScope : std::uint8_t {
@@ -78,12 +95,25 @@ enum class StatScope : std::uint8_t {
     ALL,     // both, folded together
 };
 
-// Which players' tables a whole-game fold reads. One-player rounds are the three game types' tables;
-// two-player rounds are the two start-height tables. ALL folds both, which is what "all time" means.
-enum class StatPlayers : std::uint8_t {
-    ONE,  // the three game types' tables
-    TWO,  // the two-player tables
+// Which two-player sets a fold reads along the ghost axis: the rounds played without the ghost piece,
+// with it, or both folded together. The one-player tables have no ghost axis - the rule exists only in
+// a two-player game - so this reaches only the two-player table.
+enum class StatGhost : std::uint8_t {
+    OFF,  // the sets whose ghost bit is clear
+    ON,   // the sets whose ghost bit is set
     ALL,  // both, folded together
+};
+
+// Which players' tables a whole-game fold reads. One-player rounds are the three game types' tables;
+// two-player rounds are the two-player table's sets. The choices are inclusive: TWO is every
+// two-player round, and TWO_GHOST the ones among them played with the ghost piece on. ALL folds
+// everything, which is what "all time" means. The All Time picker's `players` row reads them as all,
+// one, two and 2p ghost.
+enum class StatPlayers : std::uint8_t {
+    ONE,        // the three game types' tables
+    TWO,        // the two-player table, every set
+    TWO_GHOST,  // the two-player table's ghost sets alone
+    ALL,        // the game types and every two-player set, folded together
 };
 
 // What the all-time pages read: a players choice and a heart choice, each stepped on its own picker
@@ -130,7 +160,8 @@ struct TwoPlayerCounts {
     friend constexpr bool operator==(const TwoPlayerCounts&, const TwoPlayerCounts&) = default;
 };
 
-// One two-player start height's record: what every mode counts, and what only two-player counts.
+// One two-player start height's record under one set of rules: what every mode counts, and what only
+// two-player counts.
 struct TwoPlayerSlice {
     StatSlice       play{};   // rounds, time, drops, pieces, lines and clears, as every mode keeps them
     TwoPlayerCounts match{};  // wins, losses, matches and garbage
@@ -140,12 +171,14 @@ struct TwoPlayerSlice {
 
 // The match being played right now. Opened by its first round's start and closed when a side reaches
 // four wins or the match is abandoned. It is what the match's counts find their slice by once the
-// round block below has been cleared at the end of each round: the start height and the heart rule
-// stay the same for every round of a match, so the match's first round decides its slice.
+// round block below has been cleared at the end of each round: the start height, the heart rule and
+// the host's rules stay the same for every round of a match, so the match's first round decides its
+// slice.
 struct TwoPlayerMatch {
     bool         active   = false;
     std::uint8_t height   = 0;      // this side's own start height, 0-5
     bool         heart    = false;  // the match plays at heart gravity
+    GameRules    rules{};           // the host's rules, the same for every round of a match
     bool         asMaster = false;  // this side is the master
     std::uint8_t rounds   = 0;      // rounds finished so far, drawn ones included
 
@@ -167,9 +200,11 @@ struct RoundInProgress {
     std::uint8_t  level       = 0;
     std::uint8_t  variant     = 0;      // start height or rise index; meaningless when hasVariant is false
     bool          hasVariant  = false;
-    bool          heart       = false;  // heart mode was on; selects the heart slice tables below
+    bool          heart       = false;  // heart mode was on; selects the heart tables below
     bool          twoPlayer   = false;  // a two-player round; `variant` is this side's start height
     bool          asMaster    = false;  // a two-player round played as the master
+    GameRules     rules{};              // a two-player round's rules (GameFlowState::twoPlayerRules);
+                                        // every rule off in a one-player round
     std::uint64_t stampNanos  = 0;
     std::uint64_t bankedNanos = 0;
 
@@ -193,12 +228,12 @@ struct StatsState {
     std::array<std::array<StatSlice, kStatVariants>, kStatLevels>    typeBHeart{};
     std::array<std::array<StatSlice, kStatVariants>, kStatLevels>    typeCHeart{};
 
-    // Two-player rounds, indexed by this side's own start height (0-5): normal gravity, and heart
-    // gravity in a table of their own for the same reason the one-player heart tables are kept apart.
-    // A round routes to one or the other by the heart rule the master set for the match
-    // (GameFlowState::twoPlayerHeart). These persist in their own save document (stats-2p).
-    std::array<TwoPlayerSlice, kStatVariants> twoPlayer{};
-    std::array<TwoPlayerSlice, kStatVariants> twoPlayerHeart{};
+    // Two-player rounds, indexed [twoPlayerRuleSet(heart, rules)][height]: the rules the round was
+    // played under, then this side's own start height (0-5). A round routes by the heart rule the
+    // master set and the rules the host set for the game (GameFlowState::twoPlayerHeart,
+    // GameFlowState::twoPlayerRules), so a round played with help is never mixed with one played
+    // without it. The whole table persists in its own save document (stats-2p).
+    std::array<std::array<TwoPlayerSlice, kStatVariants>, kTwoPlayerRuleSets> twoPlayer{};
 
     // How many times the other copy has left the link while this one was connected to it. A count of
     // its own rather than a slice field, because a link can drop before a start height has been

@@ -27,7 +27,7 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/link_notice.h` / `.cpp` | The other copy leaving: `peerLeft`, the notice's handler `linkNotice`, `LinkNoticeWiring`, and `installLinkNotice`. |
 | `src/render/screens/link_notice/` | The notice's screen: `LinkNotice`, `linkNoticeShown`, the `WarningIcon` component, and `layout.h`. The icon's art is in `src/render/glyph_extras.h`. |
 | `src/systems/gameplay.h` / `.cpp` | The pause's Start (`handleStartSelect`), a two-player pause taking effect (`applyTwoPlayerPause`), and its word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
-| `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its tables and the `stats-2p` document ([`statistics.md`](statistics.md)). |
+| `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its table by rules and start height, and the `stats-2p` document ([`statistics.md`](statistics.md)). |
 | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start (and `launchMultiplayer`, which the connect screens call too), the demo's exit, and the one-player config screen turning the cable off. |
 | `src/main.cpp` | The transport and the discovery, the connect screens' wiring, the text input a field asks for, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the notice and the connect screens. |
 | `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
@@ -651,7 +651,7 @@ The master leaves on Start, or, at a tally of five, when `coarseCountdown` reach
 
 ## The rules
 
-A round is played by one set of rules on both copies: the heart rule, and the rules the host set on the game options screen. `initTwoPlayerRound` on the master sets `LinkState::sendRules`, so the RULES message carries both out at the end of that tick — before the bulk transfer's first sync, so it reaches the slave while the transfer runs. `onRulesArrived` on the slave takes them; on the master it does nothing.
+A round is played by one set of rules on both copies, and recorded under it: the heart rule, and the rules the host set on the game options screen. `initTwoPlayerRound` on the master sets `LinkState::sendRules`, so the RULES message carries both out at the end of that tick — before the bulk transfer's first sync, so it reaches the slave while the transfer runs. `onRulesArrived` on the slave takes them; on the master it does nothing.
 
 ### Heart
 
@@ -677,16 +677,16 @@ A reset keeps `twoPlayerRules` while another copy is linked (`softReset`, [boot.
 
 ## Recording
 
-A two-player round is recorded on both copies, into tables of its own (see [`statistics.md`](statistics.md)):
+A two-player round is recorded on both copies, into a table of its own (see [`statistics.md`](statistics.md)):
 
-- `beginTwoPlayerRound` opens the round when the bulk transfer finishes, in this side's own start height's slice of `StatsState::twoPlayer`, or `twoPlayerHeart` under a heart rule, and opens the match block on the match's first round. It arms no achievement round, so a two-player top-out raises no round-end check.
+- `beginTwoPlayerRound` opens the round when the bulk transfer finishes, in `StatsState::twoPlayer` at the set its rules name (`twoPlayerRuleSet`, from `twoPlayerHeart` and `twoPlayerRules`) and this side's own start height, and opens the match block, under the same rules, on the match's first round. It arms no achievement round, so a two-player top-out raises no round-end check.
 - The round's drops, pieces and clears go to that slice's `play` counts through the calls every round uses. It is closed where play stops: this side's lines done, its top-out (`initGameOver`), or the other side's top-out read in `readRoundStatus`.
 - `recordGarbageSent` and `recordGarbageReceived` count each attack, at the compose and at the apply.
 - `recordTwoPlayerOutcome` counts the round's result at the round-end barrier.
 - `recordMatchEnd` counts a match a side won, at the rematch barrier; `recordMatchAbandoned` counts one that ended early — a reset, a quit to the title screen, the end of the run, or a dropped link.
 - `recordLinkDropped` counts the other copy leaving.
 
-The tables persist in the `stats-2p` save document. The statistics screen shows them on its `2p` row, a branch of pages read by start height, and the All Time pages count two-player play as a fourth mode under their `players` and `heart` rows ([`statistics.md`](statistics.md#the-screens)).
+The table persists in the `stats-2p` save document. The statistics screen shows it on its `2p` row, a branch of pages read by start height and by the ghost rule, and the All Time pages count two-player play as a fourth mode under their `players` and `heart` rows, where `2p ghost` is the rounds played with the ghost piece ([`statistics.md`](statistics.md#the-screens)).
 
 ## A dropped link
 
@@ -761,7 +761,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | Which waits have dots, and how fast they turn | `statusWaits` and `kWaitDotTicks` in `src/render/screens/connect/layout.h` |
 | The port a search listens on, how often a host announces, the announce's bytes | `kDiscoveryPort`, `kAnnounceEveryTicks`, `writeAnnounce` / `readAnnounce` in `src/systems/link_discovery.h` / `.cpp` |
 | How far apart a search's dials are | `dialBackoffTicks` in `src/render/screens/connect/connect.cpp` |
-| The rules a host can set | a field in `GameRules` (`src/state/game_rules.h`); a row in `GameOptionsRow` and its presses in `gameOptions` (`src/render/screens/connect/connect.cpp`); the row, the search screen's line and the confirm screen's (`gameRulesLine`) in `src/render/screens/connect/screen.cpp`, their words and places in `layout.h`; a bit in `writeAnnounce` and `readAnnounce`; a field in `WelcomeFrame` and `RulesFrame`, with their rows in `linkMessages()` and the places that fill and read them (`approve`, `pairAsJoiner`, `send`, `onRulesArrived`); and `kLinkWireVersion`, raised |
+| The rules a host can set | a field in `GameRules` (`src/state/game_rules.h`); a row in `GameOptionsRow` and its presses in `gameOptions` (`src/render/screens/connect/connect.cpp`); the row, the search screen's line and the confirm screen's (`gameRulesLine`) in `src/render/screens/connect/screen.cpp`, their words and places in `layout.h`; a bit in `writeAnnounce` and `readAnnounce`; a field in `WelcomeFrame` and `RulesFrame`, with their rows in `linkMessages()` and the places that fill and read them (`approve`, `pairAsJoiner`, `send`, `onRulesArrived`); `kLinkWireVersion`, raised; and the set its rounds are filed under ([statistics.md](statistics.md#adding-a-rule)) |
 | The connect screens' rows and what each press does | `src/render/screens/connect/connect.cpp` |
 | Every word and position on the connect screens, the status words included | `src/render/screens/connect/layout.h` |
 | The characters a field's wheel turns through | `kTextFieldWheel` in `src/systems/text_field.h` |

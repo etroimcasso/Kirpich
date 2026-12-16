@@ -155,7 +155,7 @@ TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
         EXPECT_FALSE(quits.flow.paused);
         EXPECT_FALSE(quits.stats.round.active);
         EXPECT_FALSE(quits.stats.match.active);
-        EXPECT_EQ(quits.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+        EXPECT_EQ(quits.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][0].match.matchesAbandoned, 1u);
         EXPECT_FALSE(quitting.accepted());
         quitting.drain(quits);
         EXPECT_FALSE(quits.link.linked) << "two-player Start opens the connection menu";
@@ -169,7 +169,7 @@ TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
         EXPECT_FALSE(stays.link.linked);
         EXPECT_FALSE(staying.accepted());
         EXPECT_FALSE(stays.stats.match.active);
-        EXPECT_EQ(stays.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+        EXPECT_EQ(stays.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][0].match.matchesAbandoned, 1u);
         EXPECT_EQ(stays.stats.linkDrops, 1u);
     }
 }

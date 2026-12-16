@@ -1,8 +1,9 @@
-// Two-player statistics: a round opened into its own start height's slice, the counts only two-player
-// keeps, the match block, the all-time fold, and the stats-2p save document.
+// Two-player statistics: a round opened into the slice its rules and own start height name, the counts
+// only two-player keeps, the match block, the all-time fold, and the stats-2p save document.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +35,12 @@ namespace sys = kirpich::systems;
 
 constexpr std::uint64_t kSecond = 1'000'000'000ULL;
 
+// The two-player table's rule sets, by the rules a round was played under.
+constexpr std::size_t kNoRules   = kirpich::twoPlayerRuleSet(false, {});
+constexpr std::size_t kHeartRule = kirpich::twoPlayerRuleSet(true, {});
+constexpr std::size_t kGhostRule = kirpich::twoPlayerRuleSet(false, {.ghost = true});
+constexpr std::size_t kHeartAndGhost = kirpich::twoPlayerRuleSet(true, {.ghost = true});
+
 // A copy about to start recording a two-player round, as the bulk transfer's end leaves it.
 GameContext atRoundStart(SerialRole role, std::uint8_t masterHeight, std::uint8_t slaveHeight,
                          std::uint8_t heart) {
@@ -57,28 +64,53 @@ GameContext inMatch(SerialRole role, std::uint8_t height) {
 }
 
 const TwoPlayerCounts& counts(const GameContext& game, std::uint8_t height) {
-    return game.stats.twoPlayer[height].match;
+    return game.stats.twoPlayer[kNoRules][height].match;
 }
 
+// Every rule set filled, each count distinct across the sets and the heights.
 StatsState populated() {
     StatsState stats;
-    for (std::size_t h = 0; h < kirpich::kStatVariants; ++h) {
-        const auto base = static_cast<std::uint32_t>(100 * (h + 1));
-        stats.twoPlayer[h].play.rounds        = base + 1;
-        stats.twoPlayer[h].play.pieces[3]     = base + 2;
-        stats.twoPlayer[h].match.roundsWon    = base + 3;
-        stats.twoPlayer[h].match.roundsAsLuigi = base + 4;
-        stats.twoPlayerHeart[h].play.seconds   = base + 5;
-        stats.twoPlayerHeart[h].match.longestMatchRounds = base + 6;
-        stats.twoPlayerHeart[h].match.garbageRowsReceived = base + 7;
+    for (std::size_t set = 0; set < kirpich::kTwoPlayerRuleSets; ++set) {
+        for (std::size_t h = 0; h < kirpich::kStatVariants; ++h) {
+            const auto base = static_cast<std::uint32_t>(1000 * (set + 1) + 100 * h);
+            kirpich::TwoPlayerSlice& slice  = stats.twoPlayer[set][h];
+            slice.play.rounds               = base + 1;
+            slice.play.seconds              = base + 2;
+            slice.play.pieces[3]            = base + 3;
+            slice.match.roundsWon           = base + 4;
+            slice.match.longestMatchRounds  = base + 5;
+            slice.match.garbageRowsReceived = base + 6;
+            slice.match.roundsAsLuigi       = base + 7;
+        }
     }
     stats.linkDrops = 0x01020304u;
     return stats;
 }
 
+// One 32-bit count as the documents write it.
+void putCount(std::vector<std::byte>& bytes, std::uint32_t value) {
+    for (int shift = 0; shift < 32; shift += 8) {
+        bytes.push_back(static_cast<std::byte>((value >> shift) & 0xFFu));
+    }
+}
+
+// A version 1 stats-2p image: six normal start heights, then six heart ones, each seventeen play
+// counts and then eighteen two-player counts, then the link drops. Count `n` of record `r` is
+// 100 * (r + 1) + n, so no two are alike.
+constexpr std::uint32_t kV1LinkDrops = 0x0A0B0C0Du;
+
+std::vector<std::byte> versionOneImage() {
+    std::vector<std::byte> bytes;
+    for (std::uint32_t record = 0; record < 12; ++record) {
+        for (std::uint32_t count = 0; count < 35; ++count) putCount(bytes, 100 * (record + 1) + count);
+    }
+    putCount(bytes, kV1LinkDrops);
+    return bytes;
+}
+
 }  // namespace
 
-// A round goes to this side's own start height, in the heart table when the match's rule says so, and
+// A round goes to this side's own start height, in the heart set when the match's rule says so, and
 // opens the match block; it arms no achievement round, and counts its music.
 TEST(StatsTwoPlayer, ARoundGoesToItsOwnHeight) {
     GameContext master = atRoundStart(SerialRole::MASTER, 3, 1, 1);
@@ -96,20 +128,76 @@ TEST(StatsTwoPlayer, ARoundGoesToItsOwnHeight) {
     sys::recordDrop(master);
     sys::recordLineClear(master, 2);
     sys::endRound(master, 7 * kSecond);
-    const kirpich::StatSlice& slice = master.stats.twoPlayerHeart[3].play;
+    const kirpich::StatSlice& slice = master.stats.twoPlayer[kHeartRule][3].play;
     EXPECT_EQ(slice.rounds, 1u);
     EXPECT_EQ(slice.seconds, 5u);
     EXPECT_EQ(slice.drops, 1u);
     EXPECT_EQ(slice.doubles, 1u);
     EXPECT_EQ(slice.score, 0u);
     EXPECT_EQ(master.stats.typeB[1][3].rounds, 0u) << "not a one-player Type B round";
-    EXPECT_EQ(master.stats.twoPlayer[3].play.rounds, 0u);
+    EXPECT_EQ(master.stats.twoPlayer[kNoRules][3].play.rounds, 0u);
 
     GameContext slave = atRoundStart(SerialRole::SLAVE, 3, 1, 0);
     sys::beginTwoPlayerRound(slave, 0);
     sys::endRound(slave, 0);
-    EXPECT_EQ(slave.stats.twoPlayer[1].play.rounds, 1u);
+    EXPECT_EQ(slave.stats.twoPlayer[kNoRules][1].play.rounds, 1u);
     EXPECT_FALSE(slave.stats.match.asMaster);
+}
+
+// A round played with the ghost piece goes to the ghost set at its own height, under either heart rule
+// and on both copies, and everything the round and its match count lands in that one set.
+TEST(StatsTwoPlayer, ARoundIsFiledUnderItsRules) {
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
+        for (const bool heart : {false, true}) {
+            GameContext game = atRoundStart(role, 4, 4, heart ? 1 : 0);
+            game.flow.twoPlayerRules.ghost = true;
+            sys::beginTwoPlayerRound(game, 0);
+            EXPECT_TRUE(game.stats.round.rules.ghost);
+            EXPECT_TRUE(game.stats.match.rules.ghost);
+
+            sys::recordDrop(game);
+            sys::recordGarbageSent(game, 2);
+            sys::endRound(game, 3 * kSecond);
+            game.multiplayer.roundOutcome = RoundOutcome::WE_WON;
+            sys::recordTwoPlayerOutcome(game);
+            game.multiplayer.ourWins = 5;
+            sys::recordMatchEnd(game);
+
+            const std::size_t played = heart ? kHeartAndGhost : kGhostRule;
+            const kirpich::TwoPlayerSlice& slice = game.stats.twoPlayer[played][4];
+            EXPECT_EQ(slice.play.rounds, 1u);
+            EXPECT_EQ(slice.play.seconds, 3u);
+            EXPECT_EQ(slice.play.drops, 1u);
+            EXPECT_EQ(slice.match.garbageRowsSent, 2u);
+            EXPECT_EQ(slice.match.roundsWon, 1u);
+            EXPECT_EQ(slice.match.matchesWon, 1u);
+            for (std::size_t set = 0; set < kirpich::kTwoPlayerRuleSets; ++set) {
+                if (set == played) continue;
+                for (const kirpich::TwoPlayerSlice& other : game.stats.twoPlayer[set]) {
+                    EXPECT_EQ(other, kirpich::TwoPlayerSlice{}) << "set " << set;
+                }
+            }
+        }
+    }
+}
+
+// The rules are taken when the round opens: the flow's rules changing under it leave the round and the
+// match where they started. A one-player round carries no rule.
+TEST(StatsTwoPlayer, TheRulesAreLatchedWhenTheRoundOpens) {
+    GameContext game = atRoundStart(SerialRole::MASTER, 1, 1, 0);
+    game.flow.twoPlayerRules.ghost = true;
+    sys::beginTwoPlayerRound(game, 0);
+    game.flow.twoPlayerRules.ghost = false;
+    sys::recordGarbageReceived(game, 1);
+    sys::endRound(game, kSecond);
+    EXPECT_EQ(game.stats.twoPlayer[kGhostRule][1].play.rounds, 1u);
+    EXPECT_EQ(game.stats.twoPlayer[kGhostRule][1].match.garbageRowsReceived, 1u);
+    EXPECT_EQ(game.stats.twoPlayer[kNoRules][1], kirpich::TwoPlayerSlice{});
+
+    GameContext solo;
+    solo.flow.twoPlayerRules.ghost = true;
+    sys::beginRound(solo, 0);
+    EXPECT_EQ(solo.stats.round.rules, kirpich::GameRules{});
 }
 
 // A later round of the same match keeps the match block as its first round set it.
@@ -211,10 +299,10 @@ TEST(StatsTwoPlayer, NothingIsCountedOutsideAMatch) {
 TEST(StatsTwoPlayer, TheLifetimeTotalsFoldTwoPlayerIn) {
     StatsState stats;
     stats.typeA[0].rounds               = 1;
-    stats.twoPlayer[2].play.rounds      = 3;
-    stats.twoPlayer[2].play.pieces[1]   = 7;
-    stats.twoPlayerHeart[5].play.rounds = 4;
-    stats.twoPlayerHeart[5].play.longestRoundSeconds = 900;
+    stats.twoPlayer[kNoRules][2].play.rounds      = 3;
+    stats.twoPlayer[kNoRules][2].play.pieces[1]   = 7;
+    stats.twoPlayer[kHeartRule][5].play.rounds = 4;
+    stats.twoPlayer[kHeartRule][5].play.longestRoundSeconds = 900;
 
     EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::NORMAL}).rounds, 4u);
     EXPECT_EQ(sys::lifetimeTotals(stats, StatFilter{.heart = StatScope::NORMAL}).pieces[1], 7u);
@@ -247,7 +335,8 @@ TEST(StatsTwoPlayer, TwoPlayerCountsFold) {
 // The stats-2p image: its size, a round trip, a wrong length refused; the released documents' sizes
 // unchanged.
 TEST(StatsTwoPlayer, TheDocumentRoundTrips) {
-    EXPECT_EQ(kirpich::kStatsTwoPlayerImageBytes, 2u * 6u * (68u + 72u) + 4u);
+    EXPECT_EQ(kirpich::kStatsTwoPlayerImageBytes, 4u * 6u * (68u + 72u) + 4u);
+    EXPECT_EQ(kirpich::kStatsTwoPlayerImageBytesV1, 2u * 6u * (68u + 72u) + 4u);
     EXPECT_EQ(kirpich::kStatsImageBytes, 8860u);
     EXPECT_EQ(kirpich::kStatsHeartImageBytes, 8840u);
 
@@ -256,7 +345,6 @@ TEST(StatsTwoPlayer, TheDocumentRoundTrips) {
     StatsState       loaded;
     ASSERT_TRUE(kirpich::decodeStatsTwoPlayer(image, loaded));
     EXPECT_EQ(loaded.twoPlayer, saved.twoPlayer);
-    EXPECT_EQ(loaded.twoPlayerHeart, saved.twoPlayerHeart);
     EXPECT_EQ(loaded.linkDrops, saved.linkDrops);
     EXPECT_EQ(image[image.size() - 4], 0x04) << "the link drops last, little-endian";
 
@@ -264,6 +352,73 @@ TEST(StatsTwoPlayer, TheDocumentRoundTrips) {
     StatsState                      untouched;
     EXPECT_FALSE(kirpich::decodeStatsTwoPlayer(shortImage, untouched));
     EXPECT_EQ(untouched, StatsState{});
+}
+
+// The sets are written in order - no rules, heart, ghost, heart and ghost - each record its play counts
+// first, so the first count of set `n` is where the sets before it end.
+TEST(StatsTwoPlayer, TheDocumentHoldsTheSetsInOrder) {
+    const auto image = kirpich::encodeStatsTwoPlayer(populated());
+    for (std::size_t set = 0; set < kirpich::kTwoPlayerRuleSets; ++set) {
+        const std::size_t at = set * 6 * (68 + 72);
+        EXPECT_EQ(image[at] | (image[at + 1] << 8), static_cast<int>(1000 * (set + 1) + 1))
+            << "set " << set;
+    }
+    EXPECT_EQ(kNoRules, 0u);
+    EXPECT_EQ(kHeartRule, 1u);
+    EXPECT_EQ(kGhostRule, 2u);
+    EXPECT_EQ(kHeartAndGhost, 3u);
+}
+
+// Version 1 to version 2: the twelve records unmoved, the two ghost sets at zero behind them, and the
+// link drops last. A payload of any other length is handed back as it came.
+TEST(StatsTwoPlayer, TheMigrationAddsTheGhostSetsBehindTheOthers) {
+    constexpr std::size_t        kRecords = 12 * (68 + 72);
+    const std::vector<std::byte> before   = versionOneImage();
+    ASSERT_EQ(before.size(), kirpich::kStatsTwoPlayerImageBytesV1);
+
+    const std::vector<std::byte> after = kirpich::migrateStatsTwoPlayerV1ToV2(before);
+    ASSERT_EQ(after.size(), kirpich::kStatsTwoPlayerImageBytes);
+    EXPECT_TRUE(std::equal(before.begin(), before.begin() + kRecords, after.begin()));
+    EXPECT_TRUE(std::all_of(after.begin() + kRecords, after.end() - 4,
+                            [](std::byte b) { return b == std::byte{0}; }));
+    EXPECT_TRUE(std::equal(before.end() - 4, before.end(), after.end() - 4));
+
+    const std::vector<std::byte> shorter(before.begin(), before.end() - 1);
+    EXPECT_EQ(kirpich::migrateStatsTwoPlayerV1ToV2(shorter), shorter);
+    EXPECT_EQ(kirpich::migrateStatsTwoPlayerV1ToV2(after), after) << "already version 2";
+}
+
+// A version 1 document in a store loads with every figure where it was recorded. The main document's
+// loader runs first on the same store, as it does at boot, and registers a step from version 1 of its
+// own; this document still goes through its own.
+TEST(StatsTwoPlayer, AVersionOneDocumentLoadsWhereItWasRecorded) {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "kirpich_stats_two_player_v1_store";
+    std::filesystem::remove_all(root);
+    {
+        auto store = retropp::SaveStore::atPath(root);
+        ASSERT_TRUE(store.write("stats-2p", 1, versionOneImage()));
+
+        StatsState state;
+        EXPECT_FALSE(kirpich::loadStats(store, state)) << "absent";
+        ASSERT_TRUE(kirpich::loadStatsTwoPlayer(store, state));
+        for (std::uint32_t record = 0; record < 12; ++record) {
+            const std::size_t set    = record < 6 ? kNoRules : kHeartRule;
+            const auto&       slice  = state.twoPlayer[set][record % 6];
+            const auto        base   = 100 * (record + 1);
+            EXPECT_EQ(slice.play.rounds, base) << "record " << record;
+            EXPECT_EQ(slice.play.pieces[6], base + 16) << "record " << record;
+            EXPECT_EQ(slice.match.roundsWon, base + 17) << "record " << record;
+            EXPECT_EQ(slice.match.roundsAsLuigi, base + 34) << "record " << record;
+        }
+        for (const std::size_t set : {kGhostRule, kHeartAndGhost}) {
+            for (const kirpich::TwoPlayerSlice& slice : state.twoPlayer[set]) {
+                EXPECT_EQ(slice, kirpich::TwoPlayerSlice{});
+            }
+        }
+        EXPECT_EQ(state.linkDrops, kV1LinkDrops);
+    }
+    std::filesystem::remove_all(root);
 }
 
 // Through a hermetic store: absent leaves the boot zeros, a save round-trips beside the other two.
@@ -290,19 +445,17 @@ TEST(StatsTwoPlayer, TheDocumentLoadsFromTheStore) {
         ASSERT_TRUE(kirpich::loadStatsHeart(store, loaded));
         ASSERT_TRUE(kirpich::loadStatsTwoPlayer(store, loaded));
         EXPECT_EQ(loaded.twoPlayer, saved.twoPlayer);
-        EXPECT_EQ(loaded.twoPlayerHeart, saved.twoPlayerHeart);
-        EXPECT_EQ(loaded.linkDrops, saved.linkDrops);
+            EXPECT_EQ(loaded.linkDrops, saved.linkDrops);
     }
     std::filesystem::remove_all(root);
 }
 
-// A soft reset keeps the two-player tables with the rest of the statistics.
-TEST(StatsTwoPlayer, ASoftResetKeepsTheTables) {
+// A soft reset keeps the two-player table with the rest of the statistics.
+TEST(StatsTwoPlayer, ASoftResetKeepsTheTable) {
     GameContext game;
     game.stats = populated();
     const StatsState kept = game.stats;
     sys::softReset(game);
     EXPECT_EQ(game.stats.twoPlayer, kept.twoPlayer);
-    EXPECT_EQ(game.stats.twoPlayerHeart, kept.twoPlayerHeart);
     EXPECT_EQ(game.stats.linkDrops, kept.linkDrops);
 }
