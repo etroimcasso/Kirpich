@@ -55,11 +55,15 @@ The icon is 16 × 16, the size of the two faces it takes the place of, in the fo
 
 ### The cursor carries the shade, and the mouse moves the same one
 
-*"The cursor for drawing needs to retain the current shade, and the editor needs to allow for mouse-based cursor movement AND controller movement"*. There is one cursor, drawn in the shade a press would lay down, with a ring of the opposite shade inside it so it never disappears into the drawing. Whichever of the pad and the mouse moved last places it. A drag fills in the pixels between, because a hand moves faster than a pixel a frame.
+*"The cursor for drawing needs to retain the current shade, and the editor needs to allow for mouse-based cursor movement AND controller movement"*. There is one cursor, drawn in the shade a press would lay down, with a ring of the opposite shade inside it so it never disappears into the drawing. The pencil's tip and the paint the bucket pours are in that shade too: *"the color the paint bucket is pouring should match the currently selected palette color as well, and the tip of the pencil should too"*. Whichever of the pad and the mouse moved last places it. A drag fills in the pixels between, because a hand moves faster than a pixel a frame.
 
 ### The palette preview is the canvas's alone
 
-*"the editor should allow you to change the palette it's currently being viewed in *without* changing the global palette colors"*. An icon is seen in other players' palettes, so the fourth item steps the canvas through every palette the player has, starting from their own. The rest of the screen keeps the player's palette, and the Palette setting is never written. The item's own icon shows which: *"have 4 of the dots each be one of the colors of the palette"*. The lightest one has a ring, because its color is often the background's.
+*"the editor should allow you to change the palette it's currently being viewed in *without* changing the global palette colors"*. An icon is seen in other players' palettes, so the palette item steps the canvas through every palette the player has, starting from their own. The rest of the screen keeps the player's palette, and the Palette setting is never written. The item's own icon shows which: *"have 4 of the dots each be one of the colors of the palette"*. The lightest one has a ring, because its color is often the background's.
+
+### The grid is there when it is wanted
+
+*"the editor needs a button to show / hide a pixel grid, put it below the palette icon, and have it dimmed when not enabled"*. Its lines are drawn faintly over the canvas, each pixel's in the opposite end of the palette from its own shade, so they show on every color without hiding the drawing.
 
 ### The editor opens on the face it replaces
 

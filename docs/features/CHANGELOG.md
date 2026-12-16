@@ -10,7 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
-- **Player profile** 🟡 → 🟡 — **User Icon** opens an icon editor: a 16 × 16 canvas drawn on with the pad or the mouse, in four shades, with a pencil, an eraser, a fill and a palette to see it in, and a Start menu to save, revert or exit. The Profile screen shows the saved icon.
+- **Player profile** 🟡 → 🟡 — **User Icon** opens an icon editor: a 16 × 16 canvas drawn on with the pad or the mouse, in four shades, with a pencil, an eraser, a fill, a palette to see it in and a pixel grid, and a Start menu to save, revert or exit. The Profile screen shows the saved icon.
 - **Title / config / menu screens** ✅ → ✅ — the lines under the title screen's `settings` and `stats` stand a pixel clear of the letters, as the player options' do.
 - **Player profile** ⬜ → 🟡 — a player has a username, written on the pad or the keyboard and kept across launches, and a Profile screen showing it with their all-time score, achievements and play time.
 - **Connecting** ✅ → ✅ — the connection menu has a third group, **User**, with **Profile** and a dimmed **Settings**, and a dimmed **Tournament** under both **Connect** and **Host**.

@@ -336,18 +336,19 @@ TEST(IconEditor, SelectGivesTheFocusAndSelectOrBGivesItBack) {
     }
 }
 
-TEST(IconEditor, TheSidebarWalksFourItemsAndStops) {
+TEST(IconEditor, TheSidebarWalksItsItemsAndStops) {
     GameContext game = onSidebar({}, SidebarItem::PENCIL);
     frame(game, {}, {Action::MenuUp});
     EXPECT_EQ(game.iconEditor.item, SidebarItem::PENCIL);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    for (const SidebarItem item : {SidebarItem::ERASE, SidebarItem::FILL, SidebarItem::PALETTE}) {
+    for (const SidebarItem item :
+         {SidebarItem::ERASE, SidebarItem::FILL, SidebarItem::PALETTE, SidebarItem::GRID}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.iconEditor.item, item);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     }
     frame(game, {}, {Action::MenuDown});
-    EXPECT_EQ(game.iconEditor.item, SidebarItem::PALETTE);
+    EXPECT_EQ(game.iconEditor.item, SidebarItem::GRID);
     EXPECT_EQ(game.iconEditor.cursor, CanvasCell{}) << "the canvas's cursor stays put";
 }
 
@@ -360,6 +361,25 @@ TEST(IconEditor, APicksTheToolAndLeftAndRightDoNothingOnOne) {
     EXPECT_EQ(game.iconEditor.tool, IconTool::ERASE);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR);
+}
+
+// A shows the grid and A hides it. It is off on opening, changes nothing on the canvas, and the other items leave
+// it alone.
+TEST(IconEditor, TheGridTurnsOnAndOff) {
+    GameContext game = onSidebar({}, SidebarItem::GRID);
+    EXPECT_FALSE(game.iconEditor.grid);
+    for (const bool on : {true, false, true}) {
+        frame(game, {}, {Action::Confirm});
+        EXPECT_EQ(game.iconEditor.grid, on);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    }
+    EXPECT_EQ(game.iconEditor.tool, IconTool::PENCIL);
+    EXPECT_FALSE(sys::iconUnsaved(game.iconEditor));
+    frame(game, {}, {Action::MenuRight});
+    EXPECT_TRUE(game.iconEditor.grid);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    sys::openIconEditor(game, {});
+    EXPECT_FALSE(game.iconEditor.grid) << "opened afresh";
 }
 
 // Each step hands over the new stop's colors, and the settings never move.
@@ -475,9 +495,12 @@ TEST(IconEditor, AClickOnTheSidebarIsAThere) {
     clickAt(151, 103);  // the palette's bottom right
     EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 1}));
     EXPECT_EQ(game.iconEditor.tool, IconTool::FILL);
+    clickAt(136, 124);  // the grid's top left
+    EXPECT_TRUE(game.iconEditor.grid);
+    EXPECT_EQ(game.iconEditor.item, SidebarItem::GRID);
 
     const IconEditorState before = game.iconEditor;
-    for (const auto& [x, y] : {std::pair{135, 64}, {152, 64}, {140, 60}, {140, 104}, {60, 6}}) {
+    for (const auto& [x, y] : {std::pair{135, 64}, {152, 64}, {140, 60}, {140, 104}, {140, 123}, {140, 140}, {60, 6}}) {
         clickAt(x, y);
         EXPECT_EQ(game.iconEditor, before) << x << "," << y;
     }
@@ -671,11 +694,12 @@ bool drawn(std::span<const retropp::Sprite> content, const kirpich::render::Spri
            });
 }
 
-// The regions of the cursor that is showing: all but the palette icon's dots.
+// The regions of the cursor that is showing: all but the colored parts of the sidebar's icons.
 std::vector<retropp::Region> cursorOf(const kirpich::render::Layers& layers) {
     std::vector<retropp::Region> out = layers[2].regions;
     std::erase_if(out, [](const retropp::Region& r) {
-        return std::string_view{r.key.value}.starts_with("icon-dot-");
+        const std::string_view key{r.key.value};
+        return key.starts_with("icon-dot-") || key.starts_with("icon-paint-");
     });
     return out;
 }
@@ -750,15 +774,44 @@ TEST(IconEditor, OneCursorShowsAndItIsTheFocuss) {
 
 TEST(IconEditor, TheToolInUseIsInInkAndTheOthersDim) {
     for (const IconTool tool : {IconTool::PENCIL, IconTool::ERASE, IconTool::FILL}) {
-        const auto content = spritesOf(screenOf({.tool = tool, .preview = PaletteChoice{.value = 11}})[2]);
+        const bool grid = tool == IconTool::ERASE;
+        const auto content = spritesOf(
+            screenOf({.tool = tool, .preview = PaletteChoice{.value = 11}, .grid = grid})[2]);
         for (std::size_t i = 0; i < kirpich::kSidebarItemCount; ++i) {
             const auto item = static_cast<SidebarItem>(i);
-            const bool ink  = item == SidebarItem::PALETTE || i == static_cast<std::size_t>(tool);
-            EXPECT_TRUE(drawn(content, kirpich::render::ToolIcon(item, ink, 136, 16 + 24 * static_cast<int>(i),
-                                                                 kAtlas, kRamp)))
+            const bool ink  = item == SidebarItem::GRID ? grid
+                                                        : item == SidebarItem::PALETTE ||
+                                                             i == static_cast<std::size_t>(tool);
+            const int  y    = item == SidebarItem::GRID ? 124 : 16 + 24 * static_cast<int>(i);
+            EXPECT_TRUE(drawn(content, kirpich::render::ToolIcon(item, ink, 136, y, kAtlas, kRamp)))
                 << i;
         }
         EXPECT_TRUE(drawn(content, Glyphs("12", 136, 112, 8, kAtlas, kRamp))) << "the palette's number";
+    }
+}
+
+// The grid is a layer of its own between the canvas and everything over it: one tile a pixel of the icon, inked in
+// the end of the canvas's palette far from that pixel's shade.
+TEST(IconEditor, TheGridRulesEveryPixelInAContrastingShade) {
+    IconEditorState ui;
+    for (std::size_t i = 0; i < 4; ++i) ui.canvas[i] = static_cast<std::uint8_t>(i);
+    EXPECT_EQ(screenOf(ui).size(), 3u) << "nothing while it is off";
+    ui.grid           = true;
+    const auto layers = screenOf(ui);
+    ASSERT_EQ(layers.size(), 4u);
+    const auto& grid  = layers[3];
+    const auto& tiles = std::get<retropp::TileContent>(grid.content);
+    EXPECT_GT(grid.z, layers[1].z);
+    EXPECT_LT(grid.z, layers[2].z);
+    EXPECT_EQ(grid.scroll.y, layers[1].scroll.y) << "over the canvas, pixel for pixel";
+    EXPECT_LT(grid.alpha, 1.0f);
+    ASSERT_EQ(tiles.cells.size(), 256u);
+    const int first = static_cast<int>(kAtlas.preview);
+    const std::array<int, 4> ink{first + 3, first + 3, first, first};
+    for (std::size_t i = 0; i < 256; ++i) {
+        EXPECT_EQ(tiles.cells[i].atlas, kAtlas.glyphExtras);
+        EXPECT_EQ(tiles.cells[i].tile, kirpich::render::kGridTileCell);
+        EXPECT_EQ(static_cast<int>(tiles.cells[i].palette), ink[ui.canvas[i]]) << i;
     }
 }
 
@@ -782,11 +835,35 @@ TEST(IconEditor, ThePaletteIconsDotsAreTheCanvassColors) {
     }
 }
 
+// The pencil's tip and the bucket's paint are the shade a press would lay down, in the canvas's palette, whichever
+// tool is in use.
+TEST(IconEditor, ThePencilsTipAndThePaintAreTheShadeInHand) {
+    const ShadeRamp&                    ramp = kAtlas.previewShades;
+    const std::array<retropp::Rgba8, 4> shades{ramp.darkest, ramp.dark, ramp.light, ramp.lightest};
+    for (const IconTool tool : {IconTool::PENCIL, IconTool::ERASE, IconTool::FILL}) {
+        for (std::uint8_t shade = 0; shade < 4; ++shade) {
+            const auto regions = screenOf({.shade = shade, .tool = tool}, false)[2].regions;
+            for (int i = 0; i < 5; ++i) {
+                const auto* paint = regionNamed(regions, "icon-paint-" + std::to_string(i));
+                ASSERT_NE(paint, nullptr) << i;
+                EXPECT_EQ(paint->effects[0].fill, shades[shade]) << i;
+            }
+            const auto* tip = regionNamed(regions, "icon-paint-0");
+            EXPECT_EQ(tip->shape.points[0].x, 139);
+            EXPECT_EQ(tip->shape.points[0].y, 27);
+            const auto* pour = regionNamed(regions, "icon-paint-3");
+            EXPECT_EQ(pour->shape.points[0].x, 148);
+            EXPECT_EQ(pour->shape.points[0].y, 72);
+        }
+    }
+}
+
 // Every icon's four sprites name the four quarters of its own art.
 TEST(IconEditor, EachToolIconIsItsOwnPicture) {
     const auto sheet = kirpich::render::glyphExtraSheet();
     const std::array arts{&kirpich::render::kPencilArt, &kirpich::render::kEraserArt,
-                          &kirpich::render::kFillArt, &kirpich::render::kPaletteArt};
+                          &kirpich::render::kFillArt, &kirpich::render::kPaletteArt,
+                          &kirpich::render::kGridArt};
     for (std::size_t i = 0; i < arts.size(); ++i) {
         const auto icon =
             kirpich::render::ToolIcon(static_cast<SidebarItem>(i), true, 0, 0, kAtlas, kRamp);

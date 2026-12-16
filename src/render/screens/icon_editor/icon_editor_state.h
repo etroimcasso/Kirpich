@@ -2,7 +2,7 @@
 
 // What the icon editor is currently showing: the canvas being drawn, where the cursor is and the shade it
 // carries, which tool is picked, whether the canvas or the sidebar has the focus, the palette the canvas is
-// shown under, and whether the Start menu or one of its questions is up.
+// shown under, whether its pixel grid is drawn, and whether the Start menu or one of its questions is up.
 //
 // This is the screen's own state, not the player's. The icon they keep is in state/player_profile.h and
 // changes only when the menu's `save` writes it; what is on the canvas until then is here, and a reset loses
@@ -31,14 +31,14 @@ enum class IconTool : std::uint8_t {
 enum class IconEditorFocus : std::uint8_t { CANVAS, SIDEBAR };
 
 // The sidebar's items, top to bottom: the three tools in IconTool's order, then the palette the canvas is
-// shown under.
-enum class SidebarItem : std::uint8_t { PENCIL, ERASE, FILL, PALETTE };
+// shown under and the pixel grid over it.
+enum class SidebarItem : std::uint8_t { PENCIL, ERASE, FILL, PALETTE, GRID };
 
-inline constexpr std::size_t kSidebarItemCount = static_cast<std::size_t>(SidebarItem::PALETTE) + 1;
+inline constexpr std::size_t kSidebarItemCount = static_cast<std::size_t>(SidebarItem::GRID) + 1;
 
-// The tool an item picks, or nothing for the palette.
+// The tool an item picks, or nothing for the palette and the grid.
 [[nodiscard]] constexpr std::optional<IconTool> toolOf(SidebarItem item) noexcept {
-    if (item == SidebarItem::PALETTE) {
+    if (item >= SidebarItem::PALETTE) {
         return std::nullopt;
     }
     return static_cast<IconTool>(item);
@@ -85,6 +85,9 @@ struct IconEditorState {
     // while it is saved in no slot (paletteChoiceOf). Not a setting: nothing outside the canvas is drawn in
     // it.
     std::optional<systems::PaletteChoice> preview{};
+
+    // The pixel grid is drawn over the canvas.
+    bool grid = false;
 
     // The canvas pixel the mouse was over on the last tick, if any. The cursor follows the mouse only when
     // this changes, so a mouse lying still does not hold the cursor against the pad.

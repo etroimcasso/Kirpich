@@ -128,7 +128,7 @@ Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{palette
 Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5}});
 ```
 
-`color` takes any entry of any palette the renderer holds, not only the game's ramps, and it follows that palette when its colors change (`Renderer::updatePalette`). The index must be inside the palette: a `PaletteId` does not carry its length, so one past the end names a color of some other palette. A line moved up into the run is drawn over the letters.
+`color` takes any entry of any palette the renderer holds, not only the game's ramps, and it follows that palette when its colors change (`Renderer::updatePalette`). The index must be inside the palette: a `PaletteId` does not carry its length, so one past the end names a color of some other palette. `paletteFrom(color)` is the palette that reads a `PaletteColor` at index 0, for any art that inks one index. A line moved up into the run is drawn over the letters.
 
 `Arrow` is one sprite: the game's selector tile (`kSelectorTile`, `src/state/display_state.h`) from the copyright-and-title art, pointing `RIGHT` as drawn, `LEFT` flipped, `UP` and `DOWN` turned a quarter. Every arrow the render layer draws is one. `PageArrows` is a screen's pair of page arrows built from it: `<keyStem>-up` above the heading and `<keyStem>-down` below the body, on the center column, each only while its flag is set, at `kPageArrowZ` (100).
 

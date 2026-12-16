@@ -14,12 +14,37 @@ namespace kirpich::render {
 
 using namespace icon_editor;
 
+namespace {
+
+// The four colors the canvas is shown in, darkest first.
+std::array<retropp::Rgba8, 4> canvasShades(const TileAtlas& atlas) {
+    const ShadeRamp& ramp = atlas.previewShades;
+    return {ramp.darkest, ramp.dark, ramp.light, ramp.lightest};
+}
+
+// A rectangle of one color on an item's icon, (x, y) from the icon's top left corner.
+retropp::Region Filled(const std::string& key, kirpich::SidebarItem item, int x, int y, int w, int h,
+                       retropp::Rgba8 color) {
+    color.a = 255;
+    return retropp::Region{
+        .key   = retropp::ObjectKey{key},
+        .shape = retropp::ShapePoints::rectangle(
+            retropp::Point{static_cast<float>(kIconX + x), static_cast<float>(iconY(item) + y)},
+            static_cast<float>(w), static_cast<float>(h)),
+        .effects = {retropp::ScreenSpaceEffect{.kind = retropp::ScreenSpaceEffectKind::ColorFill,
+                                               .fill = color}},
+    };
+}
+
+}  // namespace
+
 Sprites Sidebar(const kirpich::IconEditorState& ui, const TileAtlas& atlas, std::uint8_t ramp) {
     Sprites out;
     for (std::size_t i = 0; i < kirpich::kSidebarItemCount; ++i) {
         const auto    item = static_cast<kirpich::SidebarItem>(i);
         const auto    tool = kirpich::toolOf(item);
-        const Sprites icon = ToolIcon(item, !tool || *tool == ui.tool, kIconX, iconY(item), atlas, ramp);
+        const bool    ink  = tool ? *tool == ui.tool : item != kirpich::SidebarItem::GRID || ui.grid;
+        const Sprites icon = ToolIcon(item, ink, kIconX, iconY(item), atlas, ramp);
         out.insert(out.end(), icon.begin(), icon.end());
     }
     const std::string stop = kirpich::systems::paletteChoiceText(ui.preview);
@@ -29,24 +54,26 @@ Sprites Sidebar(const kirpich::IconEditorState& ui, const TileAtlas& atlas, std:
 }
 
 Regions PaletteDots(const TileAtlas& atlas) {
-    const ShadeRamp&                    ramp = atlas.previewShades;
-    const std::array<retropp::Rgba8, 4> shades{ramp.darkest, ramp.dark, ramp.light, ramp.lightest};
+    const std::array<retropp::Rgba8, 4> shades = canvasShades(atlas);
 
     Regions out;
     out.reserve(shades.size());
     for (std::size_t i = 0; i < shades.size(); ++i) {
-        const retropp::Point corner{static_cast<float>(kIconX + kPaletteDots[i].x),
-                                    static_cast<float>(iconY(kirpich::SidebarItem::PALETTE) +
-                                                       kPaletteDots[i].y)};
-        retropp::Rgba8 fill = shades[i];
-        fill.a              = 255;
-        out.push_back(retropp::Region{
-            .key     = retropp::ObjectKey{"icon-dot-" + std::to_string(i)},
-            .shape   = retropp::ShapePoints::rectangle(corner, static_cast<float>(kDotSide),
-                                                       static_cast<float>(kDotSide)),
-            .effects = {retropp::ScreenSpaceEffect{
-                .kind = retropp::ScreenSpaceEffectKind::ColorFill, .fill = fill}},
-        });
+        out.push_back(Filled("icon-dot-" + std::to_string(i), kirpich::SidebarItem::PALETTE,
+                             kPaletteDots[i].x, kPaletteDots[i].y, kDotSide, kDotSide, shades[i]));
+    }
+    return out;
+}
+
+Regions ToolPaint(const kirpich::IconEditorState& ui, const TileAtlas& atlas) {
+    const retropp::Rgba8 shade = canvasShades(atlas)[ui.shade];
+
+    Regions out;
+    out.reserve(kPaintSpans.size());
+    for (std::size_t i = 0; i < kPaintSpans.size(); ++i) {
+        const PaintSpan& span = kPaintSpans[i];
+        out.push_back(Filled("icon-paint-" + std::to_string(i), span.item, span.x, span.y, span.w,
+                             span.h, shade));
     }
     return out;
 }

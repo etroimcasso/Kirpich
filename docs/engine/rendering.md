@@ -101,7 +101,8 @@ Uploads all four extracted sheets, the port's own two, and every palette, once, 
 | 9 | the vertical bar |
 | 10 | the underline a run of text can carry |
 | 11–14 | the question mark that stands for a player with no username, in four quarters |
-| 15–18, 19–22, 23–26, 27–30 | the icon editor's pencil, eraser, fill and palette, each in four quarters |
+| 15–18, 19–22, 23–26, 27–30, 31–34 | the icon editor's pencil, eraser, fill, palette and grid, each in four quarters |
+| 35 | one tile of the icon editor's pixel grid |
 
 The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas — is drawn from it.
 
@@ -124,7 +125,7 @@ Backgrounds and objects cannot share a palette: an object's lowest hardware colo
 
 Each ramp's set is uploaded at startup, so switching ramps is choosing between sets — nothing is uploaded or released when a player changes one.
 
-**`preview` is a palette on its own, not a set**: four entries, darkest first, which the icon editor's canvas alone is drawn through. `updatePreviewPalette(renderer, tiles, shades)` changes it in place and records the colors in `previewShades`; the editor calls it when it opens and when its palette is stepped. No palette index names it, so nothing else can be drawn in it.
+**`preview` is a palette on its own, not a set**: four entries, darkest first, which the icon editor's canvas and its pixel grid alone are drawn through. `updatePreviewPalette(renderer, tiles, shades)` changes it in place and records the colors in `previewShades`; the editor calls it when it opens and when its palette is stepped. No palette index names it, so nothing else can be drawn in it.
 
 **One kind of sheet is uploaded after startup**: a player's icon, through `uploadIcon` (`src/render/icon_sheet.h`), which uploads the new one and releases the one it replaces ([player-profile.md](player-profile.md#the-pictures)).
 

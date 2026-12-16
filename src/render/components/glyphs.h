@@ -38,6 +38,13 @@ struct PaletteColor {
     friend constexpr bool operator==(const PaletteColor&, const PaletteColor&) = default;
 };
 
+// The palette that reads `color` at index 0, for art that inks one index and leaves the rest see-through. A
+// PaletteId is its palette's place in the renderer's one run of colors, so the palette starting `index` colors
+// further on begins with the one named.
+[[nodiscard]] constexpr retropp::PaletteId paletteFrom(PaletteColor color) noexcept {
+    return static_cast<retropp::PaletteId>(static_cast<std::uint16_t>(color.palette) + color.index);
+}
+
 // A distance in pixels from where something stands: right and down are positive, left and up negative.
 struct PixelOffset {
     int x = 0;

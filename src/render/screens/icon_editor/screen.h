@@ -4,7 +4,8 @@
 //
 // The backdrop (`icon-editor-backdrop`, depth 0) is under one of three pictures:
 //
-//   drawing     The canvas (Canvas, `icon-canvas`), and over it the content (`icon-editor`): the heading
+//   drawing     The canvas (Canvas, `icon-canvas`), its pixel grid while that is on (PixelGrid, `icon-grid`),
+//               and over them the content (`icon-editor`): the heading
 //               `user icon` with an asterisk after it while the canvas is not saved, the sidebar (Sidebar),
 //               and the one cursor that shows where the buttons act - the canvas's (CanvasCursor) while the
 //               canvas has the focus, the sidebar's brackets (SidebarMarker) while it does.
@@ -14,8 +15,8 @@
 //   a question  The shared YesNoQuestion (`icon-editor-question`), titled with the row that raised it: `your
 //               icon is` / `not saved`.
 //
-// Everything draws through the palette `ramp` but the canvas, its cursor and the palette icon's four dots, which
-// are in the canvas's own (TileAtlas::preview). Laid out in pixels by layout.h beside this file.
+// Everything draws through the palette `ramp` but the canvas, its cursor and the colored parts of the sidebar's
+// icons, which are in the canvas's own (TileAtlas::preview). Laid out in pixels by layout.h beside this file.
 
 #include <cstdint>
 

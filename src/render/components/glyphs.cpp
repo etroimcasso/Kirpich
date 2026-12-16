@@ -86,13 +86,6 @@ enum class Ink : std::uint8_t {
 // in.
 constexpr std::uint16_t kLightShade = 2;
 
-// The palette that reads `color` at index 0, where the line's art keeps its ink. A PaletteId is its
-// palette's place in the renderer's one run of colors, so the palette starting `index` colors further on
-// has the wanted color first. The art's other index is a hole in the sheet, so no other color is drawn.
-constexpr retropp::PaletteId paletteFrom(PaletteColor color) noexcept {
-    return static_cast<retropp::PaletteId>(static_cast<std::uint16_t>(color.palette) + color.index);
-}
-
 // The underline of a run of `places` characters.
 void addUnderline(Sprites& out, const GlyphUnderline& underline, std::size_t places, int x, int y,
                   int pitch, const TileAtlas& atlas, std::uint8_t ramp) {

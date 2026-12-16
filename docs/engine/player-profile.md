@@ -178,12 +178,12 @@ Finishing makes the eight places the username — or leaves none set, where ever
 
 ### The icon editor
 
-`user icon` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of four items beside it: the pencil, the eraser, the fill and the palette the canvas is shown under. The canvas starts as the player's icon, or as Mario's face for a player who has saved none.
+`user icon` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eraser, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player who has saved none.
 
 | Press | On the canvas | On the sidebar |
 |---|---|---|
 | Up, Down, Left, Right | move the cursor a pixel, stopping at the edges | Up and Down walk the items; on the palette, Left and Right step it along the palette walk ([settings.md](settings.md)) |
-| A | applies the tool at the cursor; held, at every pixel the cursor moves to | picks the tool, or steps the palette on one |
+| A | applies the tool at the cursor; held, at every pixel the cursor moves to | picks the tool, steps the palette on one, or shows or hides the grid |
 | B | turns the cursor's shade to the next lighter, and from the lightest to the darkest | gives the focus back to the canvas |
 | Select | gives the focus to the sidebar | gives it back |
 | Start | opens the menu | opens the menu |
@@ -197,6 +197,8 @@ The directions are read on the key repeat. A move, a shade, a tool, a step of th
 | `FILL` | the pixel, and every pixel of its shade joined to it side to side or top to bottom, takes the cursor's shade; nothing where it already is that shade |
 
 The shade belongs to the cursor, so moving and changing tools leave it alone.
+
+The grid rules a line between each pixel of the canvas and the next. It is no part of the icon, and it is off each time the editor opens.
 
 **The mouse shares the canvas's cursor.** The cursor goes to the pixel under the mouse when that pixel changes, so a mouse lying still leaves the cursor to the pad. A click on the canvas gives it the focus and is A there; dragging draws, with every pixel along the way filled in. A click on a sidebar item is A on that item. The mouse cues nothing.
 
@@ -277,9 +279,11 @@ The picture at the top is one of three. A player with no username has a question
 
 `QuestionMark(keyStem, x, y, atlas, ramp)` is a 16 × 16 picture at the same size, four quarters in the extras sheet (`kQuestionArt`, `src/render/glyph_extras.h`), in the ramp's darkest shade. It is a shared component, so any screen that shows a player can use it.
 
-The icon editor is three layers while drawing: the backdrop (`icon-editor-backdrop`, depth 0), the canvas (`icon-canvas`, `kCanvasZ`, 5) and the content (`icon-editor`, `kContentZ`, 10), which is the heading, the sidebar and the cursor. The canvas is a `TileLayer` of 256 flat tiles from `TileAtlas::solid`, tile `i` being shade `i`, through `TileAtlas::preview` ([rendering.md](rendering.md#uploading-the-art)).
+The icon editor is three layers while drawing, and a fourth with the grid: the backdrop (`icon-editor-backdrop`, depth 0), the canvas (`icon-canvas`, `kCanvasZ`, 5) and the content (`icon-editor`, `kContentZ`, 10), which is the heading, the sidebar and the cursor. The canvas is a `TileLayer` of 256 flat tiles from `TileAtlas::solid`, tile `i` being shade `i`, through `TileAtlas::preview` ([rendering.md](rendering.md#uploading-the-art)).
 
-One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. The sidebar's is `SelectionCorners` around its item. The tool in use is in ink and the other two are dim, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped.
+While the grid is on, `PixelGrid` is a fourth layer (`icon-grid`, `kGridZ`, 6) over the canvas: one tile a pixel of the icon, inked down its right and along its bottom in the canvas palette's far end from that pixel's shade, at `kGridAlpha`, so the lines show on every shade.
+
+One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. The sidebar's is `SelectionCorners` around its item. The tool in use is in ink and the other two are dim, the grid's icon is in ink while the grid is drawn and dim while it is not, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped, and the pencil's tip and the paint the bucket pours are the shade the cursor carries, in those colors (`ToolPaint`).
 
 The menu (`icon-editor-menu`) and a question (`icon-editor-question`) each take the canvas's place and draw over the backdrop alone.
 
@@ -305,7 +309,8 @@ The menu (`icon-editor-menu`) and a question (`icon-editor-question`) each take 
 | The rows and what each press does | the dispatch tables in `src/render/screens/profile/profile.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |
 | What a tool does, or which tools there are | `applyIconTool` and `IconTool`; a new tool is also a `SidebarItem`, in the same order, with its art |
 | Where the canvas and the sidebar stand, or how big a pixel of the icon is | `src/render/screens/icon_editor/layout.h`, which the mouse is read through too |
-| The sidebar's four pictures | `kPencilArt`, `kEraserArt`, `kFillArt`, `kPaletteArt` in `src/render/glyph_extras.h`; the colored dots' places are `kPaletteDots` in the editor's `layout.h` |
+| The sidebar's pictures | `kPencilArt`, `kEraserArt`, `kFillArt`, `kPaletteArt`, `kGridArt` in `src/render/glyph_extras.h`; the parts that take a color are `kPaletteDots` and `kPaintSpans` in the editor's `layout.h`, which checks they cover no ink |
+| How strong the pixel grid is | `kGridAlpha` in the editor's `layout.h`; its tile is `kGridTileArt` in `src/render/glyph_extras.h` |
 | What the editor opens on for a player with no icon | `IconEditorWiring::unpaintedIcon` in `src/main.cpp` |
 | Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h` |
 

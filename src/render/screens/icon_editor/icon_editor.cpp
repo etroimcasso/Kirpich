@@ -111,11 +111,15 @@ bool stepPreview(IconEditorState& ui, const IconEditorWiring& wiring, int delta)
     return true;
 }
 
-// What A does on the sidebar's item: the tool picked, or the palette stepped on one. Returns whether
-// anything happened.
+// What A does on the sidebar's item: the tool picked, the palette stepped on one, or the grid shown or hidden.
+// Returns whether anything happened.
 bool takeItem(IconEditorState& ui, const IconEditorWiring& wiring) {
     if (const std::optional<IconTool> tool = toolOf(ui.item)) {
         ui.tool = *tool;
+        return true;
+    }
+    if (ui.item == SidebarItem::GRID) {
+        ui.grid = !ui.grid;
         return true;
     }
     return stepPreview(ui, wiring, +1);

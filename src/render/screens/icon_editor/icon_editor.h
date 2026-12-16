@@ -15,16 +15,18 @@
 //   Select                  gives the focus to the sidebar
 //   Start                   opens the menu
 //
-// The sidebar's items are the pencil, the eraser, the fill and the palette the canvas is shown under:
+// The sidebar's items are the pencil, the eraser, the fill, the palette the canvas is shown under and the pixel
+// grid:
 //
-//   Up, Down                walk the four, on the key repeat, stopping at either end
-//   A                       picks the tool, or steps the palette on one
+//   Up, Down                walk the five, on the key repeat, stopping at either end
+//   A                       picks the tool, steps the palette on one, or shows or hides the grid
 //   Left, Right             on the palette, step it back and on along the game's palette walk
 //                           (systems/palette_walk.h), on the key repeat, stopping at either end
 //   Select, B               give the focus back to the canvas
 //   Start                   opens the menu
 //
-// The palette is the canvas's alone: stepping it changes no setting and nothing else on the screen.
+// The palette is the canvas's alone: stepping it changes no setting and nothing else on the screen. The grid is
+// drawn over the canvas and is no part of the icon; it is off each time the editor opens.
 //
 // The mouse shares the canvas's cursor. The cursor goes to the pixel under the mouse when that pixel changes,
 // so whichever of the mouse and the pad moved last places it. A click on the canvas gives it the focus and is

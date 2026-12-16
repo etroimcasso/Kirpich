@@ -30,7 +30,10 @@
 //           draws it;
 //   cells 15-30  the icon editor's four tool icons, each a 16x16 picture in four quarters as the two above
 //           are: the pencil (15-18), the eraser (19-22), the fill (23-26) and the palette (27-30).
-//           render/screens/icon_editor/tool_icon.h draws them.
+//           render/screens/icon_editor/tool_icon.h draws them;
+//   cells 31-34  the icon of the same sidebar's pixel grid, in four quarters;
+//   cell 35 one tile of that grid: the cell's right and bottom edges, so a whole grid of them rules a line
+//           between each pixel of the canvas and the next (render/screens/icon_editor/canvas.h).
 //
 // Index 1 is a hole in the sheet itself (kGlyphExtraHoles), not only in the palettes a glyph is drawn
 // through, so a cell can be drawn through any palette and show nothing but its ink.
@@ -50,7 +53,7 @@ namespace kirpich::render {
 inline constexpr int kGlyphExtraSide = 8;
 
 // How many cells the sheet holds.
-inline constexpr int kGlyphExtraCount = 31;
+inline constexpr int kGlyphExtraCount = 36;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -192,8 +195,8 @@ inline constexpr PictureArt kPencilArt{{
     "...#.....#......",
     "..#.....#.......",
     "..#....#........",
-    "..##..#.........",
-    "..####..........",
+    "..#...#.........",
+    "..#.##..........",
     "..##............",
     "................",
 }};
@@ -225,20 +228,22 @@ inline constexpr PictureArt kFillArt{{
     ".....##.#.#.....",
     "....##..#..#....",
     "...#.......##...",
-    "..#........###..",
-    ".##############.",
-    "..########..###.",
-    "...######...###.",
-    "....####....###.",
-    ".....##.....###.",
+    "..#........####.",
+    ".###########...#",
+    "..########.#...#",
+    "...######..#...#",
+    "....####...#...#",
+    ".....##....#...#",
+    "............#.#.",
     ".............#..",
-    "................",
     "................",
 }};
 
 //
-// The palette has five dots. The sidebar fills four of them with the colors of the palette the canvas is shown
-// under (PaletteDots, render/screens/icon_editor/sidebar.h), so the art leaves those blank: the fourth is the
+// The sidebar colors parts of three of them (render/screens/icon_editor/sidebar.h), and the art leaves those parts
+// blank inside their outlines. The pencil's tip and the paint the bucket pours take the shade being drawn with
+// (ToolPaint). Of the palette's five dots, four take the colors of the palette the canvas is shown under
+// (PaletteDots): the fourth is the
 // ringed one, which its ring keeps in sight when its color is the background's. The fifth is ink.
 inline constexpr PictureArt kPaletteArt{{
     "................",
@@ -257,6 +262,37 @@ inline constexpr PictureArt kPaletteArt{{
     "...##...#.......",
     ".....####.......",
     "................",
+}};
+
+// The pixel grid's icon, and one tile of the grid it turns on.
+inline constexpr PictureArt kGridArt{{
+    "................",
+    ".#############..",
+    ".#...#...#...#..",
+    ".#...#...#...#..",
+    ".#...#...#...#..",
+    ".#############..",
+    ".#...#...#...#..",
+    ".#...#...#...#..",
+    ".#...#...#...#..",
+    ".#############..",
+    ".#...#...#...#..",
+    ".#...#...#...#..",
+    ".#...#...#...#..",
+    ".#############..",
+    "................",
+    "................",
+}};
+
+inline constexpr GlyphArt kGridTileArt{{
+    ".......#",
+    ".......#",
+    ".......#",
+    ".......#",
+    ".......#",
+    ".......#",
+    ".......#",
+    "########",
 }};
 
 // One quarter of a picture as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
@@ -292,6 +328,8 @@ inline constexpr std::uint16_t kPencilFirstCell  = 15;
 inline constexpr std::uint16_t kEraserFirstCell  = 19;
 inline constexpr std::uint16_t kFillFirstCell    = 23;
 inline constexpr std::uint16_t kPaletteFirstCell = 27;
+inline constexpr std::uint16_t kGridFirstCell    = 31;
+inline constexpr std::uint16_t kGridTileCell     = 35;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -365,6 +403,11 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         glyphIndices(pictureQuarter(kPaletteArt, 0, 1)),
         glyphIndices(pictureQuarter(kPaletteArt, 1, 0)),
         glyphIndices(pictureQuarter(kPaletteArt, 1, 1)),
+        glyphIndices(pictureQuarter(kGridArt, 0, 0)),
+        glyphIndices(pictureQuarter(kGridArt, 0, 1)),
+        glyphIndices(pictureQuarter(kGridArt, 1, 0)),
+        glyphIndices(pictureQuarter(kGridArt, 1, 1)),
+        glyphIndices(kGridTileArt),
     };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
@@ -381,7 +424,7 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
 static_assert([] {
     for (const GlyphArt& art :
          {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt, kUnderscoreArt, kBarArt,
-          kUnderlineArt}) {
+          kUnderlineArt, kGridTileArt}) {
         for (const std::string_view row : art) {
             if (row.size() != kGlyphExtraSide) return false;
             for (const char c : row) {
@@ -393,7 +436,7 @@ static_assert([] {
 }(), "every row of a glyph's art is eight characters of '#' and '.'");
 
 static_assert([] {
-    for (const PictureArt& art : {kWarningIconArt, kQuestionArt, kPencilArt, kEraserArt, kFillArt, kPaletteArt}) {
+    for (const PictureArt& art : {kWarningIconArt, kQuestionArt, kPencilArt, kEraserArt, kFillArt, kPaletteArt, kGridArt}) {
         for (const std::string_view row : art) {
             if (row.size() != art.size()) return false;
             for (const char c : row) {
@@ -404,6 +447,6 @@ static_assert([] {
     return true;
 }(), "every row of a picture's art is sixteen characters of '#' and '.'");
 
-static_assert(kPaletteFirstCell + 4 == kGlyphExtraCount, "every cell is inside the sheet");
+static_assert(kGridTileCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

@@ -10,7 +10,8 @@ namespace kirpich::render {
 namespace {
 
 // Each item's first cell, in SidebarItem's order.
-constexpr std::array kFirstCells{kPencilFirstCell, kEraserFirstCell, kFillFirstCell, kPaletteFirstCell};
+constexpr std::array kFirstCells{kPencilFirstCell, kEraserFirstCell, kFillFirstCell, kPaletteFirstCell,
+                                 kGridFirstCell};
 
 static_assert(kFirstCells.size() == kirpich::kSidebarItemCount, "a picture for each item");
 

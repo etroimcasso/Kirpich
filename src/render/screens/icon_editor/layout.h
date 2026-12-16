@@ -16,7 +16,7 @@
 #include <optional>
 #include <string_view>
 
-#include "render/glyph_extras.h"  // kPaletteArt
+#include "render/glyph_extras.h"  // the icons' art
 #include "render/screens/icon_editor/icon_editor_state.h"
 #include "render/screens/profile/layout.h"  // the screen, the glyph, centeredX, the menu's columns and rows
 
@@ -44,6 +44,9 @@ inline constexpr int kCanvasX    = 0;
 inline constexpr int kCanvasY    = 16;
 inline constexpr int kCanvasSide = kirpich::kProfileIconSide * kCell;
 
+// How strongly the pixel grid's lines are drawn over the canvas.
+inline constexpr float kGridAlpha = 0.4f;
+
 [[nodiscard]] constexpr int cellX(kirpich::CanvasCell cell) noexcept { return kCanvasX + cell.x * kCell; }
 [[nodiscard]] constexpr int cellY(kirpich::CanvasCell cell) noexcept { return kCanvasY + cell.y * kCell; }
 
@@ -58,7 +61,8 @@ inline constexpr int kCanvasSide = kirpich::kProfileIconSide * kCell;
 
 // ── The sidebar ─────────────────────────────────────────────────────────────────────────────────
 
-// Four icons down the middle of the column beside the canvas, kIconGap between them.
+// The icons down the middle of the column beside the canvas: the tools and the palette kIconGap apart, the
+// palette's number under it, and the grid under that.
 inline constexpr int kSidebarX     = kCanvasX + kCanvasSide;
 inline constexpr int kSidebarWidth = kScreenWidth - kSidebarX;
 inline constexpr int kIconSide     = 16;
@@ -67,21 +71,34 @@ inline constexpr int kIconFirstY   = kCanvasY;
 inline constexpr int kIconGap      = 8;
 inline constexpr int kIconPitch    = kIconSide + kIconGap;
 
-[[nodiscard]] constexpr int iconY(kirpich::SidebarItem item) noexcept {
-    return kIconFirstY + static_cast<int>(item) * kIconPitch;
+// Under the palette icon, centered in the column: which palette the canvas is shown under, as the Palette
+// screen writes it (paletteChoiceText), three characters at most.
+inline constexpr int kStopTextY =
+    kIconFirstY + (static_cast<int>(kirpich::SidebarItem::PALETTE) + 1) * kIconPitch;
+inline constexpr int kStopTextLength = 3;
+
+[[nodiscard]] constexpr int stopTextX(std::string_view text) noexcept {
+    return kSidebarX + (kSidebarWidth - static_cast<int>(text.size()) * kGlyph) / 2;
 }
 
-// The sidebar item under a viewport pixel, or nothing off all four.
+// The grid's icon stands under the palette's number, clear of it by kGridIconGap.
+inline constexpr int kGridIconGap = 4;
+
+[[nodiscard]] constexpr int iconY(kirpich::SidebarItem item) noexcept {
+    return item == kirpich::SidebarItem::GRID ? kStopTextY + kGlyph + kGridIconGap
+                                              : kIconFirstY + static_cast<int>(item) * kIconPitch;
+}
+
+// The sidebar item whose icon is under a viewport pixel, or nothing off them all.
 [[nodiscard]] constexpr std::optional<kirpich::SidebarItem> itemAt(int x, int y) noexcept {
-    if (x < kIconX || x >= kIconX + kIconSide || y < kIconFirstY) {
+    if (x < kIconX || x >= kIconX + kIconSide) {
         return std::nullopt;
     }
-    const int index = (y - kIconFirstY) / kIconPitch;
-    if (index >= static_cast<int>(kirpich::kSidebarItemCount) ||
-        (y - kIconFirstY) % kIconPitch >= kIconSide) {
-        return std::nullopt;
+    for (std::size_t i = 0; i < kirpich::kSidebarItemCount; ++i) {
+        const auto item = static_cast<kirpich::SidebarItem>(i);
+        if (y >= iconY(item) && y < iconY(item) + kIconSide) return item;
     }
-    return static_cast<kirpich::SidebarItem>(index);
+    return std::nullopt;
 }
 
 // The palette icon's four colored dots, each a square kDotSide a side: where each one's top left corner stands
@@ -93,14 +110,19 @@ struct DotOffset {
 inline constexpr int                      kDotSide = 2;
 inline constexpr std::array<DotOffset, 4> kPaletteDots{{{3, 6}, {5, 3}, {9, 3}, {11, 7}}};
 
-// Under the palette icon, centered in the column: which palette the canvas is shown under, as the Palette
-// screen writes it (paletteChoiceText), three characters at most.
-inline constexpr int kStopTextY      = iconY(kirpich::SidebarItem::PALETTE) + kIconPitch;
-inline constexpr int kStopTextLength = 3;
-
-[[nodiscard]] constexpr int stopTextX(std::string_view text) noexcept {
-    return kSidebarX + (kSidebarWidth - static_cast<int>(text.size()) * kGlyph) / 2;
-}
+// What the shade being drawn with colors on the tools: the pencil's tip and the paint the bucket pours, as
+// rectangles placed from their icon's top left corner.
+struct PaintSpan {
+    kirpich::SidebarItem item = kirpich::SidebarItem::PENCIL;
+    int                  x = 0, y = 0, w = 0, h = 0;
+};
+inline constexpr std::array<PaintSpan, 5> kPaintSpans{{
+    {kirpich::SidebarItem::PENCIL, 3, 11, 4, 1},
+    {kirpich::SidebarItem::PENCIL, 3, 12, 3, 1},
+    {kirpich::SidebarItem::PENCIL, 3, 13, 1, 1},
+    {kirpich::SidebarItem::FILL, 12, 8, 3, 5},
+    {kirpich::SidebarItem::FILL, 13, 13, 1, 1},
+}};
 
 // The brackets around the item the sidebar's cursor is on stand this far outside its icon.
 inline constexpr int kMarkerMargin = 2;
@@ -127,8 +149,9 @@ inline constexpr std::string_view kQuestionSecondLine = "not saved";
 
 // ── Depths ──────────────────────────────────────────────────────────────────────────────────────
 
-// The canvas draws over the backdrop, and the rest over the canvas.
+// The canvas draws over the backdrop, its pixel grid over it, and the rest over both.
 inline constexpr std::int32_t kCanvasZ  = 5;
+inline constexpr std::int32_t kGridZ    = 6;
 inline constexpr std::int32_t kContentZ = 10;
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────────────────
@@ -141,18 +164,31 @@ static_assert(2 * kMarkerMargin <= kIconGap, "one item's brackets run into the n
 static_assert(kIconFirstY - kMarkerMargin >= kHeadingY + kGlyph, "the brackets run into the heading");
 static_assert(iconY(kirpich::SidebarItem::PALETTE) + kIconSide + kMarkerMargin <= kStopTextY,
               "the palette's brackets run into its number");
-static_assert([] {
-    for (const DotOffset& dot : kPaletteDots) {
-        for (int at = 0; at < kDotSide * kDotSide; ++at) {
-            const auto row = static_cast<std::size_t>(dot.y + at / kDotSide);
-            const auto col = static_cast<std::size_t>(dot.x + at % kDotSide);
-            if (kPaletteArt[row][col] != '.') return false;
+
+// Whether a rectangle of a picture holds no ink, so color can fill it without covering any.
+[[nodiscard]] constexpr bool blankIn(const PictureArt& art, int x, int y, int w, int h) noexcept {
+    for (int row = y; row < y + h; ++row) {
+        for (int col = x; col < x + w; ++col) {
+            if (art[static_cast<std::size_t>(row)][static_cast<std::size_t>(col)] != '.') return false;
         }
     }
     return true;
-}(), "a colored dot covers some of the palette icon's ink");
+}
+static_assert([] {
+    for (const DotOffset& dot : kPaletteDots) {
+        if (!blankIn(kPaletteArt, dot.x, dot.y, kDotSide, kDotSide)) return false;
+    }
+    for (const PaintSpan& span : kPaintSpans) {
+        const PictureArt& art = span.item == kirpich::SidebarItem::PENCIL ? kPencilArt : kFillArt;
+        if (!blankIn(art, span.x, span.y, span.w, span.h)) return false;
+    }
+    return true;
+}(), "a colored part covers some of its icon's ink");
 static_assert(kStopTextLength * kGlyph <= kSidebarWidth, "the palette's number runs out of the sidebar");
-static_assert(kStopTextY + kGlyph <= kScreenHeight, "the palette's number runs off the screen");
+static_assert(kStopTextY + kGlyph <= iconY(kirpich::SidebarItem::GRID) - kMarkerMargin,
+              "the palette's number runs into the grid's brackets");
+static_assert(iconY(kirpich::SidebarItem::GRID) + kIconSide + kMarkerMargin <= kScreenHeight,
+              "the grid's brackets run off the screen");
 static_assert(menuRowY(kirpich::IconMenuRow::EXIT) + kGlyph <= kScreenHeight,
               "the menu runs off the screen");
 

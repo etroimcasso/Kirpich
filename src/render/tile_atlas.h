@@ -172,8 +172,9 @@ struct TileAtlas {
 
     // The icon editor's canvas palette: four entries, darkest first, uploaded at startup from
     // freshCustomPalette and changed in place by updatePreviewPalette when the editor steps its preview.
-    // One palette rather than a RampPalettes set, because the canvas is the one thing drawn through it and
-    // it needs one arrangement; no palette index names it, so nothing else can be drawn in it by mistake.
+    // One palette rather than a RampPalettes set, because only the canvas and the pixel grid over it are drawn
+    // through it and they need one arrangement; no palette index names it, so nothing else can be drawn in it
+    // by mistake.
     // `previewShades` is what it currently holds.
     retropp::PaletteId preview{};
     ShadeRamp          previewShades = freshCustomPalette();

@@ -38,13 +38,15 @@ Sprites MenuRow(std::string_view word, IconMenuRow row, const IconEditorState& u
                : DimGlyphs(word, kMenuRowX, menuRowY(row), kGlyph, atlas, ramp);
 }
 
-// The palette icon's colored dots, and the one cursor: the canvas's rings or the sidebar's brackets, each
+// The colored parts of the sidebar's icons, and the one cursor: the canvas's rings or the sidebar's brackets, each
 // drawn only while its side has the focus.
 Regions Colored(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
     Regions       out    = PaletteDots(atlas);
+    const Regions paint  = ToolPaint(ui, atlas);
     const Regions cursor = ui.focus == kirpich::IconEditorFocus::CANVAS
                                ? CanvasCursor(ui, blinkOn, atlas)
                                : SidebarMarker(ui, blinkOn, atlas, ramp);
+    out.insert(out.end(), paint.begin(), paint.end());
     out.insert(out.end(), cursor.begin(), cursor.end());
     return out;
 }
@@ -95,7 +97,11 @@ Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas
     if (ui.menuOpen) {
         return {std::move(backdrop), Menu(ui, blinkOn, atlas, ramp)};
     }
-    return {std::move(backdrop), Canvas(ui.canvas, atlas), Content(ui, blinkOn, atlas, ramp)};
+    Layers drawing{std::move(backdrop), Canvas(ui.canvas, atlas), Content(ui, blinkOn, atlas, ramp)};
+    if (ui.grid) {
+        drawing.push_back(PixelGrid(ui.canvas, atlas));
+    }
+    return drawing;
 }
 
 }  // namespace kirpich::render
