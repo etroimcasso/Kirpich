@@ -1,20 +1,23 @@
 // The boot host: Tetris, on screen.
 //
-// The first program in this port that opens a window and draws. It composes what the simulation
-// layers already ship — the state dispatcher and every solo handler, the piece randomizer and the
-// garbage fill on their shared machine, the hosted sound driver — and adds the two things a picture
-// needs: the tile art, uploaded once, and a per-frame bridge that turns the board into a layer.
+// The program that opens the window, draws and runs. It composes what the simulation layers hold — the
+// state dispatcher and its handlers, the piece randomizer and the garbage fill on their shared machine,
+// the hosted sound driver, the link cable — and adds the two things a picture needs: the tile art,
+// uploaded once, and a per-frame bridge that turns the game's state into layers.
 //
 // The frame is two beats. simTick advances the machine's divider by one tick's worth of cycles and
-// runs one game frame; renderLoop composes the board and submits it. The engine's run loop owns
+// runs one game frame; renderLoop composes the screen that is up and submits it. The engine's run loop owns
 // pacing at the true Game Boy rate, so the port sets no rate of its own.
 //
-// The frame draws two layers: the board as a tile layer, and the object buffer as sprites over it.
+// The cartridge's screens are two layers: the displayed map as tiles, and the object buffer as sprites
+// over it. The port's own screens return their layers themselves (render/screens/). In two-player play the picture is wider (render/picture.h), and while the round is on screen a third
+// layer draws the opponent's field beside the player's.
 //
 // The machine starts from the ported boot path (systems/boot.h), which is also what the four-button
 // reset chord runs. What that path does NOT do is write the original's display, interrupt, stack and
 // timer registers: this port draws through a display the engine owns and takes its frame from the
-// engine's run loop, so those writes have nothing to reach. docs/contracts/boot.md §4 accounts for
+// engine's run loop, so those writes have nothing to reach. The one exception is the serial interrupt's
+// enable, which the cable's own state carries (state/link_state.h). docs/contracts/boot.md §4 accounts for
 // every line of the original's startup routine and what became of it.
 
 #include <chrono>
@@ -22,7 +25,9 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -56,12 +61,18 @@
 #include "assets/asset_root.h"
 #include "assets/first_start.h"
 #include "render/background.h"
+#include "render/components/tile_layer.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/opponent_field.h"
+#include "render/picture.h"
 #include "render/screens/achievements/notice.h"
+#include "render/screens/link_notice/link_notice.h"
 #include "render/screens/achievements/screen.h"
+#include "render/screens/connect/connect.h"
+#include "render/screens/connect/screen.h"
 #include "render/screens/controls/screen.h"
 #include "render/screens/display_settings/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
@@ -77,6 +88,7 @@
 #include "render/sprites.h"
 #include "render/stats_pages.h"
 #include "render/tile_atlas.h"
+#include "render/two_player_pause.h"
 #include "render/type_c_difficulty.h"
 #include "state/achievement_persistence.h"
 #include "state/controls.h"
@@ -86,6 +98,7 @@
 #include "state/settings.h"
 #include "state/stats_persistence.h"
 #include "systems/achievement_notice.h"
+#include "systems/link_notice.h"
 #include "systems/achievements.h"
 #include "systems/achievements_screen.h"
 #include "systems/boot.h"
@@ -102,23 +115,31 @@
 #include "systems/input.h"
 #include "systems/launch_scenes.h"
 #include "systems/line_clear.h"
+#include "systems/link_discovery.h"
+#include "systems/link_transport.h"
 #include "systems/menu_screens.h"
 #include "systems/palette_settings_screen.h"
+#include "systems/picture.h"
 #include "systems/readouts.h"
 #include "systems/rising_floor.h"
 #include "systems/scoring.h"
+#include "systems/serial_link.h"
 #include "systems/settings_screen.h"
 #include "systems/sound.h"
 #include "systems/stats.h"
 #include "systems/stats_screens.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_round.h"
+#include "systems/two_player_setup.h"
+#include "systems/two_player_victory.h"
 #include "systems/type_b_ending.h"
 #include "vm/garbage_fill.h"
 #include "vm/piece_random.h"
 
 namespace {
 
-// The faithful internal resolution, and the one the tile bridge's 20x18 window assumes.
+// The Game Boy's picture: the one the game opens in, and the one the tile bridge's 20x18 window
+// assumes. Two-player play changes it to the wider one, through applySettings.
 constexpr retropp::ViewportResolution kViewport = retropp::ViewportResolution::GameBoy;
 
 // Where LoadFromPath assets resolve from.
@@ -136,7 +157,7 @@ constexpr retropp::ViewportResolution kViewport = retropp::ViewportResolution::G
 void configureAssetRoot() {
 #ifdef KIRPICH_PROJECT_ROOT
     // assetRoot() is the engine's default at this point: an absolute path to the executable's
-    // directory, resolved by EngineConfig::setActive. Both sides are canonicalised so that symlinks
+    // directory, resolved by EngineConfig::setActive. Both sides are canonicalized so that symlinks
     // and `..` cannot make an inside path look like an outside one.
     std::error_code ec;
     const std::filesystem::path here = std::filesystem::weakly_canonical(retropp::assetRoot(), ec);
@@ -181,7 +202,7 @@ struct FullscreenWatch {
 };
 
 // Called by SDL as it pumps, on the pumping thread — the same thread the frame runs on, so the flags
-// need no synchronisation. It records and returns; acting on the change is the frame's business.
+// need no synchronization. It records and returns; acting on the change is the frame's business.
 bool watchFullscreen(void* user, SDL_Event* event) {
     auto& watch = *static_cast<FullscreenWatch*>(user);
     if (event->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) {
@@ -257,8 +278,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
                          .fullscreen  = settings.fullscreen,
                          .scale       = startupFill.scale,
                          .pixelAspect = startupFill.aspect},
-        // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid,
-        // the viewport grid otherwise (src/render/dmg_mode.h).
+        // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid
+        // or its texture, the viewport grid otherwise (src/render/dmg_mode.h).
         .evaluationGrid = kirpich::render::evaluationGridFor(settings),
     };
     retropp::EngineConfig::setActive(config);
@@ -355,32 +376,46 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::systems::GameContext game;
 
 
-    // Put the display choices into effect. Fullscreen is asked for either way, so leaving it turns
-    // the window back on; the size is applied only when windowed, where it is the only thing that
-    // can be seen. The engine ignores a setter handed the value it already has, so this is also what
-    // the startup config above did and repeating it costs nothing.
-    //
-    // How the picture fills the screen goes with them, through applyFill: a window at whole multiples,
-    // fullscreen at the player's scaling and aspect (src/render/display_fill.h). The grid the renderer
-    // evaluates on goes last, outside applyFill because it does not depend on fullscreen: the output
-    // grid while the DMG look draws its dot grid, the viewport grid otherwise (src/render/dmg_mode.h).
-    // Setting it is a plain store, so handing it the value it already holds costs nothing.
-    const auto applyFill = [&renderer](const kirpich::Settings& current) {
-        const kirpich::render::DisplayFill fill = kirpich::render::displayFillFor(current);
-        renderer.scaleMode(fill.scale);
-        renderer.pixelAspect(fill.aspect);
-    };
-    const auto applySettings = [&platform, &renderer, &applyFill](const kirpich::Settings& current) {
+    // Which picture is up: the Game Boy's, or the wider one of two-player play (systems/picture.h). It
+    // decides the viewport, the window's size and the fill. The end of the tick keeps it current.
+    kirpich::systems::Picture appliedPicture = kirpich::systems::Picture::GAME_BOY;
+
+    // The renderer's viewport and the window around it. Fullscreen is asked for either way, so leaving
+    // it turns the window back on; the size is applied only when windowed, where it is the only thing
+    // that can be seen. The engine ignores a setter handed the value it already has, so this is also
+    // what the startup config above did and repeating it costs nothing. Set from the tick, the viewport
+    // and the window's size go into force together, with the next tick's frame.
+    const auto applyWindow = [&platform, &renderer,
+                              &appliedPicture](const kirpich::Settings& current) {
+        renderer.viewport(kirpich::render::viewportFor(appliedPicture));
         retropp::Window& window = platform.window();
         window.fullscreen(current.fullscreen);
         if (!current.fullscreen) {
-            // The window holds its picture exactly - 160 x 144 or, wide, 256 x 144, times the
-            // player's size - stepped down to the largest size that fits the display.
-            const retropp::PixelSize picture = kirpich::render::windowPictureFor(current);
+            // The window holds its picture exactly - 160 x 144 or, wide or in two-player play,
+            // 256 x 144, times the player's size - stepped down to the largest size that fits the
+            // display.
+            const retropp::PixelSize picture =
+                kirpich::render::windowPictureFor(current, appliedPicture);
             const int scale = retropp::fitWindowScale(picture, platform.usableDisplaySize(),
                                                       current.windowScale);
             window.size(retropp::PixelSize{picture.width * scale, picture.height * scale});
         }
+    };
+
+    // How the picture fills the window: a window at whole multiples, fullscreen at the player's scaling
+    // and aspect (src/render/display_fill.h). In force from the next frame drawn.
+    const auto applyFill = [&renderer, &appliedPicture](const kirpich::Settings& current) {
+        const kirpich::render::DisplayFill fill =
+            kirpich::render::displayFillFor(current, appliedPicture);
+        renderer.scaleMode(fill.scale);
+        renderer.pixelAspect(fill.aspect);
+    };
+
+    // Put the display choices into effect: the window, the fill, and the grid the renderer evaluates on,
+    // which is the output grid while the DMG look draws its dot grid or its texture and the viewport grid
+    // otherwise (src/render/dmg_mode.h).
+    const auto applySettings = [&renderer, applyWindow, applyFill](const kirpich::Settings& current) {
+        applyWindow(current);
         applyFill(current);
         renderer.evaluationGrid(kirpich::render::evaluationGridFor(current));
     };
@@ -391,20 +426,45 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     kirpich::systems::GameStateDispatcher dispatcher;
 
+    // The link cable: the engine's link, carrying the two-player protocol's bytes to the other copy.
+    // The connect screens open it - listening as the host, or dialing as the joiner - and pair the two
+    // copies before anything else crosses. It outlives the game state, so a soft reset leaves two
+    // linked copies linked at their title screens. When the other copy leaves, it closes an abandoned
+    // round against the same clock every round is timed by.
+    kirpich::systems::LinkTransport transport{kirpich::systems::LinkNoticeWiring{.now = nowNanos}};
+
+    // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
+    kirpich::systems::LinkDiscovery discovery;
+
+    // Close what is being played: a round in progress is ended rather than leaking its time into
+    // whatever the player does next, and a two-player match in progress is abandoned. A round that had
+    // concluded but not yet been checked for achievements (left from the game-over screen before
+    // pressing on) is checked while its state is still there; mid-round there is nothing pending. The
+    // reset, the quit to the title screen and the end of the run each come through here first.
+    const auto closePlay = [&game, nowNanos, nowDate] {
+        kirpich::systems::endRound(game, nowNanos());
+        kirpich::systems::recordMatchAbandoned(game);
+        kirpich::systems::evaluateRoundEnd(game, nowDate);
+    };
+
     // The reset the four-button chord asks for. Both places that detect the chord fire this same
     // closure, because the original reaches one routine from both of its detection sites.
     //
     // The dispatcher's own reset goes with it: the original's startup clears the held-buttons byte, so
     // the frame after a reset derives its presses against nothing and every button still down reads as
     // freshly pressed. That is also what makes a chord held down keep resetting until it is released.
-    const auto reset = [&game, &dispatcher, nowNanos, nowDate] {
-        // A round in progress ends here rather than leaking its time into whatever the player does
-        // after the reset. The statistics themselves survive the reset, as the top scores do.
-        kirpich::systems::endRound(game, nowNanos());
-        // A round that had concluded but not yet been checked (a chord reset from the game-over screen)
-        // is checked before the reset wipes its state. A mid-round reset has nothing pending, so this
-        // is a no-op there.
-        kirpich::systems::evaluateRoundEnd(game, nowDate);
+    const auto reset = [&game, &dispatcher, &transport, &discovery, closePlay] {
+        // The other copy hears that this one is leaving before anything is reset: the reset empties the
+        // queue a message would otherwise wait in, and an accepted link itself stays open through it.
+        // A search, a listener and a dial nothing was accepted on are given up with the screen that
+        // opened them.
+        transport.announceLeaving();
+        discovery.stop();
+        if (!transport.accepted()) {
+            transport.reopen();
+        }
+        // The statistics themselves survive the reset, as the top scores do.
+        closePlay();
         kirpich::systems::softReset(game);
         dispatcher.reset();
     };
@@ -438,6 +498,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         kirpich::systems::bankApplicationTime(game, nowNanos());
         kirpich::saveStats(game.stats, saves);
         kirpich::saveStatsHeart(game.stats, saves);
+        kirpich::saveStatsTwoPlayer(game.stats, saves);
         // The unlocked achievements go down beside the statistics: a round that just earned one is
         // recorded at the same points a round's statistics are.
         kirpich::saveAchievements(game.achievements, saves);
@@ -475,10 +536,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
             [&saves](const kirpich::StatsState& stats) {
                 kirpich::saveStats(stats, saves);
                 kirpich::saveStatsHeart(stats, saves);
+                kirpich::saveStatsTwoPlayer(stats, saves);
             },
         .saveAchievements =
             [&saves](const kirpich::AchievementState& earned) {
                 kirpich::saveAchievements(earned, saves);
+            },
+        // Quitting a paused round to the title screen. A two-player round closes the link with it, so
+        // the other copy reads this one as having left and both start again from the connection menu.
+        // A one-player round leaves a link between two copies alone.
+        .leaveRound =
+            [&game, &transport, closePlay] {
+                if (game.multiplayer.isMultiplayer) {
+                    transport.reopen();
+                }
+                closePlay();
             },
         // Submitted rather than performed: the engine ends the run at the next frame boundary, so
         // the frame the player answered on finishes drawing first.
@@ -568,6 +640,50 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // installs beside it.
     kirpich::systems::installAchievementNotice(dispatcher);
 
+    // The screen a copy goes to when the other copy leaves the link mid-match. It is entered from the
+    // link transport rather than from a menu.
+    kirpich::systems::installLinkNotice(dispatcher);
+
+    // The connect screens, where two-player Start leads while nobody is linked. They reach the network
+    // through this wiring alone: the transport listens and dials, the discovery announces and hears,
+    // and the waiting screen shows the first address this machine holds off the loopback.
+    const kirpich::systems::ConnectWiring connectWiring{
+        .host = [&transport](std::string_view) -> std::optional<kirpich::systems::HostStarted> {
+            if (const std::optional<std::uint16_t> port = transport.host()) {
+                return kirpich::systems::HostStarted{.port = *port};
+            }
+            return std::nullopt;
+        },
+        .stopHosting =
+            [&transport] {
+                if (!transport.accepted()) transport.reopen();
+            },
+        .announce = [&discovery, &game] {
+            discovery.announce(game.connect.hostPort, game.connect.hostKeyed);
+        },
+        .startSearch = [&discovery] { return discovery.listen(); },
+        .stopSearch  = [&discovery] { discovery.stop(); },
+        .hear        = [&discovery] { return discovery.hear(); },
+        .dial =
+            [&transport](std::string_view host, std::uint16_t port, std::string_view password) {
+                return transport.dial(host, port, password);
+            },
+        .cancelDial =
+            [&transport] {
+                if (!transport.accepted()) transport.reopen();
+            },
+        .ownAddress = []() -> std::optional<std::string> {
+            for (const retropp::net::Interface& iface : retropp::net::localAddresses()) {
+                if (!iface.loopback && iface.address.find(':') == std::string::npos) {
+                    return iface.address;
+                }
+            }
+            return std::nullopt;
+        },
+        .backoffSeed = discovery.tag(),
+    };
+    kirpich::systems::installConnectScreens(dispatcher, connectWiring);
+
     kirpich::systems::SoundSystem sound;
     kirpich::systems::installSoundTick(dispatcher, sound, game);
 
@@ -600,6 +716,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
                         .roundExit   = roundExit,
                     });
 
+    // Two-player play, from the title screen through the round to the rematch. The master's piece list
+    // and its starting garbage come from the same two byte sources a one-player round draws from, so
+    // they stay on the one divider; the round is timed by the same clock, reads the driver for the
+    // danger music, and takes the same reset chord.
+    const kirpich::systems::TwoPlayerWiring twoPlayerWiring{
+        .draw         = drawPiece,
+        .garbageFold  = [&garbageFold] { return garbageFold(); },
+        .now          = nowNanos,
+        .currentMusic = [&sound] { return sound.currentMusic(); },
+        .softReset    = reset,
+    };
+    kirpich::systems::installTwoPlayerSetupHandlers(dispatcher, twoPlayerWiring);
+    kirpich::systems::installTwoPlayerRoundHandler(dispatcher, twoPlayerWiring);
+    kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher);
+
     // Start the machine: the boot path, then the player's saved top scores read back over the tables
     // it just cleared. bootGame owns that order — reversed, a launch would wipe the scores it had just
     // loaded — and it leaves the game at the copyright screen with the two menu selections the
@@ -612,15 +743,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // Everything that ends the run arrives here: the settings screen's exit row, the window's close
     // button, and the platform's own quit gesture all raise the same pending exit, and the engine
-    // drives this guard at a frame boundary before tearing down. A round still being played is closed
-    // into its own combination first, so quitting mid-game records the round rather than discarding
-    // it, and the session's time goes down with it.
-    loop.exitAction([&game, nowNanos, nowDate, persistStats] {
-        kirpich::systems::endRound(game, nowNanos());
-        // A round that had concluded but not yet been checked (quitting from the game-over screen
-        // before pressing on) is checked before the records are written, so a last-round unlock is
-        // saved. A mid-round quit has nothing pending.
-        kirpich::systems::evaluateRoundEnd(game, nowDate);
+    // drives this guard at a frame boundary before tearing down. What is being played is closed first,
+    // so quitting mid-game records the round rather than discarding it and a last-round unlock is
+    // saved, and the session's time goes down with it.
+    loop.exitAction([closePlay, persistStats] {
+        closePlay();
         persistStats();
         return retropp::ExitVerdict::Proceed;
     });
@@ -650,12 +777,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
     FullscreenWatch fullscreen{.observed = settings.fullscreen};
     SDL_AddEventWatch(watchFullscreen, &fullscreen);
 
+    // Set on the tick that changes the picture, for the next one to apply the fill the new picture takes.
+    bool fillOwed = false;
+
     loop.simTick([&](const retropp::InputState& in) {
+        if (fillOwed) {
+            fillOwed = false;
+            applyFill(settings);
+        }
+
         // Adopt whatever the window last reported, rather than trusting the setting to be whatever
         // the game last set it to. Adopted rather than re-applied — the window is already in this
         // state — and written out, because a player who left fullscreen by hand meant it as much as
-        // one who used the settings row. The fill follows the adopted state, so leaving fullscreen
-        // through the system returns the picture to whole multiples.
+        // one who used the settings row. The fill and the window's size follow the adopted state, so
+        // leaving fullscreen through the system returns the picture to whole multiples, in a window
+        // sized to the picture that is up now - which may not be the one it went fullscreen with.
         if (fullscreen.changed) {
             fullscreen.changed = false;
 
@@ -668,7 +804,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
             if (settings.fullscreen != fullscreen.observed) {
                 settings.fullscreen = fullscreen.observed;
-                applyFill(settings);
+                applySettings(settings);
                 kirpich::saveSettings(settings, saves);
             }
         }
@@ -708,7 +844,27 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 if (onEnter.test(id)) held.set(id, false);
             }
         }
-        dispatcher.tick(game, held);
+
+        // The link meets the protocol on either side of the dispatch and nowhere else. What arrived
+        // since the last tick goes in first, so a transfer that completed during the last frame is
+        // seen by this frame's handler - the point in the frame the original takes its serial
+        // interrupt. After the dispatch comes the master's once-a-frame send, which the original makes
+        // from its vertical-blank handler, and then whatever the frame queued goes out.
+        //
+        // A tick that starts on a text field's row declares text input, so what the player types
+        // reaches the field with this tick's buttons; leaving the row turns it off the next tick.
+        //
+        // A pause the other copy has just started or ended takes effect before the dispatch, and one it
+        // has ended closes the settings screen this copy has over the round, so the dispatch finds the
+        // round rather than the screen.
+        if (kirpich::systems::textFieldFocused(game)) {
+            platform.textInput();
+        }
+        transport.drain(game);
+        kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
+        dispatcher.tick(game, held, in.textEntered());
+        kirpich::systems::linkBeat(game);
+        transport.send(game);
 
         // The frame's last beat. The original runs these in its vertical-blank handler, after the
         // dispatch and the timers the dispatcher already ran (tetris.asm:214-249), and the line-clear
@@ -734,6 +890,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 kirpich::render::updateRotationPalette(renderer, tiles, shades);
             });
 
+        // The picture, when this tick's game calls for the other one: wider as two-player play starts,
+        // back as it ends. The frame drawn from this tick keeps its size, and the next tick's frame is
+        // the first at the new one, so the fill waits for that tick.
+        if (const kirpich::systems::Picture now = kirpich::systems::pictureFor(game);
+            now != appliedPicture) {
+            appliedPicture = now;
+            applyWindow(settings);
+            fillOwed = true;
+        }
+
         ++simTicks;
     });
 
@@ -742,9 +908,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
     std::vector<retropp::TileCell> cells;
     std::vector<retropp::Sprite>   sprites;
 
-    // Every frame goes out through here, so the DMG look is on every screen or on none, the DMG screen
-    // included.
-    const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
+    // Every frame goes out through here. It is placed in the picture in force, so no screen knows which
+    // one that is: at the left in the Game Boy's picture and for a two-player round, centered for every
+    // other two-player screen (src/render/picture.h). The DMG look goes over it, on every screen or
+    // on none, the DMG screen included.
+    const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+        const retropp::ViewportResolution picture = renderer.viewport();
+        kirpich::render::placeInPicture(
+            frame, picture,
+            kirpich::render::screenOffsetX(picture, kirpich::systems::twoPlayerRoundOnScreen(game)));
         if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
             frame.postEffects.push_back(*look);
         }
@@ -780,6 +952,29 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
+        // The dropped-link notice is built the same way: an icon and two words.
+        if (kirpich::render::linkNoticeShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // So are the connect screens. The waiting screen shows this machine's address, asked once a
+        // frame and only while it is up.
+        if (kirpich::render::connectScreenShown(game.flow.gameState)) {
+            std::string ownAddress;
+            if (game.flow.gameState == kirpich::GameState::HOST_WAITING) {
+                ownAddress = connectWiring.ownAddress().value_or(std::string{});
+            }
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ConnectScreen(
+                game.connect, game.flow.gameState, ownAddress, game.screens.cursorVisible, tiles,
+                paletteIndex);
+            submit(screen);
+            return;
+        }
+
         // The screens built from their own components, picked by the state the game is in. Each one
         // reads the settings it shows straight from the player's settings, so a change made from
         // outside it - the fullscreen shortcut - is on the screen the frame it happens.
@@ -787,7 +982,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
             case kirpich::GameState::DISPLAY_SETTINGS: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::DisplaySettingsScreen(
-                    game.displaySettings, settings, game.screens.cursorVisible, tiles);
+                    game.displaySettings, settings,
+                    kirpich::systems::pictureFor(game) == kirpich::systems::Picture::TWO_PLAYER,
+                    game.screens.cursorVisible, tiles);
                 submit(screen);
                 return;
             }
@@ -941,6 +1138,28 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto shapes =
                 kirpich::render::statsPieceShapeSprites(game.screens, tiles, paletteIndex);
             sprites.insert(sprites.end(), shapes.begin(), shapes.end());
+        }
+
+        // The opponent's side of a two-player round: their falling piece among the sprites, and their
+        // field on a layer of its own, in the width the two-player picture adds.
+        if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
+            const auto piece = kirpich::render::OpponentPiece(game.link.opponent, simTicks, tiles,
+                                                              paletteIndex);
+            sprites.insert(sprites.end(), piece.begin(), piece.end());
+            frame.layers.push_back(kirpich::render::TileLayer(
+                kirpich::render::kOpponentFieldLayerKey, kirpich::render::kOpponentFieldLayerZ,
+                kirpich::render::OpponentField(game.link.opponent, tiles, paletteIndex),
+                kirpich::render::kOpponentFieldCols,
+                static_cast<int>(kirpich::render::kVisibleRows),
+                {.scroll = {.x = -kirpich::render::kOpponentFieldX}}));
+        }
+
+        // A two-player pause stays on the map in play, so its pause screen goes over it.
+        if (kirpich::render::twoPlayerPauseShown(game)) {
+            for (retropp::DrawLayer& layer : kirpich::render::TwoPlayerPauseScreen(
+                     /*canContinue=*/game.link.pausedHere, tiles, paletteIndex)) {
+                frame.layers.push_back(std::move(layer));
+            }
         }
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);

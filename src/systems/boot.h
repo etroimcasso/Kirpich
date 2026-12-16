@@ -65,4 +65,8 @@ void softReset(GameContext& game);
 // so does this, so re-reading the file would be a difference rather than a fidelity gain.
 void bootGame(GameContext& game, retropp::SaveStore& saves);
 
+// ClearTilemap9800 (tetris.asm:6343-6354): fill the first background map with the space glyph. The
+// cold boot runs it, and the two-player victory and defeat screens run it before they draw.
+void clearFirstBackgroundMap(DisplayState& display);
+
 }  // namespace kirpich::systems

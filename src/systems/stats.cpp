@@ -4,6 +4,10 @@
 #include <cstdio>
 #include <limits>
 
+#include <kirpich/serial_role.h>
+
+#include "systems/two_player_round.h"  // kMatchWonTally
+
 namespace kirpich::systems {
 
 namespace {
@@ -17,10 +21,21 @@ void addSaturating(std::uint32_t& into, std::uint32_t amount) {
     into += amount < room ? amount : room;
 }
 
+// A two-player start height's record, normal or heart. The height is held inside the table, as the
+// one-player indices are below.
+TwoPlayerSlice& twoPlayerSliceFor(StatsState& stats, std::uint8_t height, bool heart) {
+    const std::size_t at = std::min<std::size_t>(height, kStatVariants - 1);
+    return heart ? stats.twoPlayerHeart[at] : stats.twoPlayer[at];
+}
+
 // The slice a round belongs to. Both indices are held inside the tables: the difficulty screens keep
 // them in range, and a table this size is not worth leaving open to a stray value. A heart round
-// routes to the parallel heart tables, the whole of heart's effect on recording.
+// routes to the parallel heart tables, the whole of heart's effect on recording. A two-player round
+// goes to its start height's play slice.
 StatSlice& sliceFor(StatsState& stats, const RoundInProgress& round) {
+    if (round.twoPlayer) {
+        return twoPlayerSliceFor(stats, round.variant, round.heart).play;
+    }
     const std::size_t level   = std::min<std::size_t>(round.level, kStatLevels - 1);
     const std::size_t variant = std::min<std::size_t>(round.variant, kStatVariants - 1);
     if (round.heart) {
@@ -53,8 +68,8 @@ std::uint32_t wholeSeconds(std::uint64_t nanos) {
     return static_cast<std::uint32_t>(std::min(seconds, ceiling));
 }
 
-// Fold one slice into a running total: the nine counts add, and the longest round takes the larger
-// of the two. Summing that one would report a number no round ever lasted.
+// Fold one slice into a running total: every count adds, and the longest round takes the larger of
+// the two. Summing that one would report a number no round ever lasted.
 void fold(StatSlice& into, const StatSlice& from) {
     addSaturating(into.rounds, from.rounds);
     addSaturating(into.seconds, from.seconds);
@@ -72,7 +87,8 @@ void fold(StatSlice& into, const StatSlice& from) {
 }
 
 // The table set a scope selects. Each accessor picks the cartridge or the heart table for one game
-// type by a bool, so every fold below reads the right tables by naming that bool once.
+// type, or for two-player play, by a bool, so every fold below reads the right tables by naming that
+// bool once.
 const std::array<StatSlice, kStatLevels>& typeATable(const StatsState& stats, bool heart) {
     return heart ? stats.typeAHeart : stats.typeA;
 }
@@ -83,6 +99,10 @@ const std::array<std::array<StatSlice, kStatVariants>, kStatLevels>& typeBTable(
 const std::array<std::array<StatSlice, kStatVariants>, kStatLevels>& typeCTable(
     const StatsState& stats, bool heart) {
     return heart ? stats.typeCHeart : stats.typeC;
+}
+const std::array<TwoPlayerSlice, kStatVariants>& twoPlayerTable(const StatsState& stats,
+                                                                bool              heart) {
+    return heart ? stats.twoPlayerHeart : stats.twoPlayer;
 }
 
 // Run `body(heart)` over the table sets a scope covers: the cartridge set, the heart set, or both.
@@ -130,6 +150,22 @@ void foldTypeSelection(StatSlice& total, const StatsState& stats, GameType type,
     }
 }
 
+// The counts of the match being played, or nothing when no match is open.
+TwoPlayerCounts* openMatchCounts(StatsState& stats) {
+    if (!stats.match.active) return nullptr;
+    return &twoPlayerSliceFor(stats, stats.match.height, stats.match.heart).match;
+}
+
+// Count the song a round is being played under. Counted at the start rather than at the end because it
+// is a property of the round as it was set up, as its combination is - and counted on its own rather
+// than in a slice because music is not part of a combination.
+void countRoundMusic(GameContext& game) {
+    const std::size_t music = musicTypeIndex(game.flow.musicType);
+    if (music < kMusicTypeCount) {
+        addSaturating(game.stats.musicRounds[music], 1);
+    }
+}
+
 }  // namespace
 
 void beginRound(GameContext& game, std::uint64_t nowNanos) {
@@ -156,20 +192,135 @@ void beginRound(GameContext& game, std::uint64_t nowNanos) {
     round.stampNanos  = nowNanos;
     round.bankedNanos = 0;
 
-    // The song this round is being played under. Counted at the start rather than at the end because
-    // it is a property of the round as it was set up, exactly as the combination above is - and
-    // counted here rather than in a slice because music is not part of a combination.
-    const std::size_t music = musicTypeIndex(game.flow.musicType);
-    if (music < kMusicTypeCount) {
-        addSaturating(game.stats.musicRounds[music], 1);
+    countRoundMusic(game);
+}
+
+void beginTwoPlayerRound(GameContext& game, std::uint64_t nowNanos) {
+    endRound(game, nowNanos);
+
+    // The achievement set has nothing for two-player play, so the round's achievement observations
+    // stay unarmed: a top-out finds no round to conclude, and a tetris counts into a block no check
+    // reads.
+    game.achievements.round = AchievementRound{};
+
+    const MultiplayerState& multiplayer = game.multiplayer;
+    const bool              master      = multiplayer.role == SerialRole::MASTER;
+    const std::uint8_t height = master ? multiplayer.marioStartHeight : multiplayer.luigiStartHeight;
+    const bool         heart  = game.flow.twoPlayerHeart != 0;
+
+    game.stats.round = RoundInProgress{
+        .active      = true,
+        .type        = game.flow.gameType,
+        .level       = game.flow.level,
+        .variant     = height,
+        .hasVariant  = true,
+        .heart       = heart,
+        .twoPlayer   = true,
+        .asMaster    = master,
+        .stampNanos  = nowNanos,
+        .bankedNanos = 0,
+    };
+
+    countRoundMusic(game);
+
+    // The match's first round decides its slice; every later round of it plays at the same heights
+    // and the same heart rule.
+    if (!game.stats.match.active) {
+        game.stats.match = TwoPlayerMatch{
+            .active = true, .height = height, .heart = heart, .asMaster = master, .rounds = 0};
     }
+}
+
+void recordTwoPlayerOutcome(GameContext& game) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr) return;
+
+    const MultiplayerState& multiplayer = game.multiplayer;
+    if (multiplayer.winDoesNotCount) {
+        addSaturating(counts->roundsDrawn, 1);
+    } else if (multiplayer.roundOutcome == RoundOutcome::WE_WON) {
+        addSaturating(counts->roundsWon, 1);
+        // This side finished its lines, or the other side topped out.
+        addSaturating(multiplayer.linesGoalReached ? counts->wonByLines : counts->wonByTopOut, 1);
+    } else if (multiplayer.roundOutcome == RoundOutcome::WE_LOST) {
+        addSaturating(counts->roundsLost, 1);
+        // This side sent the top-out code, or the other side finished its lines.
+        const bool toppedOut =
+            multiplayer.outgoingStatus == static_cast<std::uint8_t>(RoundOutcome::WE_WON);
+        addSaturating(toppedOut ? counts->lostByTopOut : counts->lostByLines, 1);
+    }
+
+    addSaturating(game.stats.match.asMaster ? counts->roundsAsMario : counts->roundsAsLuigi, 1);
+    if (game.stats.match.rounds < std::numeric_limits<std::uint8_t>::max()) {
+        ++game.stats.match.rounds;
+    }
+}
+
+void recordGarbageSent(GameContext& game, std::uint8_t rows) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr || rows == 0) return;
+    addSaturating(counts->garbageRowsSent, rows);
+    addSaturating(counts->attacksSent, 1);
+}
+
+void recordGarbageReceived(GameContext& game, std::uint8_t rows) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr || rows == 0) return;
+    addSaturating(counts->garbageRowsReceived, rows);
+    addSaturating(counts->attacksReceived, 1);
+}
+
+void recordMatchEnd(GameContext& game) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr) return;
+    addSaturating(counts->matches, 1);
+    addSaturating(game.multiplayer.ourWins == kMatchWonTally ? counts->matchesWon
+                                                                       : counts->matchesLost,
+                  1);
+    counts->longestMatchRounds =
+        std::max<std::uint32_t>(counts->longestMatchRounds, game.stats.match.rounds);
+    game.stats.match = TwoPlayerMatch{};
+}
+
+void recordMatchAbandoned(GameContext& game) {
+    TwoPlayerCounts* counts = openMatchCounts(game.stats);
+    if (counts == nullptr) return;
+    addSaturating(counts->matches, 1);
+    addSaturating(counts->matchesAbandoned, 1);
+    game.stats.match = TwoPlayerMatch{};
+}
+
+void recordLinkDropped(GameContext& game) { addSaturating(game.stats.linkDrops, 1); }
+
+void foldTwoPlayerCounts(TwoPlayerCounts& into, const TwoPlayerCounts& from) {
+    addSaturating(into.roundsWon, from.roundsWon);
+    addSaturating(into.wonByLines, from.wonByLines);
+    addSaturating(into.wonByTopOut, from.wonByTopOut);
+    addSaturating(into.roundsLost, from.roundsLost);
+    addSaturating(into.lostByTopOut, from.lostByTopOut);
+    addSaturating(into.lostByLines, from.lostByLines);
+    addSaturating(into.roundsDrawn, from.roundsDrawn);
+    addSaturating(into.matches, from.matches);
+    addSaturating(into.matchesWon, from.matchesWon);
+    addSaturating(into.matchesLost, from.matchesLost);
+    addSaturating(into.matchesAbandoned, from.matchesAbandoned);
+    into.longestMatchRounds = std::max(into.longestMatchRounds, from.longestMatchRounds);
+    addSaturating(into.garbageRowsSent, from.garbageRowsSent);
+    addSaturating(into.garbageRowsReceived, from.garbageRowsReceived);
+    addSaturating(into.attacksSent, from.attacksSent);
+    addSaturating(into.attacksReceived, from.attacksReceived);
+    addSaturating(into.roundsAsMario, from.roundsAsMario);
+    addSaturating(into.roundsAsLuigi, from.roundsAsLuigi);
 }
 
 void endRound(GameContext& game, std::uint64_t nowNanos) {
     RoundInProgress& round = game.stats.round;
     if (!round.active) return;
 
-    const std::uint32_t seconds = wholeSeconds(elapsedNanos(round, nowNanos));
+    // A pause banked everything played up to it, and nothing is played until the unpause.
+    const std::uint64_t played =
+        game.flow.paused ? round.bankedNanos : elapsedNanos(round, nowNanos);
+    const std::uint32_t seconds = wholeSeconds(played);
 
     StatSlice& slice = sliceFor(game.stats, round);
     addSaturating(slice.rounds, 1);
@@ -261,15 +412,26 @@ StatSlice totalsFor(const StatsState& stats, GameType type, StatScope scope) {
     return total;
 }
 
-StatSlice lifetimeTotals(const StatsState& stats, StatScope scope) {
+StatSlice lifetimeTotals(const StatsState& stats, StatFilter filter) {
     StatSlice total;
-    fold(total, totalsFor(stats, GameType::TYPE_A, scope));
-    fold(total, totalsFor(stats, GameType::TYPE_B, scope));
-    fold(total, totalsFor(stats, GameType::TYPE_C, scope));
+    if (filter.players != StatPlayers::TWO) {
+        fold(total, totalsFor(stats, GameType::TYPE_A, filter.heart));
+        fold(total, totalsFor(stats, GameType::TYPE_B, filter.heart));
+        fold(total, totalsFor(stats, GameType::TYPE_C, filter.heart));
+    }
+    if (filter.players != StatPlayers::ONE) {
+        forEachSet(filter.heart, [&](bool heart) {
+            for (const TwoPlayerSlice& slice : twoPlayerTable(stats, heart)) {
+                fold(total, slice.play);
+            }
+        });
+    }
     return total;
 }
 
-LongestRound longestRound(const StatsState& stats, StatScope scope) {
+LongestRound longestRound(const StatsState& stats, StatFilter filter) {
+    const bool onePlayer = filter.players != StatPlayers::TWO;
+    const bool twoPlayer = filter.players != StatPlayers::ONE;
     LongestRound best;
 
     // Strictly greater, so the first slice in this walk keeps a tie.
@@ -283,38 +445,53 @@ LongestRound longestRound(const StatsState& stats, StatScope scope) {
 
     // One walk over one table set, carrying the set's heart-ness in the combination so the winner
     // remembers which set it came from. Under ALL this runs for the cartridge set first and the heart
-    // set second, which is what keeps a cross-set tie on the cartridge slice.
+    // set second, which is what keeps a cross-set tie on the cartridge slice. Within a set the three
+    // game types go first and the two-player heights last, so a tie keeps the one-player slice.
     const auto walk = [&](bool heart) {
-        for (std::size_t level = 0; level < kStatLevels; ++level) {
-            consider(typeATable(stats, heart)[level],
-                     {.type       = GameType::TYPE_A,
-                      .level      = static_cast<std::uint8_t>(level),
-                      .variant    = 0,
-                      .hasVariant = false,
-                      .heart      = heart});
-        }
-        for (std::size_t level = 0; level < kStatLevels; ++level) {
-            for (std::size_t variant = 0; variant < kStatVariants; ++variant) {
-                consider(typeBTable(stats, heart)[level][variant],
-                         {.type       = GameType::TYPE_B,
+        if (onePlayer) {
+            for (std::size_t level = 0; level < kStatLevels; ++level) {
+                consider(typeATable(stats, heart)[level],
+                         {.type       = GameType::TYPE_A,
                           .level      = static_cast<std::uint8_t>(level),
-                          .variant    = static_cast<std::uint8_t>(variant),
-                          .hasVariant = true,
+                          .variant    = 0,
+                          .hasVariant = false,
                           .heart      = heart});
             }
+            for (std::size_t level = 0; level < kStatLevels; ++level) {
+                for (std::size_t variant = 0; variant < kStatVariants; ++variant) {
+                    consider(typeBTable(stats, heart)[level][variant],
+                             {.type       = GameType::TYPE_B,
+                              .level      = static_cast<std::uint8_t>(level),
+                              .variant    = static_cast<std::uint8_t>(variant),
+                              .hasVariant = true,
+                              .heart      = heart});
+                }
+            }
+            for (std::size_t level = 0; level < kStatLevels; ++level) {
+                for (std::size_t variant = 0; variant < kStatVariants; ++variant) {
+                    consider(typeCTable(stats, heart)[level][variant],
+                             {.type       = GameType::TYPE_C,
+                              .level      = static_cast<std::uint8_t>(level),
+                              .variant    = static_cast<std::uint8_t>(variant),
+                              .hasVariant = true,
+                              .heart      = heart});
+                }
+            }
         }
-        for (std::size_t level = 0; level < kStatLevels; ++level) {
-            for (std::size_t variant = 0; variant < kStatVariants; ++variant) {
-                consider(typeCTable(stats, heart)[level][variant],
-                         {.type       = GameType::TYPE_C,
-                          .level      = static_cast<std::uint8_t>(level),
-                          .variant    = static_cast<std::uint8_t>(variant),
+        if (twoPlayer) {
+            // A two-player round has no game type and no level; the height names it.
+            for (std::size_t height = 0; height < kStatVariants; ++height) {
+                consider(twoPlayerTable(stats, heart)[height].play,
+                         {.type       = GameType::TYPE_A,
+                          .level      = 0,
+                          .variant    = static_cast<std::uint8_t>(height),
                           .hasVariant = true,
-                          .heart      = heart});
+                          .heart      = heart,
+                          .twoPlayer  = true});
             }
         }
     };
-    forEachSet(scope, walk);
+    forEachSet(filter.heart, walk);
 
     return best;
 }
@@ -323,7 +500,20 @@ std::uint32_t roundsFor(const StatsState& stats, GameType type, StatScope scope)
     return totalsFor(stats, type, scope).rounds;
 }
 
+std::uint32_t twoPlayerRounds(const StatsState& stats, StatScope scope) {
+    std::uint32_t rounds = 0;
+    forEachSet(scope, [&](bool heart) {
+        for (const TwoPlayerSlice& slice : twoPlayerTable(stats, heart)) {
+            addSaturating(rounds, slice.play.rounds);
+        }
+    });
+    return rounds;
+}
+
 bool heartEverRecorded(const StatsState& stats) {
+    for (const auto& slice : stats.twoPlayerHeart) {
+        if (slice.play.rounds != 0) return true;
+    }
     for (const auto& slice : stats.typeAHeart) {
         if (slice.rounds != 0) return true;
     }
@@ -340,19 +530,25 @@ bool heartEverRecorded(const StatsState& stats) {
     return false;
 }
 
-FavoriteMode favoriteMode(const StatsState& stats, StatScope scope) {
+FavoriteMode favoriteMode(const StatsState& stats, StatFilter filter) {
     FavoriteMode best;
 
-    // Strictly greater again, so the first type in this walk keeps a tie.
-    const auto consider = [&best](GameType type, std::uint32_t rounds) {
-        if (rounds == 0) return;
-        if (best.any && rounds <= best.rounds) return;
-        best = FavoriteMode{.type = type, .rounds = rounds, .any = true};
+    // Strictly greater again, so the first mode in this walk keeps a tie.
+    const auto consider = [&best](FavoriteMode candidate) {
+        if (candidate.rounds == 0) return;
+        if (best.any && candidate.rounds <= best.rounds) return;
+        best     = candidate;
+        best.any = true;
     };
 
-    consider(GameType::TYPE_A, roundsFor(stats, GameType::TYPE_A, scope));
-    consider(GameType::TYPE_B, roundsFor(stats, GameType::TYPE_B, scope));
-    consider(GameType::TYPE_C, roundsFor(stats, GameType::TYPE_C, scope));
+    if (filter.players != StatPlayers::TWO) {
+        for (const GameType type : {GameType::TYPE_A, GameType::TYPE_B, GameType::TYPE_C}) {
+            consider({.type = type, .rounds = roundsFor(stats, type, filter.heart)});
+        }
+    }
+    if (filter.players != StatPlayers::ONE) {
+        consider({.rounds = twoPlayerRounds(stats, filter.heart), .twoPlayer = true});
+    }
     return best;
 }
 
@@ -375,8 +571,14 @@ FavoriteMusic favoriteMusic(const StatsState& stats) {
     return best;
 }
 
-PreferredLevel preferredLevel(const StatsState& stats, StatScope scope) {
+PreferredLevel preferredLevel(const StatsState& stats, StatFilter filter) {
     PreferredLevel best;
+
+    // A two-player round picks a start height, not a level, so two-player play alone has no level to
+    // prefer.
+    if (filter.players == StatPlayers::TWO) {
+        return best;
+    }
 
     // One walk over one table set: for each level, the rounds played at it across the set's three
     // game types. Under ALL this runs for the cartridge set first and the heart set second, so a
@@ -401,7 +603,7 @@ PreferredLevel preferredLevel(const StatsState& stats, StatScope scope) {
                                   .heart  = heart};
         }
     };
-    forEachSet(scope, walk);
+    forEachSet(filter.heart, walk);
 
     return best;
 }
@@ -432,6 +634,34 @@ StatSlice totalsForSelection(const StatsState& stats, const StatSelection& selec
     forEachSet(scope, [&](bool heart) {
         foldTypeSelection(total, stats, selection.type, heart, everyLevel, level, everyVariant,
                           selection.variant);
+    });
+    return total;
+}
+
+TwoPlayerSlice twoPlayerTotals(const StatsState& stats, TwoPlayerSelection selection) {
+    // The same decode totalsForSelection makes of its level axis, over the six heights: 0-5 the
+    // normal table, 6-11 the heart table, anything past them every height of both.
+    StatScope   scope       = StatScope::ALL;
+    bool        everyHeight = true;
+    std::size_t height      = 0;
+    if (selection.height < kStatVariants) {
+        scope       = StatScope::NORMAL;
+        everyHeight = false;
+        height      = selection.height;
+    } else if (selection.height < 2 * kStatVariants) {
+        scope       = StatScope::HEART;
+        everyHeight = false;
+        height      = selection.height - kStatVariants;
+    }
+
+    TwoPlayerSlice total;
+    forEachSet(scope, [&](bool heart) {
+        const auto& table = twoPlayerTable(stats, heart);
+        for (std::size_t at = 0; at < kStatVariants; ++at) {
+            if (!everyHeight && at != height) continue;
+            fold(total.play, table[at].play);
+            foldTwoPlayerCounts(total.match, table[at].match);
+        }
     });
     return total;
 }

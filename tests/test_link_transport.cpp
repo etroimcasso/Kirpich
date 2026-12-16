@@ -1,0 +1,390 @@
+// The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
+// crossing, the bulk transfer's two messages, the round's rules, a field crossing whole and the pause crossing from either end, a reset's
+// announcement read as the peer leaving, a peer that goes away read as gone, and the pairing - the
+// host's verdict, an open host and a host that wants a password, and reopening.
+//
+// The link moves bytes on a thread of its own, so each wait is bounded by a deadline, the way the
+// engine's own link checks wait.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <thread>
+
+#include <kirpich/game_state.h>
+#include <kirpich/piece.h>
+#include <kirpich/serial_role.h>
+#include <kirpich/serial_state.h>
+
+#include "state/link_state.h"
+#include "systems/game_context.h"
+#include "systems/link_transport.h"
+#include "systems/opponent_field.h"
+#include "systems/serial_link.h"
+#include "systems/text_field.h"
+
+namespace {
+
+using kirpich::BulkStep;
+using kirpich::GameState;
+using kirpich::Piece;
+using kirpich::SerialRole;
+using kirpich::systems::GameContext;
+using kirpich::systems::LinkTransport;
+namespace sys = kirpich::systems;
+
+constexpr auto kDeadline = std::chrono::seconds(5);
+
+// Drain `transport` into `game` until `done` holds or the deadline passes. Answers whether it held.
+bool drainUntil(LinkTransport& transport, GameContext& game, const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + kDeadline;
+    while (std::chrono::steady_clock::now() < end) {
+        transport.drain(game);
+        if (done()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+GameContext atTitle() {
+    GameContext game;
+    game.flow.gameState = GameState::TITLE_SCREEN;
+    game.link.staged    = static_cast<std::uint8_t>(SerialRole::SLAVE);
+    return game;
+}
+
+}  // namespace
+
+// The title screen's handshake over the real link: a CLOCK out, a SHIFT back, two roles elected.
+TEST(LinkTransport, TwoTransportsExchangeAClockAndItsShift) {
+    LinkTransport dialer;
+    LinkTransport dialed;
+    ASSERT_EQ(dialer.openInProcess("link transport handshake", true), retropp::net::Status::Ok);
+    ASSERT_EQ(dialed.openInProcess("link transport handshake", false), retropp::net::Status::Ok);
+    EXPECT_TRUE(dialer.dialed());
+    EXPECT_FALSE(dialed.dialed());
+
+    GameContext a = atTitle();
+    GameContext b = atTitle();
+    ASSERT_TRUE(drainUntil(dialer, a, [&a] { return a.link.linked; }));
+
+    sys::startHandshake(a);
+    dialer.send(a);
+    EXPECT_TRUE(a.link.outgoing.empty());
+
+    ASSERT_TRUE(drainUntil(dialed, b, [&b] { return b.multiplayer.transferCompleted != 0; }));
+    EXPECT_EQ(b.multiplayer.role, SerialRole::SLAVE);
+    dialed.send(b);
+
+    ASSERT_TRUE(drainUntil(dialer, a, [&a] { return a.multiplayer.transferCompleted != 0; }));
+    EXPECT_EQ(a.multiplayer.role, SerialRole::MASTER);
+    EXPECT_EQ(a.link.handshakeWait, 0);
+}
+
+// The garbage block and the piece list cross as one message each and arrive equal; a transport that
+// goes away is read as gone by the other.
+TEST(LinkTransport, TheBoardAndTheListCrossWhole) {
+    auto master = std::make_unique<LinkTransport>();
+    LinkTransport slave;
+    ASSERT_EQ(master->openInProcess("link transport bulk", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport bulk", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    from.multiplayer.role = SerialRole::MASTER;
+    to.multiplayer.role   = SerialRole::SLAVE;
+    to.multiplayer.luigiStartHeight = 5;  // the block lands where it was sent from
+    for (std::size_t row = 8; row < 18; ++row) {
+        for (std::size_t col = 0; col < 10; ++col) {
+            from.field.fieldCell(row, col) = static_cast<std::uint8_t>(row * 10 + col);
+        }
+    }
+    for (std::size_t i = 0; i < from.engine.pieceList.size(); ++i) {
+        from.engine.pieceList[i] = Piece{static_cast<std::uint8_t>((i % 7) * 4)};
+    }
+
+    to.link.bulk        = BulkStep::BOARD;
+    from.link.sendBoard = true;
+    master->send(from);
+    EXPECT_FALSE(from.link.sendBoard);
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.link.bulk == BulkStep::SYNC_LIST; }));
+    for (std::size_t row = 8; row < 18; ++row) {
+        for (std::size_t col = 0; col < 10; ++col) {
+            EXPECT_EQ(to.field.fieldCell(row, col), from.field.fieldCell(row, col));
+        }
+    }
+
+    to.link.bulk       = BulkStep::LIST;
+    from.link.sendList = true;
+    master->send(from);
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.link.bulk == BulkStep::SYNC_DONE; }));
+    EXPECT_EQ(to.engine.pieceList, from.engine.pieceList);
+
+    EXPECT_TRUE(to.link.linked);
+    master->drain(from);
+    EXPECT_TRUE(from.link.linked);
+
+    master.reset();
+    EXPECT_TRUE(drainUntil(slave, to, [&to] { return !to.link.linked; }));
+}
+
+// The round's heart rule and a reset's announcement each cross as one message: the slave takes the
+// master's rule, and the announcement reaches the other side as the peer leaving.
+TEST(LinkTransport, TheRulesAndTheLeavingCross) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("link transport rules", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport rules", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    from.multiplayer.role = SerialRole::MASTER;
+    to.multiplayer.role   = SerialRole::SLAVE;
+    to.flow.gameState     = GameState::INIT_2P_GAME_2;
+    ASSERT_TRUE(drainUntil(master, from, [&from] { return from.link.linked; }));
+
+    from.flow.twoPlayerHeart = 1;
+    from.link.sendRules      = true;
+    master.send(from);
+    EXPECT_FALSE(from.link.sendRules);
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.twoPlayerHeart == 1; }));
+
+    master.announceLeaving();
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
+    EXPECT_EQ(to.stats.linkDrops, 1u);
+    EXPECT_TRUE(to.link.linked) << "the link itself stays open through a reset";
+}
+
+// A field crosses whole on every tick its sender's round is on screen, with nothing queued, and the other
+// copy keeps it. Once the receiver's round is over, its next drain forgets it.
+TEST(LinkTransport, TheFieldCrossesWhole) {
+    LinkTransport here;
+    LinkTransport there;
+    ASSERT_EQ(here.openInProcess("link transport field", true), retropp::net::Status::Ok);
+    ASSERT_EQ(there.openInProcess("link transport field", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    from.flow.gameState = GameState::TWO_PLAYER_GAME;
+    to.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    for (std::size_t row = 0; row < 18; ++row) {
+        for (std::size_t col = 0; col < 10; ++col) {
+            from.display.map[row][2 + col] = static_cast<std::uint8_t>(row * 10 + col);
+        }
+    }
+    for (std::uint8_t part = 0; part < 4; ++part) {
+        from.engine.oam[4 + part] = {.y     = static_cast<std::uint8_t>(40 + part),
+                                     .x     = static_cast<std::uint8_t>(60 + part),
+                                     .tile  = static_cast<std::uint8_t>(0x80 + part),
+                                     .xflip = part == 2};
+    }
+    ASSERT_TRUE(drainUntil(here, from, [&from] { return from.link.linked; }));
+
+    const kirpich::FieldFrame sent = sys::fieldFrame(from);
+    here.send(from);
+    ASSERT_TRUE(drainUntil(there, to, [&] { return to.link.opponent == sent; }));
+    EXPECT_EQ(to.link.opponent.cells[179], 179);
+    EXPECT_TRUE(to.link.opponent.pieceXflip[2]);
+
+    to.flow.gameState = GameState::TWO_PLAYER_VICTORY;
+    there.drain(to);
+    EXPECT_EQ(to.link.opponent, kirpich::FieldFrame{});
+}
+
+// Whether this copy holds the round paused crosses each time it changes, from either end, and only then.
+TEST(LinkTransport, ThePauseCrossesBothWays) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("link transport pause", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport pause", false), retropp::net::Status::Ok);
+    GameContext a;
+    GameContext b;
+    ASSERT_TRUE(drainUntil(master, a, [&a] { return a.link.linked; }));
+    ASSERT_TRUE(drainUntil(slave, b, [&b] { return b.link.linked; }));
+
+    const auto crosses = [](LinkTransport& from, GameContext& sender, LinkTransport& to,
+                            GameContext& receiver, bool held) {
+        sender.link.pausedHere = held;
+        sender.link.sendPause  = true;
+        from.send(sender);
+        EXPECT_FALSE(sender.link.sendPause);
+        return drainUntil(to, receiver, [&] { return receiver.link.pausedThere == held; });
+    };
+    for (const bool held : {true, false}) {
+        EXPECT_TRUE(crosses(slave, b, master, a, held)) << "from the slave, held " << held;
+        EXPECT_TRUE(crosses(master, a, slave, b, held)) << "from the master, held " << held;
+    }
+}
+
+// A peer that goes away is read as having left, once.
+TEST(LinkTransport, AClosedPeerIsReadAsLeavingOnce) {
+    auto          master = std::make_unique<LinkTransport>();
+    LinkTransport slave;
+    ASSERT_EQ(master->openInProcess("link transport closed", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport closed", false), retropp::net::Status::Ok);
+
+    GameContext to;
+    to.multiplayer.role = SerialRole::SLAVE;
+    to.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.link.linked; }));
+
+    master.reset();
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
+    for (int i = 0; i < 5; ++i) slave.drain(to);
+    EXPECT_EQ(to.stats.linkDrops, 1u);
+}
+
+// ── The pairing ─────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+using kirpich::ConnectStatus;
+using sys::HelloFrame;
+using sys::pairingRefusal;
+
+HelloFrame hello(std::string_view password, std::uint8_t version = sys::kLinkWireVersion) {
+    HelloFrame frame;
+    frame.password.fill(' ');
+    std::copy_n(password.begin(), password.size(), frame.password.begin());
+    frame.version = version;
+    return frame;
+}
+
+// A host copy whose password field holds `password`, and whether it wants one.
+GameContext hostCopy(bool keyed, std::string_view password) {
+    GameContext game = atTitle();
+    game.flow.gameState    = GameState::HOST_WAITING;
+    game.connect.hostKeyed = keyed;
+    sys::openTextField(game.connect.password, kirpich::kPasswordLimit);
+    sys::typeIntoTextField(game.connect.password, password);
+    return game;
+}
+
+// Drain the two ends in turn until `done` holds or the deadline passes.
+bool drainBothUntil(LinkTransport& host, GameContext& h, LinkTransport& joiner, GameContext& j,
+                    const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + kDeadline;
+    while (std::chrono::steady_clock::now() < end) {
+        host.drain(h);
+        joiner.drain(j);
+        if (done()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+}  // namespace
+
+// The host's verdict: the version first, then whether a joiner is already accepted, then - only for a
+// host that wants one - the password, compared in lowercase with the padding ignored.
+TEST(LinkTransport, ThePairingVerdictReadsTheVersionThenBusyThenThePassword) {
+    EXPECT_EQ(pairingRefusal(hello("WRONG", 9), true, "secret", false), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("secret", 9), true, "secret", true), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("wrong"), true, "secret", true), sys::kRefusedBusy);
+    EXPECT_EQ(pairingRefusal(hello("anything"), false, "", true), sys::kRefusedBusy);
+
+    EXPECT_FALSE(pairingRefusal(hello("anything"), false, "", false).has_value()) << "open accepts";
+    EXPECT_FALSE(pairingRefusal(hello(""), false, "secret", false).has_value()) << "open ignores it";
+
+    EXPECT_EQ(pairingRefusal(hello("secrex"), true, "secret", false), sys::kRefusedPassword);
+    EXPECT_EQ(pairingRefusal(hello(""), true, "secret", false), sys::kRefusedPassword);
+    EXPECT_FALSE(pairingRefusal(hello("SeCrEt"), true, "secret", false).has_value());
+    EXPECT_FALSE(pairingRefusal(hello("secret"), true, "secret   ", false).has_value());
+}
+
+// An open host accepts the joiner that dials it: the HELLO crosses, the WELCOME comes back, and both
+// read linked.
+TEST(LinkTransport, AnOpenHostAcceptsTheJoiner) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(false, "");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing open", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing open", true, false, "whatever"), retropp::net::Status::Ok);
+    EXPECT_FALSE(host.accepted());
+    EXPECT_FALSE(joiner.accepted());
+
+    ASSERT_TRUE(drainBothUntil(host, h, joiner, j, [&] { return h.link.linked && j.link.linked; }));
+    EXPECT_TRUE(host.accepted());
+    EXPECT_TRUE(joiner.accepted());
+    EXPECT_TRUE(joiner.dialed());
+    EXPECT_FALSE(host.dialed());
+}
+
+// A host that wants a password refuses a joiner that presents the wrong one: the REFUSED reaches the
+// joiner, whose screen reads the wrong password and whose link is given up.
+TEST(LinkTransport, AKeyedHostRefusesAWrongPassword) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(true, "secret");
+    GameContext   j = atTitle();
+    j.connect.status = ConnectStatus::DIALING;
+    ASSERT_EQ(host.openInProcess("pairing wrong", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing wrong", true, false, "guess"), retropp::net::Status::Ok);
+
+    ASSERT_TRUE(drainBothUntil(host, h, joiner, j,
+                               [&] { return j.connect.status == ConnectStatus::REFUSED_PASSWORD; }));
+    EXPECT_FALSE(j.link.linked);
+    EXPECT_FALSE(joiner.accepted());
+    EXPECT_FALSE(joiner.dialed()) << "the refused joiner's link is given up";
+    EXPECT_FALSE(h.link.linked);
+    EXPECT_FALSE(host.accepted());
+}
+
+// The same host accepts the joiner that presents its password.
+TEST(LinkTransport, AKeyedHostAcceptsTheRightPassword) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(true, "secret");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing right", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing right", true, false, "SECRET"), retropp::net::Status::Ok);
+
+    ASSERT_TRUE(drainBothUntil(host, h, joiner, j, [&] { return h.link.linked && j.link.linked; }));
+    EXPECT_TRUE(host.accepted());
+}
+
+// Until a joiner is accepted the protocol's messages do not cross: a CLOCK queued on the unaccepted
+// joiner is dropped rather than sent.
+TEST(LinkTransport, NothingButThePairingCrossesBeforeAcceptance) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(true, "secret");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing quiet", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing quiet", true, false, "guess"), retropp::net::Status::Ok);
+
+    sys::clockOut(j, static_cast<std::uint8_t>(SerialRole::MASTER));
+    joiner.send(j);
+    EXPECT_TRUE(j.link.outgoing.empty());
+    for (int i = 0; i < 20; ++i) {
+        host.drain(h);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(h.multiplayer.transferCompleted, 0);
+    EXPECT_TRUE(h.link.outgoing.empty());
+}
+
+// Reopening leaves a transport with nothing accepted and the drop detection disarmed: the next drain
+// reads no peer leaving.
+TEST(LinkTransport, ReopeningGivesEverythingUp) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("pairing reopen", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("pairing reopen", false), retropp::net::Status::Ok);
+    GameContext from = atTitle();
+    ASSERT_TRUE(drainUntil(master, from, [&from] { return from.link.linked; }));
+    EXPECT_TRUE(master.accepted());
+
+    master.reopen();
+    EXPECT_FALSE(master.accepted());
+    EXPECT_FALSE(master.dialed());
+    EXPECT_EQ(master.listeningPort(), 0);
+    master.drain(from);
+    EXPECT_FALSE(from.link.linked);
+    EXPECT_EQ(from.stats.linkDrops, 0u) << "a reopened link reads no peer leaving";
+}

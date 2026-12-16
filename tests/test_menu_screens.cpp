@@ -74,8 +74,8 @@ GameContext menuContext() {
 // ── Test 1: ConfigInitVectors ─────────────────────────────────────────────────────────────────────
 // GameState_08 .loadTiles (tetris.asm:3121-3148): object-buffer clear, the two cursors, the music and
 // game-type cursor placement, the music cue, and the transition into game-type selection. The config
-// state adds only the serial-register reset (mechanism, no sim effect), so initConfigScreen matches
-// loadConfigScreenBody.
+// state adds only the serial reset (:3115-3120) - the cable's interrupt disabled and its shift register
+// emptied - so initConfigScreen matches loadConfigScreenBody in everything else.
 TEST(MenuScreens, ConfigInitVectors) {
     auto check = [](GameType gt, MusicType mt) {
         GameContext game;
@@ -122,13 +122,18 @@ TEST(MenuScreens, ConfigInitVectors) {
     check(GameType::TYPE_A, MusicType::MUSIC_C);
     check(GameType::TYPE_B, MusicType::OFF);  // music off -> STOP cue
 
-    // The config state itself: identical sim effect to the body (serial reset has none).
+    // The config state itself: the body's effect, plus the cable turned off for one-player play.
     GameContext viaState;
     viaState.flow.gameType = GameType::TYPE_A;
     viaState.flow.musicType = MusicType::MUSIC_A;
+    viaState.link.staged = 0x55;
     GameContext viaBody = viaState;
     kirpich::systems::initConfigScreen(viaState);
     kirpich::systems::loadConfigScreenBody(viaBody);
+    EXPECT_FALSE(viaState.link.serialEnabled);
+    EXPECT_EQ(viaState.link.staged, 0);
+    viaBody.link.serialEnabled = false;
+    viaBody.link.staged = 0;
     EXPECT_EQ(viaState, viaBody);
 }
 

@@ -17,15 +17,17 @@
 // mapping back to HRAM, the full two-player protocol narrative, the wire-code vocabulary, and the
 // upstream quirks this surface preserves are written up in docs/contracts/serial-multiplayer-state.md.
 //
-// This carries state only. The serial interrupt handler, the handshake that elects master/slave, the
-// VBlank send path, the in-round status exchange, the garbage bit-math, the win promotion, and the pause
-// sync are transport and game logic that read and write these fields; they are re-implemented against
-// this struct when the two-player systems are built, not here.
+// This carries state only. The transport and game logic that read and write these fields live in the
+// systems: the serial interrupt, the handshake that elects master/slave and the VBlank send in
+// systems/serial_link.h; the setup screens in systems/two_player_setup.h; the in-round status exchange,
+// the garbage bit-math and the slave's pause in systems/two_player_round.h; the master's pause in
+// systems/gameplay.h; and the round's end, the win promotion and the rematch in
+// systems/two_player_victory.h.
 //
-// Every member is zero-initialised, so a default-constructed MultiplayerState is the boot state (the
-// original clears all of HRAM at startup); reset() returns a live instance to it. It is a sibling of the
-// other state structs, not a member of any; aggregating the state blocks into the running game is later
-// wiring.
+// Every member is zero-initialized, so a default-constructed MultiplayerState is the boot state (the
+// original clears all of HRAM at startup); reset() returns a live instance to it. It is a member of
+// GameContext (systems/game_context.h), beside the other state structs; the cable's own state is
+// LinkState (state/link_state.h).
 
 #include <cstdint>
 
@@ -83,9 +85,10 @@ struct MultiplayerState {
     // --- Match tally + advantage / deuce -------------------------------------------------------
     uint8_t ourWins = 0;             // $FFD7: rounds won by this side (first to 4, displayed as 5 stamps)
     uint8_t theirWins = 0;           // $FFD8: rounds won by the opponent
-    // The advantage / deuce trio is a dead display path: read by the victory screen, but every non-zero
-    // writer is gated on one of the trio already being non-zero, so no reachable code ever sets any of
-    // them. They stay fields for a future victory-screen port; see the contract's dead-path note.
+    // The advantage / deuce trio is a dead display path: the original's victory screen reads it, but
+    // every non-zero writer is gated on one of the trio already being non-zero, so no reachable code ever
+    // sets any of them. The port's victory screen does not read them, and its win promotion zeroes them
+    // as the original's does; see the contract's dead-path note.
     uint8_t advantageOurs = 0;       // $FFD9 (dead)
     uint8_t advantageTheirs = 0;     // $FFDA (dead)
     uint8_t deuce = 0;               // $FFDB (dead)
@@ -96,6 +99,8 @@ struct MultiplayerState {
     bool musicSelectionChanged = false; // $FFF0: slave-side music-select redraw flag (domain {0,1})
 
     // --- Pause save slots ----------------------------------------------------------------------
+    // The original parks the two buffers here across a pause. The port's pause leaves the exchange where
+    // it stands instead (twoPlayerPauseBeat, systems/two_player_round.h), so nothing reads these.
     uint8_t savedTx = 0;             // $FFF1: tx saved across a pause
     uint8_t savedRx = 0;             // $FFF2: rx saved across a pause
 

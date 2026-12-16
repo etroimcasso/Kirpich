@@ -13,8 +13,7 @@ namespace kirpich::systems {
 
 namespace {
 
-// The dispatch slot for a game state — its numeric value, which is its table index (the 54 states
-// are contiguous $00-$35).
+// The dispatch slot for a game state: its numeric value, which is its table index.
 std::size_t slotOf(GameState state) {
     return static_cast<std::size_t>(static_cast<std::uint8_t>(state));
 }
@@ -22,18 +21,18 @@ std::size_t slotOf(GameState state) {
 }  // namespace
 
 GameStateDispatcher::GameStateDispatcher() {
-    // Every state starts as a stub that logs its numeric value and leaves the context untouched, so
-    // an unported state sits in place rather than crashing or transitioning — the behavior a later
-    // unit replaces slot by slot, and exactly what one already-bare handler in the original does.
+    // Every slot starts with a handler that logs the state's value and leaves the context untouched,
+    // so a state with nothing installed sits in place rather than crashing or transitioning - which is
+    // also what one bare handler in the original does.
     for (std::size_t i = 0; i < kGameStateCount; ++i) {
         handlers_[i] = [i](GameContext&) {
-            spdlog::debug("dispatcher: game state ${:02X} has no handler yet", i);
+            spdlog::debug("dispatcher: game state ${:02X} has no handler", i);
         };
     }
 
-    // A silent no-op until the sound driver lands (an audio tick every frame would flood the log).
+    // Silent by default: an audio tick every frame would flood the log.
     audioTick = [] {};
-    // A fired chord with no reset installed is surprising enough to surface once.
+    // A fired chord with no reset installed is surprising enough to surface.
     softReset = [] { spdlog::warn("soft-reset chord fired with no reset handler installed"); };
 }
 
@@ -43,9 +42,13 @@ void GameStateDispatcher::setHandler(GameState state, Handler handler) {
     handlers_[slot] = std::move(handler);
 }
 
-void GameStateDispatcher::tick(GameContext& game, retropp::ActionSet held) {
-    // 1. Sample the joypad (ReadJoypad). The snapshot the handler and the chord below both read.
+void GameStateDispatcher::tick(GameContext& game, retropp::ActionSet held, std::string_view typed) {
+    // 1. Sample the joypad (ReadJoypad). The snapshot the handler and the chord below both read. The
+    //    typed text rides with it, cut at kTypedPerTick bytes.
     game.joypad = input_.sample(held);
+    for (const char c : typed.substr(0, kTypedPerTick)) {
+        game.joypad.typed.push_back(c);
+    }
 
     // 2. Dispatch. The index is read once, before the handler runs — a handler that writes a new
     //    gameState transitions on the *next* tick, matching the original's read-then-jump.

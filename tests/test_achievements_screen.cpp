@@ -661,9 +661,10 @@ TEST(AchievementsScreen, TheChooserRowSaysHowManyHaveBeenEarned) {
     game.flow.gameState = GameState::INIT_STATS_MENU;
     dispatcher.tick(game, retropp::ActionSet{});
 
-    // The achievements row is the fifth, and the count sits one cell past the word.
+    // The achievements row is the sixth, and the count sits one cell past the word.
     constexpr std::string_view kWord = "achievements";
-    const std::size_t          line  = kirpich::systems::kListFirstRow + 4;
+    const std::size_t          line  = kirpich::systems::kListFirstRow +
+                              static_cast<std::size_t>(kirpich::systems::StatsBranch::ACHIEVEMENTS);
     const std::size_t          at    = kirpich::systems::kListTextCol + kWord.size() + 1;
 
     EXPECT_EQ(game.display.displayedMap()[line][at], digit('3'))
@@ -679,12 +680,12 @@ TEST(AchievementsScreen, TheAllTimePageSaysHowMuchOfTheSetIsEarned) {
     GameContext game;
     earnFirst(game, 3);
     game.screens.statsBranch = static_cast<std::uint8_t>(kirpich::systems::StatsBranch::ALL_TIME);
-    game.screens.statsScope  = kirpich::StatScope::ALL;
+    game.screens.statsFilter = kirpich::StatFilter{};
     game.flow.gameState      = GameState::INIT_STATS_PAGE;
     dispatcher.tick(game, retropp::ActionSet{});
 
     // The label, and the figure of two parts ending at the column every value on the page ends at.
-    const std::size_t line = kirpich::systems::kStatsFirstLine + 4;
+    const std::size_t line = kirpich::systems::kStatsModeFirstLine + 4;
     const auto&       map  = game.display.displayedMap();
 
     // The whole word, not its first letter: the label has to name what is being counted, and a page

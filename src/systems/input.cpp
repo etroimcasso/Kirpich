@@ -59,6 +59,8 @@ retropp::ActionSet heldActions(const retropp::InputState& in) {
         Action::MenuRight,
         Action::Confirm,
         Action::Back,
+        Action::NextField,
+        Action::LeaveField,
     };
     retropp::ActionSet held;
     for (const Action a : kActions) {

@@ -176,9 +176,9 @@ void expectText(std::span<const retropp::Sprite> content, std::string_view text,
 }
 
 kirpich::render::Layers draw(const Settings& s, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN,
-                             bool blinkOn = true) {
+                             bool blinkOn = true, bool twoPlayerPicture = false) {
     const kirpich::DisplaySettingsState ui{.row = row};
-    return kirpich::render::DisplaySettingsScreen(ui, s, blinkOn, kAtlas);
+    return kirpich::render::DisplaySettingsScreen(ui, s, twoPlayerPicture, blinkOn, kAtlas);
 }
 
 }  // namespace
@@ -543,6 +543,43 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
     EXPECT_EQ(sizeLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite);
     EXPECT_TRUE(named(windowedContent, "scroller-8-left"));
     EXPECT_TRUE(named(windowedContent, "scroller-8-right"));
+}
+
+// In the two-player picture the aspect has nothing to choose: over a two-player pause its row takes no
+// change, cues nothing and fires neither seam, and it is drawn dimmed with no arrows, in a window and
+// fullscreen at fit, where the Game Boy's picture leaves it open.
+TEST(DisplaySettingsScreen, TheAspectIsLockedInTheTwoPlayerPicture) {
+    using kirpich::FullscreenAspect;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    walkTo(game, wiring, DisplaySettingsRow::ASPECT);
+    game.screens.settingsReturn = GameState::TWO_PLAYER_GAME;
+
+    for (const bool fullscreen : {false, true}) {
+        probe.settings.fullscreen = fullscreen;
+        EXPECT_FALSE(kirpich::aspectLocked(probe.settings));
+        EXPECT_TRUE(kirpich::aspectLocked(probe.settings, /*twoPlayerPicture=*/true));
+        for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
+            press(game, {direction});
+            kirpich::systems::displaySettingsScreen(game, wiring);
+            EXPECT_EQ(probe.settings.aspect, FullscreenAspect::SQUARE);
+            EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+            EXPECT_EQ(probe.applied, 0);
+            EXPECT_EQ(probe.saved, 0);
+        }
+
+        const auto content =
+            contentOf(draw(probe.settings, DisplaySettingsRow::ASPECT, true, /*twoPlayerPicture=*/true));
+        for (const retropp::Sprite& want :
+             kirpich::render::DimGlyphs("aspect", kLabelX, kFourthLineY, 8, kAtlas, kPlayerRamp)) {
+            const auto got = named(content, want.key.value);
+            ASSERT_TRUE(got.has_value());
+            EXPECT_EQ(got->palette, kAtlas.palettes[kPlayerRamp].fontSpriteDim);
+        }
+        EXPECT_FALSE(named(content, "scroller-14-left"));
+        EXPECT_FALSE(named(content, "scroller-14-right"));
+    }
 }
 
 // B goes back to the settings screen, painted again, with its cursor on the Display row.

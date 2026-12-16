@@ -16,7 +16,7 @@
 // other units, the ones reached only by a raw numeric operand, and the one byte this struct shares
 // with the top-score pointer - is written up in docs/contracts/game-state-machine-state.md.
 //
-// Every member is zero-initialised, so a default-constructed GameFlowState is the boot state (the
+// Every member is zero-initialized, so a default-constructed GameFlowState is the boot state (the
 // original clears all of HRAM at startup); reset() returns a live instance to it. Filling the state
 // for a new game - choosing a level, seeding the drop timing - is the job of the systems that own
 // those fields, not of this struct. It is a sibling of EngineState, not a member of it — each state
@@ -118,13 +118,19 @@ struct GameFlowState {
     SpriteId rocketSpriteIndex{};    // $FFF3: score-tier rocket sprite id, copied into a sprite object's id slot
     uint8_t heartMode = 0;           // $FFF4: 0 = normal, non-zero = heart mode (stores the raw joypad byte; see contract)
 
+    // The heart rule of the two-player round being played: 1 when it plays at heart gravity, 0 when it
+    // does not. It is the master's title-screen heart setting as it stood when the round was laid, and
+    // the RULES message carries it to the slave (systems/link_transport.h), so both copies play at one
+    // gravity and record the round under one heart flag. Maps to no HRAM byte, as typeCLevel above.
+    uint8_t twoPlayerHeart = 0;
+
     // The piece after the preview, staged during the piece pipeline (ROM hTempPreviewPiece). This byte
     // is physically shared with the top-score pointer's low byte (hTopScorePointerLo at $FFFC, owned by
     // the top-score state); the two uses are disjoint in time. See the contract.
     Piece tempPreviewPiece{};        // $FFFC (shared byte)
 
     // Counts pieces that lock at the spawn position; the game tops out when the count reaches two. The
-    // byte is labelled hTopScorePointerHi, whose top-score-pointer use belongs to the top-score state;
+    // byte is labeled hTopScorePointerHi, whose top-score-pointer use belongs to the top-score state;
     // this counter reaches it by its raw address $FFFB. The two uses are disjoint in time, the same
     // split as tempPreviewPiece. See the contract.
     uint8_t topOutLockCount = 0;     // $FFFB (shared byte)
@@ -136,8 +142,8 @@ struct GameFlowState {
 };
 
 // Which difficulty combination a round is being played at: the game type, the level it was started
-// on, - for the two types that are picked with a second value - the start height or the rise index,
-// and whether heart mode was on. Type A is picked by level alone, so it carries no second value.
+// on, the start height or the rise index for the two types that are picked with a second value, and
+// whether heart mode was on. Type A is picked by level alone, so it carries no second value.
 //
 // One derivation, shared by everything that keys a finished round. The top-score tables and the
 // statistics tables both slice by this key, and two separate readings of the same flow state could
@@ -151,6 +157,12 @@ struct RoundCombination {
     uint8_t  variant    = 0;  // Type B start height, Type C rise index
     bool     hasVariant = false;
     bool     heart      = false;  // heart mode was on for this round
+
+    // A two-player round, which has no game type and no level: `variant` is this side's start height,
+    // and `type` and `level` are not consulted. combinationOf never sets it - a two-player round is
+    // opened by beginTwoPlayerRound (systems/stats.h) - and the statistics fold that finds the longest
+    // round sets it to name a two-player record.
+    bool     twoPlayer  = false;
 
     friend constexpr bool operator==(const RoundCombination&, const RoundCombination&) = default;
 };

@@ -25,7 +25,7 @@
 #include "state/demo_state.h"     // ActiveDemo
 #include "state/display_state.h"  // BackgroundMap
 #include "state/engine_state.h"   // EngineState::oam
-#include "state/stats_state.h"    // StatScope
+#include "state/stats_state.h"    // StatFilter
 
 namespace kirpich {
 
@@ -107,10 +107,10 @@ static_assert([] {
 
 // How many screens deep the stacking screens can go before a push is refused.
 //
-// The deepest path the game has is four - the title screen, the chooser it opens, the game type and
-// the combination - so six is headroom rather than a limit anything reaches. It is declared here
-// because it is the dimension of the array below; systems/screen_stack.h, which pushes and pops,
-// reads it from here for the same reason.
+// The deepest path the game has is three - the title screen, the statistics screen it opens, and the
+// branch a row of that opens - so six is headroom rather than a limit anything reaches. It is
+// declared here because it is the dimension of the array below; systems/screen_stack.h, which pushes
+// and pops, reads it from here for the same reason.
 inline constexpr std::size_t kScreenStackDepth = 6;
 
 // A statistics picker axis folded away: every starting level, or every start height or rise, rather
@@ -180,7 +180,7 @@ struct ScreenUiState {
     std::uint8_t listTop   = 0;
     std::uint8_t listCount = 0;
 
-    // Which of the statistics screen's five rows the player took, which page of that branch is up,
+    // Which of the statistics screen's six rows the player took, which page of that branch is up,
     // and how many pages it holds (systems/page_screen.h, systems/stats_pages.h).
     //
     // They are NOT the list's three fields above. The statistics screen sits under the page screen on
@@ -195,28 +195,29 @@ struct ScreenUiState {
     std::uint8_t statsPage      = 0;
     std::uint8_t statsPageCount = 0;
 
-    // The picker a game type's pages share, so the figures and the piece counts on them are read for
-    // one selection and change together as it moves. Both axes open on kStatAxisAll - the mode's own
-    // aggregate - and statsPickerRow is which axis the cursor is on.
+    // The picker a branch's pages share, so the figures and the piece counts on them are read for one
+    // selection and change together as it moves. Both axes open on kStatAxisAll - the branch's own
+    // aggregate - and statsPickerRow is which row the cursor is on, on any branch with a picker.
     //
-    // The level axis also carries the per-mode heart scope, once heart has been unlocked: positions
-    // 0-9 are the cartridge levels and 10-19 the same numbers played in heart mode
-    // (totalsForSelection, systems/stats.cpp). So a mode page needs no separate scope field.
+    // A game type's level axis also carries heart, once heart has been unlocked: positions 0-9 are
+    // the cartridge levels and 10-19 the same numbers played in heart mode (totalsForSelection,
+    // systems/stats.cpp). The 2p branch reads a start height from statsVariant the same way - 0-5
+    // normal, 6-11 heart (twoPlayerTotals) - and leaves statsLevel alone. So neither needs a separate
+    // heart field.
     std::uint8_t statsLevel     = kStatAxisAll;
     std::uint8_t statsVariant   = kStatAxisAll;
     std::uint8_t statsPickerRow = 0;
 
-    // Which scope the All-Time branch is reading - all, normal, or heart. The per-mode branches carry
-    // their scope on the level axis above; the All-Time branch has no level picker, so its scope is
-    // chosen by the sub-menu the All-Time row opens (systems/stats_screens.h) and read by the
-    // all-time pages and their folds. It opens on ALL, which is what "all time includes all" means,
-    // and is reset there whenever a branch is chosen.
-    StatScope statsScope = StatScope::ALL;
+    // The All Time branch's two picker rows - players and heart - read by the all-time pages and
+    // their folds (systems/stats_pages.h). Both open on ALL, the whole game, and the chooser resets
+    // them whenever a branch is chosen. The 2p branch and the game types' branches carry heart on
+    // their own picker axis instead (statsVariant and statsLevel above), so they never read this.
+    StatFilter statsFilter{};
 
     // Where the stacking screens came from, deepest last, and how many of them are on it.
     //
     // The screens the settings screen opens hard-code their parent, which works because each has
-    // exactly one. The screens reached from the title screen's stats item are four deep and share
+    // exactly one. The screens reached from the title screen's stats item are three deep and share
     // their machinery, so each one records where it was entered from and comes back to it -
     // systems/screen_stack.h holds the two calls.
     //
@@ -228,6 +229,10 @@ struct ScreenUiState {
     // The state to return to when the player leaves: the title screen, or the paused round the
     // screen was opened from.
     GameState settingsReturn = GameState::TITLE_SCREEN;
+
+    // Whether the settings screen is up, or any screen it opens: set by openSettings and cleared by
+    // closeSettings (systems/settings_screen.h). What a two-player round reads to know it is covered.
+    bool settingsOpen = false;
 
     // What the caller's frame timer held. The settings cursor blinks on that timer, so it is put
     // back rather than left wherever the blink happened to stop.

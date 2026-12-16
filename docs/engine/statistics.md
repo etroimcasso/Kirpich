@@ -36,23 +36,46 @@ alone and has no second axis.
 Heart-mode rounds keep their own three tables in the same shapes — `typeAHeart`, `typeBHeart`,
 `typeCHeart` — because a heart round is the same difficulty played harder, and mixing its figures with
 a normal round's would misreport both. A round routes to one set or the other by
-`RoundCombination::heart`, read once at `beginRound`. Which set a rollup reads is a `StatScope`
-(`src/state/stats_state.h`):
+`RoundCombination::heart`, read once at `beginRound`.
+
+Two-player rounds keep tables of their own, indexed by this side's own start height (0–5), one for normal gravity and one for heart gravity:
 
 ```cpp
-enum class StatScope : std::uint8_t { NORMAL, HEART, ALL };  // the cartridge set, the heart set, both
+struct TwoPlayerCounts {
+    std::uint32_t roundsWon, wonByLines, wonByTopOut;     // wonByLines + wonByTopOut == roundsWon
+    std::uint32_t roundsLost, lostByTopOut, lostByLines;  // the same, for losses
+    std::uint32_t roundsDrawn;                            // both sides ended in the same exchange
+    std::uint32_t matches, matchesWon, matchesLost, matchesAbandoned;
+    std::uint32_t longestMatchRounds;                     // folds by taking the larger
+    std::uint32_t garbageRowsSent, garbageRowsReceived, attacksSent, attacksReceived;
+    std::uint32_t roundsAsMario, roundsAsLuigi;           // as the master, as the slave
+};
+struct TwoPlayerSlice {
+    StatSlice       play;   // what every mode counts
+    TwoPlayerCounts match;  // what only two-player counts
+};
+
+std::array<TwoPlayerSlice, kStatVariants> twoPlayer;       // [own start height]
+std::array<TwoPlayerSlice, kStatVariants> twoPlayerHeart;  // [own start height], under a heart rule
 ```
 
-`StatScope` lives in the stats data header rather than beside the folds, because `ScreenUiState`
-carries a `StatScope` field and `stats.h` already includes the data header — the other placement would
-make the two headers include each other.
+A two-player round routes by the heart rule the master set for the match (`GameFlowState::twoPlayerHeart`, [`two-player.md`](two-player.md)), not by this copy's own heart setting. A two-player round earns no score, so its `play.score` stays zero. A match is won, lost or abandoned, so `matchesWon + matchesLost + matchesAbandoned == matches`.
 
-`StatsState` holds those six tables, plus the two figures that are not folds over them:
-`applicationSeconds`, how long the program itself has run, which belongs to no round; and
-`musicRounds`, how many rounds have been played under each music selection, indexed by
-`musicTypeIndex` — a song is not part of a combination, so there is nowhere in a slice for it to
-live. It also holds the round in progress and the session's own timing, which are working values and
-are not saved.
+`StatsState` holds those eight tables, plus the three figures that are not folds over them: `applicationSeconds`, how long the program itself has run, which belongs to no round; `musicRounds`, how many rounds have been played under each music selection, indexed by `musicTypeIndex` — a song is not part of a combination, so there is nowhere in a slice for it to live; and `linkDrops`, how many times the other copy has left the link, which can happen before a start height is chosen. It also holds the round in progress, the match in progress (`TwoPlayerMatch`: whether one is open, its start height, heart rule and side, and the rounds finished so far) and the session's own timing, which are working values and are not saved.
+
+Which tables a fold reads is named by two small types in the same header:
+
+```cpp
+enum class StatScope   : std::uint8_t { NORMAL, HEART, ALL };  // the cartridge set, the heart set, both
+enum class StatPlayers : std::uint8_t { ONE, TWO, ALL };       // the game types, two-player, both
+
+struct StatFilter {
+    StatPlayers players = StatPlayers::ALL;
+    StatScope   heart   = StatScope::ALL;
+};
+```
+
+`StatFilter{}` is the whole game. The three live in the stats data header rather than beside the folds, because `ScreenUiState` carries a `StatFilter` and `stats.h` already includes the data header — the other placement would make the two headers include each other.
 
 ## Recording
 
@@ -70,7 +93,8 @@ void recordLineClear(GameContext&, std::uint8_t rows);
 
 `beginRound` latches which combination the round is at, stamps the clock, and counts the round under
 the music it is being played to. `endRound` adds the round, its played time, and its score to the
-latched slice, and lets its length compete for that slice's longest. `recordDrop`, `recordPiece` and
+latched slice, and lets its length compete for that slice's longest. A round ended while it is paused
+(`GameFlowState::paused`) is as long as it was when the pause began. `recordDrop`, `recordPiece` and
 `recordLineClear` add to the latched slice as play happens; `recordPiece` is called from the same
 place and for the same event as `recordDrop`, which is what makes the seven per-shape counts sum to
 the drop count, and a kind outside the seven is ignored rather than written anywhere.
@@ -94,6 +118,29 @@ using NowNanos = std::function<std::uint64_t()>;
 
 Without one, rounds are still counted; they are simply zero seconds long.
 
+### Two-player rounds
+
+```cpp
+void beginTwoPlayerRound(GameContext&, std::uint64_t nowNanos);
+void recordTwoPlayerOutcome(GameContext&);
+void recordGarbageSent(GameContext&, std::uint8_t rows);
+void recordGarbageReceived(GameContext&, std::uint8_t rows);
+void recordMatchEnd(GameContext&);
+void recordMatchAbandoned(GameContext&);
+void recordLinkDropped(GameContext&);
+void foldTwoPlayerCounts(TwoPlayerCounts& into, const TwoPlayerCounts& from);
+```
+
+`beginTwoPlayerRound` opens a two-player round in place of `beginRound`: it closes any round left open, latches this side's own start height (`marioStartHeight` on the master, `luigiStartHeight` on the slave) and the match's heart rule, stamps the clock, counts the music, and opens the match block if no match is open. It does not arm an achievement round — the achievement set has nothing for two-player play — so a two-player top-out raises no round-end check. From there the round runs through `endRound`, `pauseRound`, `resumeRound`, `recordDrop`, `recordPiece` and `recordLineClear` like any other, into its start height's `play` slice.
+
+The counts only two-player has arrive after `endRound` has closed the round block, so they find their slice through the match block instead, and each does nothing while no match is open:
+
+- `recordTwoPlayerOutcome` counts the round's result — won, lost or drawn, a win or a loss split by whether it came from the lines or a top-out — and the side this copy played, and counts the round toward the match.
+- `recordGarbageSent` and `recordGarbageReceived` add an attack's rows and count the attack.
+- `recordMatchEnd` counts a match a side won (`ourWins` at five is a win), lets its round count compete for `longestMatchRounds`, and closes the match block. `recordMatchAbandoned` counts one that ended early and closes the block.
+
+`recordLinkDropped` counts the other copy leaving, whether or not a match is open. `foldTwoPlayerCounts` adds one set of two-player counts into another — every count adds, saturating, and `longestMatchRounds` takes the larger.
+
 ### The program's own time
 
 ```cpp
@@ -108,70 +155,73 @@ one would. Call it wherever the game already writes to disk.
 
 ## Reading it back
 
-Every rollup takes a `StatScope`: `NORMAL` reads the cartridge tables, `HEART` the heart tables, `ALL`
-folds both. The scope is an explicit argument, not a default, so every call site states which tables
-it means.
+A rollup is a fold over slices: the running counts add and `longestRoundSeconds` takes the larger of the two. **Summing that field is the mistake to avoid** — it reports a length no round ever had.
+
+Every argument that names tables is explicit, never defaulted, so every call site states which tables it means.
+
+### The whole game
+
+Four folds read the whole game, and each takes a `StatFilter`. Two-player play counts as a fourth mode beside the three game types: `players` decides whether the game types' tables, the two-player tables, or both are read, and `heart` whether the cartridge set, the heart set, or both.
 
 ```cpp
-StatSlice totalsFor(const StatsState&, GameType, StatScope);
-StatSlice lifetimeTotals(const StatsState&, StatScope);
+StatSlice      lifetimeTotals(const StatsState&, StatFilter);
+LongestRound   longestRound(const StatsState&, StatFilter);
+FavoriteMode   favoriteMode(const StatsState&, StatFilter);
+PreferredLevel preferredLevel(const StatsState&, StatFilter);   // one-player: see below
+```
 
+`lifetimeTotals` folds the three game types' tables unless `players` is `TWO`, and the two-player tables' `play` slices unless it is `ONE`, each under `heart`.
+
+```cpp
 struct LongestRound { std::uint32_t seconds; RoundCombination at; bool any; };
-LongestRound longestRound(const StatsState&, StatScope);
 ```
 
-A rollup is a fold over slices: the running counts add and `longestRoundSeconds` takes the larger of
-the two. **Summing that field is the mistake to avoid** — it reports a length no round ever had.
+`longestRound` returns the longest single round and the slice it was found in. Within each table set it walks Type A by level, Type B and Type C by level and then by their second axis, and then the two-player tables by start height; it walks the cartridge set before the heart set. A tie goes to the first slice in that order, so a tie between a game type and two-player keeps the game type, and a cross-set tie keeps the cartridge slice. `at.heart` is the winning slice's own heart-ness, which is what lets an all-time record wear the heart.
 
-`longestRound` walks Type A by level, then Type B and Type C by level and then by their second axis,
-and returns the largest with the slice it was found in. Under `ALL` it walks the cartridge tables
-before the heart ones, so a cross-set tie keeps the cartridge slice, and `at.heart` is the winning
-slice's own heart-ness — which is what lets an all-time record wear the heart. `any` is false when
-nothing has been played.
-
-`RoundCombination` (`src/state/game_flow_state.h`) carries `type`, `level`, `variant`, `hasVariant`
-and `heart`; Type A leaves `hasVariant` false, which is what makes its label read `a-5` where the
-other two read `b-1-3`.
-
-The whole-game folds answer the all-time page, and each is an argmax over rounds played:
+`RoundCombination` (`src/state/game_flow_state.h`) carries `type`, `level`, `variant`, `hasVariant`, `heart` and `twoPlayer`. A two-player winner has `twoPlayer` set and its start height in `variant`, and `type` and `level` are not consulted; its label reads `2p-3`. Type A leaves `hasVariant` false, which is what makes its label read `a-5` where Type B and Type C read `b-1-3`. `combinationOf` never sets `twoPlayer` — a two-player round is opened by `beginTwoPlayerRound` — so the top-score routing that reads it is unaffected.
 
 ```cpp
-std::uint32_t  roundsFor(const StatsState&, GameType, StatScope);
-FavoriteMode  favoriteMode(const StatsState&, StatScope);
-FavoriteMusic favoriteMusic(const StatsState&);                 // global: no scope
-PreferredLevel preferredLevel(const StatsState&, StatScope);      // across all three game types
-bool           heartEverRecorded(const StatsState&);
+struct FavoriteMode   { GameType type; std::uint32_t rounds; bool any; bool twoPlayer; };
+struct FavoriteMusic  { MusicType type; std::uint32_t rounds; bool any; };
+struct PreferredLevel { std::uint8_t level; std::uint32_t rounds; bool any; bool heart; };
+
+FavoriteMusic favoriteMusic(const StatsState&);                  // global: no filter
 ```
 
-`favoriteMusic` takes no scope: music is not part of a combination and is not split by heart, so it
-is always the whole game's. `preferredLevel` under `ALL` counts a normal level and the heart level of
-the same number as separate candidates, so a heart level can win in its own right —
-`PreferredLevel::heart` then says so, and a cross-set tie keeps the cartridge level. `heartEverRecorded`
-is a fold over the three heart tables for a single non-zero round count: it is the discovery gate the
-stats screens read (heart content stays hidden until a heart game has been played), and it needs no
-stored flag, because the heart tables themselves persist.
+Each is an argmax over rounds played. `favoriteMode` weighs Type A, B and C unless `players` is `TWO`, and two-player play unless it is `ONE`; when two-player wins, `twoPlayer` is set and `type` is not consulted. `favoriteMusic` takes no filter: music is not part of a combination and is not split by heart, so it is always the whole game's.
 
-Each result carries its own `any`, false when nothing has been played, so a caller shows that rather
-than a first-slot default reading as a real answer. Ties go to the first in walk order — game types
-A, B, C; levels from 0 up; music selections from A up — which is the rule `longestRound` follows.
+`preferredLevel` is a one-player answer. A two-player round picks a start height rather than a level, so the two-player tables are never candidates, and under `players == TWO` the result has `any == false`. Under a heart choice of `ALL` a normal level and the heart level of the same number are separate candidates, so a heart level can win in its own right — `PreferredLevel::heart` then says so, and a cross-set tie keeps the cartridge level.
 
-One more fold reads a picker's two axes:
+Each result carries its own `any`, false when nothing the filter reads has been played, so a caller shows that rather than a first-slot default reading as a real answer. Ties go to the first in walk order — modes A, B, C, two-player; levels from 0 up; music selections from A up — which is the rule `longestRound` follows.
+
+### One mode
+
+```cpp
+StatSlice     totalsFor(const StatsState&, GameType, StatScope);
+std::uint32_t roundsFor(const StatsState&, GameType, StatScope);
+std::uint32_t twoPlayerRounds(const StatsState&, StatScope);
+bool          heartEverRecorded(const StatsState&);
+```
+
+`totalsFor` and `roundsFor` read one game type, which is one-player by definition, so they take a `StatScope` alone. `twoPlayerRounds` is the same count for two-player play. `heartEverRecorded` is a fold over the three game types' heart tables and the two-player heart table for a single non-zero round count: it is the discovery gate the stats screens read (the heart half of a picker's axis stays hidden until a heart game has been played), and it needs no stored flag, because the heart tables themselves persist.
+
+### A picker's selection
+
+Two folds read what a picker names:
 
 ```cpp
 struct StatSelection { GameType type; std::uint8_t level, variant; };
 StatSlice totalsForSelection(const StatsState&, const StatSelection&);
+
+struct TwoPlayerSelection { std::uint8_t height; };
+TwoPlayerSlice twoPlayerTotals(const StatsState&, TwoPlayerSelection);
 ```
 
-`totalsForSelection` carries its scope on the **level axis** rather than in a field, because the level
-picker is where the per-mode pages choose it: `level` 0-9 is a cartridge level, 10-19 the same number
-played in heart mode (heart level `level − 10`), and `kStatAxisAll` — or any value past the axis —
-folds every level of both sets. The variant axis is not overloaded; a heart Type B round is still
-`(level, height)`, and its heart-ness is the level half. `kStatAxisAll`
-(`src/state/screen_ui_state.h`) sits outside the levels and variants rather than at index 0, because 0
-is a level a player can pick. **Both axes folded returns exactly what `totalsFor` returns for that type
-under `ALL`**, and a test asserts the two against each other: two folds that could disagree would be
-two answers to one question. Type A has no second axis, so its variant is not consulted whatever it
-holds.
+`totalsForSelection` carries heart on the **level axis** rather than in a field, because the level picker is where a game type's pages choose it: `level` 0-9 is a cartridge level, 10-19 the same number played in heart mode (heart level `level − 10`), and `kStatAxisAll` — or any value past the axis — folds every level of both sets. The variant axis is not overloaded; a heart Type B round is still `(level, height)`, and its heart-ness is the level half. Type A has no second axis, so its variant is not consulted whatever it holds. **Both axes folded returns exactly what `totalsFor` returns for that type under `ALL`.**
+
+`twoPlayerTotals` carries heart on its one axis the same way: `height` 0-5 is a normal start height, 6-11 the same height under a heart rule, and `kStatAxisAll` or any value past the axis every height of both. It folds `play` as every slice folds and `match` with `foldTwoPlayerCounts`. **With the height folded away, `play` is exactly what `lifetimeTotals` returns for `{.players = TWO}`.**
+
+Each pair is asserted against each other in the tests: two folds that could disagree would be two answers to one question. `kStatAxisAll` (`src/state/screen_ui_state.h`) sits outside the levels and variants rather than at index 0, because 0 is a level a player can pick.
 
 ### Showing a duration
 
@@ -200,13 +250,7 @@ Three machines and one content unit:
 | `src/systems/stats_pages.h` | Which pages each branch has, what is on them, and the picker |
 | `src/render/stats_pages.h` | The seven shapes on a pieces page |
 
-The statistics screen is a list instance with five rows; every one of them opens **one** page-screen
-instance, which forks on `ScreenUiState::statsBranch`. The All-Time row is the exception: once heart
-has been unlocked it opens a second list instance first — the scope sub-menu, `all | normal | heart`,
-on `INIT_STATS_SCOPE` / `STATS_SCOPE` — which sets `ScreenUiState::statsScope` and then opens the
-pages. Before heart is unlocked, and for the other four rows, the pages open directly. The paged screen
-never holds a line: it clears the map, writes the heading, and asks the caller to fill the page, so a
-figure is computed as it is drawn and nothing has to outlive the call.
+The statistics screen is a list instance with six rows — `all time`, `mode a`, `mode b`, `mode c`, `2p`, `achievements` — whose order is `StatsBranch`'s. The achievements row carries how many achievements have been earned and opens the achievements screen. Every other row opens **one** page-screen instance directly, which forks on `ScreenUiState::statsBranch`; choosing a row starts that branch's picker on its aggregate and resets `ScreenUiState::statsFilter` to `StatFilter{}`. The paged screen never holds a line: it clears the map, writes the heading, and asks the caller to fill the page, so a figure is computed as it is drawn and nothing has to outlive the call.
 
 ```cpp
 struct PageWiring {
@@ -233,32 +277,50 @@ Three things a new instance depends on:
   page placed — a picker's arrows would still be standing on a screen that has no picker.
 - **Up is not a way out.** B leaves a screen, here as everywhere else in the game.
 
+### The pages
+
+| Branch | Pages |
+|---|---|
+| All Time | `play time`, `rounds`, `score`, `clears`, `pieces`, `favorites` |
+| Mode A, B, C | `figures`, `pieces` |
+| 2p | `figures`, `rounds`, `matches`, `garbage`, `attacks`, `sides`, `pieces` |
+
+`pieces` is the last page of every branch that has a picker and a `figures` page.
+
+The All Time `rounds` page has a line per mode — `mode a`, `mode b`, `mode c` and `2p` — under the total. A mode the players row leaves out reads 0 on its own line rather than leaving it, so a figure is always found in the same place. The `favorites` page names two-player play `2p` when it is the most played, and its `level` reads `none` under the players row's `two`.
+
+The 2p pages show every count a two-player round or match keeps: `figures` is rounds, the time played, the longest round, lines and drops — no score, because a two-player round scores nothing; `rounds` is `won`, `lines`, `top out`, `lost`, `top out`, `lines`, `drawn`, each total followed by its two ways in `TwoPlayerCounts`' own order; `matches` is the match counts, the longest match in rounds, and `link lost`, which is `linkDrops` and is drawn whatever the picker reads, because a dropped link belongs to no start height; `garbage` and `attacks` are what was sent and received; `sides` is the rounds played as `mario` and as `luigi`.
+
 ### The picker
 
-A game type's two pages share one selection, which is what makes the display change under it. Its
-rows are scrollers in the settings screen's own columns; each axis opens on `kStatAxisAll`, so the
-mode's aggregate, one level across its variants, and a single combination are one control scheme and
-none of them needs a page of its own. A rise is shown as the interval the player picked — 16, 14, 12,
-10, 8, 6 — never as the 0-5 index it is stored at.
+Every page carries its branch's picker at the top, and the figures under it are read for what it names, so they change as it moves:
+
+| Branch | Rows | Values |
+|---|---|---|
+| All Time | `players`, `heart` | `all`, `one`, `two`; `all`, `normal`, `heart` |
+| Mode A | `level` | `all`, then 0-9 |
+| Mode B | `level`, `height` | `all`, then 0-9; `all`, then 0-5 |
+| Mode C | `level`, `rise` | `all`, then 0-9; `all`, then 16, 14, 12, 10, 8, 6 |
+| 2p | `height` | `all`, then 0-5 |
+
+`statsPickerRowCount(branch)` gives the row count. Every row opens on `all`, so a branch's aggregate, one value of an axis, and a single combination are one control scheme and none of them needs a page of its own. Left and right step the value on the cursor's row with an end stop at each end; down walks the rows and then turns to the next page, and up does the same in reverse. A rise is shown as the interval the player picked, never as the 0-5 index it is stored at.
+
+The rows are scrollers in the settings screen's own columns. The All Time rows' values are words up to six cells wide, wider than the three-cell field, so they take the wide scroller shape the rotation editor uses: the value from `kWideOptionValueCol`, the left arrow placed by `placeWideScrollerArrows` (`src/systems/settings_screen.h`) on `kWideOptionLeftArrowCol`. Every other row takes the narrow shape and `placeScrollerArrows`.
+
+The All Time rows are the two halves of `ScreenUiState::statsFilter`. The `program` and `achieved` lines on its `play time` page belong to the whole game rather than to any filter, so they show only while both rows read `all`.
 
 ### Heart on the screens
 
-Once a heart game has been played (`heartEverRecorded`), two things open up:
+Once a heart game has been played (`heartEverRecorded`) — one-player or two-player — the heart half of each axis that carries heart opens:
 
-- **The All-Time scope sub-menu.** The All-Time row opens `all | normal | heart` and the chosen scope
-  drives its folds. In the `all` view, a record that traces to a single heart round wears the heart:
-  the longest round (its winning slice's heart-ness) and the preferred level (when its combined argmax
-  is a heart level). Summed totals, favorite mode (a game type) and favorite music (global) never do.
-- **The heart half of every per-mode level selector.** The `level` axis reaches twice as far —
-  positions 0-9 are the cartridge levels, 10-19 the same numbers in heart mode — so a heart level's
-  figures are read with the same picker. `axisCount(row 0)` is 10 below the gate and 20 above it; the
-  rest of the picker already generalises over the count.
+- **A game type's `level` axis** reaches twice as far: positions 0-9 are the cartridge levels, 10-19 the same numbers in heart mode.
+- **The 2p `height` axis** reaches twice as far the same way: 0-5, then 0-5 again under a heart rule.
 
-The heart is drawn as a background tile — `CharTile::HEART` (`$27`) — in the cell after a heart level's
-number on the picker, and one cell past the shared value column on an all-time record. It is a direct
-tile write, not text, because the glyph has no letter for `writeMapText` to spell; and it is a
-background tile, not the sprite the difficulty-screen indicator uses, because the stats screens draw
-their own opaque background rather than sitting over borrowed gameplay art.
+Below the gate each axis is the length it always was. The All Time `heart` row is always there, with all three values.
+
+While the All Time `heart` row reads `all`, a record that traces to a single heart round wears the heart: the longest round (its winning slice's heart-ness) and the preferred level (when its argmax is a heart level). The `players` row does not change that. Summed totals, the favorite mode and the favorite music never wear it.
+
+The heart is drawn as a background tile — `CharTile::HEART` (`$27`) — in the cell after a heart position's value on a picker (a heart level, a heart height, or the `heart` value of the All Time row), and one cell past the shared value column on an all-time record. It is a direct tile write, not text, because the glyph has no letter for `writeMapText` to spell; and it is a background tile, not the sprite the difficulty-screen indicator uses, because the stats screens draw their own opaque background rather than sitting over borrowed gameplay art.
 
 ### Drawing a line
 
@@ -282,7 +344,7 @@ RoundCombination combinationOf(const GameFlowState&);
 
 One derivation, in `src/state/game_flow_state.h`, used by both the statistics and the top-score slice
 selection. A round's score and a round's counts have to reach the same slice; two readings of the
-same flow state could drift apart. A game type this does not recognise resolves to Type A, which is
+same flow state could drift apart. A game type this does not recognize resolves to Type A, which is
 the fall-through the top-score selection takes.
 
 ## Persistence
@@ -299,13 +361,15 @@ bool saveStats(const StatsState&, retropp::SaveStore&);
 bool loadStats(retropp::SaveStore&, StatsState&);
 bool saveStatsHeart(const StatsState&, retropp::SaveStore&);
 bool loadStatsHeart(retropp::SaveStore&, StatsState&);
+bool saveStatsTwoPlayer(const StatsState&, retropp::SaveStore&);
+bool loadStatsTwoPlayer(retropp::SaveStore&, StatsState&);
 ```
 
-The heart tables save to their own `"stats-heart"` document, schema version 1, carrying the three
-heart slice tables alone — `applicationSeconds` and `musicRounds` are global and stay in `"stats"`.
-The `"stats"` document is byte-identical whether or not heart data is present, so heart added no
-migration and no format change to it. The two documents are read and written independently, each
-naming its own schema version before its own read.
+The heart tables save to their own `"stats-heart"` document, schema version 1, carrying the three heart slice tables alone — `applicationSeconds` and `musicRounds` are global and stay in `"stats"`.
+
+The two-player tables save to `"stats-2p"`, schema version 1, a fixed 1684-byte image (`kStatsTwoPlayerImageBytes`): the six normal start heights, then the six heart ones, each its `play` slice's seventeen counts and then its eighteen two-player counts in declaration order, all little-endian 32-bit; then `linkDrops`.
+
+The `"stats"` document carries none of the heart or two-player figures, so its image is the same whatever they hold. The three documents are read and written independently, each naming its own schema version before its own read.
 
 An absent document is an ordinary first run and leaves the tables empty. A corrupt or wrong-length
 one is logged, leaves the tables empty, and leaves the damaged file where it is.
@@ -320,22 +384,30 @@ own — so whichever loader is about to read has to be the one that last said wh
 | Call | Site |
 |---|---|
 | `beginRound` | `initGame` (`src/systems/gameplay.cpp`), before the score is cleared |
-| `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; the reset closure and the exit guard in `src/main.cpp` |
-| `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), both the solo and the master paths |
+| `beginTwoPlayerRound` | the bulk transfer's end (`finishBulkTransfer`, `src/systems/two_player_setup.cpp`), on both copies |
+| `endRound` | `initGameOver`; `typeBVictoryJingle` and `initBonusEnding` (`src/systems/type_b_ending.cpp`), the two states a won Type B round reaches; `twoPlayerGame`'s lines-done and top-out branches and `readRoundStatus`'s `$AA` (`src/systems/two_player_round.cpp`); `peerLeft` (`src/systems/link_notice.cpp`); `closePlay` in `src/main.cpp`, which the reset, the settings screen's quit to the title screen and the exit guard each call |
+| `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), the one-player path; `applyTwoPlayerPause` (the same file), on both copies of a two-player round |
+| `recordTwoPlayerOutcome` | the round-end barrier in `twoPlayerRoundEnd` (`src/systems/two_player_victory.cpp`) |
+| `recordGarbageSent` / `recordGarbageReceived` | the attack's compose and its apply in `src/systems/two_player_round.cpp` |
+| `recordMatchEnd` | the rematch barrier in `twoPlayerRematch`, at a tally of five |
+| `recordMatchAbandoned` | `peerLeft`; `closePlay` in `src/main.cpp` |
+| `recordLinkDropped` | `peerLeft` |
 | `recordDrop`, `recordPiece` | `lockPieceIntoBackground` (`src/systems/piece.cpp`), the same site |
 | `recordLineClear` | the per-kind tally in `src/systems/line_clear.cpp` |
 | the screens | `installStatsScreens` (`src/systems/stats_screens.cpp`), from `src/main.cpp` |
 | `beginSession`, `bankApplicationTime` | `src/main.cpp` |
-| `loadStats`, `loadStatsHeart` | `bootGame` (`src/systems/boot.cpp`) |
-| `saveStats`, `saveStatsHeart` | `src/main.cpp`, on a submitted top score and in the exit guard |
+| `loadStats`, `loadStatsHeart`, `loadStatsTwoPlayer` | `bootGame` (`src/systems/boot.cpp`) |
+| `saveStats`, `saveStatsHeart`, `saveStatsTwoPlayer` | `src/main.cpp`, on a submitted top score, in the exit guard, and from the settings screen's statistics reset |
 
-The exit guard is a `RunLoop::exitAction`. Every exit source routes through it — the settings
-screen's exit row, the window's close button, and the platform's quit gesture — so it is the one
-place a round in progress is closed before the program tears down.
+The exit guard is a `RunLoop::exitAction`. Every way of ending the run routes through it — the settings
+screen's `desktop` and `yes` answers, the window's close button, and the platform's quit gesture — so it is the one
+place a round in progress is closed before the program tears down. The `title` answer ends the round and not the run: it
+closes the round through `SettingsWiring::leaveRound` ([settings.md](settings.md#the-screens)).
 
 `softReset` (`src/systems/boot.cpp`) carries `StatsState` across the reset chord, whole. The session's
 stamp is part of what survives: zeroing it would leave the next reading measuring from the clock's
-origin.
+origin. The reset closure abandons an open match before it resets, so the match block that survives is
+closed.
 
 ## Adding a count
 
@@ -349,9 +421,18 @@ origin.
 6. Show it: a `statLine` on the page it belongs to (`stats_pages.cpp`), at a width wide enough for
    what it draws.
 
+A two-player count goes in `TwoPlayerCounts` instead: add it to the struct, to `putTwoPlayerSlice` / `takeTwoPlayerSlice` in `stats_persistence.cpp` in the same order, to `kTwoPlayerCountsBytes`, and to `foldTwoPlayerCounts`; raise `kStatsTwoPlayerSchemaVersion` with a migration in `loadStatsTwoPlayer`; record it through a call that returns early while no match is open; and show it on a 2p page. A `static_assert` in `stats_persistence.cpp` holds the struct and the byte count together.
+
 ## Adding a page
 
-A page is a row in the branch's title table and a case in its paint. Raise nothing else: the count
-comes from the table's own size, the screen records it for the arrows, and the picker is unaffected.
-A page that carries the picker starts its own lines at `kStatsModeFirstLine`; one that does not
-starts at `kStatsFirstLine`.
+A page is a row in the branch's title table and a case in its paint. Raise nothing else: the count comes from the table's own size, the screen records it for the arrows, and the picker is unaffected. Every page sits under its branch's picker, in these map rows:
+
+| Rows | What |
+|---|---|
+| 2 | the heading |
+| 4-5 | the picker, one row per axis |
+| 7-15 | the pieces grid (`statsPieceLine`, `statsPieceCountLine`), on the page that has one |
+| 9-15 | the figures, one to a row from `kStatsModeFirstLine` |
+| 16 | the down arrow |
+
+So a page holds seven figures at most, and a label beside a three-pair figure is at most nine cells. A pieces page is one `statsPageIsPieces` names, which is how the render bridge knows to place the seven shapes.

@@ -1,0 +1,46 @@
+#pragma once
+
+// Which picture the game is drawn into, and what shares it.
+//
+// There are two pictures. The Game Boy's is 160 x 144 and holds every one-player screen. Two-player
+// play is drawn into a wider one, 256 x 144 (render/picture.h), from the music screen to the notice or
+// the title that ends it: the Game Boy's own screen, and beside it the side the opponent's field is
+// drawn on. A round is drawn at the left, beside that side; every other two-player screen stands alone
+// and is centered.
+//
+// The game state names the handler the NEXT tick runs, so it is not always the screen that is up. A
+// state whose handler has not run yet still shows the screen of the state before it, and the functions
+// here answer for what is on screen: the round is up from the tick that drew it to the tick that draws
+// over it.
+//
+// Nothing here draws. The host reads these once a tick and once a frame (src/main.cpp).
+
+#include <cstdint>
+
+#include "systems/game_context.h"
+
+namespace kirpich::systems {
+
+enum class Picture : std::uint8_t {
+    GAME_BOY,    // 160 x 144
+    TWO_PLAYER,  // 256 x 144
+};
+
+// The picture the game is drawn into. TWO_PLAYER in every two-player state, setup and result screens
+// and the dropped-link notice included; in the two game-over states while the round is a two-player
+// one; and under the settings screen, or any screen it opens, over a paused two-player round. GAME_BOY
+// otherwise. The title screen and the connect screens are GAME_BOY whatever the title's cursor is on.
+[[nodiscard]] Picture pictureFor(const GameContext& game) noexcept;
+
+// Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so
+// whether the opponent's field is drawn beside it. True from the tick that draws the round's screen
+// until the tick that draws the result screen, the game-over curtain and the final board's hold
+// included, and for the tick that opens the settings screen over a pause, which has not painted yet.
+[[nodiscard]] bool twoPlayerRoundOnScreen(const GameContext& game) noexcept;
+
+// Whether the settings screen, or any screen it opens, is over a paused two-player round, which is
+// still there to come back to when they close. ScreenUiState::settingsOpen alone does not say so: the
+// settings open from the title screen too.
+[[nodiscard]] bool settingsOverTwoPlayerRound(const GameContext& game) noexcept;
+
+}  // namespace kirpich::systems

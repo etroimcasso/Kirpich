@@ -1,0 +1,417 @@
+// A whole two-player match, as the game plays it: two copies, each with its own dispatcher running the
+// installed handlers, the frame's beats after each tick, and the cable between them - from the music
+// screen through rounds ended by a scripted finish, the victory and defeat screens, the rematch loop,
+// and the match won at four. Then what the match left in each copy's statistics.
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <functional>
+
+#include <kirpich/action.h>
+#include <kirpich/game_state.h>
+#include <kirpich/music_type.h>
+#include <kirpich/serial_role.h>
+
+#include "data/tilemaps.h"
+#include "retropp/input.h"
+#include "systems/game_context.h"
+#include "systems/game_state_dispatcher.h"
+#include "systems/gameplay.h"
+#include "systems/line_clear.h"
+#include "systems/opponent_field.h"
+#include "systems/picture.h"
+#include "systems/link_notice.h"
+#include "systems/serial_link.h"
+#include "systems/two_player_round.h"
+#include "systems/two_player_setup.h"
+#include "systems/two_player_victory.h"
+#include "two_player_test_support.h"
+
+namespace {
+
+using kirpich::Action;
+using kirpich::GameState;
+using kirpich::SerialRole;
+using kirpich::systems::GameContext;
+namespace sys = kirpich::systems;
+using namespace two_player_test;
+
+// One copy: its game, its dispatcher with every handler a match reaches, and the buttons held.
+struct Copy {
+    GameContext                      game;
+    sys::GameStateDispatcher         dispatcher;
+    retropp::ActionSet               held;
+    std::function<std::uint8_t()>    draw = standInDraw();
+
+    explicit Copy(SerialRole role) {
+        game.multiplayer.role          = role;
+        game.multiplayer.isMultiplayer = true;
+        game.link.linked               = true;
+        game.flow.musicType            = kirpich::MusicType::MUSIC_A;
+        game.flow.gameState            = GameState::INIT_2P_MUSIC_SELECTION;
+        game.multiplayer.transferCompleted = 1;  // the handshake's transfer
+
+        const sys::TwoPlayerWiring wiring{.draw = draw, .garbageFold = standInFold()};
+        sys::installTwoPlayerSetupHandlers(dispatcher, wiring);
+        sys::installTwoPlayerRoundHandler(dispatcher, wiring);
+        sys::installTwoPlayerVictoryHandlers(dispatcher);
+        sys::installGameplayHandlers(dispatcher, sys::GameplayWiring{.draw = draw});
+        sys::installLinkNotice(dispatcher);
+    }
+};
+
+struct Match {
+    Copy master{SerialRole::MASTER};
+    Copy slave{SerialRole::SLAVE};
+};
+
+// One frame on both copies: the dispatch, the link beat, the cable both ways, and the frame's last
+// beats - the line-clear flash and the field wipe - as the host runs them.
+void frame(Match& m) {
+    for (Copy* c : {&m.master, &m.slave}) {
+        sys::twoPlayerPauseBeat(c->game);
+        c->dispatcher.tick(c->game, c->held);
+        sys::linkBeat(c->game);
+    }
+    deliver(m.master.game, m.slave.game);
+    deliver(m.slave.game, m.master.game);
+    for (Copy* c : {&m.master, &m.slave}) {
+        sys::animateLineClear(c->game, c->draw);
+        sys::playingFieldWipeTick(c->game, c->draw);
+    }
+}
+
+// Run frames until `done` holds, at most `limit` of them. Answers whether it held.
+bool runUntil(Match& m, const std::function<bool()>& done, int limit = 4000) {
+    for (int i = 0; i < limit; ++i) {
+        if (done()) return true;
+        frame(m);
+    }
+    return done();
+}
+
+// The master presses and lets go of a button over two frames.
+void masterPresses(Match& m, Action action) {
+    m.master.held.set(retropp::actionId(action), true);
+    frame(m);
+    m.master.held = retropp::ActionSet{};
+    frame(m);
+}
+
+bool bothIn(const Match& m, GameState state) {
+    return m.master.game.flow.gameState == state && m.slave.game.flow.gameState == state;
+}
+
+bool onResultScreen(const GameContext& g) {
+    return g.flow.gameState == GameState::TWO_PLAYER_VICTORY ||
+           g.flow.gameState == GameState::TWO_PLAYER_DEFEAT;
+}
+
+// From the music screen to the first round's play.
+void toFirstRound(Match& m) {
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_MUSIC); }));
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::TWO_PLAYER_GAME); }));
+}
+
+// One round, finished by `winner` clearing its lines, played to the result screens and - below a
+// match won - on into the next round's play.
+void playRound(Match& m, Copy& winner) {
+    winner.game.multiplayer.linesGoalReached = true;
+    ASSERT_TRUE(runUntil(m, [&m] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
+    const bool won = m.master.game.multiplayer.ourWins == sys::kMatchWonTally ||
+                     m.master.game.multiplayer.theirWins == sys::kMatchWonTally;
+    if (!won) {
+        masterPresses(m, Action::Start);
+        ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::TWO_PLAYER_GAME); }));
+    }
+}
+
+}  // namespace
+
+// The master wins four rounds to one: the tallies climb on both copies, the rematch keeps the match
+// going until the fourth win is shown as five, and then a new match starts from the height screen.
+TEST(TwoPlayerMatch, AWholeMatchIsPlayedToItsEnd) {
+    Match m;
+    toFirstRound(m);
+    EXPECT_TRUE(m.master.game.stats.round.active);
+    EXPECT_TRUE(m.slave.game.stats.round.active);
+
+    playRound(m, m.master);
+    EXPECT_EQ(m.master.game.multiplayer.ourWins, 1);
+    EXPECT_EQ(m.slave.game.multiplayer.theirWins, 1);
+    EXPECT_TRUE(m.master.game.multiplayer.subsequentRound == false);  // cleared by the round start
+
+    playRound(m, m.slave);
+    EXPECT_EQ(m.master.game.multiplayer.theirWins, 1);
+    EXPECT_EQ(m.slave.game.multiplayer.ourWins, 1);
+
+    playRound(m, m.master);
+    playRound(m, m.master);
+    playRound(m, m.master);
+    EXPECT_EQ(m.master.game.multiplayer.ourWins, 5) << "four wins, shown as five";
+    EXPECT_EQ(m.slave.game.multiplayer.theirWins, 5);
+    EXPECT_EQ(m.master.game.flow.gameState, GameState::TWO_PLAYER_VICTORY);
+    EXPECT_EQ(m.slave.game.flow.gameState, GameState::TWO_PLAYER_DEFEAT);
+
+    // The won match's screen leaves by itself when its beats run out, and a new match starts.
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    EXPECT_EQ(m.master.game.multiplayer.ourWins, 0);
+    EXPECT_EQ(m.slave.game.multiplayer.theirWins, 0);
+}
+
+// What the match left in the statistics, on both copies.
+TEST(TwoPlayerMatch, TheMatchIsRecordedOnBothCopies) {
+    Match m;
+    toFirstRound(m);
+    playRound(m, m.master);
+    playRound(m, m.slave);
+    playRound(m, m.master);
+    playRound(m, m.master);
+    playRound(m, m.master);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+
+    const kirpich::TwoPlayerSlice& master = m.master.game.stats.twoPlayer[0];
+    EXPECT_EQ(master.play.rounds, 5u);
+    EXPECT_EQ(master.match.roundsWon, 4u);
+    EXPECT_EQ(master.match.wonByLines, 4u);
+    EXPECT_EQ(master.match.roundsLost, 1u);
+    EXPECT_EQ(master.match.lostByLines, 1u);
+    EXPECT_EQ(master.match.roundsAsMario, 5u);
+    EXPECT_EQ(master.match.matches, 1u);
+    EXPECT_EQ(master.match.matchesWon, 1u);
+    EXPECT_EQ(master.match.longestMatchRounds, 5u);
+
+    const kirpich::TwoPlayerSlice& slave = m.slave.game.stats.twoPlayer[0];
+    EXPECT_EQ(slave.play.rounds, 5u);
+    EXPECT_EQ(slave.match.roundsWon, 1u);
+    EXPECT_EQ(slave.match.roundsLost, 4u);
+    EXPECT_EQ(slave.match.roundsAsLuigi, 5u);
+    EXPECT_EQ(slave.match.matchesLost, 1u);
+    EXPECT_FALSE(m.slave.game.stats.match.active);
+}
+
+// A round both copies finish in the same exchange raises neither tally and counts as drawn on both.
+TEST(TwoPlayerMatch, ADrawnRoundCountsForNobody) {
+    Match m;
+    toFirstRound(m);
+    m.master.game.multiplayer.linesGoalReached = true;
+    m.slave.game.multiplayer.linesGoalReached  = true;
+    ASSERT_TRUE(runUntil(m, [&m] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
+    EXPECT_EQ(m.master.game.multiplayer.ourWins, 0);
+    EXPECT_EQ(m.master.game.multiplayer.theirWins, 0);
+    EXPECT_EQ(m.slave.game.multiplayer.ourWins, 0);
+    EXPECT_EQ(m.slave.game.multiplayer.theirWins, 0);
+    EXPECT_EQ(m.master.game.stats.twoPlayer[0].match.roundsDrawn, 1u);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].match.roundsDrawn, 1u);
+}
+
+// The loser's top-out curtain runs through the game-over handlers and leaves no achievement check
+// pending: a two-player round arms no achievement round.
+TEST(TwoPlayerMatch, ALostRoundRaisesNoAchievementCheck) {
+    Match m;
+    toFirstRound(m);
+    m.master.game.multiplayer.linesGoalReached = true;
+    ASSERT_TRUE(runUntil(m, [&m] { return m.slave.game.flow.gameState == GameState::GAME_OVER_CURTAIN; }));
+    EXPECT_FALSE(m.slave.game.achievements.round.active);
+    EXPECT_FALSE(m.slave.game.achievements.round.pendingEval);
+}
+
+// The other copy leaving mid-match abandons the match and raises the notice.
+TEST(TwoPlayerMatch, APeerLeavingAbandonsTheMatch) {
+    Match m;
+    toFirstRound(m);
+    playRound(m, m.master);
+    sys::peerLeft(m.slave.game);
+    EXPECT_EQ(m.slave.game.flow.gameState, GameState::LINK_DROPPED);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].match.matchesAbandoned, 1u);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].match.matches, 1u);
+    EXPECT_EQ(m.slave.game.stats.twoPlayer[0].play.rounds, 2u) << "the round in play closed too";
+}
+
+// The master's heart rule reaches the slave, so both copies play at one gravity.
+TEST(TwoPlayerMatch, TheMastersHeartRuleGovernsBoth) {
+    Match m;
+    m.master.game.flow.heartMode = 1;
+    toFirstRound(m);
+    EXPECT_EQ(m.master.game.flow.twoPlayerHeart, 1);
+    EXPECT_EQ(m.slave.game.flow.twoPlayerHeart, 1);
+    EXPECT_EQ(m.slave.game.flow.framesPerDrop, m.master.game.flow.framesPerDrop);
+    EXPECT_TRUE(m.slave.game.stats.match.heart);
+}
+
+// Frame by frame through two rounds and the screens between them, the round is called on screen exactly
+// while the displayed map holds its frame. The game state alone does not say so: it names the handler
+// the next frame runs, a frame early at the round's start and for the final board's hold at its end.
+TEST(TwoPlayerMatch, TheRoundIsOnScreenExactlyWhileTheMapHoldsIt) {
+    Match m;
+    int   roundFrames = 0;
+    int   otherFrames = 0;
+    const auto check = [&] {
+        for (const GameContext* g : {&m.master.game, &m.slave.game}) {
+            bool framed = true;
+            for (std::size_t row = 0; row < 18; ++row) {
+                framed = framed &&
+                         g->display.map[row][1] == kirpich::kMultiplayerGameplayTilemap[row][1] &&
+                         g->display.map[row][12] == kirpich::kMultiplayerGameplayTilemap[row][12];
+            }
+            ASSERT_EQ(sys::twoPlayerRoundOnScreen(*g), framed)
+                << "in state " << static_cast<int>(g->flow.gameState);
+            ASSERT_EQ(sys::pictureFor(*g), sys::Picture::TWO_PLAYER);
+            ++(framed ? roundFrames : otherFrames);
+        }
+    };
+    const auto runChecked = [&](const std::function<bool()>& done) {
+        for (int i = 0; i < 4000 && !done(); ++i) {
+            frame(m);
+            ASSERT_NO_FATAL_FAILURE(check());
+        }
+        ASSERT_TRUE(done());
+    };
+    const auto press = [&](Action action) {
+        m.master.held.set(retropp::actionId(action), true);
+        frame(m);
+        ASSERT_NO_FATAL_FAILURE(check());
+        m.master.held = retropp::ActionSet{};
+        frame(m);
+        ASSERT_NO_FATAL_FAILURE(check());
+    };
+
+    ASSERT_NO_FATAL_FAILURE(runChecked([&] { return bothIn(m, GameState::SELECT_2P_MUSIC); }));
+    ASSERT_NO_FATAL_FAILURE(press(Action::Start));
+    ASSERT_NO_FATAL_FAILURE(runChecked([&] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    ASSERT_NO_FATAL_FAILURE(press(Action::Start));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_NO_FATAL_FAILURE(runChecked([&] { return bothIn(m, GameState::TWO_PLAYER_GAME); }));
+        (round == 0 ? m.master : m.slave).game.multiplayer.linesGoalReached = true;
+        ASSERT_NO_FATAL_FAILURE(runChecked(
+            [&] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
+        ASSERT_NO_FATAL_FAILURE(press(Action::Start));
+    }
+    EXPECT_GT(roundFrames, 0);
+    EXPECT_GT(otherFrames, 0);
+}
+
+// Each copy holds the other's field as it stands through the round, wherever its piece has fallen to,
+// and an empty one on the screens before and after it.
+TEST(TwoPlayerMatch, EachCopySeesTheOthersFieldDuringTheRound) {
+    Match m;
+    GameContext& master = m.master.game;
+    GameContext& slave  = m.slave.game;
+    const kirpich::FieldFrame empty{};
+
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_MUSIC); }));
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    EXPECT_EQ(master.link.opponent, empty);
+    EXPECT_EQ(slave.link.opponent, empty);
+
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&] {
+        return bothIn(m, GameState::TWO_PLAYER_GAME) && master.flow.wipeCounter == 0 &&
+               slave.flow.wipeCounter == 0;
+    }));
+    const kirpich::FieldFrame atStart = slave.link.opponent;
+    for (int i = 0; i < 120; ++i) {
+        frame(m);
+        ASSERT_EQ(slave.link.opponent, sys::fieldFrame(master)) << "frame " << i;
+        ASSERT_EQ(master.link.opponent, sys::fieldFrame(slave)) << "frame " << i;
+    }
+    EXPECT_NE(slave.link.opponent, atStart) << "the master's piece has fallen";
+
+    master.multiplayer.linesGoalReached = true;
+    ASSERT_TRUE(runUntil(m, [&] { return onResultScreen(master) && onResultScreen(slave); }));
+    frame(m);
+    EXPECT_EQ(master.link.opponent, empty);
+    EXPECT_EQ(slave.link.opponent, empty);
+}
+
+// Either copy pauses the round for both, and only that copy can let it go: the other's Start does
+// nothing. The round then runs on both again.
+TEST(TwoPlayerMatch, EitherCopyPausesAndOnlyThatCopyUnpauses) {
+    for (const bool masterPauses : {true, false}) {
+        SCOPED_TRACE(masterPauses ? "the master paused" : "the slave paused");
+        Match m;
+        toFirstRound(m);
+        Copy& holder = masterPauses ? m.master : m.slave;
+        Copy& other  = masterPauses ? m.slave : m.master;
+        const auto start = [&m](Copy& who) {
+            who.held.set(retropp::actionId(Action::Start), true);
+            frame(m);
+            who.held = retropp::ActionSet{};
+            frame(m);
+            frame(m);
+        };
+
+        start(holder);
+        ASSERT_TRUE(holder.game.flow.paused);
+        ASSERT_TRUE(other.game.flow.paused);
+        start(other);
+        EXPECT_TRUE(holder.game.flow.paused);
+        EXPECT_TRUE(other.game.flow.paused);
+        start(holder);
+        EXPECT_FALSE(holder.game.flow.paused);
+        EXPECT_FALSE(other.game.flow.paused);
+
+        // And the other way round, in the same round.
+        start(other);
+        EXPECT_TRUE(holder.game.flow.paused);
+        EXPECT_TRUE(other.game.link.pausedHere);
+        start(other);
+        EXPECT_FALSE(holder.game.flow.paused);
+        EXPECT_FALSE(other.game.flow.paused);
+
+        playRound(m, m.master);
+        EXPECT_EQ(m.master.game.multiplayer.ourWins, 1) << "the round is played on to its end";
+    }
+}
+
+// Both pressing Start on one frame leaves one copy holding the pause, the master, and both run again
+// when it lets go.
+TEST(TwoPlayerMatch, BothPausingAtOnceLeavesTheMasterHolding) {
+    Match m;
+    toFirstRound(m);
+    for (Copy* c : {&m.master, &m.slave}) c->held.set(retropp::actionId(Action::Start), true);
+    frame(m);
+    for (Copy* c : {&m.master, &m.slave}) c->held = retropp::ActionSet{};
+    frame(m);
+    frame(m);
+    EXPECT_TRUE(m.master.game.link.pausedHere);
+    EXPECT_FALSE(m.slave.game.link.pausedHere);
+    EXPECT_TRUE(m.slave.game.flow.paused);
+
+    masterPresses(m, Action::Start);
+    frame(m);
+    EXPECT_FALSE(m.master.game.flow.paused);
+    EXPECT_FALSE(m.slave.game.flow.paused);
+}
+
+// The round ending on one copy as the other pauses: the copy that paused learns how it ended when it
+// lets the pause go, and both reach the result screens.
+TEST(TwoPlayerMatch, ARoundThatEndsAsTheOtherCopyPausesStillEnds) {
+    for (const bool masterPauses : {true, false}) {
+        SCOPED_TRACE(masterPauses ? "the master paused" : "the slave paused");
+        Match m;
+        toFirstRound(m);
+        Copy& holder = masterPauses ? m.master : m.slave;
+        Copy& other  = masterPauses ? m.slave : m.master;
+        holder.held.set(retropp::actionId(Action::Start), true);
+        other.game.multiplayer.linesGoalReached = true;
+        frame(m);
+        holder.held = retropp::ActionSet{};
+        for (int i = 0; i < 200; ++i) frame(m);
+        ASSERT_TRUE(holder.game.flow.paused);
+        ASSERT_EQ(other.game.flow.gameState, GameState::TWO_PLAYER_END_JINGLE);
+
+        holder.held.set(retropp::actionId(Action::Start), true);
+        frame(m);
+        holder.held = retropp::ActionSet{};
+        ASSERT_TRUE(runUntil(
+            m, [&m] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
+        EXPECT_EQ(other.game.multiplayer.ourWins, 1);
+        EXPECT_EQ(holder.game.multiplayer.theirWins, 1);
+    }
+}

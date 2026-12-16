@@ -9,12 +9,14 @@
 #include <kirpich/action.h>
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
+#include <kirpich/serial_role.h>
 
 #include "data/charmap.h"   // encodeCharmapText
 #include "data/demo.h"      // kDemoPieceList
 #include "data/music.h"     // MusicId
 #include "data/sfx.h"       // SquareSfxId
 #include "data/tilemaps.h"  // kCopyrightScreenTilemap, kTitleScreenTilemap
+#include "render/screens/connect/connect.h"  // openConnectMenu
 #include "retropp/input.h"  // actionId
 #include "state/display_state.h"
 #include "state/playing_field_state.h"
@@ -24,6 +26,7 @@
 #include "systems/menu_screens.h"  // clearOamObjects
 #include "systems/screen.h"          // loadScreenTilemap, loadTileSheet, writeMapText
 #include "systems/scoring.h"         // clearScoreAndStats
+#include "systems/serial_link.h"     // startHandshake
 #include "systems/settings_screen.h"  // openSettings
 #include "systems/stats_screens.h"    // openStatsMenu
 
@@ -63,14 +66,14 @@ constexpr std::uint8_t kCursorX2P = 0x60;
 constexpr std::uint8_t kObjectOriginX = 8;
 constexpr std::uint8_t kObjectOriginY = 16;
 
-constexpr std::size_t  kSettingsTextCol = 6;  // "settings" - eight cells, centred in twenty
+constexpr std::size_t  kSettingsTextCol = 6;  // "settings" - eight cells, centered in twenty
 constexpr std::uint8_t kSettingsTextY   = 123 + kObjectOriginY;
 constexpr std::uint8_t kSettingsLineY   = 130 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorY = 123 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorX = 0x30;  // one cell left of the word
 
 // The two words the bottom row can hold. With the statistics switched off it carries the first
-// alone, centred where it has always been; with them on it carries both, one under each player-count
+// alone, centered where it has always been; with them on it carries both, one under each player-count
 // column. Declared in the header beside the span they size, which the copyright's placement depends
 // on.
 constexpr std::string_view kSettingsWord = kTitleSettingsWord;
@@ -170,7 +173,7 @@ std::size_t drawBottomItem(GameContext& game, std::size_t entry, std::size_t col
     return entry;
 }
 
-// The bottom row: the settings item alone, centred where it has always been, or that item and the
+// The bottom row: the settings item alone, centered where it has always been, or that item and the
 // stats item under the two player-count columns. Written inside kBottomRowObjects either way, so what
 // follows it in the buffer keeps its entries.
 void drawBottomRow(GameContext& game, std::size_t entry, bool twoItems) {
@@ -257,6 +260,17 @@ void setTitleCursor(GameContext& game, bool multiplayer) {
     game.multiplayer.isMultiplayer = multiplayer;
 }
 
+// .nextState (:688-696): leave the title screen for `next`, zeroing what both Starts zero on the way -
+// the frame timer, the three difficulty selections, and the demo.
+void leaveTitleFor(GameContext& game, GameState next) {
+    game.flow.gameState        = next;
+    game.flow.timer1           = 0;
+    game.flow.typeALevel       = 0;
+    game.flow.typeBLevel       = 0;
+    game.flow.typeBStartHeight = 0;
+    game.demo.activeDemo       = ActiveDemo::NONE;
+}
+
 // Move between the player-count row and the bottom row, leaving the player count where the player
 // left it - and, coming back down, leaving the bottom row's own column where they left that too.
 // Returns whether the cursor moved.
@@ -297,6 +311,11 @@ void toggleHeartMode(GameContext& game) {
 }
 
 }  // namespace
+
+// .launchMultiplayer (:686-687): to the two-player music screen.
+void launchMultiplayer(GameContext& game) {
+    leaveTitleFor(game, GameState::INIT_2P_MUSIC_SELECTION);
+}
 
 void refreshTitleScreenObjects(GameContext& game, bool twoItems) {
     drawTitleObjects(game, twoItems);
@@ -481,8 +500,19 @@ void handleTitleInput(GameContext& game, bool twoItems) {
         return;
     }
     if (game.multiplayer.isMultiplayer) {
-        // Two-player Start (:672-687): the master-election serial handshake. Link-cable mechanism the
-        // serial system owns — no action here.
+        // Two-player Start (:672-687). A copy that is already the master goes straight to the music
+        // screen. A copy linked to another - the two are back at their titles after a match or a
+        // notice - clocks the MASTER code to it, and the title screen's poll reads the answer on a
+        // later frame (systems/serial_link.h). With nobody linked, the connection menu opens, where
+        // the two copies find each other (render/screens/connect/connect.h).
+        if (game.multiplayer.role == SerialRole::MASTER) {
+            launchMultiplayer(game);
+        } else if (game.link.linked) {
+            startHandshake(game);
+        } else {
+            game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+            openConnectMenu(game);
+        }
         return;
     }
 
@@ -497,12 +527,7 @@ void handleTitleInput(GameContext& game, bool twoItems) {
     if (held(game, Action::SoftDrop)) {
         game.flow.heartMode = kHeartModeEnabled;  // Down held (:700-701)
     }
-    game.flow.gameState = GameState::INIT_TYPE_SELECTION;  // $08
-    game.flow.timer1 = 0;
-    game.flow.typeALevel = 0;
-    game.flow.typeBLevel = 0;
-    game.flow.typeBStartHeight = 0;
-    game.demo.activeDemo = ActiveDemo::NONE;
+    leaveTitleFor(game, GameState::INIT_TYPE_SELECTION);  // $08
 }
 
 }  // namespace
@@ -530,20 +555,32 @@ void titleScreen(GameContext& game, const StartDemoHook& startDemo,
         game.flow.timer1 = kTitleTimer;
     }
 
-    // Serial poll (:642-655): the slave-mode link-cable check that launches a peer-initiated two-player
-    // game or resets the cursor. Link-cable mechanism the serial system owns; nothing sets its trigger
-    // without that system, so it has no effect here.
+    // A copy at the title screen offers the SLAVE code to whoever clocks it (:642-646).
+    game.link.staged = static_cast<std::uint8_t>(SerialRole::SLAVE);
 
     // The port's own row sits below the player-count pair, and its objects are laid down again each
     // frame so that the row follows the setting rather than whatever it was drawn as.
     drawTitleObjects(game, twoItems);
 
-    // Handle this frame's input, then derive the selector from the resulting state. A frame that
-    // transitioned away - Start, or opening a screen - leaves the cursor to the screen it opened; on
-    // a frame that stays, the selector is a pure function of the state the input just left, so a
-    // Select that toggled heart mode moves the cursor to its nudged spot this same frame. The engine
-    // keeps resubmitting the unchanged title frame until a press changes it.
-    handleTitleInput(game, twoItems);
+    // The serial poll (:647-655), which takes the frame instead of the input when a transfer has
+    // completed. With a role elected - this copy answered the other's handshake, or its own handshake
+    // was answered - both copies go to the music screen. With none, the transfer found nobody, and
+    // the cursor goes back to one player.
+    if (game.multiplayer.transferCompleted != 0) {
+        if (game.multiplayer.role == SerialRole::MASTER || game.multiplayer.role == SerialRole::SLAVE) {
+            launchMultiplayer(game);
+            return;
+        }
+        game.multiplayer.transferCompleted = 0;
+        setTitleCursor(game, false);
+    } else {
+        // Handle this frame's input, then derive the selector from the resulting state. A frame that
+        // transitioned away - Start, or opening a screen - leaves the cursor to the screen it opened;
+        // on a frame that stays, the selector is a pure function of the state the input just left, so
+        // a Select that toggled heart mode moves the cursor to its nudged spot this same frame. The
+        // engine keeps resubmitting the unchanged title frame until a press changes it.
+        handleTitleInput(game, twoItems);
+    }
     if (game.flow.gameState == GameState::TITLE_SCREEN) {
         placeTitleCursor(game, twoItems);
     }

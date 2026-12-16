@@ -1,0 +1,225 @@
+#pragma once
+
+// Where the connect screens put things, in viewport pixels, and every word they draw.
+//
+// Every position here is a pixel. Each screen is a heading, rows of labels with the cursor before the
+// row it is on, text fields drawn a place to a glyph, and a status line. The checks at the bottom keep
+// the words inside the screen and clear of each other. Shared by the screen function and by the tests
+// that read it back.
+//
+// The words are lowercase in the source, as every string the font draws: the font draws capitals.
+
+#include <cstdint>
+#include <string_view>
+
+#include "render/screens/connect/connect_state.h"
+
+namespace kirpich::render::connect {
+
+inline constexpr int kScreenWidth  = 160;
+inline constexpr int kScreenHeight = 144;
+
+// A glyph's side, and so the distance from one character of a run to the next.
+inline constexpr int kGlyph = 8;
+
+// ── Words ───────────────────────────────────────────────────────────────────────────────────────
+
+// The menu's two headings and four rows.
+inline constexpr std::string_view kConnectHeading = "connect";
+inline constexpr std::string_view kHostHeading    = "host";
+inline constexpr std::string_view kDirectWord     = "direct";
+inline constexpr std::string_view kSearchWord     = "search";
+inline constexpr std::string_view kGameWord       = "game";
+inline constexpr std::string_view kRoomWord       = "room";
+
+// The screens' headings: the joiner's two, and the host's two, which share theirs.
+inline constexpr std::string_view kDirectHeading = "direct";
+inline constexpr std::string_view kSearchHeading = "search";
+inline constexpr std::string_view kHostGameHeading = "host game";
+
+// The rows' labels and the mode's two values.
+inline constexpr std::string_view kAddressLabel  = "address";
+inline constexpr std::string_view kPasswordLabel = "password";
+inline constexpr std::string_view kConnectLabel  = "connect";
+inline constexpr std::string_view kModeLabel     = "mode";
+inline constexpr std::string_view kOpenValue     = "open";
+inline constexpr std::string_view kPasswordValue = "password";
+inline constexpr std::string_view kStartHosting  = "start hosting";
+
+// The waiting screen's port label, and the search screen's, before the number.
+inline constexpr std::string_view kPortLabel = "port";
+
+// The cursor, as the DMG screen draws it.
+inline constexpr std::string_view kCursor = "-";
+
+// What the status line says for each status. IDLE says nothing.
+inline constexpr std::string_view kSearchingWords        = "searching";
+inline constexpr std::string_view kFoundWords            = "found";
+inline constexpr std::string_view kDialingWords          = "dialing";
+inline constexpr std::string_view kLinkedWords           = "linked";
+inline constexpr std::string_view kWaitingWords          = "waiting";
+inline constexpr std::string_view kNoAnswerWords         = "no answer";
+inline constexpr std::string_view kWrongPasswordWords    = "wrong password";
+inline constexpr std::string_view kDifferentVersionWords = "different version";
+inline constexpr std::string_view kHostBusyWords         = "host is busy";
+inline constexpr std::string_view kBadAddressWords       = "bad address";
+inline constexpr std::string_view kCannotSearchWords     = "cannot search here";
+inline constexpr std::string_view kCannotHostWords       = "cannot host here";
+inline constexpr std::string_view kDroppedWords          = "connection dropped";
+
+[[nodiscard]] constexpr std::string_view statusWords(kirpich::ConnectStatus status) noexcept {
+    using kirpich::ConnectStatus;
+    switch (status) {
+        case ConnectStatus::IDLE:             return {};
+        case ConnectStatus::SEARCHING:        return kSearchingWords;
+        case ConnectStatus::FOUND:            return kFoundWords;
+        case ConnectStatus::DIALING:          return kDialingWords;
+        case ConnectStatus::LINKED:           return kLinkedWords;
+        case ConnectStatus::WAITING:          return kWaitingWords;
+        case ConnectStatus::NO_ANSWER:        return kNoAnswerWords;
+        case ConnectStatus::REFUSED_PASSWORD: return kWrongPasswordWords;
+        case ConnectStatus::REFUSED_VERSION:  return kDifferentVersionWords;
+        case ConnectStatus::REFUSED_BUSY:     return kHostBusyWords;
+        case ConnectStatus::BAD_ADDRESS:      return kBadAddressWords;
+        case ConnectStatus::CANNOT_SEARCH:    return kCannotSearchWords;
+        case ConnectStatus::CANNOT_HOST:      return kCannotHostWords;
+        case ConnectStatus::DROPPED:          return kDroppedWords;
+    }
+    return {};
+}
+
+// ── The menu ────────────────────────────────────────────────────────────────────────────────────
+
+// The two headings at kHeadingX, each with its two rows under it, indented and kMenuRowPitch apart;
+// the cursor stands before the row it is on.
+inline constexpr int kHeadingX       = 24;
+inline constexpr int kConnectHeadingY = 24;
+inline constexpr int kHostHeadingY   = 72;
+inline constexpr int kMenuRowX       = 40;
+inline constexpr int kMenuRowPitch   = 12;
+inline constexpr int kMenuCursorX    = kMenuRowX - 2 * kGlyph;
+
+[[nodiscard]] constexpr int menuRowY(kirpich::ConnectMenuRow row) noexcept {
+    switch (row) {
+        case kirpich::ConnectMenuRow::DIRECT:    return kConnectHeadingY + kMenuRowPitch;
+        case kirpich::ConnectMenuRow::SEARCH:    return kConnectHeadingY + 2 * kMenuRowPitch;
+        case kirpich::ConnectMenuRow::HOST_GAME: return kHostHeadingY + kMenuRowPitch;
+        case kirpich::ConnectMenuRow::HOST_ROOM: return kHostHeadingY + 2 * kMenuRowPitch;
+    }
+    return kConnectHeadingY;
+}
+
+// ── The other four screens ──────────────────────────────────────────────────────────────────────
+
+// Each screen's heading, centered on the heading line.
+inline constexpr int kScreenHeadingY = 16;
+
+[[nodiscard]] constexpr int centeredX(std::string_view text) noexcept {
+    return (kScreenWidth - static_cast<int>(text.size()) * kGlyph) / 2;
+}
+
+// A row's label at kLabelX, with the cursor before it at kCursorX.
+inline constexpr int kLabelX  = 24;
+inline constexpr int kCursorX = 8;
+
+// A text field: its places a glyph apart from kFieldX, kFieldPlacesPerLine to a line and its lines
+// kFieldLineGap apart, which leaves a line between them for the arrows over and under the picked
+// place. The arrows stand kFieldArrowRise above and below it. A field keeps kFieldMargin clear at
+// each side of the screen, as the rest of the screen's words do.
+inline constexpr int kFieldMargin        = 16;
+inline constexpr int kFieldX             = kFieldMargin;
+inline constexpr int kFieldPlacesPerLine = (kScreenWidth - 2 * kFieldMargin) / kGlyph;
+inline constexpr int kFieldLineGap       = 16;
+inline constexpr int kFieldArrowRise     = 8;
+
+// How many lines the address takes.
+inline constexpr int kAddressLines =
+    (kirpich::kAddressLimit + kFieldPlacesPerLine - 1) / kFieldPlacesPerLine;
+
+// The direct screen: the address label, the address's lines, the password label and its line, and
+// `connect`.
+inline constexpr int kAddressLabelY  = 32;
+inline constexpr int kAddressFieldY  = 48;
+inline constexpr int kPasswordLabelY = 96;
+inline constexpr int kPasswordFieldY = 112;
+inline constexpr int kConnectRowY    = 128;
+
+// The status line, centered at the bottom of the direct and setup screens and under the heading of
+// the search and waiting screens.
+inline constexpr int kStatusBottomY = 136;
+inline constexpr int kStatusTopY    = 32;
+
+// The search screen: the found host's address and its port under the status line; the password rows
+// stand where the direct screen's do.
+inline constexpr int kFoundHostY = 48;
+inline constexpr int kFoundPortY = 56;
+
+// The host's setup: the mode row with its selector, the password label and line, and `start hosting`.
+inline constexpr int kModeRowY        = 32;
+inline constexpr int kModeLeftArrowX  = 72;
+inline constexpr int kModeValueX      = 80;
+inline constexpr int kModeRightArrowX = 144;
+inline constexpr int kHostPasswordLabelY = 48;
+inline constexpr int kHostPasswordFieldY = 64;
+inline constexpr int kStartHostingY      = 88;
+
+// The waiting screen: the address label and the address, the port, and the password label and the
+// password while the host wants one.
+inline constexpr int kOwnAddressLabelY = 56;
+inline constexpr int kOwnAddressY      = 64;
+inline constexpr int kOwnPortY         = 80;
+inline constexpr int kOwnPasswordLabelY = 96;
+inline constexpr int kOwnPasswordY      = 104;
+
+// The content draws over the backdrop; the arrows stand above the glyphs inside it.
+inline constexpr std::int32_t kConnectContentZ = 10;
+inline constexpr std::int32_t kArrowZ          = 30;
+
+// ── Checks ──────────────────────────────────────────────────────────────────────────────────────
+
+static_assert(kFieldX + kFieldPlacesPerLine * kGlyph <= kScreenWidth - kFieldMargin,
+              "a field's line runs into the right margin");
+static_assert(kAddressLines == 3, "the address takes three lines");
+static_assert(kirpich::kPasswordLimit <= kFieldPlacesPerLine, "a password is one line");
+static_assert(kMenuCursorX >= 0, "the menu's cursor runs off the screen");
+static_assert(kMenuCursorX + kGlyph <= kMenuRowX, "the menu's cursor runs into its row");
+static_assert(kConnectHeadingY + 2 * kMenuRowPitch + kGlyph <= kHostHeadingY,
+              "the connect rows run into the host heading");
+static_assert(kHostHeadingY + 2 * kMenuRowPitch + kGlyph <= kScreenHeight,
+              "the host rows run off the screen");
+static_assert(kCursorX + kGlyph <= kLabelX, "the cursor runs into a label");
+static_assert(kLabelX + static_cast<int>(kStartHosting.size()) * kGlyph <= kScreenWidth,
+              "the longest label runs off the screen");
+static_assert(kAddressLabelY + kGlyph <= kAddressFieldY - kFieldArrowRise,
+              "the address label runs into the arrow over the first line");
+static_assert(kAddressFieldY + (kAddressLines - 1) * kFieldLineGap + kFieldArrowRise + kGlyph <=
+                  kPasswordLabelY,
+              "the address's arrows run into the password label");
+static_assert(kPasswordLabelY + kGlyph <= kPasswordFieldY - kFieldArrowRise,
+              "the password label runs into the arrow over its line");
+static_assert(kPasswordFieldY + kFieldArrowRise + kGlyph <= kConnectRowY,
+              "the password's arrow runs into the connect row");
+static_assert(kConnectRowY + kGlyph <= kStatusBottomY, "the connect row runs into the status line");
+static_assert(kStatusBottomY + kGlyph <= kScreenHeight, "the status line runs off the screen");
+static_assert(static_cast<int>(kDroppedWords.size()) * kGlyph <= kScreenWidth,
+              "the longest status runs off the screen");
+static_assert(static_cast<int>(kDifferentVersionWords.size()) <= static_cast<int>(kDroppedWords.size()),
+              "connection dropped is the longest status");
+static_assert(kStatusTopY + kGlyph <= kFoundHostY, "the status runs into the found host");
+static_assert(kFoundPortY + kGlyph <= kPasswordLabelY, "the found port runs into the password label");
+static_assert(kLabelX + static_cast<int>(kModeLabel.size()) * kGlyph <= kModeLeftArrowX,
+              "the mode label runs into its arrow");
+static_assert(kModeLeftArrowX + kGlyph <= kModeValueX, "the left arrow runs into the mode");
+static_assert(kModeValueX + static_cast<int>(kPasswordValue.size()) * kGlyph <= kModeRightArrowX,
+              "the longest mode runs into the right arrow");
+static_assert(kModeRightArrowX + kGlyph <= kScreenWidth, "the right arrow runs off the screen");
+static_assert(kModeRowY + kGlyph <= kHostPasswordLabelY, "the mode row runs into the password label");
+static_assert(kHostPasswordLabelY + kGlyph <= kHostPasswordFieldY - kFieldArrowRise,
+              "the host's password label runs into the arrow over its line");
+static_assert(kHostPasswordFieldY + kFieldArrowRise + kGlyph <= kStartHostingY,
+              "the host's password arrow runs into start hosting");
+static_assert(kStartHostingY + kGlyph <= kStatusBottomY, "start hosting runs into the status line");
+static_assert(kStatusTopY + kGlyph <= kOwnAddressLabelY, "the status runs into the address label");
+static_assert(kOwnPasswordY + kGlyph <= kScreenHeight, "the host's password runs off the screen");
+
+}  // namespace kirpich::render::connect

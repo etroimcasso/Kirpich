@@ -17,7 +17,7 @@ retropp::Routine<std::uint8_t()> registerPieceRandom(retropp::Vm& vm) {
         retropp::AssetPolicy::Embed);
 }
 
-Piece pickRandomPiece(const retropp::Routine<std::uint8_t()>& draw, GameFlowState& flow) {
+Piece pickRandomPiece(const std::function<std::uint8_t()>& draw, GameFlowState& flow) {
     // tetris.asm:1565-1606. The reference `c` is the temp-preview kind; the next-preview does not
     // change across the loop, so it is read once (the ROM re-reads it each try — same value).
     const std::uint8_t next = flow.nextPreviewPiece.raw;                    // `e` in the ROM

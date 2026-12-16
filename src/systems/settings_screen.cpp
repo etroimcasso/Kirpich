@@ -357,8 +357,7 @@ void drawConfirmCursor(BackgroundMap& map, const ScreenUiState& ui) {
 
 // Put the caller's screen back and hand control to whichever state opened this one.
 void leaveSettings(GameContext& game, const SettingsWiring& wiring) {
-    restoreCallerScreen(game);
-    game.flow.gameState   = game.screens.settingsReturn;
+    closeSettings(game);
     game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
 
     // The title screen's objects are derived from the settings rather than remembered, and the
@@ -377,6 +376,21 @@ void leaveSettings(GameContext& game, const SettingsWiring& wiring) {
 
 // Move the cursor one row. Returns whether that crossed onto the other page, which is the caller's
 // cue to repaint: a page is a different set of labels, not just a different cursor position.
+// A scroller row's two arrows: the left one, mirrored, on `leftCol`, and the right one on the column
+// every row shares. An arrow is placed only where the value can still move that way; the other entry
+// is emptied.
+void placeArrowPair(GameContext& game, std::size_t entry, std::size_t line, std::size_t leftCol,
+                    bool left, bool right) {
+    const auto arrow = [line](std::size_t col, bool flip) {
+        return OamEntry{.y     = static_cast<std::uint8_t>(line * 8 + kObjectOriginY),
+                        .x     = static_cast<std::uint8_t>(col * 8 + kObjectOriginX),
+                        .tile  = kSelectorTile,
+                        .xflip = flip};
+    };
+    game.engine.oam[entry]     = left ? arrow(leftCol, /*flip=*/true) : OamEntry{};
+    game.engine.oam[entry + 1] = right ? arrow(kOptionRightArrowCol, /*flip=*/false) : OamEntry{};
+}
+
 bool moveCursor(GameContext& game, int delta) {
     const int next = static_cast<int>(game.screens.settingsRow) + delta;
     if (next < 0 || next >= static_cast<int>(kSettingsRowCount)) {
@@ -396,14 +410,12 @@ std::string_view settingsRowLabel(SettingsRow row) {
 
 void placeScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
                          bool right) {
-    const auto arrow = [line](std::size_t col, bool flip) {
-        return OamEntry{.y     = static_cast<std::uint8_t>(line * 8 + kObjectOriginY),
-                        .x     = static_cast<std::uint8_t>(col * 8 + kObjectOriginX),
-                        .tile  = kSelectorTile,
-                        .xflip = flip};
-    };
-    game.engine.oam[entry] = left ? arrow(kOptionLeftArrowCol, /*flip=*/true) : OamEntry{};
-    game.engine.oam[entry + 1] = right ? arrow(kOptionRightArrowCol, /*flip=*/false) : OamEntry{};
+    placeArrowPair(game, entry, line, kOptionLeftArrowCol, left, right);
+}
+
+void placeWideScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
+                             bool right) {
+    placeArrowPair(game, entry, line, kWideOptionLeftArrowCol, left, right);
 }
 
 void blinkScreenCursor(GameContext& game) {
@@ -481,8 +493,19 @@ void returnToSettings(GameContext& game, const SettingsWiring& wiring) {
 
 void openSettings(GameContext& game) {
     game.screens.settingsReturn = game.flow.gameState;
+    game.screens.settingsOpen   = true;
     game.flow.gameState         = GameState::INIT_SETTINGS;
     game.audioCues.square       = SquareSfxId::CHANGE_SCREEN;
+}
+
+void closeSettings(GameContext& game) {
+    // The init is what saves the caller's screen. Before it has run the caller's screen is still the
+    // one up, and what is saved belongs to an earlier visit.
+    if (game.flow.gameState != GameState::INIT_SETTINGS) {
+        restoreCallerScreen(game);
+    }
+    game.screens.settingsOpen = false;
+    game.flow.gameState       = game.screens.settingsReturn;
 }
 
 void initSettingsScreen(GameContext& game, const SettingsWiring& wiring) {
@@ -650,7 +673,13 @@ void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring) {
                 return;
             }
 
-            // Out of the round instead, which is a soft reset that skips the copyright screen. The
+            // Out of the round instead. The host closes out what is being left first, because the
+            // reset below clears what it reads.
+            if (wiring.leaveRound) {
+                wiring.leaveRound();
+            }
+
+            // Then a soft reset that skips the copyright screen. The
             // machine goes back where the reset chord leaves it - the score tables kept, everything
             // else at its boot value - and then straight to the title rather than through the
             // copyright screens a reset shows first.

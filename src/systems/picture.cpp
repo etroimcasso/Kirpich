@@ -1,0 +1,58 @@
+#include "systems/picture.h"
+
+#include <kirpich/game_state.h>
+
+namespace kirpich::systems {
+
+bool settingsOverTwoPlayerRound(const GameContext& game) noexcept {
+    return game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME;
+}
+
+Picture pictureFor(const GameContext& game) noexcept {
+    switch (game.flow.gameState) {
+        case GameState::INIT_2P_MUSIC_SELECTION:
+        case GameState::SELECT_2P_MUSIC:
+        case GameState::INIT_2P_DIFFICULTY:
+        case GameState::SELECT_2P_HEIGHT:
+        case GameState::INIT_2P_GAME:
+        case GameState::INIT_2P_GAME_2:
+        case GameState::PREPARE_GARBAGE:
+        case GameState::TWO_PLAYER_GAME:
+        case GameState::TWO_PLAYER_END_JINGLE:
+        case GameState::INIT_2P_VICTORY:
+        case GameState::INIT_2P_DEFEAT:
+        case GameState::INIT_2P_GAME_3:
+        case GameState::TWO_PLAYER_VICTORY:
+        case GameState::TWO_PLAYER_DEFEAT:
+        case GameState::LINK_DROPPED:
+            return Picture::TWO_PLAYER;
+        case GameState::INIT_GAME_OVER:
+        case GameState::GAME_OVER_CURTAIN:
+            return game.multiplayer.isMultiplayer ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+        default:
+            return settingsOverTwoPlayerRound(game) ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+    }
+}
+
+bool twoPlayerRoundOnScreen(const GameContext& game) noexcept {
+    switch (game.flow.gameState) {
+        // INIT_2P_GAME is not here: until its handler has drawn the round, the height screen is up.
+        case GameState::INIT_2P_GAME_2:
+        case GameState::PREPARE_GARBAGE:
+        case GameState::TWO_PLAYER_GAME:
+        case GameState::TWO_PLAYER_END_JINGLE:
+        // The final board holds under these two until the result screen is drawn over it.
+        case GameState::INIT_2P_VICTORY:
+        case GameState::INIT_2P_DEFEAT:
+            return true;
+        case GameState::INIT_GAME_OVER:
+        case GameState::GAME_OVER_CURTAIN:
+            return game.multiplayer.isMultiplayer;
+        case GameState::INIT_SETTINGS:
+            return settingsOverTwoPlayerRound(game);
+        default:
+            return false;
+    }
+}
+
+}  // namespace kirpich::systems

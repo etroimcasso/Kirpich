@@ -148,6 +148,8 @@ tried first and left settings on screen that disagreed with what was drawn
 **Confirming an exit does not go back to the settings screen first.** The confirm stays up until the
 run ends. Returning first would show the player a screen they have just left, and then quit out of it.
 
+**Quitting a round to the title screen closes the round.** It is recorded at the quit, at the length it was played. In a two-player round it also disconnects: the other player sees CONNECTION DROPPED ([`multiplayer.md`](multiplayer.md)).
+
 **A changed setting is written out immediately.** There is no save button and no exit-to-apply. A
 player who changes something and quits comes back to it.
 

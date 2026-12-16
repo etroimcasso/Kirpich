@@ -618,13 +618,32 @@ TEST(TitleScreens, TitleStartAndAttractVectors) {
         EXPECT_EQ(game.flow.gameState, GameState::INIT_TYPE_SELECTION);
         EXPECT_NE(game.flow.heartMode, 0);
     }
-    // 2P Start: the serial handshake is deferred, so the port takes no action.
+    // 2P Start with nobody linked: the connection menu opens, the cursor on `direct`, with the
+    // screen-change cue, and no handshake is clocked.
     {
         GameContext game = startContext();
         game.multiplayer.isMultiplayer = true;
         press(game, {Action::Start});
         kirpich::systems::titleScreen(game);
-        EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);  // no transition
+        EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
+        EXPECT_EQ(game.connect.menuRow, kirpich::ConnectMenuRow::DIRECT);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+        EXPECT_TRUE(game.link.outgoing.empty());
+        EXPECT_EQ(game.multiplayer.transferCompleted, 0);
+    }
+    // 2P Start with another copy linked - the two are back at their titles: the MASTER code is
+    // clocked to it and the wait for the answer starts, on the title screen.
+    {
+        GameContext game = startContext();
+        game.multiplayer.isMultiplayer = true;
+        game.link.linked               = true;
+        press(game, {Action::Start});
+        kirpich::systems::titleScreen(game);
+        EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
+        ASSERT_EQ(game.link.outgoing.size(), 1u);
+        EXPECT_EQ(game.link.outgoing[0].kind, kirpich::LinkByteKind::CLOCK);
+        EXPECT_EQ(game.link.outgoing[0].byte, static_cast<std::uint8_t>(kirpich::SerialRole::MASTER));
+        EXPECT_GT(game.link.handshakeWait, 0);
     }
     // Attract countdown: fires the demo seam exactly when it reaches zero, re-arms otherwise.
     {

@@ -11,8 +11,6 @@
 
 namespace kirpich::systems {
 
-namespace {
-
 // ClearTilemap9800 (tetris.asm:6343-6344), which loads $9BFF and falls into ClearTilemap
 // (:6345-6354): $400 bytes of the character map's space glyph, walked downward.
 //
@@ -20,15 +18,13 @@ namespace {
 // puts $2F in every cell. The walk's direction is not reproduced: nothing writes the map between the
 // first cell and the last, so the order cannot be observed and the fill says what it means.
 //
-// This covers the FIRST map only. The second was zeroed by the video-memory clear (:329-338) and
-// nothing fills it here, which is why the two maps hold different values after a boot.
+// This covers the FIRST map only. At boot the second was zeroed by the video-memory clear (:329-338)
+// and nothing fills it here, which is why the two maps hold different values after a boot.
 void clearFirstBackgroundMap(DisplayState& display) {
     for (auto& row : display.map) {
         row.fill(static_cast<std::uint8_t>(CharTile::SPACE));
     }
 }
-
-}  // namespace
 
 void coldBoot(GameContext& game) {
     // The six clear loops at :265-274, :311-317, :319-327, :329-338, :340-345 and :347-352, together.
@@ -36,6 +32,10 @@ void coldBoot(GameContext& game) {
     // boots to zero, so one whole-image reset is all six - contract §3 maps each loop to the members it
     // reaches. The two that land on nothing the port models (the sprite-attribute overrun and the byte
     // below high memory) are recorded there rather than spelled here.
+    //
+    // The same reset returns the cable to boot (LinkState): nothing staged or queued, and the serial
+    // interrupt enabled, which is the startup's own interrupt-enable write (:369-370). A soft reset
+    // comes through here too, so a copy that turned the interrupt off for one-player play has it back.
     game.reset();
 
     clearFirstBackgroundMap(game.display);
@@ -44,7 +44,7 @@ void coldBoot(GameContext& game) {
     // the InitAudio call at :367. All three are the driver's own startup routine here
     // (src/vm/audio_boot.asm), which the frame's sound step asks to be run again.
     //
-    // Not the plain initialisation the game asks for elsewhere. That entry leaves the driver's
+    // Not the plain initialization the game asks for elsewhere. That entry leaves the driver's
     // pause-tune timer latched, and a driver with that byte set never reaches its sound routines
     // again — every effect and the music stop for good. The work-RAM clear is what the original clears
     // it with, and only the whole startup performs one.
@@ -82,8 +82,9 @@ void softReset(GameContext& game) {
     // The statistics keep the same company for the same reason: they outlive a launch, so a reset
     // that emptied them would lose a player's history to a button chord. The whole struct is kept,
     // the session's own timing included - a zeroed stamp would make the next reading measure from
-    // the clock's origin rather than from this session. The heart slice tables are inside it, so they
-    // ride along with no extra handling.
+    // the clock's origin rather than from this session. The heart and two-player tables are inside it,
+    // so they ride along with no extra handling. So does an open two-player match block; the host
+    // closes it as abandoned before it calls this.
     auto stats = game.stats;
 
     // The unlocked achievements keep the same company for the same reason: they are the player's, they
@@ -113,8 +114,11 @@ void bootGame(GameContext& game, retropp::SaveStore& saves) {
     // document is ordinary until the first heart round is recorded).
     loadTopScoresHeart(saves, game.highScores);
     loadStatsHeart(saves, game.stats);
+    // The two-player tables load after the heart ones, by the same rule (an absent document is
+    // ordinary until the first two-player round is recorded).
+    loadStatsTwoPlayer(saves, game.stats);
     // The achievements document loads beside the others; its loader sets the store's version to its
-    // own immediately before its read, so reading it after the four above is safe (an absent document
+    // own immediately before its read, so reading it after the five above is safe (an absent document
     // is ordinary until the first achievement is earned).
     loadAchievements(saves, game.achievements);
 }

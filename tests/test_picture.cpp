@@ -1,0 +1,205 @@
+// Which picture the game is drawn into, and where a screen is placed in it - behavioral tests over
+// src/systems/picture.h and src/render/picture.h.
+//
+// Device-free: the first is a pure read of the game aggregate, and the second moves a frame of plain
+// values. The wider picture is the port's own, so every asserted value comes from its stated contract
+// rather than from tetris.asm.
+
+#include <gtest/gtest.h>
+
+#include <array>
+
+#include <retropp/draw_state.h>
+#include <retropp/viewport.h>
+
+#include <kirpich/game_state.h>
+
+#include "render/picture.h"
+#include "systems/game_context.h"
+#include "systems/picture.h"
+
+namespace {
+
+using kirpich::GameState;
+using kirpich::render::kTwoPlayerPicture;
+using kirpich::systems::GameContext;
+using kirpich::systems::Picture;
+using kirpich::systems::pictureFor;
+using kirpich::systems::settingsOverTwoPlayerRound;
+using kirpich::systems::twoPlayerRoundOnScreen;
+using retropp::ViewportResolution;
+
+GameContext at(GameState state, bool isMultiplayer = true) {
+    GameContext game;
+    game.flow.gameState            = state;
+    game.multiplayer.isMultiplayer = isMultiplayer;
+    return game;
+}
+
+// The settings screen, or one it opens, over whatever `from` is.
+GameContext settingsOver(GameState from, GameState showing) {
+    GameContext game            = at(showing);
+    game.screens.settingsOpen   = true;
+    game.screens.settingsReturn = from;
+    return game;
+}
+
+constexpr std::array kEveryTwoPlayerState{
+    GameState::INIT_2P_MUSIC_SELECTION, GameState::SELECT_2P_MUSIC,
+    GameState::INIT_2P_DIFFICULTY,      GameState::SELECT_2P_HEIGHT,
+    GameState::INIT_2P_GAME,            GameState::INIT_2P_GAME_2,
+    GameState::PREPARE_GARBAGE,         GameState::TWO_PLAYER_GAME,
+    GameState::TWO_PLAYER_END_JINGLE,   GameState::INIT_2P_VICTORY,
+    GameState::INIT_2P_DEFEAT,          GameState::INIT_2P_GAME_3,
+    GameState::TWO_PLAYER_VICTORY,      GameState::TWO_PLAYER_DEFEAT,
+    GameState::LINK_DROPPED,
+};
+
+constexpr std::array kSettingsScreens{
+    GameState::INIT_SETTINGS,    GameState::SETTINGS,         GameState::DISPLAY_SETTINGS,
+    GameState::DMG_SCREEN,       GameState::PALETTE_SETTINGS, GameState::PALETTE_EDITOR,
+    GameState::CONTROLS_SETTINGS,
+};
+
+// A frame as the host builds one: a sprite layer with a region of its own, and a region on the frame.
+retropp::FrameDrawState someFrame() {
+    const auto box = [](const char* key, float x) {
+        return retropp::Region{
+            .key   = key,
+            .shape = retropp::ShapePoints{.points = {{x, 0.0f}, {x + 8.0f, 0.0f}, {x + 8.0f, 8.0f}}}};
+    };
+    retropp::FrameDrawState frame;
+    frame.layers.push_back(retropp::DrawLayer{.key     = "content",
+                                              .z       = 1,
+                                              .size    = ViewportResolution::GameBoy.size(),
+                                              .scroll  = {.x = 4, .y = 2},
+                                              .content = retropp::SpriteContent{},
+                                              .regions = {box("layer-region", 10.0f)}});
+    frame.regions.push_back(box("frame-region", 20.0f));
+    return frame;
+}
+
+}  // namespace
+
+// ── Which picture ─────────────────────────────────────────────────────────────────────────────────
+
+TEST(Picture, EveryTwoPlayerStateTakesTheWiderPicture) {
+    for (const GameState state : kEveryTwoPlayerState) {
+        EXPECT_EQ(pictureFor(at(state)), Picture::TWO_PLAYER) << static_cast<int>(state);
+    }
+}
+
+// The title screen's two-player flag is its cursor, so it says nothing about the picture.
+TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
+    for (const bool cursorOnTwoPlayers : {false, true}) {
+        for (const GameState state :
+             {GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::HOST_WAITING,
+              GameState::NORMAL_GAMEPLAY}) {
+            EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
+                << static_cast<int>(state);
+        }
+    }
+    EXPECT_EQ(pictureFor(GameContext{}), Picture::GAME_BOY) << "boot";
+}
+
+// The curtain's two states are shared with one-player play.
+TEST(Picture, TheCurtainTakesThePictureOfItsRound) {
+    for (const GameState state : {GameState::INIT_GAME_OVER, GameState::GAME_OVER_CURTAIN}) {
+        EXPECT_EQ(pictureFor(at(state, true)), Picture::TWO_PLAYER);
+        EXPECT_TRUE(twoPlayerRoundOnScreen(at(state, true)));
+        EXPECT_EQ(pictureFor(at(state, false)), Picture::GAME_BOY);
+        EXPECT_FALSE(twoPlayerRoundOnScreen(at(state, false)));
+    }
+}
+
+// Over a two-player pause the settings keep the wider picture; over the title screen they do not, even
+// with its cursor on two players.
+TEST(Picture, TheSettingsKeepThePictureTheyWereOpenedOver) {
+    for (const GameState screen : kSettingsScreens) {
+        EXPECT_EQ(pictureFor(settingsOver(GameState::TWO_PLAYER_GAME, screen)), Picture::TWO_PLAYER)
+            << static_cast<int>(screen);
+        EXPECT_EQ(pictureFor(settingsOver(GameState::TITLE_SCREEN, screen)), Picture::GAME_BOY)
+            << static_cast<int>(screen);
+        EXPECT_TRUE(settingsOverTwoPlayerRound(settingsOver(GameState::TWO_PLAYER_GAME, screen)));
+        EXPECT_FALSE(settingsOverTwoPlayerRound(settingsOver(GameState::TITLE_SCREEN, screen)));
+    }
+}
+
+// ── What shares it ────────────────────────────────────────────────────────────────────────────────
+
+// The round is up from the tick that drew it to the tick that draws the result screen over it. The
+// height screen is still up while INIT_2P_GAME waits to run, and the final board is while the result
+// screen's init waits out its delay.
+TEST(Picture, TheRoundIsOnScreenFromItsDrawingToTheResultScreens) {
+    for (const GameState state :
+         {GameState::INIT_2P_GAME_2, GameState::PREPARE_GARBAGE, GameState::TWO_PLAYER_GAME,
+          GameState::TWO_PLAYER_END_JINGLE, GameState::INIT_2P_VICTORY, GameState::INIT_2P_DEFEAT}) {
+        EXPECT_TRUE(twoPlayerRoundOnScreen(at(state))) << static_cast<int>(state);
+    }
+    for (const GameState state :
+         {GameState::INIT_2P_MUSIC_SELECTION, GameState::SELECT_2P_MUSIC,
+          GameState::INIT_2P_DIFFICULTY, GameState::SELECT_2P_HEIGHT, GameState::INIT_2P_GAME,
+          GameState::TWO_PLAYER_VICTORY, GameState::TWO_PLAYER_DEFEAT, GameState::INIT_2P_GAME_3,
+          GameState::LINK_DROPPED}) {
+        EXPECT_FALSE(twoPlayerRoundOnScreen(at(state))) << static_cast<int>(state);
+    }
+}
+
+// Over a pause the settings stand alone, centered as every screen but a round is, with no opponent's
+// field. The tick that opens them has painted nothing yet, so the round is still up for it.
+TEST(Picture, TheSettingsOverAPauseAreCentered) {
+    for (const GameState screen : kSettingsScreens) {
+        const bool round = twoPlayerRoundOnScreen(settingsOver(GameState::TWO_PLAYER_GAME, screen));
+        EXPECT_EQ(round, screen == GameState::INIT_SETTINGS) << static_cast<int>(screen);
+        EXPECT_EQ(kirpich::render::screenOffsetX(kTwoPlayerPicture, round),
+                  screen == GameState::INIT_SETTINGS ? 0 : 48)
+            << static_cast<int>(screen);
+    }
+}
+
+// ── Placing a screen ──────────────────────────────────────────────────────────────────────────────
+
+TEST(Picture, ThePicturesAreTheirSizes) {
+    EXPECT_EQ(kirpich::render::viewportFor(Picture::GAME_BOY), (ViewportResolution{160, 144}));
+    EXPECT_EQ(kirpich::render::viewportFor(Picture::TWO_PLAYER), (ViewportResolution{256, 144}));
+}
+
+// Only a screen that is not a round is centered, and only in the wider picture.
+TEST(Picture, AScreenIsCenteredOnlyWhenItStandsAlone) {
+    using kirpich::render::screenOffsetX;
+    EXPECT_EQ(screenOffsetX(kTwoPlayerPicture, /*roundOnScreen=*/false), 48);
+    EXPECT_EQ(screenOffsetX(kTwoPlayerPicture, /*roundOnScreen=*/true), 0);
+    EXPECT_EQ(screenOffsetX(ViewportResolution::GameBoy, false), 0);
+    EXPECT_EQ(screenOffsetX(ViewportResolution::GameBoy, true), 0);
+}
+
+TEST(Picture, PlacingAtTheLeftOnlySizesTheLayers) {
+    const retropp::FrameDrawState before = someFrame();
+    retropp::FrameDrawState       frame  = before;
+    kirpich::render::placeInPicture(frame, kTwoPlayerPicture, 0);
+
+    EXPECT_EQ(frame.layers[0].size, (retropp::PixelSize{256, 144}));
+    EXPECT_EQ(frame.layers[0].key, before.layers[0].key);
+    EXPECT_EQ(frame.layers[0].scroll, before.layers[0].scroll);
+    EXPECT_EQ(frame.layers[0].regions[0].shape, before.layers[0].regions[0].shape);
+    EXPECT_EQ(frame.regions[0].shape, before.regions[0].shape);
+}
+
+// A scroll moves what is on a layer the other way, regions are in picture pixels and move on their own,
+// and the new key makes the move a cut.
+TEST(Picture, PlacingInTheCenterMovesTheLayersAndEveryRegion) {
+    retropp::FrameDrawState frame = someFrame();
+    kirpich::render::placeInPicture(frame, kTwoPlayerPicture, 48);
+
+    EXPECT_EQ(frame.layers[0].size, (retropp::PixelSize{256, 144}));
+    EXPECT_EQ(frame.layers[0].scroll, (retropp::LayerScroll{.x = 4 - 48, .y = 2}));
+    EXPECT_EQ(frame.layers[0].key.value, "content:centered");
+
+    const auto& onLayer = frame.layers[0].regions[0];
+    EXPECT_EQ(onLayer.key.value, "layer-region");
+    EXPECT_EQ(onLayer.shape.points,
+              (std::vector<retropp::Point>{{58.0f, 0.0f}, {66.0f, 0.0f}, {66.0f, 8.0f}}));
+    EXPECT_EQ(frame.regions[0].key.value, "frame-region");
+    EXPECT_EQ(frame.regions[0].shape.points,
+              (std::vector<retropp::Point>{{68.0f, 0.0f}, {76.0f, 0.0f}, {76.0f, 8.0f}}));
+}

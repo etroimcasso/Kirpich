@@ -63,7 +63,8 @@ Files:
 - `src/vm/piece_random.{h,cpp}` — `kirpich::vm`:
   - `registerPieceRandom(retropp::Vm&)` — registers the draw core and returns it as a callable byte
     source yielding one of `{0, 4, 8, 12, 16, 20, 24}`.
-  - `pickRandomPiece(const Routine&, GameFlowState&)` — draws up to three candidates, rejects a
+  - `pickRandomPiece(const std::function<std::uint8_t()>&, GameFlowState&)` — takes the routine above
+    or any other byte source; draws up to three candidates, rejects a
     repeat of the temp-preview kind (the third draw accepted unconditionally), advances the piece
     pipeline (`nextPreviewPiece` takes the accepted candidate, `tempPreviewPiece` takes the old
     next-preview), and returns the old next-preview — a one-stage pipeline.

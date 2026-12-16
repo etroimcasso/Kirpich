@@ -62,7 +62,7 @@ StatSlice takeSlice(std::span<const std::uint8_t> image, std::size_t& at) {
 }
 
 // The three slice tables, in the document's order (Type B, Type A, Type C). Factored so the
-// cartridge-shaped statistics and the parallel heart statistics serialise through one walk, which is
+// cartridge-shaped statistics and the parallel heart statistics serialize through one walk, which is
 // what keeps the heart image a strict prefix of the full one's slice blocks.
 void writeSliceTables(std::span<std::uint8_t> image, std::size_t& at, const VariantTable& typeB,
                       const LevelTable& typeA, const VariantTable& typeC) {
@@ -85,6 +85,37 @@ void readSliceTables(std::span<const std::uint8_t> image, std::size_t& at, Varia
         for (auto& slice : level) slice = takeSlice(image, at);
     }
 }
+
+// One two-player start height's record: its play slice, then its two-player counts in declaration
+// order.
+void putTwoPlayerSlice(std::span<std::uint8_t> image, std::size_t& at, const TwoPlayerSlice& slice) {
+    putSlice(image, at, slice.play);
+    const TwoPlayerCounts& c = slice.match;
+    for (const std::uint32_t count :
+         {c.roundsWon, c.wonByLines, c.wonByTopOut, c.roundsLost, c.lostByTopOut, c.lostByLines,
+          c.roundsDrawn, c.matches, c.matchesWon, c.matchesLost, c.matchesAbandoned,
+          c.longestMatchRounds, c.garbageRowsSent, c.garbageRowsReceived, c.attacksSent,
+          c.attacksReceived, c.roundsAsMario, c.roundsAsLuigi}) {
+        putU32(image, at, count);
+    }
+}
+
+TwoPlayerSlice takeTwoPlayerSlice(std::span<const std::uint8_t> image, std::size_t& at) {
+    TwoPlayerSlice slice;
+    slice.play         = takeSlice(image, at);
+    TwoPlayerCounts& c = slice.match;
+    for (std::uint32_t* count :
+         {&c.roundsWon, &c.wonByLines, &c.wonByTopOut, &c.roundsLost, &c.lostByTopOut,
+          &c.lostByLines, &c.roundsDrawn, &c.matches, &c.matchesWon, &c.matchesLost,
+          &c.matchesAbandoned, &c.longestMatchRounds, &c.garbageRowsSent, &c.garbageRowsReceived,
+          &c.attacksSent, &c.attacksReceived, &c.roundsAsMario, &c.roundsAsLuigi}) {
+        *count = takeU32(image, at);
+    }
+    return slice;
+}
+
+static_assert(sizeof(TwoPlayerCounts) == kTwoPlayerCountsBytes,
+              "every two-player count is on the wire, as a 32-bit value");
 
 }  // namespace
 
@@ -126,6 +157,28 @@ bool decodeStatsHeart(std::span<const std::uint8_t> image, StatsState& state) {
 
     std::size_t at = 0;
     readSliceTables(image, at, state.typeBHeart, state.typeAHeart, state.typeCHeart);
+
+    return true;
+}
+
+std::array<std::uint8_t, kStatsTwoPlayerImageBytes> encodeStatsTwoPlayer(const StatsState& state) {
+    std::array<std::uint8_t, kStatsTwoPlayerImageBytes> image{};
+    std::size_t at = 0;
+
+    for (const TwoPlayerSlice& slice : state.twoPlayer) putTwoPlayerSlice(image, at, slice);
+    for (const TwoPlayerSlice& slice : state.twoPlayerHeart) putTwoPlayerSlice(image, at, slice);
+    putU32(image, at, state.linkDrops);
+
+    return image;
+}
+
+bool decodeStatsTwoPlayer(std::span<const std::uint8_t> image, StatsState& state) {
+    if (image.size() != kStatsTwoPlayerImageBytes) return false;
+
+    std::size_t at = 0;
+    for (TwoPlayerSlice& slice : state.twoPlayer) slice = takeTwoPlayerSlice(image, at);
+    for (TwoPlayerSlice& slice : state.twoPlayerHeart) slice = takeTwoPlayerSlice(image, at);
+    state.linkDrops = takeU32(image, at);
 
     return true;
 }
@@ -215,6 +268,38 @@ bool loadStatsHeart(retropp::SaveStore& store, StatsState& state) {
         spdlog::error(
             "heart statistics save has wrong length {} (expected {}), starting the heart tables empty",
             doc->payload.size(), kStatsHeartImageBytes);
+        return false;
+    }
+    return true;
+}
+
+bool saveStatsTwoPlayer(const StatsState& state, retropp::SaveStore& store) {
+    const auto image = encodeStatsTwoPlayer(state);
+    return store.write("stats-2p", kStatsTwoPlayerSchemaVersion,
+                       std::as_bytes(std::span<const std::uint8_t>(image)));
+}
+
+bool loadStatsTwoPlayer(retropp::SaveStore& store, StatsState& state) {
+    // Born at version 1, with nothing to migrate from; declared immediately before its own read for
+    // the reason every loader sharing this store does - the version is the store's.
+    store.setCurrentVersion(kStatsTwoPlayerSchemaVersion);
+
+    std::optional<retropp::SaveStore::Document> doc;
+    try {
+        doc = store.read("stats-2p");
+    } catch (const retropp::SaveStoreError& error) {
+        spdlog::error("two-player statistics save is corrupt, starting the two-player tables empty: {}",
+                      error.what());
+        return false;
+    }
+    if (!doc) return false;  // absent - ordinary until the first two-player round; leave the boot zeros
+
+    const std::span<const std::uint8_t> image(
+        reinterpret_cast<const std::uint8_t*>(doc->payload.data()), doc->payload.size());
+    if (!decodeStatsTwoPlayer(image, state)) {
+        spdlog::error("two-player statistics save has wrong length {} (expected {}), starting the "
+                      "two-player tables empty",
+                      doc->payload.size(), kStatsTwoPlayerImageBytes);
         return false;
     }
     return true;

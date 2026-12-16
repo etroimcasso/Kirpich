@@ -65,8 +65,9 @@ inline constexpr std::size_t kFullscreenScalingCount =
 }
 
 // The shape of a Game Boy pixel in a window and on a fullscreen picture at FIT: SQUARE is the
-// handheld's own pixel, WIDE the pixel that makes the 160 x 144 picture 16:9. Fullscreen at INTEGER
-// it is locked (aspectLocked, below) and every pixel is square whatever this says.
+// handheld's own pixel, WIDE the pixel that makes the 160 x 144 picture 16:9. Fullscreen at INTEGER,
+// and while the two-player picture is up, it is locked (aspectLocked, below) and every pixel is square
+// whatever this says.
 enum class FullscreenAspect : std::uint8_t { SQUARE = 0, WIDE = 1 };
 inline constexpr std::size_t kFullscreenAspectCount =
     static_cast<std::size_t>(FullscreenAspect::WIDE) + 1;
@@ -132,7 +133,7 @@ struct Settings {
     bool         fullscreen  = false;
     std::uint8_t windowScale = kDefaultWindowScale;
 
-    // Which shade ramp the game is drawn in (src/render/palettes.h). 0 is the greyscale the hardware's
+    // Which shade ramp the game is drawn in (src/render/palettes.h). 0 is the grayscale the hardware's
     // own shades map to, so a player who never touches it sees what they always saw.
     std::uint8_t shadeRamp = 0;
 
@@ -169,13 +170,14 @@ struct Settings {
     bool customPalette = false;
 
     // Whether a round is drawn through its level's palette, and through which ten: a preset's, or the
-    // player's own working rotation for CUSTOM. Off by default. It reaches only the round's own states: `shadeRamp` and `customPalette` keep their values, and
-    // they are what every screen outside a round draws through (src/systems/frame_palette.h).
+    // player's own working rotation for CUSTOM. Off by default. It reaches only the round's own states:
+    // `shadeRamp` and `customPalette` keep their values, and they are what every screen outside a round
+    // draws through (src/systems/frame_palette.h).
     PaletteRotation paletteRotation = PaletteRotation::OFF;
 
     // Whether the top-score name entry's letter wheel carries the digits 0 to 9, after its symbols and
-    // ahead of the space (src/systems/high_scores.h). Off by default: the cartridge's wheel has no digits, so a
-    // player gets the name entry they remember until they ask for more.
+    // ahead of the space (src/systems/high_scores.h). Off by default: the cartridge's wheel has no
+    // digits, so a player gets the name entry they remember until they ask for more.
     bool nameDigits = false;
 
     // How a fullscreen picture fills the screen. Fit by default: a fullscreen picture fills as much of
@@ -183,7 +185,8 @@ struct Settings {
     FullscreenScaling scaling = FullscreenScaling::FIT;
 
     // The shape of a Game Boy pixel in a window and on a fullscreen picture at fit. Square by default,
-    // the handheld's own pixel. Locked fullscreen at integer scaling, where every pixel is square.
+    // the handheld's own pixel. Locked fullscreen at integer scaling, and in two-player play, where every
+    // pixel is square.
     FullscreenAspect aspect = FullscreenAspect::SQUARE;
 
     // Whether the picture takes the original handheld's look, and which of its parts (DmgMode, above).
@@ -207,13 +210,16 @@ struct Settings {
     return !settings.fullscreen;
 }
 
-// Whether the aspect is locked: fullscreen at integer scaling, where every pixel is square, so the
-// aspect has nothing to choose. In a window the scaling is locked and never reaches the aspect, so the
-// aspect is open there whatever the scaling holds. While it holds, the aspect keeps the value it holds,
-// the Display screen draws its row dimmed and takes no change on it, and the picture draws square
-// pixels whatever it says.
-[[nodiscard]] constexpr bool aspectLocked(const Settings& settings) noexcept {
-    return !scalingLocked(settings) && settings.scaling == FullscreenScaling::INTEGER;
+// Whether the aspect is locked: fullscreen at integer scaling, where every pixel is square, and while
+// the two-player picture is up (`twoPlayerPicture`), which is 16:9 with square pixels already - either
+// way the aspect has nothing to choose. In a window the scaling is locked and never reaches the aspect,
+// so the Game Boy's picture leaves it open there whatever the scaling holds. While it holds, the aspect
+// keeps the value it holds, the Display screen draws its row dimmed and takes no change on it, and the
+// picture draws square pixels whatever it says.
+[[nodiscard]] constexpr bool aspectLocked(const Settings& settings,
+                                          bool            twoPlayerPicture = false) noexcept {
+    return twoPlayerPicture ||
+           (!scalingLocked(settings) && settings.scaling == FullscreenScaling::INTEGER);
 }
 
 // Whether CUSTOM is offered: once the player's custom parts differ from every part on, which is what

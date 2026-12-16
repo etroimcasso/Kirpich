@@ -12,6 +12,7 @@
 #include "state/display_settings_state.h"
 #include "state/settings.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/picture.h"  // pictureFor
 
 namespace kirpich::systems {
 
@@ -41,8 +42,8 @@ void moveRow(GameContext& game, int delta) {
 // the scaling to integer and the aspect to wide; left does the opposite.
 //
 // A locked row takes no change: the window size fullscreen, where there is no window; the scaling in
-// a window, which is sized to its picture; and the aspect fullscreen at integer, which draws square
-// pixels (windowScaleLocked, scalingLocked and aspectLocked, state/settings.h). Left and Right on a
+// a window, which is sized to its picture; and the aspect fullscreen at integer and over a two-player
+// pause, both of which draw square pixels (windowScaleLocked, scalingLocked and aspectLocked, state/settings.h). Left and Right on a
 // locked row change nothing and cue nothing.
 void changeValue(GameContext& game, const SettingsWiring& wiring, int delta) {
     Settings next = wiring.current();
@@ -63,7 +64,7 @@ void changeValue(GameContext& game, const SettingsWiring& wiring, int delta) {
             next.scaling = delta > 0 ? FullscreenScaling::INTEGER : FullscreenScaling::FIT;
             break;
         case DisplaySettingsRow::ASPECT:
-            if (aspectLocked(next)) {
+            if (aspectLocked(next, pictureFor(game) == Picture::TWO_PLAYER)) {
                 return;
             }
             next.aspect = delta > 0 ? FullscreenAspect::WIDE : FullscreenAspect::SQUARE;

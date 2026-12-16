@@ -47,7 +47,6 @@ using kirpich::kStatAxisAll;
 using kirpich::systems::GameContext;
 using kirpich::systems::kStatsLabelCol;
 using kirpich::systems::kStatsModeFirstLine;
-using kirpich::systems::kStatsFirstLine;
 using kirpich::systems::kStatsPickerFirstRow;
 using kirpich::systems::kStatsPickerStride;
 using kirpich::systems::kStatsValueEndCol;
@@ -116,11 +115,12 @@ struct Screen {
 
     void open(StatsBranch branch) {
         // What the statistics screen's own row does on the way in: record the branch and start its
-        // picker on the mode's own aggregate.
+        // picker on the branch's own aggregate.
         game.screens.statsBranch    = static_cast<std::uint8_t>(branch);
         game.screens.statsLevel     = kStatAxisAll;
         game.screens.statsVariant   = kStatAxisAll;
         game.screens.statsPickerRow = 0;
+        game.screens.statsFilter    = kirpich::StatFilter{};
         kirpich::systems::initPageScreen(game, wiring, GameState::STATS_PAGE);
     }
 
@@ -163,12 +163,19 @@ TEST(StatsPages, EachBranchHasItsOwnPagesAndEachPageItsOwnHeading) {
     EXPECT_EQ(statsPageCount(StatsBranch::MODE_A), 2u);
     EXPECT_EQ(statsPageCount(StatsBranch::MODE_B), 2u);
     EXPECT_EQ(statsPageCount(StatsBranch::MODE_C), 2u);
+    EXPECT_EQ(statsPageCount(StatsBranch::TWO_PLAYER), 7u);
     EXPECT_EQ(statsPageCount(StatsBranch::ACHIEVEMENTS), 1u);
 
     constexpr std::string_view kAllTime[] = {"play time", "rounds",  "score",
                                              "clears",    "pieces",  "favorites"};
     for (std::size_t page = 0; page < std::size(kAllTime); ++page) {
         EXPECT_EQ(statsPageTitle(StatsBranch::ALL_TIME, page), kAllTime[page]) << "page " << page;
+    }
+    constexpr std::string_view kTwoPlayer[] = {"figures", "rounds", "matches", "garbage",
+                                               "attacks", "sides",  "pieces"};
+    for (std::size_t page = 0; page < std::size(kTwoPlayer); ++page) {
+        EXPECT_EQ(statsPageTitle(StatsBranch::TWO_PLAYER, page), kTwoPlayer[page])
+            << "page " << page;
     }
     EXPECT_EQ(statsPageTitle(StatsBranch::MODE_B, 0), "figures");
     EXPECT_EQ(statsPageTitle(StatsBranch::MODE_B, 1), "pieces");
@@ -180,8 +187,9 @@ TEST(StatsPages, EachBranchHasItsOwnPagesAndEachPageItsOwnHeading) {
 }
 
 // (2) Every figure lands under its own label on its own page. Seeded from one combination and read
-// back cell by cell, this is the drift guard for the whole unit: four branches of pages is where a
-// figure printed under the wrong label hides.
+// back cell by cell, this is the drift guard for the pages: a branch of pages is where a figure
+// printed under the wrong label hides. The 2p branch's own pages are swept in
+// test_stats_two_player_pages.cpp.
 TEST(StatsPages, EveryFigureLandsUnderItsOwnLabel) {
     Screen screen;
     screen.game.stats.typeB[3][2] = sliceAt(1000);
@@ -215,23 +223,31 @@ TEST(StatsPages, EveryFigureLandsUnderItsOwnLabel) {
     all.game.stats.typeB[3][2] = sliceAt(1000);
     all.open(StatsBranch::ALL_TIME);
 
-    EXPECT_TRUE(holdsText(all.map(), kStatsFirstLine + 0, kStatsLabelCol, "program"));
-    EXPECT_TRUE(holdsText(all.map(), kStatsFirstLine + 3, kStatsLabelCol, "at"));
-    EXPECT_TRUE(holdsValue(all.map(), kStatsFirstLine + 3, "b-3-2"))
+    EXPECT_TRUE(holdsText(all.map(), kStatsModeFirstLine + 0, kStatsLabelCol, "program"));
+    EXPECT_TRUE(holdsText(all.map(), kStatsModeFirstLine + 3, kStatsLabelCol, "at"));
+    EXPECT_TRUE(holdsValue(all.map(), kStatsModeFirstLine + 3, "b-3-2"))
         << "the longest round is not labelled with the combination it was played at";
 
-    all.step({Action::MenuDown});
-    EXPECT_TRUE(holdsText(all.map(), kStatsFirstLine + 0, kStatsLabelCol, "rounds"));
-    EXPECT_EQ(figureAt(all.map(), kStatsFirstLine + 1, 3), "     0") << "mode a played nothing";
-    EXPECT_EQ(figureAt(all.map(), kStatsFirstLine + 2, 3), "  1001") << "mode b played the round";
+    // Down past the picker's two rows turns the page.
+    const auto nextPage = [&all] {
+        all.step({Action::MenuDown});
+        all.step({Action::MenuDown});
+    };
 
-    all.step({Action::MenuDown});
-    EXPECT_TRUE(holdsText(all.map(), kStatsFirstLine + 0, kStatsLabelCol, "score"));
-    EXPECT_EQ(figureAt(all.map(), kStatsFirstLine + 0, 5), "      1005");
+    nextPage();
+    EXPECT_TRUE(holdsText(all.map(), kStatsModeFirstLine + 0, kStatsLabelCol, "rounds"));
+    EXPECT_EQ(figureAt(all.map(), kStatsModeFirstLine + 1, 3), "     0") << "mode a played nothing";
+    EXPECT_EQ(figureAt(all.map(), kStatsModeFirstLine + 2, 3), "  1001") << "mode b played the round";
+    EXPECT_TRUE(holdsText(all.map(), kStatsModeFirstLine + 4, kStatsLabelCol, "2p"));
+    EXPECT_EQ(figureAt(all.map(), kStatsModeFirstLine + 4, 3), "     0") << "2p played nothing";
 
-    all.step({Action::MenuDown});
-    EXPECT_TRUE(holdsText(all.map(), kStatsFirstLine + 3, kStatsLabelCol, "tetrises"));
-    EXPECT_EQ(figureAt(all.map(), kStatsFirstLine + 3, 3), "  1010");
+    nextPage();
+    EXPECT_TRUE(holdsText(all.map(), kStatsModeFirstLine + 0, kStatsLabelCol, "score"));
+    EXPECT_EQ(figureAt(all.map(), kStatsModeFirstLine + 0, 5), "      1005");
+
+    nextPage();
+    EXPECT_TRUE(holdsText(all.map(), kStatsModeFirstLine + 3, kStatsLabelCol, "tetrises"));
+    EXPECT_EQ(figureAt(all.map(), kStatsModeFirstLine + 3, 3), "  1010");
 }
 
 // (3) A figure's value ends at the shared column whatever width it was asked for, so the numbers line
@@ -307,14 +323,14 @@ TEST(StatsPages, TheRiseRowShowsTheRiseTheirPlayerPicked) {
     all.game.stats.typeC[7][4].rounds              = 1;
     all.game.stats.typeC[7][4].longestRoundSeconds = 90;
     all.open(StatsBranch::ALL_TIME);
-    EXPECT_TRUE(holdsValue(all.map(), kStatsFirstLine + 3, "c-7-8"))
+    EXPECT_TRUE(holdsValue(all.map(), kStatsModeFirstLine + 3, "c-7-8"))
         << "the rise reads as its stored index rather than as the interval picked";
 
     Screen typeAOnly;
     typeAOnly.game.stats.typeA[5].rounds              = 1;
     typeAOnly.game.stats.typeA[5].longestRoundSeconds = 30;
     typeAOnly.open(StatsBranch::ALL_TIME);
-    EXPECT_TRUE(holdsValue(typeAOnly.map(), kStatsFirstLine + 3, "a-5"));
+    EXPECT_TRUE(holdsValue(typeAOnly.map(), kStatsModeFirstLine + 3, "a-5"));
 }
 
 // (5) The figures on display follow the picker. This is the whole of what the picker is for: moving
@@ -400,6 +416,20 @@ TEST(StatsPages, TheWalkAndThePageTurnAreOneMotion) {
     EXPECT_EQ(typeA.game.screens.statsPage, 1u);
     typeA.step({Action::MenuDown});
     EXPECT_EQ(typeA.game.screens.statsPage, 1u) << "the last row of the last page is an end stop";
+
+    // The All Time pages walk their two rows, players and heart, and then turn the page, as Type B's
+    // do.
+    Screen all;
+    all.open(StatsBranch::ALL_TIME);
+    all.step({Action::MenuDown});
+    EXPECT_EQ(all.game.screens.statsPickerRow, 1u);
+    EXPECT_EQ(all.game.screens.statsPage, 0u);
+    all.step({Action::MenuDown});
+    EXPECT_EQ(all.game.screens.statsPage, 1u) << "past the heart row turns the page";
+    EXPECT_EQ(all.game.screens.statsPickerRow, 0u);
+    all.step({Action::MenuUp});
+    EXPECT_EQ(all.game.screens.statsPage, 0u);
+    EXPECT_EQ(all.game.screens.statsPickerRow, 1u) << "back up enters the page at its heart row";
 }
 
 // (7) Both axes folded is exactly the game type's own total. The two folds are asserted against each
@@ -454,7 +484,7 @@ TEST(StatsPages, ThePiecesPageShowsTheSelectionsSevenCounts) {
     const StatSlice slice = sliceAt(3000);
     for (std::size_t kind = 0; kind < kirpich::kPieceKindCount; ++kind) {
         const auto slot = kirpich::systems::statsPieceSlot(kind);
-        const auto line = kirpich::systems::statsPieceCountLine(slot.row, /*underPicker=*/true);
+        const auto line = kirpich::systems::statsPieceCountLine(slot.row);
         const std::string expected = "  " + std::to_string(slice.pieces[kind]);
         EXPECT_EQ(digitsAt(screen.map(), line, kirpich::systems::kStatsPieceCols[slot.column], 6),
                   expected)
@@ -465,33 +495,33 @@ TEST(StatsPages, ThePiecesPageShowsTheSelectionsSevenCounts) {
     screen.game.screens.statsVariant = 4;
     screen.step({});
     const auto slot = kirpich::systems::statsPieceSlot(0);
-    EXPECT_EQ(digitsAt(screen.map(), kirpich::systems::statsPieceCountLine(slot.row, true),
+    EXPECT_EQ(digitsAt(screen.map(), kirpich::systems::statsPieceCountLine(slot.row),
                        kirpich::systems::kStatsPieceCols[slot.column], 6),
               "     0");
 }
 
 // (9) A fold with nothing behind it says so rather than showing a first slot as though it were a real
-// answer, and the achievements branch is honest about being unbuilt.
+// answer.
 TEST(StatsPages, NothingPlayedSaysSo) {
     Screen screen;
     screen.open(StatsBranch::ALL_TIME);
     screen.game.screens.statsPage = 5;
     screen.step({});
 
-    EXPECT_TRUE(holdsText(screen.map(), kStatsFirstLine + 0, kStatsLabelCol, "mode"));
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 0, "none"));
-    EXPECT_TRUE(holdsText(screen.map(), kStatsFirstLine + 1, kStatsLabelCol, "music"));
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 1, "none"));
-    EXPECT_TRUE(holdsText(screen.map(), kStatsFirstLine + 2, kStatsLabelCol, "level"));
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 2, "none"));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 0, kStatsLabelCol, "mode"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 0, "none"));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 1, kStatsLabelCol, "music"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 1, "none"));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 2, kStatsLabelCol, "level"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 2, "none"));
 
     // And with something played, the three name what was played.
     screen.game.stats.typeC[7][0].rounds = 5;
     screen.game.stats.musicRounds[1]     = 3;
     screen.step({});
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 0, "c"));
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 1, "b"));
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 2, "7"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 0, "c"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 1, "b"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 2, "7"));
 }
 
 // (10) The shapes are drawn on a pieces page and nowhere else, swept over every state the byte can
@@ -568,34 +598,33 @@ TEST(StatsPages, TheShapesAreSpacedThreeToARowAndClearTheArrowRow) {
     constexpr int         kCell        = 8;
     constexpr std::size_t kShapeHeight = 2;  // cells, at the spawn orientation
 
-    for (const bool underPicker : {false, true}) {
-        for (std::size_t kind = 0; kind < kirpich::kPieceKindCount; ++kind) {
-            const auto slot = statsPieceSlot(kind);
-            EXPECT_EQ(slot.column, kind % kStatsPieceGridCols) << "shape " << kind;
-            EXPECT_EQ(slot.row, kind / kStatsPieceGridCols) << "shape " << kind;
+    for (std::size_t kind = 0; kind < kirpich::kPieceKindCount; ++kind) {
+        const auto slot = statsPieceSlot(kind);
+        EXPECT_EQ(slot.column, kind % kStatsPieceGridCols) << "shape " << kind;
+        EXPECT_EQ(slot.row, kind / kStatsPieceGridCols) << "shape " << kind;
 
-            const auto origin = statsPieceShapeOrigin(kind, underPicker);
-            EXPECT_EQ(origin.x, static_cast<int>(kStatsPieceCols[slot.column]) * kCell +
-                                    kirpich::render::kStatsShapeXOffset);
-            EXPECT_EQ(origin.y, static_cast<int>(statsPieceLine(slot.row, underPicker)) * kCell +
-                                    kirpich::render::kStatsShapeYOffset);
+        const auto origin = statsPieceShapeOrigin(kind);
+        EXPECT_EQ(origin.x, static_cast<int>(kStatsPieceCols[slot.column]) * kCell +
+                                kirpich::render::kStatsShapeXOffset);
+        EXPECT_EQ(origin.y, static_cast<int>(statsPieceLine(slot.row)) * kCell +
+                                kirpich::render::kStatsShapeYOffset);
 
-            // The count sits under its own shape, on the row the shape's lower half stops short of.
-            EXPECT_EQ(statsPieceCountLine(slot.row, underPicker),
-                      statsPieceLine(slot.row, underPicker) + kShapeHeight)
-                << "shape " << kind;
-            EXPECT_LT(statsPieceCountLine(slot.row, underPicker),
-                      kirpich::systems::kPageDownArrowRow)
-                << "shape " << kind;
-        }
-
-        // A block is the shape, its count, and nothing else - so the next shape starts a clear row
-        // below the count above it.
-        EXPECT_EQ(statsPieceLine(1, underPicker) - statsPieceLine(0, underPicker),
-                  kStatsPieceBlockRows);
-        EXPECT_GT(statsPieceLine(1, underPicker), statsPieceCountLine(0, underPicker))
-            << "a shape starts on the row its neighbour's count is written on";
+        // The count sits under its own shape, on the row the shape's lower half stops short of.
+        EXPECT_EQ(statsPieceCountLine(slot.row), statsPieceLine(slot.row) + kShapeHeight)
+            << "shape " << kind;
+        EXPECT_LT(statsPieceCountLine(slot.row), kirpich::systems::kPageDownArrowRow)
+            << "shape " << kind;
     }
+
+    // A block is the shape, its count, and nothing else - so the next shape starts a clear row
+    // below the count above it.
+    EXPECT_EQ(statsPieceLine(1) - statsPieceLine(0), kStatsPieceBlockRows);
+    EXPECT_GT(statsPieceLine(1), statsPieceCountLine(0))
+        << "a shape starts on the row its neighbor's count is written on";
+
+    // And the grid starts a clear row below the picker's last row.
+    EXPECT_GT(statsPieceLine(0),
+              kStatsPickerFirstRow + kStatsPickerStride * (kirpich::systems::kStatsPickerMaxRows - 1) + 1);
 
     // The columns are clear of one another and of the last cell of a row: a six-cell column holds a
     // count, and the widest shape takes four of the six.
@@ -605,7 +634,7 @@ TEST(StatsPages, TheShapesAreSpacedThreeToARowAndClearTheArrowRow) {
     EXPECT_LT(kStatsPieceCols[kStatsPieceGridCols - 1] + 6, kScreenCols);
 }
 
-// ── Unit 2: heart on the stats pages ────────────────────────────────────────────────────────────────
+// ── Heart on the stats pages ──────────────────────────────────────────────────────────────────────
 
 constexpr auto kHeart = static_cast<std::uint8_t>(CharTile::HEART);
 
@@ -690,56 +719,72 @@ TEST(StatsPages, AModePagesFiguresFollowTheLevelAxisIntoHeart) {
         << "the heart level reads the heart table";
 }
 
-// (16) In the combined all-time view, a longest round sourced from a heart round wears the heart, one
-// cell past the shared value column. A homogeneous view - normal or heart - draws no per-record
-// marker, because the whole page is one scope.
+// (16) While the heart row reads `all`, a longest round sourced from a heart round wears the heart, one
+// cell past the shared value column. Under `normal` or `heart` the whole page is one heart choice and
+// draws no per-record marker.
 TEST(StatsPages, AnAllTimeRecordWearsTheHeartInTheCombinedView) {
     Screen screen;
     screen.game.stats.typeBHeart[3][2].rounds              = 1;
     screen.game.stats.typeBHeart[3][2].longestRoundSeconds = 500;
-    screen.open(StatsBranch::ALL_TIME);  // statsScope opens on ALL
+    screen.open(StatsBranch::ALL_TIME);  // the filter opens on all / all
     screen.step({});
-    // The combined view leads with "program", so "at" is the fourth line.
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 3, "b-3-2"));
-    EXPECT_EQ(screen.map()[kStatsFirstLine + 3][kStatsValueEndCol + 1], kHeart)
+    // The whole-game view leads with "program", so "at" is the fourth line.
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 3, "b-3-2"));
+    EXPECT_EQ(screen.map()[kStatsModeFirstLine + 3][kStatsValueEndCol + 1], kHeart)
         << "the combined longest round is a heart round and is not marked";
 
-    // A homogeneous scope drops "program" - it is a whole-application figure, not a scope's - so its
-    // pages lead with the scope's own round time and "at" moves up one line. It shows the cartridge
-    // winner and no per-record marker.
+    // A heart choice of `normal` drops "program" - it is a whole-application figure, not a
+    // filter's - so its pages lead with the filter's own round time and "at" moves up one line. It
+    // shows the cartridge winner and no per-record marker.
     screen.game.stats.typeA[1].rounds              = 1;
     screen.game.stats.typeA[1].longestRoundSeconds = 60;
-    screen.game.screens.statsScope = kirpich::StatScope::NORMAL;
+    screen.game.screens.statsFilter.heart          = kirpich::StatScope::NORMAL;
     screen.step({});
-    EXPECT_FALSE(holdsText(screen.map(), kStatsFirstLine + 0, kStatsLabelCol, "program"))
+    EXPECT_FALSE(holdsText(screen.map(), kStatsModeFirstLine + 0, kStatsLabelCol, "program"))
         << "program time is a whole-application figure and does not belong on a filtered view";
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 2, "a-1"));
-    EXPECT_NE(screen.map()[kStatsFirstLine + 2][kStatsValueEndCol + 1], kHeart)
-        << "a homogeneous scope draws no per-record marker";
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 2, "a-1"));
+    EXPECT_NE(screen.map()[kStatsModeFirstLine + 2][kStatsValueEndCol + 1], kHeart)
+        << "a single heart choice draws no per-record marker";
 }
 
-// (17b) The all-time pages read the scope the sub-menu set: the normal view shows the cartridge
-// figures, the heart view the heart figures, the combined view both. This is the reported "all-time
-// heart shows normal" guard - it renders the page through the screen under each scope with distinct
-// data in the two table sets.
-TEST(StatsPages, TheAllTimePagesReadTheirScope) {
+// (17b) The all-time pages read their filter: each heart choice reads its own tables, each players
+// choice its own, and `all` folds them. Rendered through the screen under every pair, with distinct
+// data in each of the four table sets, so a figure read from the wrong set cannot match.
+TEST(StatsPages, TheAllTimePagesReadTheirFilter) {
+    using kirpich::StatFilter;
+    using kirpich::StatPlayers;
+    using kirpich::StatScope;
+
     Screen screen;
-    screen.game.stats.typeA[0]      = sliceAt(1000);  // 1001 normal rounds
-    screen.game.stats.typeAHeart[0] = sliceAt(9000);  // 9001 heart rounds
+    screen.game.stats.typeA[0]                = sliceAt(1000);  // 1001 one-player normal rounds
+    screen.game.stats.typeAHeart[0]           = sliceAt(9000);  // 9001 one-player heart rounds
+    screen.game.stats.twoPlayer[0].play       = sliceAt(300);   //  301 two-player normal rounds
+    screen.game.stats.twoPlayerHeart[0].play  = sliceAt(40);    //   41 two-player heart rounds
     screen.open(StatsBranch::ALL_TIME);
     screen.game.screens.statsPage = 1;  // the "rounds" page: line 0 is the lifetime round count
 
-    screen.game.screens.statsScope = kirpich::StatScope::NORMAL;
-    screen.step({});
-    EXPECT_EQ(figureAt(screen.map(), kStatsFirstLine + 0, 3), "  1001") << "normal shows the cartridge count";
-
-    screen.game.screens.statsScope = kirpich::StatScope::HEART;
-    screen.step({});
-    EXPECT_EQ(figureAt(screen.map(), kStatsFirstLine + 0, 3), "  9001") << "heart shows the heart count";
-
-    screen.game.screens.statsScope = kirpich::StatScope::ALL;
-    screen.step({});
-    EXPECT_EQ(figureAt(screen.map(), kStatsFirstLine + 0, 3), " 10002") << "all folds both";
+    struct Case {
+        StatFilter       filter;
+        std::string_view rounds;
+    };
+    constexpr Case kCases[] = {
+        {{.players = StatPlayers::ONE, .heart = StatScope::NORMAL}, "  1001"},
+        {{.players = StatPlayers::ONE, .heart = StatScope::HEART}, "  9001"},
+        {{.players = StatPlayers::ONE, .heart = StatScope::ALL}, " 10002"},
+        {{.players = StatPlayers::TWO, .heart = StatScope::NORMAL}, "   301"},
+        {{.players = StatPlayers::TWO, .heart = StatScope::HEART}, "    41"},
+        {{.players = StatPlayers::TWO, .heart = StatScope::ALL}, "   342"},
+        {{.players = StatPlayers::ALL, .heart = StatScope::NORMAL}, "  1302"},
+        {{.players = StatPlayers::ALL, .heart = StatScope::HEART}, "  9042"},
+        {{.players = StatPlayers::ALL, .heart = StatScope::ALL}, " 10344"},
+    };
+    for (const Case& c : kCases) {
+        screen.game.screens.statsFilter = c.filter;
+        screen.step({});
+        EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 0, 3), c.rounds)
+            << "players " << static_cast<int>(c.filter.players) << " heart "
+            << static_cast<int>(c.filter.heart);
+    }
 }
 
 // (17) The favorites page marks the preferred level with the heart when the combined argmax is a
@@ -751,8 +796,8 @@ TEST(StatsPages, ThePreferredLevelWearsTheHeartWhenItIsAHeartLevel) {
     screen.game.screens.statsPage = 5;  // the favorites page
     screen.step({});
 
-    EXPECT_TRUE(holdsValue(screen.map(), kStatsFirstLine + 2, "7"));
-    EXPECT_EQ(screen.map()[kStatsFirstLine + 2][kStatsValueEndCol + 1], kHeart)
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 2, "7"));
+    EXPECT_EQ(screen.map()[kStatsModeFirstLine + 2][kStatsValueEndCol + 1], kHeart)
         << "the combined preferred level is a heart level and is not marked";
 }
 

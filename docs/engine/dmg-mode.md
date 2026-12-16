@@ -110,13 +110,13 @@ float4 main(float2 uv : TEXCOORD0) : SV_Target0 {
 
 **`grain(cell)`** is a fixed value from 0 to 1 for a pixel's integer coordinate: an integer hash of the coordinate alone. It is the same on every frame — the backing does not move, and a stage has no clock — and the same on every platform, since unsigned integer arithmetic has no rounding.
 
-**`composedSize(uv)`** is how many pixels the picture is composed at, across and down, read from how far `uv` moves from one fragment to the next (`ddx` / `ddy`). On the output grid that is the composed picture — 640 × 576 in a 4x window. On the viewport grid `uv` holds still inside a Game Boy pixel and the answer is the viewport's own size, 160 × 144. It is taken at the top of `main`, before any branch, so every fragment of a quad agrees.
+**`composedSize(uv)`** is how many pixels the picture is composed at, across and down, read from how far `uv` moves from one fragment to the next (`ddx` / `ddy`). On the output grid that is the composed picture — 640 × 576 in a 4x window. On the viewport grid `uv` holds still inside a Game Boy pixel and the answer is the viewport's own size, 160 × 144, or 256 × 144 in two-player play. It is taken at the top of `main`, before any branch, so every fragment of a quad agrees.
 
 **`lit`** is the texture. `across` runs from 0 at the top-left corner to 1 at the bottom-right (`(uv.x + uv.y) / 2`), and the color is biased by `lightFalloff * (across - 0.5)`: toward the lightest tone, and so flatter, at the top-left, toward the darkest at the bottom-right, untouched along the diagonal between. The grain then scales it by `1 + lightGrain * (grain - 0.5)`, one grain value per composed pixel.
 
 The grid and the grain read positions inside a Game Boy pixel, which the renderer hands a stage only on its output grid ([below](#the-evaluation-grid)). The shadow and the texture's falloff read whole pixels and show on both grids.
 
-The history advances once per tick the run loop commits, so the trail decays in game time and at the same rate on every display. The first frame the stage runs, and any pixel it did not write the tick before, reads the source itself.
+The history advances once per tick the run loop commits, so the trail decays in game time and at the same rate on every display. The first frame the stage runs, and any pixel it did not write the tick before, reads the source itself. The history starts afresh when the picture changes size, as two-player play starts and ends ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), so no trail crosses the change.
 
 ## The C++ side — `src/render/dmg_mode.h`
 
@@ -194,7 +194,7 @@ On the engine's default `Viewport` grid, a custom stage's `main()` receives the 
 
 Two engine facts decide what they look like:
 
-- **The renderer composes at the window's whole scale**, not at 160 × 144, while its automatic interpolation is on — the engine's default, which this port keeps: a 4x window composes 4 × 4 fragments per Game Boy pixel, a 1080p fullscreen picture 7 × 7, up to the engine's cap of 16. So the grid is drawn per Game Boy pixel and scales with the picture, and the grain is as fine as the composed picture. In a 1x window there is one fragment per pixel, nothing inside it to lighten, and the grid does not show.
+- **The renderer composes at the window's whole scale**, not at the picture's own size, while its automatic interpolation is on — the engine's default, which this port keeps: a 4x window composes 4 × 4 fragments per Game Boy pixel, a 1080p fullscreen picture 7 × 7, up to the engine's cap of 16. So the grid is drawn per Game Boy pixel and scales with the picture, and the grain is as fine as the composed picture. In a 1x window there is one fragment per pixel, nothing inside it to lighten, and the grid does not show.
 - **The evaluation grid is renderer-wide.** While it is `Output`, every other path the engine evaluates analytically resolves per output pixel too. In this game that is the ghost piece's silhouette and every `ColorFill` region (the color swatches on the palette screens): their edges are computed per output pixel rather than snapped to the Game Boy's pixels. At integer scaling an edge lands on the same pixels either way; at a fractional fit it can land between two output pixels and come out softer. That is the cost of the grid and the texture, and it holds only while one of them is drawn.
 
 The grid is set when the settings change, never per frame ([settings.md](settings.md#applying-a-change)):
@@ -203,7 +203,7 @@ The grid is set when the settings change, never per frame ([settings.md](setting
 // main.cpp, the startup EngineConfig
 .evaluationGrid = kirpich::render::evaluationGridFor(settings),
 
-// main.cpp, applySettings, after applyFill
+// main.cpp, the end of applySettings
 renderer.evaluationGrid(kirpich::render::evaluationGridFor(current));
 ```
 
@@ -229,10 +229,11 @@ The stage is registered once, after the art is uploaded:
 const retropp::PostProcessStageId dmgStage = kirpich::render::registerDmgModeStage(renderer);
 ```
 
-Every frame the render callback submits goes through one closure, so the look is on every screen or on none, the DMG screen included:
+Every frame the render callback submits goes through one closure, so the look is on every screen or on none, the DMG screen included. It covers the whole picture, the opponent's side and the margins of two-player play with it:
 
 ```cpp
-const auto submit = [&renderer, &settings, dmgStage](retropp::FrameDrawState& frame) {
+const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+    // ... the frame placed in the picture that is up - see rendering.md
     if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
         frame.postEffects.push_back(*look);
     }
@@ -329,4 +330,4 @@ One call in `src/CMakeLists.txt`, after the routine scan. It reads the target's 
 
 ## Status
 
-The look's five parts and its contrast wheel, its settings and their save bytes, the DMG screen below the Display screen, the palette lock and the settings screen's notes are in. The look is `OFF` by default and is set from the DMG screen.
+Complete. The look is `OFF` by default and is set from the DMG screen.

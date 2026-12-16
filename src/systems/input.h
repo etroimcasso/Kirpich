@@ -15,21 +15,36 @@
 // relation the original uses — rather than reading the engine's own justPressed, so a sub-tick tap
 // is dropped exactly as the once-per-frame poll drops it (contract §"Edges").
 
+#include <cstddef>
 #include <cstdint>
 
 #include <kirpich/action.h>
 
+#include "data/bounded_vec.h"
 #include "retropp/input.h"          // ActionSet, ActionId, InputState, kMaxActions
 #include "retropp/input_actions.h"  // ActionMap, PadButton, Source
 
 namespace kirpich::systems {
 
+// The most bytes of typed text one tick carries. The engine hands over everything typed since the last
+// tick, a held key's repeats as repeated characters; past this many in one tick the rest is dropped.
+inline constexpr std::size_t kTypedPerTick = 64;
+
 // One frame's joypad snapshot: the buttons held this tick and the subset newly pressed since the
-// previous tick. Held and pressed are the two bytes every input consumer reads (hJoyHeld /
-// hJoyPressed in the original); here they are action sets rather than raw button bytes.
+// previous tick, and the text typed since the previous tick. Held and pressed are the two bytes every
+// input consumer reads (hJoyHeld / hJoyPressed in the original); here they are action sets rather than
+// raw button bytes.
+//
+// `typed` is the keyboard's committed text, UTF-8 in the order it was typed, with each Backspace as
+// '\b' in its place (retropp::InputState::textEntered). It is filled only on a tick the host declared
+// text input for, which it does while a text field has the cursor (textFieldFocused,
+// render/screens/connect/connect.h); on every other tick it is empty. The dispatcher writes it after
+// the sample (GameStateDispatcher::tick); a text field reads it with typeIntoTextField
+// (systems/text_field.h).
 struct JoypadState {
-    retropp::ActionSet held;
-    retropp::ActionSet pressed;
+    retropp::ActionSet              held;
+    retropp::ActionSet              pressed;
+    BoundedVec<char, kTypedPerTick> typed{};
 
     friend bool operator==(const JoypadState&, const JoypadState&) = default;
 };

@@ -37,6 +37,16 @@ add_library(kirpich-lib STATIC
     systems/stats_screens.cpp
     systems/stats_pages.cpp
     systems/title_screens.cpp
+    systems/serial_link.cpp
+    systems/link_notice.cpp
+    systems/link_transport.cpp
+    systems/link_discovery.cpp
+    systems/opponent_field.cpp
+    systems/picture.cpp
+    systems/text_field.cpp
+    systems/two_player_round.cpp
+    systems/two_player_setup.cpp
+    systems/two_player_victory.cpp
     systems/gameplay.cpp
     systems/type_b_ending.cpp
     systems/launch_scenes.cpp
@@ -61,6 +71,7 @@ add_library(kirpich-lib STATIC
     render/components/backdrop.cpp
     render/components/background_layer.cpp
     render/components/sprite_layer.cpp
+    render/components/tile_layer.cpp
     render/components/selection_corners.cpp
     render/components/glyphs.cpp
     render/components/option_row.cpp
@@ -75,16 +86,26 @@ add_library(kirpich-lib STATIC
     render/components/yes_no_question.cpp
     render/components/text_entry.cpp
     render/components/sliding_piece.cpp
+    render/opponent_field.cpp
+    render/two_player_pause.cpp
+    render/picture.cpp
     render/sprites.cpp
     render/screens/achievements/badge.cpp
     render/screens/achievements/badge_grid.cpp
     render/screens/achievements/badge_panel.cpp
     render/screens/achievements/banner.cpp
     render/screens/achievements/notice.cpp
+    render/screens/link_notice/link_notice.cpp
+    render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp
     render/screens/controls/names.cpp
     render/screens/controls/restore_confirm.cpp
     render/screens/controls/screen.cpp
+    render/screens/connect/connect.cpp
+    render/screens/connect/menu_rows.cpp
+    render/screens/connect/screen.cpp
+    render/screens/connect/status_line.cpp
+    render/screens/connect/text_field_lines.cpp
     render/screens/display_settings/screen.cpp
     render/screens/dmg_screen/dmg_screen.cpp
     render/screens/dmg_screen/screen.cpp

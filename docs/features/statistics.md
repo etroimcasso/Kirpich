@@ -1,8 +1,7 @@
 # Statistics
 
 **Date:** 2026-09-05
-**Status:** Recording, the screens that show it, and the heart-mode filter are complete. Achievements
-are not built.
+**Status:** Recording, the screens that show it, and the heart-mode filter are complete, and so is the achievements row ([`achievements.md`](achievements.md)). Two-player rounds are recorded and shown: the `2p` row's pages, and the All Time pages' `players` and `heart` rows.
 
 ## Concept
 
@@ -26,8 +25,9 @@ disagree with each other and each one would need its own migration when the form
 
 **The longest round folds the same way, and its label is not stored.** Taking the largest of two is
 as much a fold as adding them, so the longest round for a type, and for the game, come out of the
-same walk. The combination it was played at — shown as `A / 1`, or `B / 1 / 3` for the two types
-picked with a second value — is the slice the walk found it in, not a separate field. Storing the
+same walk. The combination it was played at — shown as `a-1`, `b-1-3` for the two types picked
+with a second value, or `2p-3` for a two-player round's start height — is the slice the walk found
+it in, not a separate field. Storing the
 label beside the length would let the two drift apart; deriving it makes that impossible. A tie goes
 to the first slice in the walk, so the answer is stable.
 
@@ -44,14 +44,15 @@ pause, and a round paused often would lose real time.
 **A round belongs to the combination it started in.** The level a Type A round is played at rises as
 it runs, so reading the selection at the end would file a finished round under a level it was never
 started at. The combination is latched when the round begins, which is the same rule the top-score
-tables already follow — and both now go through one shared derivation, so a score and the round's
+tables already follow — and both go through one shared derivation, so a score and the round's
 own counts cannot land on different slices.
 
 **Quitting during a round records it.** Every ordinary way of leaving — the settings screen's exit
 row, the window's close button, the platform's own quit gesture — ends the run through one close-out
 the engine drives before it tears down, and that close-out finishes the round in progress first. A
 round abandoned that way counts in full: the score, lines and drops it had earned, and its length.
-Quitting is a way of finishing a round, not a way of discarding one. Only a crash or a force-kill
+Quitting is a way of finishing a round, not a way of discarding one. Quitting to the title screen
+records the round the same way, without ending the run. Only a crash or a force-kill
 skips it, and then only the play since the last save is lost.
 
 **The attract demo records nothing.** A demo plays through the same round pipeline a player does, so
@@ -61,6 +62,14 @@ place rather than seven.
 
 **The statistics outlive the reset chord**, as the top scores do. A player's history is not something
 a button combination should be able to erase.
+
+**Two-player rounds are recorded, in tables of their own.** The request was: *"stats for the two player need to be kept as well, with things like 'garbage dropped / received' 'Games won / lost / dropped / etc' and other relevant ones"*, and every count proposed for it was kept (*"I'm not removing any data"*). A two-player round has no level to pick — every one starts at level 1 — so its slice is this side's own start height, 0–5, in a normal table and a heart table. Each slice keeps what every mode counts (rounds, time, drops, pieces, lines, clears) and what only two-player has: rounds won and lost, each split by whether the lines or a top-out decided it; rounds drawn; matches won, lost and abandoned; the longest match in rounds; garbage rows sent and received and the attacks they went in; and the rounds played as Mario (the master) and as Luigi (the slave). A dropped link is counted on its own, because it can happen before a start height has been chosen. Both copies record the same match from their own side.
+
+**Two-player is a fourth mode in the all-time figures.** *"All Time will include the pieces count of 2P, and whatever is separated from All Time in like mode a/b/c gets its own 2P row."* The all-time totals — rounds, time, drops, pieces, lines and clears — take two-player rounds in. Wherever the all-time figures are split by mode, two-player has a line of its own beside `mode a`, `mode b` and `mode c`. The all-time longest round can be a two-player one, and its `at` line then reads the start height, `2p-3`; the favorite mode can be `2p`. The preferred level stays a one-player answer, because a two-player round picks a start height rather than a level — under the players row's `two` it reads `none`.
+
+**Heart counts in two-player too.** *"2P should get heart stats too."* A two-player round plays, and is recorded, at the master's heart setting, which crosses the link so both copies file the round under the same flag ([`serial-protocol.md`](serial-protocol.md)).
+
+**A two-player round opens when its pieces have been dealt and closes where play stops.** It opens at the end of the round start's bulk transfer, on both copies — the first moment the start height and the heart rule are settled on both — and closes when this side's lines are done, when it tops out, or when it reads that the other side topped out. The counts that arrive after that, at the barrier and the rematch, find their slice through the match block, which stays open for the whole match.
 
 **Rejected: gating the recording on the setting.** The setting was going to switch recording on and
 off, which would have meant a player who enabled it later had a table that began the day they found
@@ -73,11 +82,9 @@ avoids.
 
 ## The screens
 
-The statistics item on the title screen opens the statistics themselves, not a menu on the way to
-them: five rows — the whole game's figures, each game type's, and the achievements — so a player is
-one press from a number rather than three. Each row opens a branch whose screen is **paged**: related
-figures a page at a time, under a heading that names what the page holds. All time has six pages
-(play time, rounds, score, clears, pieces, favorites); a game type has two.
+The statistics item on the title screen opens the statistics themselves, not a menu on the way to them: six rows — `all time`, `mode a`, `mode b`, `mode c`, `2p` and `achievements` — so a player is one press from a number rather than three. The `2p` row was asked for as *"another line on the stats page ... that leads to another series of pages"*, in the order *"All Time | Mode A | B | C | 2P | Achievements"*. Each row but the achievements opens a branch whose screen is **paged**: related figures a page at a time, under a heading that names what the page holds. All time has six pages (play time, rounds, score, clears, pieces, favorites); a game type has two (figures, pieces); 2p has seven (figures, rounds, matches, garbage, attacks, sides, pieces) — pieces last, as on a game type's.
+
+**Every two-player count is on a 2p page.** *"I'm not removing any data."* The figures page is a game type's without the score, which a two-player round never earns; the rounds page lists won and lost each followed by its two ways — by the lines, by a top-out — and the drawn rounds; the matches page has the match counts, the longest match in rounds, and the dropped links, which belong to no start height and so read the same whatever the picker says; garbage and attacks are each a page of sent and received, because `rows received` and `attacks sent` do not fit beside a six-digit figure and the words are not shortened to make them fit; sides is the rounds played as Mario and as Luigi.
 
 **A combination is a position on a picker, not a page of its own.** An earlier design gave every
 combination its own page, which is sixty-four page turns for Type B and the same again for Type C.
@@ -86,7 +93,8 @@ row, and a `height` or `rise` row for the two types that have one — and the fi
 as it moves. Each axis opens on `all`, which folds that axis away, so the mode's own aggregate, one
 level across its variants and a single combination are all the same control scheme and none of them
 needs a page. A combination that has never been played shows zeros; nothing is hidden and nothing
-moves, so a figure is always in the same place.
+moves, so a figure is always in the same place. The 2p pages carry the same picker with one row,
+`height`, this side's start height.
 
 The walk down the picker's rows and the turn to the next page are one motion, which is what the
 settings screen's own walk across its pages does: down past the last picker row turns the page, and
@@ -103,17 +111,9 @@ combination.
 has no slash. It has letters, digits, a period and a hyphen, and text the font cannot spell is not
 drawn at all.
 
-**Heart mode is a filter, revealed only once it has been played.** Heart rounds keep their own tables
-(a heart round is the same difficulty played harder), so the screens can read the cartridge figures,
-the heart figures, or both. All of it stays hidden until a heart game has actually been recorded — a
-player who never touches the easter egg sees the screens they always had. Once it has been played, two
-things appear: the All-Time branch gains a small `all | normal | heart` menu that filters its
-aggregates, and every game type's level selector reaches the heart levels (`0-9`, then `0-9` again
-each wearing a heart). In the combined all-time view, a single record that traces to a heart round —
-the longest round, or a preferred level that turns out to be a heart level — wears the heart; a total
-summed across many rounds, or the favorite mode or music, does not. Rejected: naming the filter rows
-with a category noun, which would collide with the `mode a / b / c` rows one screen up; the three rows
-stand alone, the heart one wearing the glyph.
+**Heart mode is a filter.** Heart rounds keep their own tables (a heart round is the same difficulty played harder), so the screens can read the cartridge figures, the heart figures, or both. On a game type's pages and the 2p pages the heart half of the picker's axis stays hidden until a heart game — one-player or two-player — has been recorded, so a player who never touches the easter egg sees the pickers they always had; once it has, a game type's level selector reaches the heart levels (`0-9`, then `0-9` again each wearing a heart), and the 2p height selector the heart heights the same way. While the All Time heart row reads `all`, a single record that traces to a heart round — the longest round, or a preferred level that turns out to be a heart level — wears the heart; a total summed across many rounds, or the favorite mode or music, does not.
+
+**The All Time filter is two picker rows on its pages: `players` (all, one, two) and `heart` (all, normal, heart).** Two-player brought a second axis to the all-time figures — *"2P should get heart stats too, so we gotta maybe reorganize how the stats are displayed at the root menu, or maybe give the player more filters"* — and the choice was two rows, each stepped left and right as a settings row is (*"let's give this a shot"*). Two shapes were then shown: the earlier `all | normal | heart` sub-menu kept as a screen of its own with two stepping rows, or the two rows at the top of every All Time page, exactly as Type B's pages carry `level` and `height`. The second was chosen: *"Shape 2 fits what we have better, and allows free viewing of a matrix of results more than the others."* So the sub-menu went, and the All Time row opens its pages directly. No page had to be split for it: every All Time page fits the seven lines under a picker. The two rows are there whether or not heart or two-player has been played, as the mode pickers' rows are, and their values are words, so they take the wider scroller shape the rotation editor's selector uses. The program time and the achievements earned belong to the whole game rather than to any filter, so they show only while both rows read `all`. Rejected earlier, while the filter was still a sub-menu: naming its rows with a category noun, which would have collided with the `mode a / b / c` rows one screen up.
 
 ## Layout
 
@@ -134,10 +134,10 @@ from, so the seven line up with each other instead of hanging at different heigh
 
 | File | What it holds |
 |---|---|
-| `src/state/stats_state.h` | `StatSlice` (seventeen counts), the three cartridge tables and the three heart tables, the application total, the per-music counts, and the round in progress; `StatScope` |
-| `src/state/stats_persistence.{h,cpp}` | The `stats` save document (schema version 2, an 8860-byte image) and the `stats-heart` document (version 1, the three heart tables alone) |
-| `src/systems/stats.{h,cpp}` | Recording, the scope-aware folds that read the tables back, `heartEverRecorded`, and the duration text |
-| `src/systems/stats_pages.{h,cpp}`, `src/systems/stats_screens.{h,cpp}` | The pages, the picker, the scope sub-menu, and the install |
+| `src/state/stats_state.h` | `StatSlice` (seventeen counts), the three cartridge tables and the three heart tables, the two two-player tables (`TwoPlayerSlice`: a `StatSlice` and eighteen `TwoPlayerCounts`), the application total, the per-music counts, the link-drop count, the round in progress and the match in progress; `StatScope`, `StatPlayers` and `StatFilter` |
+| `src/state/stats_persistence.{h,cpp}` | The `stats` save document (schema version 2, an 8860-byte image), the `stats-heart` document (version 1, the three heart tables alone), and the `stats-2p` document (version 1, a 1684-byte image: the two-player tables and the link-drop count) |
+| `src/systems/stats.{h,cpp}` | Recording, the two-player recorders, the folds that read the tables back under a filter or a scope, `heartEverRecorded`, and the duration text |
+| `src/systems/stats_pages.{h,cpp}`, `src/systems/stats_screens.{h,cpp}` | The pages, the pickers, the statistics screen's six rows, and the install |
 | `src/state/game_flow_state.h` | `combinationOf` — the one derivation of which combination a round is at, heart included |
 
 A slice is seventeen 32-bit counts: rounds, seconds, longest round, drops, score, lines, the four
@@ -156,7 +156,6 @@ round is still recorded, at a length of zero.
 
 ## Open questions / future work
 
-Achievements are the part not built. Its row is on the statistics screen and its branch says so. The
-recording, the persistence, the paged screens and the heart filter are complete; what is still to
-come is the achievement set and its screens, which share their machinery with the statistics they sit
-beside.
+- **The preferred level under two players.** It reads `none`, because a two-player round picks a start height rather than a level; it could instead count every two-player round at level 1, where each starts.
+- **The two scroller shapes.** The All Time rows take the wide shape and the other pickers the narrow one, so their left arrows do not line up across branches.
+- **Two-player achievements.** The achievement set has nothing for two-player play yet, so a two-player round raises no round-end check.

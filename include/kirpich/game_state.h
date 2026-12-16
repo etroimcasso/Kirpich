@@ -2,7 +2,7 @@
 
 // The main loop's state ID. Every frame, MainLoop reads this byte and jumps through a 55-entry
 // pointer table to the handler for the current state; the handler runs one frame's worth of that
-// state and may write a new value here to transition. The first 54 values below are the labelled
+// state and may write a new value here to transition. The first 54 values below are the labeled
 // handlers (upstream GameState_00..GameState_35, contiguous $00..$35); the values from $40 are the
 // port's own screens, which the cartridge has no counterpart for.
 //
@@ -99,8 +99,7 @@ enum class GameState : uint8_t {
     STATS_MENU             = 0x51,  // The statistics and achievements chooser
     INIT_STATS_PAGE        = 0x52,  // Lay out a page of statistics
     STATS_PAGE             = 0x53,  // A page of statistics
-    INIT_STATS_SCOPE       = 0x54,  // Lay out the all-time scope sub-menu (all / normal / heart)
-    STATS_SCOPE            = 0x55,  // The all-time scope sub-menu
+    // 0x54 and 0x55 are unassigned.
     INIT_ACHIEVEMENTS      = 0x56,  // Open the achievements screen
     ACHIEVEMENTS           = 0x57,  // The achievements screen
     ACHIEVEMENT_NOTICE     = 0x58,  // What a finished round just earned, one badge at a time
@@ -112,7 +111,13 @@ enum class GameState : uint8_t {
     ROTATION_EDITOR        = 0x5E,  // The player's own rotation: a palette for each of its ten levels, and its presets
     INIT_NAME_DIGITS_SCREEN = 0x5F,  // Lay out the name-digits screen
     NAME_DIGITS_SCREEN      = 0x60,  // The name-digits screen
-    DMG_SCREEN              = 0x61,  // The DMG mode's screen: its switch, its three parts, and a preview that carries the look
+    DMG_SCREEN              = 0x61,  // The DMG mode's screen: its selection, its five parts, its contrast, and a preview that carries the look
+    LINK_DROPPED            = 0x62,  // The other copy has left the link; a notice says so until a press
+    CONNECT_MENU            = 0x63,  // Connect: direct, search; Host: game, room - where two-player Start leads with nobody linked
+    CONNECT_DIRECT          = 0x64,  // Dial an address the player types
+    CONNECT_SEARCH          = 0x65,  // Find a host on the local network and dial it
+    HOST_SETUP              = 0x66,  // Open or password, the password, start hosting
+    HOST_WAITING            = 0x67,  // Listening for the other copy; the handshake is clocked when it is accepted
 };
 
 }  // namespace kirpich

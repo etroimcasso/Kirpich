@@ -8,8 +8,27 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-15
+
+- **Multiplayer** 🟡 → 🟡 — either player can pause a two-player round, and only the one who paused can unpause it.
+- **Multiplayer** 🟡 → 🟡 — a two-player pause shows the one-player pause's screen over the field, with the way into the settings screen on it.
+
+## 2026-12-14
+
+- **Multiplayer** 🟡 → 🟡 — the opponent's field is drawn live beside the player's: the picture widens to 256 × 144 for two-player play, each copy sends its field and falling piece once a frame in a message of its own, and every screen but the round is centered in it.
+- **Fullscreen scaling** ✅ → ✅ — the two-player picture is 16:9 with square pixels, so the aspect is locked while it is up; a window resized to its picture when fullscreen is left outside the game.
+- **Multiplayer** 🟡 → 🟡 — quitting a two-player round to the title screen disconnects, on either copy, and the host's unpause closes the settings screen the joiner has open.
+- **Connecting** 🟡 → 🟡 — a copy that hosted a match its joiner left can join another: the connection menu gives up the old listener as it opens.
+- **Statistics** ✅ → ✅ — quitting a round to the title screen records it at the quit, and a round that ends while paused no longer counts the pause as time played.
+- **Connecting** ⬜ → 🟡 — two-player Start with nobody linked opens a connection menu (Connect: direct, search; Host: game, and room dimmed); a host sets open or a password and waits, showing its address and port and announcing itself on the local network; a joiner types the address or finds the host; one field takes the pad's wheel and the keyboard's typing at once, with Tab and Select moving between rows; the host accepts a joiner by its wire version and password and clocks the handshake, and both copies go to the music screen.
+- **Serial protocol** 🟡 → ✅ — two copies now connect from the title screen, the pairing messages joining the protocol's; the opponent's field is two-player play's.
+- **Statistics** ✅ → ✅ — two-player on the screens: a sixth row, `2p`, between `mode c` and `achievements`, opening seven pages of every two-player count under a `height` picker; the All Time pages gain a `players` row and a `heart` row in place of the heart sub-menu, and count two-player as a fourth mode in their totals, their rounds by mode, the favorite mode and the longest round (`2p-3`).
+
 ## 2026-12-13
 
+- **Multiplayer** ⬜ → 🟡 — the two-player round and match: the frame, the stack gauge and the danger music, attacks sent and raised, the shared pause, the round's end and the rematch to four wins; the master's heart rule over the link; two-player rounds and matches recorded in their own tables and save document; and a notice when the other copy leaves. Nothing connects two copies yet.
+- **Victory / defeat screens** ⬜ → 🟡 — the two screens after a two-player round, as the game draws them, with their stamps, the promotion of four wins to five, and their animations.
+- **Serial protocol** ⬜ → 🟡 — the link cable as two messages per transfer over the engine's link, the handshake from the title screen, the music and height screens, the round's screen, the bulk transfer of the master's garbage and pieces, and the round-start barrier. Nothing connects two copies yet.
 - **DMG mode** 🟡 → ✅ — CI green on every platform; on `main`.
 
 ## 2026-12-12

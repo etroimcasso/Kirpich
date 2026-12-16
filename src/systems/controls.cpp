@@ -23,7 +23,7 @@ bool isLettered(retropp::PadButton pad) noexcept {
            pad == retropp::PadButton::FaceLabelX || pad == retropp::PadButton::FaceLabelY;
 }
 
-// Where a lettered button sits on a pad of `family`. A pad with no recognised family is laid out as
+// Where a lettered button sits on a pad of `family`. A pad with no recognized family is laid out as
 // the generic pad is.
 retropp::PadButton positionOf(retropp::PadButton lettered, retropp::ControllerType family) noexcept {
     if (family == retropp::ControllerType::Unknown) family = retropp::ControllerType::Standard;
@@ -58,6 +58,11 @@ retropp::ActionMap actionMapFor(const Controls& controls) {
             map.bind(action, binding.pad);
         }
     }
+    // The pad's Select moves between fields; its key does not, because by default that key is Backspace,
+    // which deletes in a field and must not walk back into one.
+    map.bind(Action::NextField, kNextFieldKey);
+    map.bind(Action::NextField, controls[GbButton::SELECT].pad);
+    map.bind(Action::LeaveField, kCancelKey);
     return map;
 }
 
