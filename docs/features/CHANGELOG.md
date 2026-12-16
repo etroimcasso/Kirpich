@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
+- **Golden-frame test harness** ⬜ → 🟫, **Demo-replay integration test** ⬜ → 🟫 — neither is needed.
 - **Palette rotation** ✅ → ✅ — the rotation editor's name screen takes the keyboard beside the pad: typing lands at the place, Backspace clears, Enter saves and Escape cancels.
 - **Connecting** ✅ → ✅ — holding Backspace in the direct screen's password stops at the address; it no longer clears the address's first character and leaves the screen.
 
