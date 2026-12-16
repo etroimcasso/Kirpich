@@ -84,7 +84,8 @@ Sprites PageArrows(std::string_view keyStem, bool up, bool down,
 Sprites PiecePreview(std::string_view keyStem, const TileAtlas& atlas, std::uint8_t ramp);
 Sprites SlidingPiece(std::string_view keyStem, kirpich::PieceKind kind, int trackX, int y,
                      int offset, std::int32_t z, const TileAtlas& atlas, std::uint8_t ramp);
-Sprites PalettePreview(const TileAtlas& atlas, std::uint8_t ramp);
+Sprites PalettePreview(const TileAtlas& atlas, std::uint8_t ramp,
+                       std::optional<std::uint8_t> level = std::nullopt);
 Cells   PreviewBackdrop(const TileAtlas& atlas, std::uint8_t ramp);
 Regions ColorSwatch(std::string_view keyStem, const std::array<retropp::Rgba8, 4>& colors,
                     int x, int y, int square);
@@ -93,8 +94,9 @@ Sprites LevelSelector(std::string_view keyStem, std::uint8_t level, int x, int y
 DrawLayer YesNoQuestion(std::string_view key, std::string_view title, std::string_view firstLine,
                         std::string_view secondLine, bool yes, bool blinkOn,
                         const TileAtlas& atlas, std::uint8_t ramp);
-DrawLayer TextEntry(std::string_view key, std::string_view title, std::string_view text,
-                    std::size_t place, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites TextField(std::string_view key, const kirpich::systems::TextField& field,
+                  const TextFieldLayout& layout, TextFieldLook look, bool blinkOn,
+                  const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
 `Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two parentheses, an underscore and a vertical bar draw from the port's own extras sheet** (`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity between frames without the caller naming it.
@@ -107,13 +109,25 @@ DrawLayer TextEntry(std::string_view key, std::string_view title, std::string_vi
 
 `SlidingPiece` is one piece sliding along a track: the shape of `kind` at `(trackX + offset, y)`, each part named `<keyStem>-<part>`, so it keeps its identity as it moves. The caller owns the offset and moves it in its logic on the tick; the component only places the piece where the offset says. The DMG screen slides the square along the foot of its preview so the ghosting has something to trail behind.
 
-`PalettePreview` is what a palette looks like in use: the words `selected`, `unselected` and `dimmed`, each through the ink it names and centered, then `PiecePreview("preview-piece", …)`. `PreviewBackdrop` is the backdrop it stands on, with the playfield's brick wall down each edge of the screen — the walls are background cells, at `kPreviewWallLeftColumn` and `kPreviewWallRightColumn`. A screen shows the two while Select is held, drawn through the palette being judged (see [settings.md](settings.md)).
+`PalettePreview` is what a palette looks like in use: the words `selected`, `unselected` and `dimmed`, each through the ink it names and centered, then `PiecePreview("preview-piece", …)`, and under the pieces a `LevelSelector` for `level` when it holds one. `PreviewBackdrop` is the backdrop it stands on, with the playfield's brick wall down each edge of the screen — the walls are background cells, at `kPreviewWallLeftColumn` and `kPreviewWallRightColumn`. A screen shows the two while Select is held, drawn through the palette being judged (see [settings.md](settings.md)).
 
 `ColorSwatch` is a palette's four colors as four opaque `ColorFill` squares of `square` pixels, abutting from (x, y), named `<keyStem>-<i>`; it goes in a layer's `regions`. `LevelSelector` is a 0-9 level picker: the word `level`, its number, and an arrow on each side of the number where a step that way exists.
 
 `YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`.
 
-`TextEntry` is a text input screen, as the layer it takes the screen with (key `key`, depth `kTextEntryZ`, 10): `title` centered on the heading's line (`kTextEntryTitleY`), and `text` centered as a run on its own line (`kTextEntryTextY`), one glyph a place, every place through `SelectedGlyphs`. The glyph at `place` is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextEntryArrowRise` above and below it; a space takes its place and draws nothing. `textEntryTextX(length)` is where a run of that length starts. The caller supplies the words, the characters and the place, and turns the characters itself — the component knows nothing of wheels or of what is being named. The rotation editor raises it to name a saved rotation. The connect screens draw their address and password fields in the same picture with their own `TextFieldLines` (`src/render/screens/connect/text_field_lines.h`), laid on the screen's rows rather than taking the screen, three lines for a forty-place address, with an underscore in each empty place.
+`TextField` is the picture of a text field, `systems::TextField` ([input.md](input.md#a-text-field)), whichever screen holds it: its places a glyph apart from the layout's (x, y), `placesPerLine` to a line, each line `lineGap` below the last. A place nothing is written in draws `emptyPlace`, or nothing where the layout leaves it out.
+
+```cpp
+struct TextFieldLayout {
+    int x = 0, y = 0;
+    int placesPerLine = 40;              // kTextFieldCapacity: one line
+    int lineGap = 16;                    // two glyphs, which leaves the arrows room between lines
+    std::string_view emptyPlace = " ";
+};
+enum class TextFieldLook : std::uint8_t { PLAIN, FOCUSED, DIMMED };
+```
+
+A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do with an underscore in each empty place, or under a title on a screen to itself, as the rotation editor's name does.
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
@@ -197,7 +211,7 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components and its preview backdrop; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row and preview-look components. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, field, status-line and notice components. The held preview all three palette screens draw, the text input screen the rotation editor raises, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The held preview all three palette screens draw, the text field the connect screens and the rotation editor share, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.

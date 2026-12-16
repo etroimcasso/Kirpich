@@ -17,8 +17,8 @@
 // paletteIndexOf(s), as every menu does; the swatches show the working rotation's colors directly.
 //
 // While a save is being named (RotationEditorState::naming) the name screen takes the screen: the
-// backdrop and the text input screen (render/components/text_entry.h), titled `save preset`, holding
-// the name as typed with its place blinking.
+// backdrop, and a layer keyed `rotation-editor-name` holding the title `save preset` and the name as a
+// focused text field (render/components/text_field.h), both centered.
 //
 // While Select is held (RotationEditorState::previewing) the held preview takes the screen from the
 // editor, the name screen and any question: the backdrop with a brick wall down each edge

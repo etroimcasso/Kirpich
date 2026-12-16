@@ -47,20 +47,13 @@
 //
 // B returns from every other screen to the one that opened it.
 //
-// A text field's row - the address, a password - takes the buttons its own way. Up and Down turn the
-// picked place's wheel, on the key repeat; A or Right moves the pick forward and B or Left moves it
-// back, each stopping at the field's ends; what the keyboard types lands at the pick
-// (systems/text_field.h). NextField - Tab, or a controller's Select - moves the cursor to the next row,
+// A text field's row - the address, a password - gives its frame to the field (textFieldFrame,
+// systems/text_field.h; the fields are TextFieldEntry::FREE). Finishing is the screen's own Start: it
+// dials, or starts hosting. NextField - Tab, or a controller's Select - moves the cursor to the next row,
 // wrapping from the last to the first; on every other row Up and Down walk the rows, and NextField does
-// too.
-//
-// Three presses back out of a field: Escape (LeaveField), wherever the pick stands; B on the field's
-// first place or in an empty field; and Backspace with nothing to clear. Backing out goes to the row
-// above - from the host's password to `mode`, from the direct screen's password to the address - and
-// from a screen's first row, the address or the search screen's password, to the menu.
-//
-// While a field has the cursor the keyboard's lettered keys type rather than act (textFieldFocused), so
-// the keyboard acts there with Enter, Tab, Escape and the arrows.
+// too. Backing out goes to the row above - from the host's password to `mode`, from the direct screen's
+// password to the address, its pick at the first place, where a Backspace still held does nothing - and from a screen's first row, the address or
+// the search screen's password, to the menu.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -144,11 +137,11 @@ struct ConnectWiring {
 // status), the cursor shown and the shared blink armed.
 void openConnectMenu(GameContext& game);
 
-// Whether a text field has the cursor in the state `game` is in: the address or password row of the
-// direct screen, the password row of the search screen while a host that wants one is found, and the
-// password row of the host's setup while it wants one. The host declares text input for every tick
-// this holds (retropp::Platform::textInput), so what the keyboard types reaches the field.
-[[nodiscard]] bool textFieldFocused(const GameContext& game) noexcept;
+// Whether a connect screen's text field has the cursor in the state `game` is in: the address or
+// password row of the direct screen, the password row of the search screen while a host that wants one
+// is found, and the password row of the host's setup while it wants one. It is the connect screens'
+// part of textFieldFocused (systems/text_input.h), which the host asks.
+[[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 
 // One frame of each screen. Each blinks the shared cursor, counts ConnectState::tick, offers the SLAVE
 // code to a copy that clocks it (as the title screen does), and then reads its presses as the comment

@@ -12,7 +12,6 @@
 #include "data/sfx.h"                 // SquareSfxId
 #include "retropp/input.h"            // actionId
 #include "systems/game_state_dispatcher.h"
-#include "systems/input.h"            // keyRepeatFire
 #include "systems/link_discovery.h"   // kAnnounceEveryTicks
 #include "systems/serial_link.h"      // startHandshake
 #include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
@@ -37,15 +36,7 @@ bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
 }
 
-bool held(const GameContext& game, Action action) {
-    return game.joypad.held.test(retropp::actionId(action));
-}
-
 void cue(GameContext& game, SquareSfxId sound) { game.audioCues.square = sound; }
-
-std::string_view typedText(const GameContext& game) {
-    return {game.joypad.typed.begin(), game.joypad.typed.size()};
-}
 
 // Between the joiner's screens: the cursor shown and the blink armed. The screens' counts go on, so a
 // search that gets a refused dial back still waits before it dials again.
@@ -95,56 +86,6 @@ template <typename Row>
 void nextRow(GameContext& game, Row& row, int count) {
     row = static_cast<Row>((static_cast<int>(row) + 1) % count);
     cue(game, SquareSfxId::TINK);
-}
-
-// A field row's buttons. Up and Down turn the picked place's wheel and Right and Left move the pick, all
-// four on the key repeat - a press acts at once, a hold again after 23 frames and every 9 after that;
-// A moves the pick forward and B back. Returns whether any of them took the frame.
-bool fieldButtons(GameContext& game, TextField& field) {
-    struct Repeated {
-        Action action;
-        int    turn;
-        int    move;
-    };
-    constexpr std::array kRepeated{
-        Repeated{Action::MenuUp, +1, 0},
-        Repeated{Action::MenuDown, -1, 0},
-        Repeated{Action::MenuRight, 0, +1},
-        Repeated{Action::MenuLeft, 0, -1},
-    };
-    for (const Repeated& direction : kRepeated) {
-        const bool isPressed = pressed(game, direction.action);
-        const bool isHeld    = held(game, direction.action);
-        if (!isPressed && !isHeld) {
-            continue;
-        }
-        if (keyRepeatFire(game.flow.keyRepeatTimer, isPressed, isHeld)) {
-            if (direction.turn != 0) {
-                turnTextField(field, direction.turn);
-                cue(game, SquareSfxId::TINK);
-            } else {
-                moveTextFieldPlace(field, direction.move);
-            }
-        }
-        return true;
-    }
-    if (pressed(game, Action::Confirm)) {
-        moveTextFieldPlace(field, +1);
-        return true;
-    }
-    if (pressed(game, Action::Back)) {
-        moveTextFieldPlace(field, -1);
-        return true;
-    }
-    return false;
-}
-
-// Whether this frame backs out of the field the cursor is in, to the row above it: Escape, wherever the
-// pick stands; B with nowhere further back to go, on the first place or in an empty field; or a
-// Backspace with nothing to clear, which is what typeIntoTextField answered (`nothingToClear`).
-bool backsOutOfField(const GameContext& game, const TextField& field, bool nothingToClear) {
-    return nothingToClear || pressed(game, Action::LeaveField) ||
-           (pressed(game, Action::Back) && (field.place == 0 || textFieldValue(field).empty()));
 }
 
 // ── The joiner, once a host has answered its dial ───────────────────────────────────────────────────
@@ -423,7 +364,7 @@ void openConnectMenu(GameContext& game) {
     enter(game, GameState::CONNECT_MENU);
 }
 
-bool textFieldFocused(const GameContext& game) noexcept {
+bool connectFieldFocused(const GameContext& game) noexcept {
     const ConnectState& ui = game.connect;
     switch (game.flow.gameState) {
         case GameState::CONNECT_DIRECT:
@@ -461,37 +402,36 @@ void connectMenu(GameContext& game, const ConnectWiring& wiring) {
 void connectDirect(GameContext& game, const ConnectWiring& wiring) {
     beginFrame(game);
     ConnectState& ui    = game.connect;
-    TextField*    field = directField(ui);
-    const bool    nothingToClear =
-        field != nullptr && typeIntoTextField(*field, typedText(game));
-
-    if (pressed(game, Action::Start)) {
-        dialAddress(game, wiring);
-        return;
-    }
-    if (pressed(game, Action::NextField)) {
-        nextRow(game, ui.directRow, kDirectRows);
-        return;
-    }
-    const auto leave = [&] {
+    const auto    leave = [&] {
         if (wiring.cancelDial) wiring.cancelDial();
         backToMenu(game, ConnectMenuRow::DIRECT);
     };
-    if (field != nullptr) {
-        if (backsOutOfField(game, *field, nothingToClear)) {
-            if (ui.directRow == ConnectDirectRow::ADDRESS) {
-                leave();
+    if (TextField* field = directField(ui)) {
+        switch (textFieldFrame(game, *field)) {
+            case TextFieldResult::EDITING:
                 return;
-            }
-            // Into the address at its first place, so a Backspace still held clears none of it.
-            ui.address.place = 0;
-            walkRow(game, ui.directRow, kDirectRows, -1);
-            return;
+            case TextFieldResult::FINISHED:
+                dialAddress(game, wiring);
+                return;
+            case TextFieldResult::NEXT_FIELD:
+                nextRow(game, ui.directRow, kDirectRows);
+                return;
+            case TextFieldResult::BACKED_OUT:
+                if (ui.directRow == ConnectDirectRow::ADDRESS) {
+                    leave();
+                    return;
+                }
+                ui.address.place = 0;
+                ignoreHeldBackspace(ui.address);
+                walkRow(game, ui.directRow, kDirectRows, -1);
+                return;
         }
-        fieldButtons(game, *field);
-        return;
     }
-    if (pressed(game, Action::MenuUp)) {
+    if (pressed(game, Action::Start)) {
+        dialAddress(game, wiring);
+    } else if (pressed(game, Action::NextField)) {
+        nextRow(game, ui.directRow, kDirectRows);
+    } else if (pressed(game, Action::MenuUp)) {
         walkRow(game, ui.directRow, kDirectRows, -1);
     } else if (pressed(game, Action::MenuDown)) {
         walkRow(game, ui.directRow, kDirectRows, +1);
@@ -518,25 +458,26 @@ void connectSearch(GameContext& game, const ConnectWiring& wiring) {
         return;
     }
 
-    const bool onField        = ui.searchRow == ConnectSearchRow::PASSWORD;
-    const bool nothingToClear = onField && typeIntoTextField(ui.password, typedText(game));
+    if (ui.searchRow == ConnectSearchRow::PASSWORD) {
+        switch (textFieldFrame(game, ui.password)) {
+            case TextFieldResult::EDITING:
+                return;
+            case TextFieldResult::FINISHED:
+                dialKeyedHost(game, wiring);
+                return;
+            case TextFieldResult::NEXT_FIELD:
+                nextRow(game, ui.searchRow, kSearchRows);
+                return;
+            case TextFieldResult::BACKED_OUT:
+                leaveSearch(game, wiring);
+                return;
+        }
+    }
     if (pressed(game, Action::Start)) {
         dialKeyedHost(game, wiring);
-        return;
-    }
-    if (pressed(game, Action::NextField)) {
+    } else if (pressed(game, Action::NextField)) {
         nextRow(game, ui.searchRow, kSearchRows);
-        return;
-    }
-    if (onField) {
-        if (backsOutOfField(game, ui.password, nothingToClear)) {
-            leaveSearch(game, wiring);
-            return;
-        }
-        fieldButtons(game, ui.password);
-        return;
-    }
-    if (pressed(game, Action::MenuUp)) {
+    } else if (pressed(game, Action::MenuUp)) {
         walkRow(game, ui.searchRow, kSearchRows, -1);
     } else if (pressed(game, Action::MenuDown)) {
         walkRow(game, ui.searchRow, kSearchRows, +1);
@@ -549,31 +490,32 @@ void connectSearch(GameContext& game, const ConnectWiring& wiring) {
 
 void hostSetup(GameContext& game, const ConnectWiring& wiring) {
     beginFrame(game);
-    ConnectState& ui             = game.connect;
-    const bool    onField        = hostFieldFocused(ui);
-    const bool    nothingToClear = onField && typeIntoTextField(ui.password, typedText(game));
+    ConnectState& ui = game.connect;
 
+    if (hostFieldFocused(ui)) {
+        switch (textFieldFrame(game, ui.password)) {
+            case TextFieldResult::EDITING:
+                return;
+            case TextFieldResult::FINISHED:
+                startHosting(game, wiring);
+                return;
+            case TextFieldResult::NEXT_FIELD:
+                nextRow(game, ui.hostRow, kHostSetupRows);
+                return;
+            case TextFieldResult::BACKED_OUT:
+                walkRow(game, ui.hostRow, kHostSetupRows, -1);
+                return;
+        }
+    }
     if (pressed(game, Action::Start)) {
         if (ui.hostRow == HostSetupRow::OPTIONS) {
             openGameOptions(game);
         } else {
             startHosting(game, wiring);
         }
-        return;
-    }
-    if (pressed(game, Action::NextField)) {
+    } else if (pressed(game, Action::NextField)) {
         nextRow(game, ui.hostRow, kHostSetupRows);
-        return;
-    }
-    if (onField) {
-        if (backsOutOfField(game, ui.password, nothingToClear)) {
-            walkRow(game, ui.hostRow, kHostSetupRows, -1);
-            return;
-        }
-        fieldButtons(game, ui.password);
-        return;
-    }
-    if (pressed(game, Action::MenuUp)) {
+    } else if (pressed(game, Action::MenuUp)) {
         walkRow(game, ui.hostRow, kHostSetupRows, -1);
     } else if (pressed(game, Action::MenuDown)) {
         walkRow(game, ui.hostRow, kHostSetupRows, +1);

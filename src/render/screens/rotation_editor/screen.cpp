@@ -11,7 +11,7 @@
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
 #include "render/components/sprite_layer.h"
-#include "render/components/text_entry.h"
+#include "render/components/text_field.h"
 #include "render/components/yes_no_question.h"
 #include "render/palettes.h"  // kRotationRamp
 #include "render/screens/rotation_editor/layout.h"
@@ -151,6 +151,15 @@ retropp::DrawLayer Editor(const kirpich::RotationEditorState& ui,
     }, LayerOptions{.regions = LevelCellSwatches(rotations.working)});
 }
 
+retropp::DrawLayer NameScreen(const kirpich::systems::TextField& name, bool blinkOn,
+                              const TileAtlas& atlas, std::uint8_t ramp) {
+    return SpriteLayer("rotation-editor-name", kContentZ, {
+        Glyphs(kNameTitle, kNameTitleX, kNameTitleY, kGlyph, atlas, ramp),
+        TextField("rotation-editor-name", name, kNameField, TextFieldLook::FOCUSED, blinkOn, atlas,
+                  ramp),
+    });
+}
+
 }  // namespace
 
 Layers RotationEditorScreen(const kirpich::RotationEditorState& ui, const kirpich::Settings& s,
@@ -166,10 +175,7 @@ Layers RotationEditorScreen(const kirpich::RotationEditorState& ui, const kirpic
             ? BackgroundLayer("rotation-editor-backdrop", 0, PreviewBackdrop(atlas, kRotationRamp))
             : BackgroundLayer("rotation-editor-backdrop", 0, Backdrop(atlas, ramp)),
         ui.previewing ? Preview(ui.level, atlas)
-        : ui.naming
-            ? TextEntry("rotation-editor-name", kNameTitle,
-                        std::string_view(ui.typed.data(), ui.typed.size()), ui.namePlace, blinkOn,
-                        atlas, ramp)
+        : ui.naming ? NameScreen(ui.name, blinkOn, atlas, ramp)
         : ui.question != RotationEditorQuestion::NONE
             ? YesNoQuestion("rotation-editor-question", questionTitle(ui.question),
                             questionFirstLine(ui.question),

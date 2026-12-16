@@ -17,11 +17,11 @@ The player's display choices, the screens that edit them, and the color ramps th
 | The Display and Palette screens' logic | `src/systems/display_settings_screen.h`, `src/systems/palette_settings_screen.h` (and `.cpp`) |
 | The Display and Palette screens' components | `src/render/screens/display_settings/`, `src/render/screens/palette_settings/`, and the shared `src/render/components/option_row.h`, `scroller_arrows.h`, `piece_shape.h` |
 | The Controls screen | `src/systems/controls_screen.h` / `.cpp`, `src/state/controls_screen_state.h`, `src/render/screens/controls/` |
-| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its row and preview-look components and its screen function; the piece it slides is `src/render/components/sliding_piece.h` |
+| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its row component and its screen function; the piece it slides is `src/render/components/sliding_piece.h` |
 | The palette editor | `src/render/screens/palette_editor/` — its state, its logic, its layout and its screen function |
 | The rotation screen | `src/render/screens/palette_rotation/` — its state, its logic, its layout, its grid components and its screen function |
-| The rotation editor | `src/render/screens/rotation_editor/` — its state, its logic, its layout, its grid and backdrop components and its screen function |
-| The text input screen the rotation editor raises | `src/render/components/text_entry.h` / `.cpp` |
+| The rotation editor | `src/render/screens/rotation_editor/` — its state, its logic, its layout, its grid components and its screen function |
+| The text field a saved rotation is named in | `src/systems/text_field.h`, `src/render/components/text_field.h` (and `.cpp`) — see [input.md](input.md#a-text-field) |
 | The held palette preview all three screens draw | `src/render/components/palette_preview.h`, `preview_backdrop.h` (and `.cpp`) |
 | The color ramps | `src/render/palettes.h` |
 | The page arrows of the screens drawn into the map | `src/render/settings_overlay.h` / `.cpp` |
@@ -995,7 +995,7 @@ The two shared components it adds:
 | `ColorSwatch(keyStem, colors, x, y, square)` (`render/components/color_swatch.h`) | four opaque `ColorFill` squares of `square` pixels, abutting from (x, y), named `<keyStem>-<i>` |
 | `LevelSelector(keyStem, level, x, y, atlas, ramp)` (`render/components/level_selector.h`) | the word `level` at (x, y), the number `kLevelSelectorNumberDx` (48) after it, and `<keyStem>-left` / `-down` while `level > 0`, `<keyStem>-right` / `-up` while `level < 9` — in the cells either side of the number and a glyph above and below it. `kLevelSelectorWidth` (64) is the whole item's width |
 
-The words, `kGridSquare`, `kGridRowPitch` and `kPreviewLevelY` are each one constant in `layout.h`. The render callback has the screen's case:
+The words, `kGridSquare` and `kGridRowPitch` are each one constant in `layout.h`, and the `level` item's line is `kPalettePreviewLevelY` in `src/render/components/palette_preview.h`. The render callback has the screen's case:
 
 ```cpp
 case kirpich::GameState::PALETTE_ROTATION: {
@@ -1009,13 +1009,13 @@ case kirpich::GameState::PALETTE_ROTATION: {
 
 ## The rotation editor
 
-`edit rotation` on the rotation screen opens the editor for the player's working rotation and their rotation slots. Everything it has lives in `src/render/screens/rotation_editor/`; the text input screen it raises to name a save is the shared `src/render/components/text_entry.h`:
+`edit rotation` on the rotation screen opens the editor for the player's working rotation and their rotation slots. Everything it has lives in `src/render/screens/rotation_editor/`; the field a save is named in is the shared `TextField` ([input.md](input.md#a-text-field)):
 
 | File | Holds |
 |---|---|
-| `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name being typed, the question and the held preview's flag — and `RotationEditorRow`, `RotationEditorQuestion` |
-| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the five input tables, the name wheel, the installer, and the answers the picture asks for |
-| `layout.h` | every position, in viewport pixels, the grid's cell functions, and the fit checks |
+| `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name's field, the question and the held preview's flag — and `RotationEditorRow`, `RotationEditorQuestion` |
+| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `kRotationNameWheel`, `rotationEditorNaming`, the installer, and the answers the picture asks for |
+| `layout.h` | every position, in viewport pixels, the grid's cell functions, where the name's field stands (`kNameField`), and the fit checks |
 | `level_cells.h` / `.cpp` | `LevelCells`, the grid's text: each level's digit, colon and number, the entered number's arrows and the grid's cursor |
 | `level_cell_swatches.h` / `.cpp` | `LevelCellSwatches`, each level's four colors under its text |
 | `screen.h` / `.cpp` | `RotationEditorScreen`, the layers |
@@ -1054,13 +1054,13 @@ B returns to the rotation screen with the cursor on its editor item, through `op
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released. Otherwise one table runs: the name screen's while it is up, a question's while one is up, an entered number's while a number is entered, and the walk's otherwise.
+Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, or one table runs: a question's while one is up, an entered number's while a number is entered, and the walk's otherwise.
 
 | Mode | Up / Down | Left / Right | A / Start | B |
 |---|---|---|---|---|
 | Walk | move the row; in the grid, walk the column — Up from its top cell returns to `clear preset`, Down from `clear preset` enters the top of the column the cursor was last in | the preset on its row; the other column in the grid; nothing on an action row | the action on its row; enter the number on a cell; nothing on the preset row | leave |
 | Entered number | Up ten stops forward along the palette walk, Down ten back, on the key repeat | one stop along the palette walk, on the key repeat | keep the number | put back the palette the level wore when entered |
-| Name screen | turn the character at the place, on the key repeat | nothing | A: the next place, finishing on the seventh; Start: finish | the previous place; on the first, cancel the save |
+| Name screen, which the keyboard types into too | turn the character at the place, on the key repeat | nothing | A: the next place, finishing on the seventh; Start: finish | the previous place; on the first, cancel the save |
 | Question | — | pick `no` or `yes` | answer | `no` |
 | Held preview (in the walk) | Up the next level, Down the previous | Right the next level, Left the previous | nothing | nothing |
 
@@ -1102,15 +1102,18 @@ A question opens on `no` with the screen-change cue and the blink re-armed. `yes
 
 ### Naming a save
 
-`save preset` raises the name screen: `naming` set, `namePlace` 0, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `typed` opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned in seven places. Nothing is written until the name is finished.
+`save preset` raises the name screen: `naming` set, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `name` is a `TextField` of seven places on `kRotationNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the pick on the first place. Nothing is written to the slot until the name is finished.
 
 ```cpp
-char turnedNameWheel(char current, int delta) noexcept;
+inline constexpr std::string_view kRotationNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
+bool rotationEditorNaming(const GameContext&) noexcept;   // the name screen is up
 ```
 
-The screen takes its characters as the top-score name entry does ([high-score-state.md](high-score-state.md)): Up and Down turn the character at `namePlace` on a wheel of `a` to `z`, `.`, `-`, `0` to `9` and the space — the top-score wheel's order, letters first and the digits after the symbols — wrapping both ways, read on the key repeat with Up ahead of Down, a held direction being the whole frame's input. `turnedNameWheel` is one turn — `delta` positive turns up — and a character the wheel does not hold turns as the space does. A moves to the next place with the screen-change cue, a blank place reached that way becoming `a`, and on the seventh place finishes; Start finishes from any place; B moves back a place with no cue, and on the first place cancels the save with the screen-change cue, writing nothing.
+The pad writes the name as it does a top-score name ([high-score-state.md](high-score-state.md)), on the top-score wheel's order: Up and Down turn the character at the place, A moves on and finishes on the seventh, Start finishes from any place, and B moves back. The keyboard types at the place, and a character the wheel lacks, such as a colon, is dropped. Typing the seventh character does not finish the name. Three presses cancel the save with the screen-change cue, writing nothing: Escape from any place, B on the first, and Backspace once the whole name is empty.
 
-Finishing is the save: the slot becomes `CustomRotationSlot{.present = true, .name = typed, .progression = working}` — the slot's number where every place is a space — `save` fires and the finish cues TINK. The name reads on this screen's selector and on the rotation screen's.
+`rotationEditorNaming` is true while the name screen is up in `ROTATION_EDITOR`, under the held preview too. It is the editor's part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act. Select's default key is Backspace, so with the default controls the held preview over the name screen is a controller's alone.
+
+Finishing is the save: the slot becomes present, holding the working rotation under the field's seven places — the slot's number where every place is a space — `save` fires and the finish cues TINK. The name reads on this screen's selector and on the rotation screen's.
 
 ### An entered number
 
@@ -1139,7 +1142,7 @@ Sprites LevelCells(const RotationEditorState&, const CustomRotations&, const Cus
 Regions LevelCellSwatches(const RotationProgression&);
 ```
 
-Two layers: the backdrop (`rotation-editor-backdrop`, depth 0), and one of `rotation-editor-preview` while the held preview is up, `rotation-editor-name` while the name screen is up — `TextEntry` titled `save preset` holding `typed` with `namePlace` blinking — `rotation-editor-question` while a question is up, or `rotation-editor-content`.
+Two layers: the backdrop (`rotation-editor-backdrop`, depth 0), and one of `rotation-editor-preview` while the held preview is up, `rotation-editor-name` while the name screen is up — the title `save preset` and the name as a focused `TextField`, both centered — `rotation-editor-question` while a question is up, or `rotation-editor-content`.
 
 `rotation-editor-content` holds the heading and its asterisk (`hasUnsavedChanges`), the preset row with its arrows, the three action labels, the row cursor before a label on the four upper rows, and `LevelCells`. The layer's `regions` are `LevelCellSwatches(rotations.working)`. Level `i` stands in column `i / 5` of row `i % 5`; from its cell's left edge (`cellX(i)`, `cellY(i)`) come the cursor (`kCellCursorDx`), the level's digit (`kCellLevelDx`), the colon (`kCellColonDx`), the entered number's left arrow (`kCellLeftArrowDx`), the number (`kCellNumberDx`, at most three characters, `C04`) and its right arrow (`kCellRightArrowDx`). The entered number's up and down arrows stand centered on the number's field (`kCellVerticalArrowDx`), the up arrow at `kCellUpArrowDy` and the down arrow at `kCellDownArrowDy`. Those offsets are set by where each arrow inks (`kUpArrowInkTop`, `kDownArrowInkBottom`) rather than by a whole glyph, so each stands one pixel off the number. The swatch stands under the digit at `cellSwatchX(i)`, `cellSwatchY(i)`, four squares of `kCellSquare` pixels named `rotation-editor-level-<i>`, so a step recolors its cell on the same frame. The entered number draws through `SelectedGlyphs` and no cursor is drawn while a number is entered. The menu, the name screen and the questions draw through `paletteIndexOf(s)`.
 

@@ -38,9 +38,9 @@ inline constexpr std::size_t kTypedPerTick = 64;
 // `typed` is the keyboard's committed text, UTF-8 in the order it was typed, with each Backspace as
 // '\b' in its place (retropp::InputState::textEntered). It is filled only on a tick the host declared
 // text input for, which it does while a text field has the cursor (textFieldFocused,
-// render/screens/connect/connect.h); on every other tick it is empty. The dispatcher writes it after
-// the sample (GameStateDispatcher::tick); a text field reads it with typeIntoTextField
-// (systems/text_field.h).
+// systems/text_input.h); on every other tick it is empty. The dispatcher writes it after the sample
+// (GameStateDispatcher::tick); a text field reads it with the buttons (textFieldFrame,
+// systems/text_field.h).
 struct JoypadState {
     retropp::ActionSet              held;
     retropp::ActionSet              pressed;

@@ -2,7 +2,7 @@
 
 // What the rotation editor is currently showing: which row and level cell the cursor is on, which
 // preset the actions name, whether a level's number is being entered and where it stands on the
-// palette walk, whether the name screen is up and what has been typed on it, which question is up,
+// palette walk, whether the name screen is up and the name written on it so far, which question is up,
 // and whether the held preview has taken the screen.
 //
 // This is the screen's own state, not the player's. The rotations it edits live in
@@ -17,10 +17,11 @@
 #include <optional>
 
 #include "render/palettes.h"         // ShadeRamp
-#include "state/custom_rotations.h"  // RotationName, blankRotationName
+#include "state/custom_rotations.h"  // kRotationNameLength
 #include "state/settings.h"          // PaletteRotation
 #include "systems/palette_walk.h"    // PaletteChoice
 #include "systems/rotation_walk.h"   // RotationChoice
+#include "systems/text_field.h"
 
 namespace kirpich {
 
@@ -47,6 +48,8 @@ enum class RotationEditorQuestion : std::uint8_t {
     CLEAR,         // clear preset
 };
 
+static_assert(kRotationNameLength <= systems::kTextFieldCapacity, "a name outgrows a text field");
+
 struct RotationEditorState {
     // Where the cursor is: a row, and in the grid the level cell, 0-9. The level is kept while the
     // cursor is on the rows above the grid, and the held preview shows it.
@@ -63,11 +66,10 @@ struct RotationEditorState {
     std::optional<systems::PaletteChoice> entered;
     render::ShadeRamp                     colorsOnEntry{};
 
-    // The name screen is up: `namePlace` is the character Up and Down turn, 0-6, and `typed` is the
-    // name as typed so far. Nothing is written until the name is finished.
-    bool         naming    = false;
-    std::uint8_t namePlace = 0;
-    RotationName typed     = blankRotationName();
+    // The name screen is up, and the name as written so far: a field of kRotationNameLength places,
+    // opened with the screen. The slot takes it when the name is finished.
+    bool               naming = false;
+    systems::TextField name{};
 
     // The question up, and the answer the cursor is on. A question opens on "no".
     RotationEditorQuestion question  = RotationEditorQuestion::NONE;

@@ -383,7 +383,7 @@ TEST(ConnectScreens, BackingOutOfTheHostsPasswordGoesToMode) {
         dispatcher.tick(game, none);
         dispatcher.tick(game, actionSet({Action::NextField}));
         dispatcher.tick(game, none);
-        EXPECT_TRUE(sys::textFieldFocused(game));
+        EXPECT_TRUE(sys::connectFieldFocused(game));
         return game;
     };
 
@@ -438,8 +438,8 @@ TEST(ConnectScreens, BackspaceOnARowThatIsNotAFieldDoesNothing) {
     EXPECT_EQ(direct.connect.directRow, ConnectDirectRow::CONNECT);
 }
 
-// The direct screen's password backs out to the address, at its first place so that a Backspace still
-// held clears none of it, and the address backs out to the menu.
+// The direct screen's password backs out to the address, at its first place, with the rest of what was
+// typed on that frame dropped; and the address backs out to the menu.
 TEST(ConnectScreens, BackingOutOfDirectsFields) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -458,6 +458,27 @@ TEST(ConnectScreens, BackingOutOfDirectsFields) {
     EXPECT_EQ(probe.cancels, 1);
 }
 
+// Backspace held in the direct screen's password clears it, goes to the address and stops there, with the
+// address whole. Let go and pressed again, it clears the address.
+TEST(ConnectScreens, AHeldBackspaceStopsAtTheAddress) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atDirect(w);
+    frame(game, w, {}, "10.0.0.2:4000");
+    frame(game, w, {Action::NextField});
+    frame(game, w, {}, "pw");
+    for (int i = 0; i < 300; ++i) frame(game, w, {}, i % 5 == 0 ? "\b" : "");
+    EXPECT_TRUE(sys::textFieldValue(game.connect.password).empty());
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+    EXPECT_EQ(game.connect.directRow, ConnectDirectRow::ADDRESS);
+    EXPECT_EQ(sys::textFieldValue(game.connect.address), "10.0.0.2:4000");
+
+    for (int i = 0; i < sys::kHeldBackspaceTicks; ++i) frame(game, w);
+    frame(game, w, {}, "\b");
+    EXPECT_EQ(sys::textFieldValue(game.connect.address), " 0.0.0.2:4000");
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+}
+
 // The search screen's password is its first row, so it backs out to the menu.
 TEST(ConnectScreens, BackingOutOfSearchsPassword) {
     for (const bool escape : {true, false}) {
@@ -466,7 +487,7 @@ TEST(ConnectScreens, BackingOutOfSearchsPassword) {
         const auto  w     = probe.wiring();
         GameContext game  = atSearch(w);
         frame(game, w);
-        ASSERT_TRUE(sys::textFieldFocused(game));
+        ASSERT_TRUE(sys::connectFieldFocused(game));
         if (escape) {
             frame(game, w, {Action::LeaveField});
         } else {
@@ -536,31 +557,31 @@ TEST(ConnectScreens, TextFieldFocusedFollowsTheCursor) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atDirect(w);
-    EXPECT_TRUE(sys::textFieldFocused(game));
+    EXPECT_TRUE(sys::connectFieldFocused(game));
     game.connect.directRow = ConnectDirectRow::PASSWORD;
-    EXPECT_TRUE(sys::textFieldFocused(game));
+    EXPECT_TRUE(sys::connectFieldFocused(game));
     game.connect.directRow = ConnectDirectRow::CONNECT;
-    EXPECT_FALSE(sys::textFieldFocused(game));
+    EXPECT_FALSE(sys::connectFieldFocused(game));
 
     GameContext search = atSearch(w);
-    EXPECT_FALSE(sys::textFieldFocused(search)) << "no rows until a keyed host is found";
+    EXPECT_FALSE(sys::connectFieldFocused(search)) << "no rows until a keyed host is found";
     search.connect.found = found("10.0.0.9", 4000, true);
-    EXPECT_TRUE(sys::textFieldFocused(search));
+    EXPECT_TRUE(sys::connectFieldFocused(search));
     search.connect.found = found("10.0.0.9", 4000, false);
-    EXPECT_FALSE(sys::textFieldFocused(search));
+    EXPECT_FALSE(sys::connectFieldFocused(search));
 
     GameContext host = atHostSetup(w);
     host.connect.hostRow = HostSetupRow::PASSWORD;
-    EXPECT_FALSE(sys::textFieldFocused(host)) << "locked while open";
+    EXPECT_FALSE(sys::connectFieldFocused(host)) << "locked while open";
     host.connect.hostKeyed = true;
-    EXPECT_TRUE(sys::textFieldFocused(host));
+    EXPECT_TRUE(sys::connectFieldFocused(host));
     for (const HostSetupRow row : {HostSetupRow::OPTIONS, HostSetupRow::START}) {
         host.connect.hostRow = row;
-        EXPECT_FALSE(sys::textFieldFocused(host));
+        EXPECT_FALSE(sys::connectFieldFocused(host));
     }
 
-    EXPECT_FALSE(sys::textFieldFocused(atGameOptions(w)));
-    EXPECT_FALSE(sys::textFieldFocused(atMenu()));
+    EXPECT_FALSE(sys::connectFieldFocused(atGameOptions(w)));
+    EXPECT_FALSE(sys::connectFieldFocused(atMenu()));
 }
 
 // ── Direct ──────────────────────────────────────────────────────────────────────────────────────
@@ -1591,7 +1612,7 @@ TEST(ConnectScreens, NoNoticeTakesTyping) {
          {GameState::HOST_APPROVAL, GameState::JOIN_WAITING, GameState::JOIN_CONFIRM}) {
         GameContext game;
         game.flow.gameState = state;
-        EXPECT_FALSE(sys::textFieldFocused(game)) << "state " << static_cast<int>(state);
+        EXPECT_FALSE(sys::connectFieldFocused(game)) << "state " << static_cast<int>(state);
         EXPECT_TRUE(kirpich::render::connectScreenShown(state)) << "state " << static_cast<int>(state);
     }
 }

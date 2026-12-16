@@ -51,7 +51,7 @@ public:
     // (retropp::InputState::textEntered, UTF-8 with Backspace as '\b'); it goes into
     // GameContext::joypad.typed after the sample, its first kTypedPerTick bytes, so the handler reads
     // it with the buttons. It is empty when nothing was typed and on every tick the host has not
-    // declared text input (textFieldFocused, render/screens/connect/connect.h); the demo path passes
+    // declared text input (textFieldFocused, systems/text_input.h); the demo path passes
     // nothing.
     void tick(GameContext& game, retropp::ActionSet held, std::string_view typed = {});
 

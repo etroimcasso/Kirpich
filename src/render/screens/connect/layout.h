@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise
 #include "render/screens/connect/connect_state.h"
 
 namespace kirpich::render::connect {
@@ -171,13 +172,24 @@ inline constexpr int kCursorX = 8;
 
 // A text field: its places a glyph apart from kFieldX, kFieldPlacesPerLine to a line and its lines
 // kFieldLineGap apart, which leaves a line between them for the arrows over and under the picked
-// place. The arrows stand kFieldArrowRise above and below it. A field keeps kFieldMargin clear at
-// each side of the screen, as the rest of the screen's words do.
+// place. A field keeps kFieldMargin clear at each side of the screen, as the rest of the screen's words
+// do. A place nothing is written in shows kEmptyPlace, so the field's length shows before anything is
+// typed; two underscores side by side stand apart.
 inline constexpr int kFieldMargin        = 16;
 inline constexpr int kFieldX             = kFieldMargin;
 inline constexpr int kFieldPlacesPerLine = (kScreenWidth - 2 * kFieldMargin) / kGlyph;
 inline constexpr int kFieldLineGap       = 16;
-inline constexpr int kFieldArrowRise     = 8;
+
+inline constexpr std::string_view kEmptyPlace = "_";
+
+// A field whose first line stands at `y`.
+[[nodiscard]] constexpr TextFieldLayout fieldAt(int y) noexcept {
+    return {.x             = kFieldX,
+            .y             = y,
+            .placesPerLine = kFieldPlacesPerLine,
+            .lineGap       = kFieldLineGap,
+            .emptyPlace    = kEmptyPlace};
+}
 
 // How many lines the address takes.
 inline constexpr int kAddressLines =
@@ -254,14 +266,14 @@ static_assert(kHostHeadingY + 2 * kMenuRowPitch + kGlyph <= kScreenHeight,
 static_assert(kCursorX + kGlyph <= kLabelX, "the cursor runs into a label");
 static_assert(kLabelX + static_cast<int>(kStartHosting.size()) * kGlyph <= kScreenWidth,
               "the longest label runs off the screen");
-static_assert(kAddressLabelY + kGlyph <= kAddressFieldY - kFieldArrowRise,
+static_assert(kAddressLabelY + kGlyph <= kAddressFieldY - kTextFieldArrowRise,
               "the address label runs into the arrow over the first line");
-static_assert(kAddressFieldY + (kAddressLines - 1) * kFieldLineGap + kFieldArrowRise + kGlyph <=
+static_assert(kAddressFieldY + (kAddressLines - 1) * kFieldLineGap + kTextFieldArrowRise + kGlyph <=
                   kPasswordLabelY,
               "the address's arrows run into the password label");
-static_assert(kPasswordLabelY + kGlyph <= kPasswordFieldY - kFieldArrowRise,
+static_assert(kPasswordLabelY + kGlyph <= kPasswordFieldY - kTextFieldArrowRise,
               "the password label runs into the arrow over its line");
-static_assert(kPasswordFieldY + kFieldArrowRise + kGlyph <= kConnectRowY,
+static_assert(kPasswordFieldY + kTextFieldArrowRise + kGlyph <= kConnectRowY,
               "the password's arrow runs into the connect row");
 static_assert(kConnectRowY + kGlyph <= kStatusBottomY, "the connect row runs into the status line");
 static_assert(kStatusBottomY + kGlyph <= kScreenHeight, "the status line runs off the screen");
@@ -281,9 +293,9 @@ static_assert(kModeValueX + static_cast<int>(kPasswordValue.size()) * kGlyph <= 
               "the longest mode runs into the right arrow");
 static_assert(kModeRightArrowX + kGlyph <= kScreenWidth, "the right arrow runs off the screen");
 static_assert(kModeRowY + kGlyph <= kHostPasswordLabelY, "the mode row runs into the password label");
-static_assert(kHostPasswordLabelY + kGlyph <= kHostPasswordFieldY - kFieldArrowRise,
+static_assert(kHostPasswordLabelY + kGlyph <= kHostPasswordFieldY - kTextFieldArrowRise,
               "the host's password label runs into the arrow over its line");
-static_assert(kHostPasswordFieldY + kFieldArrowRise + kGlyph <= kOptionsRowY,
+static_assert(kHostPasswordFieldY + kTextFieldArrowRise + kGlyph <= kOptionsRowY,
               "the host's password arrow runs into game options");
 static_assert(kOptionsWord.size() <= kStartHosting.size(), "start hosting is the longest label");
 static_assert(kOptionsRowY + kGlyph <= kStartHostingY, "game options runs into start hosting");
