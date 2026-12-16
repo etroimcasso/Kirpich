@@ -1551,7 +1551,7 @@ TEST(IconEditor, TheHeadingDrawsItsButtons) {
     const auto& set = kAtlas.palettes[kRamp];
     for (const bool back : {true, false}) {
         IconEditorState ui;
-        (back ? ui.history : ui.undone) = {blankProfileIcon()};
+        (back ? ui.history : ui.undone).push_back(blankProfileIcon());
         const auto undo = button(ui, "icon-button-undo");
         const auto redo = button(ui, "icon-button-redo");
         ASSERT_TRUE(undo && redo);
