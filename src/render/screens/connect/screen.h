@@ -31,7 +31,7 @@
 // waiting on the network has its dots after it (StatusLine).
 //
 // The field the cursor is on draws with its picked place blinking and an arrow over and under it
-// (TextFieldLines). Every number is decimal. Everything draws through the palette `ramp`; laid out in
+// (TextField, render/components/text_field.h); a place nothing is written in shows an underscore. Every number is decimal. Everything draws through the palette `ramp`; laid out in
 // pixels by layout.h beside this file.
 
 #include <cstdint>

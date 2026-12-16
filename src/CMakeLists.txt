@@ -44,6 +44,7 @@ add_library(kirpich-lib STATIC
     systems/opponent_field.cpp
     systems/picture.cpp
     systems/text_field.cpp
+    systems/text_input.cpp
     systems/two_player_round.cpp
     systems/two_player_setup.cpp
     systems/two_player_victory.cpp
@@ -84,7 +85,7 @@ add_library(kirpich-lib STATIC
     render/components/color_swatch.cpp
     render/components/level_selector.cpp
     render/components/yes_no_question.cpp
-    render/components/text_entry.cpp
+    render/components/text_field.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
     render/two_player_pause.cpp
@@ -106,7 +107,6 @@ add_library(kirpich-lib STATIC
     render/screens/connect/notice_lines.cpp
     render/screens/connect/screen.cpp
     render/screens/connect/status_line.cpp
-    render/screens/connect/text_field_lines.cpp
     render/screens/display_settings/screen.cpp
     render/screens/dmg_screen/dmg_screen.cpp
     render/screens/dmg_screen/screen.cpp

@@ -10,9 +10,11 @@ How the game reads input, how the player's controls become the bindings the engi
 | `src/state/controls.h` / `.cpp` | The player's controls — `GbButton`, `ButtonBinding`, `Controls`, `kDefaultControls`, `kCancelKey`, `kNextFieldKey` — and their save document. |
 | `src/systems/controls.h` / `.cpp` | What a Game Boy button means to the game — `actionsFor`, `actionMapFor`, `actionsOnKey` — and the two rebinding calls, `assignKey` and `assignPad`. |
 | `src/systems/controls_screen.h` / `.cpp` | The Controls screen's logic: the press capture, the binding, and the release guard. |
-| `src/systems/text_field.h` / `.cpp` | `TextField`, the field the pad and the typed text write together. |
+| `src/systems/text_field.h` / `.cpp` | `TextField`, the field the pad and the typed text write together, and `textFieldFrame`, a frame of input on one. |
+| `src/render/components/text_field.h` / `.cpp` | A field's picture ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
+| `src/systems/text_input.h` / `.cpp` | `textFieldFocused`, whether the host declares text input this tick. |
 | `include/kirpich/action.h` | The `Action` enum — the game's input vocabulary: the five piece-control actions, Start and Select, the six menu actions, `NextField` and `LeaveField`. |
-| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's way through the frame. |
+| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's way through the frame. |
 
 The engine (Polyrhythm) owns physical polling, debounce, and per-tick sampling; it delivers input as action state keyed by the game's own `Action` enum. This layer turns that per-tick state into the held/pressed pair the game logic reads and hosts the shared key-repeat core.
 
@@ -76,6 +78,7 @@ struct Controls {
 
 inline constexpr Controls     kDefaultControls;                         // the table below
 inline constexpr SDL_Scancode kCancelKey = SDL_SCANCODE_ESCAPE;         // never bindable
+inline constexpr SDL_Scancode kNextFieldKey = SDL_SCANCODE_TAB;         // moves between a field screen's rows
 
 inline constexpr std::uint32_t kControlsSchemaVersion = 1;
 inline constexpr std::size_t   kControlsRecordBytes   = 3;
@@ -176,33 +179,75 @@ if (kirpich::systems::keyRepeatFire(flow.keyRepeatTimer, pressed, held)) { /* sh
 
 ## Typed text
 
-A text field — the connect screens' address and password — takes what the keyboard types beside what the pad turns. The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field on the cursor, and passes what was typed to the dispatcher:
+A text field takes what the keyboard types beside what the pad turns. The game has three kinds, all one `TextField`: the connect screens' address and passwords ([two-player.md](two-player.md#the-text-fields)) and the rotation editor's name ([settings.md](settings.md#naming-a-save)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field on the cursor, and passes what was typed to the dispatcher:
 
 ```cpp
-if (kirpich::systems::textFieldFocused(game)) {   // render/screens/connect/connect.h
+if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
     platform.textInput();
 }
 dispatcher.tick(game, held, in.textEntered());
 ```
 
+`textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`) and `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`). A screen that gains a field adds its own there.
+
 `GameStateDispatcher::tick` copies the text into `JoypadState::typed` after the sample, its first `kTypedPerTick` bytes, so a handler reads it with the buttons. It is UTF-8 in the order it was typed, each Backspace as `'\b'` in its place; a held key's repeats arrive as repeated characters. It is empty on a tick with nothing typed, on every tick the host did not declare, and on every demo tick.
 
-A field reads it with `typeIntoTextField` (`src/systems/text_field.h`): a letter lands in lowercase at the field's picked place and moves the pick on, a character the field's wheel lacks and every byte of a multi-byte character are dropped, and `'\b'` clears the picked place when something is written in it, and otherwise clears the place before and moves back. A `'\b'` with nothing to clear makes the call answer true, which a screen reads as backing out of the field. The pad writes the same places: Up and Down turn the picked place's wheel, and the pick moves along the field.
+### A text field
 
 ```cpp
+enum class TextFieldEntry : std::uint8_t { FREE, IN_ORDER };   // how the pad walks the field
 struct TextField {
-    std::array<char, kTextFieldCapacity> text;   // spaces where nothing is written
-    std::uint8_t limit;                          // places in use
-    std::uint8_t place;                          // the picked place
+    std::array<char, kTextFieldCapacity> text;   // 40 places; spaces where nothing is written
+    std::uint8_t     limit;                      // places in use
+    std::string_view wheel;                      // the characters it keeps, in the order Up turns them
+    TextFieldEntry   entry;
+    std::uint8_t     place;                      // the picked place
+    std::uint8_t     backspaceWait;              // ticks a held Backspace is still ignored for
 };
-void openTextField(TextField&, std::uint8_t limit);
-void turnTextField(TextField&, int delta);
+void openTextField(TextField&, std::uint8_t limit, std::string_view wheel = kTextFieldWheel,
+                   TextFieldEntry entry = TextFieldEntry::FREE);   // empty, the pick on the first place
+
+enum class TextFieldResult : std::uint8_t { EDITING, FINISHED, NEXT_FIELD, BACKED_OUT };
+TextFieldResult textFieldFrame(GameContext&, TextField&);   // one frame with the cursor on the field
+std::string_view textFieldValue(const TextField&);          // up to the last non-space
+
+void ignoreHeldBackspace(TextField&);                       // until it is let go
+
+void turnTextField(TextField&, int delta);                  // what textFieldFrame is made of
 bool moveTextFieldPlace(TextField&, int delta);
-bool typeIntoTextField(TextField&, std::string_view typed);   // true when a '\b' found nothing to clear
-std::string_view textFieldValue(const TextField&);   // up to the last non-space
+bool typeIntoTextField(TextField&, std::string_view typed); // true when a '\b' backs out
 ```
 
-While text input is on, a key that types drives no action — the engine's rule. With the default controls that is X, Z and Backspace: on a field's row they type rather than act as A, B and Select, and the keyboard acts with Enter, Tab, Escape and the arrows. Moving the cursor off the field ends the declaration on the next tick, and a key that was typing returns to its actions once it is released.
+A screen opens the field, gives it every frame the cursor is on it, and acts on the answer:
+
+```cpp
+switch (textFieldFrame(game, game.rotationEditor.name)) {
+    case TextFieldResult::FINISHED:   /* save it */        return;
+    case TextFieldResult::BACKED_OUT: /* leave the field */ return;
+    case TextFieldResult::NEXT_FIELD: /* the next row, where there is one */
+    case TextFieldResult::EDITING:    return;
+}
+```
+
+| Input | `FREE` — an address, a password | `IN_ORDER` — a name, as the top-score entry takes one |
+|---|---|---|
+| Up, Down | turn the picked place's wheel, on the key repeat, with TINK | the same |
+| Left, Right | move the pick, on the key repeat, stopping at the ends | nothing |
+| A | moves the pick forward, stopping at the last place | moves it forward with the screen-change cue, a blank place it reaches starting at `a`; on the last place, `FINISHED` |
+| B | moves the pick back; on the first place or in an empty field, `BACKED_OUT` | moves it back; on the first place, `BACKED_OUT` |
+| Start | `FINISHED` | the same |
+| `NextField` (Tab, or a controller's Select) | `NEXT_FIELD` | the same |
+| `LeaveField` (Escape) | `BACKED_OUT` | the same |
+| typing | lands at the pick in lowercase and moves it on; at the last place it replaces that place and the pick stays | the same |
+| Backspace | clears the picked place when something is written in it, and otherwise the place before, moving back to it; in an empty field, `BACKED_OUT`; on a blank first place with text after it, nothing | the same |
+
+What was typed is written before any press is read, so a frame that carries both a character and Start finishes with the character in the field. The presses are read in the order Start, `NextField`, the ways out, the directions, A, B, and a held direction is the rest of the frame's input. Finishing and backing out cue nothing: that cue is the screen's.
+
+A screen that backs out of one field into another calls `ignoreHeldBackspace` on the second, so the Backspace that emptied the first does not go on into it. The field drops every Backspace until `kHeldBackspaceTicks` (60) ticks pass without one, and keeps whatever else is typed.
+
+`wheel` is both the ring Up and Down turn and the characters typing keeps: a character it lacks is dropped, and so is every byte of a multi-byte character. It must hold a space, which is what an empty place holds, and outlive the field. `kTextFieldWheel` is the one an address needs, `a` to `z`, `0` to `9`, `.`, `-`, `:` and the space.
+
+While text input is on, a key that types drives no action — the engine's rule. With the default controls that is X, Z and Backspace: on a field they type rather than act as A, B and Select, and the keyboard acts with Enter, Tab, Escape and the arrows. Moving the cursor off the field ends the declaration on the next tick, and a key that was typing returns to its actions once it is released.
 
 ## Changing behavior
 
@@ -213,13 +258,14 @@ While text input is on, a key that types drives no action — the engine's rule.
 - **A new action** is an enumerator in `include/kirpich/action.h`; add it to the `heldActions` walk and to the `actionsFor` row of the button that should press it.
 - **A new controls field** changes the save document's shape: raise `kControlsSchemaVersion`, register a migration from the previous version in `loadControls`, and update `encodeControls` / `decodeControls` together.
 - **The key that moves between a field screen's rows** is `kNextFieldKey` in `src/state/controls.h`; **the key that backs out of a field** is `kCancelKey` beside it, which is also the Controls screen's cancel.
-- **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`; **which characters a field keeps** is `kTextFieldWheel` in `src/systems/text_field.h`.
+- **What a press does in a field** is `textFieldFrame` in `src/systems/text_field.cpp`, for every field at once; what differs between fields is their `TextFieldEntry`.
+- **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`; **which characters a field keeps** is the wheel its screen hands `openTextField` — `kTextFieldWheel` in `src/systems/text_field.h` where it hands none, `kRotationNameWheel` in `src/render/screens/rotation_editor/rotation_editor.h` for a rotation's name.
 
 ## Build and test
 
 ```
 cmake --build build
-ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField)\.|^GameStateDispatcher\.TypedText'
+ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|TextInput)\.|^GameStateDispatcher\.TypedText'
 ```
 
-The tests are device-free except the controls' store case, which writes to a temporary directory: the edge relation, the key-repeat core and the binding laws are pure, and the engine input state is exercised by synthesizing a sample and feeding it through the engine's documented test seam.
+The tests are device-free except the controls' store case, which writes to a temporary directory: the edge relation, the key-repeat core, the binding laws and the text field are pure, and the engine input state is exercised by synthesizing a sample and feeding it through the engine's documented test seam.

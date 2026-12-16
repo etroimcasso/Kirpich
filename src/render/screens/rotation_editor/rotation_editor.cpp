@@ -17,6 +17,7 @@
 #include "retropp/input.h"             // actionId
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"             // keyRepeatFire
+#include "systems/text_field.h"
 
 namespace kirpich::systems {
 
@@ -33,10 +34,6 @@ constexpr auto kFirstShipped =
     static_cast<PaletteRotation>(static_cast<std::uint8_t>(PaletteRotation::OFF) + 1);
 constexpr auto kLastShipped =
     static_cast<PaletteRotation>(static_cast<std::uint8_t>(PaletteRotation::CUSTOM) - 1);
-
-// The name wheel, in the order Up turns it: the letters, the symbols, the digits, the space - the
-// top-score wheel's order.
-constexpr std::string_view kRotationNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
 
 // The palettes an entered number reads with no custom palettes behind the screen. With none, the walk
 // is the ramps alone, and no ramp's colors are read from here.
@@ -184,10 +181,9 @@ void openNaming(GameContext& game, const CustomRotations& rotations) {
     RotationEditorState& ui = game.rotationEditor;
     const std::string    text = rotationPresetText(ui.preset, rotations);
 
-    ui.naming    = true;
-    ui.namePlace = 0;
-    ui.typed     = blankRotationName();
-    std::copy_n(text.begin(), std::min(text.size(), kRotationNameLength), ui.typed.begin());
+    ui.naming = true;
+    openTextField(ui.name, kRotationNameLength, kRotationNameWheel, TextFieldEntry::IN_ORDER);
+    std::copy_n(text.begin(), std::min(text.size(), kRotationNameLength), ui.name.text.begin());
 
     game.flow.keyRepeatTimer   = 0;
     game.screens.cursorVisible = true;
@@ -342,13 +338,7 @@ void putBackNumber(GameContext& game, const RotationWiring& wiring) {
 
 // ── The name screen ───────────────────────────────────────────────────────────────────────────────
 
-void turnName(GameContext& game, int delta) {
-    RotationEditorState& ui = game.rotationEditor;
-    ui.typed[ui.namePlace]  = turnedNameWheel(ui.typed[ui.namePlace], delta);
-    cue(game, SquareSfxId::TINK);
-}
-
-// The save itself: the slot takes the working rotation under the name typed - or under its own
+// The save itself: the slot takes the working rotation under the name written - or under its own
 // number where every place is a space.
 void finishName(GameContext& game, const RotationWiring& wiring) {
     RotationEditorState& ui = game.rotationEditor;
@@ -359,10 +349,10 @@ void finishName(GameContext& game, const RotationWiring& wiring) {
         return;
     }
 
-    RotationName name = ui.typed;
-    if (rotationNameText(name).empty()) {
+    RotationName name = blankRotationName();
+    std::copy_n(ui.name.text.begin(), kRotationNameLength, name.begin());
+    if (textFieldValue(ui.name).empty()) {
         const std::string number = std::to_string(ui.preset.slot);
-        name                     = blankRotationName();
         std::copy_n(number.begin(), std::min(number.size(), kRotationNameLength), name.begin());
     }
 
@@ -373,31 +363,27 @@ void finishName(GameContext& game, const RotationWiring& wiring) {
     cue(game, SquareSfxId::TINK);
 }
 
-// A: the next place, a blank one starting at `a`; on the last place, the name is finished.
-void nextNamePlace(GameContext& game, const RotationWiring& wiring) {
-    RotationEditorState& ui = game.rotationEditor;
-    if (ui.namePlace + std::size_t{1} >= kRotationNameLength) {
-        finishName(game, wiring);
-        return;
-    }
-    ++ui.namePlace;
-    if (ui.typed[ui.namePlace] == ' ') {
-        ui.typed[ui.namePlace] = 'a';
-    }
+// The save is called off and nothing is written.
+void cancelName(GameContext& game) {
+    game.rotationEditor.naming = false;
+    game.screens.cursorVisible = true;
+    game.flow.timer1           = kScreenBlinkFrames;
     cue(game, SquareSfxId::CHANGE_SCREEN);
 }
 
-// B: the previous place, unannounced; on the first place, the save is canceled and nothing written.
-void previousNamePlace(GameContext& game) {
-    RotationEditorState& ui = game.rotationEditor;
-    if (ui.namePlace == 0) {
-        ui.naming                  = false;
-        game.screens.cursorVisible = true;
-        game.flow.timer1           = kScreenBlinkFrames;
-        cue(game, SquareSfxId::CHANGE_SCREEN);
-        return;
+// The name screen's frame is its field's. The name is its one field, so there is no next one.
+void namingFrame(GameContext& game, const RotationWiring& wiring) {
+    switch (textFieldFrame(game, game.rotationEditor.name)) {
+        case TextFieldResult::FINISHED:
+            finishName(game, wiring);
+            return;
+        case TextFieldResult::BACKED_OUT:
+            cancelName(game);
+            return;
+        case TextFieldResult::EDITING:
+        case TextFieldResult::NEXT_FIELD:
+            return;
     }
-    --ui.namePlace;
 }
 
 // ── A question ────────────────────────────────────────────────────────────────────────────────────
@@ -510,23 +496,6 @@ constexpr std::array kEnteringBinds{
          }},
 };
 
-// Up and Down are not here: the name screen reads them as held, on the key repeat, ahead of this
-// table (namingFrame). Left and Right do nothing.
-constexpr std::array kNamingBinds{
-    Bind{Action::Confirm,
-         [](GameContext& g, const SettingsWiring&, const RotationWiring& r, const CustomPalettes*) {
-             nextNamePlace(g, r);
-         }},
-    Bind{Action::Start,
-         [](GameContext& g, const SettingsWiring&, const RotationWiring& r, const CustomPalettes*) {
-             finishName(g, r);
-         }},
-    Bind{Action::Back,
-         [](GameContext& g, const SettingsWiring&, const RotationWiring&, const CustomPalettes*) {
-             previousNamePlace(g);
-         }},
-};
-
 // B and "no" both leave a question with nothing changed.
 constexpr std::array kQuestionBinds{
     Bind{Action::MenuLeft,
@@ -618,16 +587,6 @@ void enteringFrame(GameContext& game, const SettingsWiring& settings,
     dispatch(game, settings, rotations, palettes, kEnteringBinds);
 }
 
-// The name screen's frame: Up, then Down, on the key repeat, and only then the table.
-void namingFrame(GameContext& game, const SettingsWiring& settings, const RotationWiring& rotations,
-                 const CustomPalettes* palettes) {
-    if (repeatedDirections(game, {{Action::MenuUp, +1}, {Action::MenuDown, -1}},
-                           [&](int delta) { turnName(game, delta); })) {
-        return;
-    }
-    dispatch(game, settings, rotations, palettes, kNamingBinds);
-}
-
 }  // namespace
 
 void openRotationEditor(GameContext& game, const CustomRotations* rotations) {
@@ -684,14 +643,8 @@ std::string rotationPresetText(RotationChoice preset, const CustomRotations& rot
     return name;
 }
 
-char turnedNameWheel(char current, int delta) noexcept {
-    const auto size = static_cast<int>(kRotationNameWheel.size());
-    std::size_t at  = kRotationNameWheel.find(current);
-    if (at == std::string_view::npos) {
-        at = kRotationNameWheel.find(' ');
-    }
-    const int next = ((static_cast<int>(at) + delta) % size + size) % size;
-    return kRotationNameWheel[static_cast<std::size_t>(next)];
+bool rotationEditorNaming(const GameContext& game) noexcept {
+    return game.flow.gameState == GameState::ROTATION_EDITOR && game.rotationEditor.naming;
 }
 
 std::optional<PaletteChoice> levelPaletteChoice(const RotationEditorState& ui,
@@ -722,7 +675,7 @@ void rotationEditor(GameContext& game, const SettingsWiring& settings,
         return;
     }
     if (ui.naming) {
-        namingFrame(game, settings, rotations, palettes);
+        namingFrame(game, rotations);
     } else if (ui.question != RotationEditorQuestion::NONE) {
         dispatch(game, settings, rotations, palettes, kQuestionBinds);
     } else if (ui.entering) {

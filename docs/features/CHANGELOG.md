@@ -8,6 +8,11 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-16
+
+- **Palette rotation** ✅ → ✅ — the rotation editor's name screen takes the keyboard beside the pad: typing lands at the place, Backspace clears, Enter saves and Escape cancels.
+- **Connecting** ✅ → ✅ — holding Backspace in the direct screen's password stops at the address; it no longer clears the address's first character and leaves the screen.
+
 ## 2026-12-15
 
 - **Statistics** ✅ → ✅ — two-player rounds and matches are filed under the rules they were played with: the `2p` pages have a `ghost` row under `height`, and the All Time `players` row gains `2p ghost`. Figures recorded before keep their places.

@@ -34,26 +34,27 @@
 // rotations out through the wiring's `save`. A keeps the number; B puts back the palette the level wore
 // when it was entered.
 //
-// The name screen takes its characters as the top-score name entry does: Up and Down turn the
-// character at the place on a wheel of `a` to `z`, `.`, `-`, `0` to `9` and the space, repeating while
-// held; A moves to the next place and finishes on the seventh; Start finishes from any place; B moves
-// back a place, and on the first place cancels the save. It opens holding the slot's name, or its
-// number. Finishing is the save - nothing is written before it - and a name left as seven spaces is
-// stored as the slot's number.
+// The name screen is one text field (systems/text_field.h) of seven places on kRotationNameWheel, walked
+// TextFieldEntry::IN_ORDER, so the pad writes it as it does a top-score name and the keyboard types into
+// it. It opens holding the slot's name, or its number. Finishing the field is the save - nothing is
+// written before it - and typing the seventh character does not finish it: Start does from any place,
+// and A on the seventh. A name left as seven spaces is stored as the slot's number. Backing out of the
+// field cancels the save.
 //
 // Holding Select shows the held preview for exactly as long as the button is down: the palette
 // editor's preview through the working rotation's palette for the selected level, with the `level`
 // item under the pieces showing which level it is, as the rotation screen's does. While it is up in
-// the walk, Up and Right step the level forward
-// and Down and Left step it back, 0-9, and the cursor follows; while a number is entered, the name
-// screen is up or a question is up, no press does anything until Select is released.
+// the walk, Up and Right step the level forward and Down and Left step it back, 0-9, and the cursor
+// follows; while a number is entered, the name screen is up or a question is up, no press does anything
+// and nothing typed is written until Select is released.
 //
-// Input is one dispatch table per mode - the walk, an entered number, the name screen, a question,
-// the held preview - so what a button does is data a reader sees in one place. The screen's own
-// state is GameContext::rotationEditor.
+// Input is one dispatch table per mode - the walk, an entered number, a question, the held preview - so
+// what a button does is data a reader sees in one place; the name screen's is its field's. The screen's
+// own state is GameContext::rotationEditor.
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "render/screens/palette_rotation/rotation_screen.h"  // RotationWiring
 #include "render/screens/rotation_editor/rotation_editor_state.h"
@@ -95,10 +96,13 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations);
 [[nodiscard]] std::string rotationPresetText(RotationChoice preset,
                                              const CustomRotations& rotations);
 
-// The character one turn of the name wheel from `current`: `delta` positive turns up - `a` to `z`,
-// `.`, `-`, `0` to `9`, the space, then `a` again - and negative turns back down the same way. A
-// character the wheel does not hold turns as the space does.
-[[nodiscard]] char turnedNameWheel(char current, int delta) noexcept;
+// The characters a name is written in, in the order Up turns them - the top-score wheel's. A typed
+// character outside them is dropped.
+inline constexpr std::string_view kRotationNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
+
+// Whether the name screen is up in the state `game` is in, the held preview over it or not. It is the
+// rotation editor's part of textFieldFocused (systems/text_input.h), which the host asks.
+[[nodiscard]] bool rotationEditorNaming(const GameContext& game) noexcept;
 
 // The stop a level's number reads: `ui.entered` for the cell whose number is being entered, and for
 // every other cell the stop whose colors the level wears (paletteChoiceOfColors), or nothing when

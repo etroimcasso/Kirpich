@@ -128,6 +128,7 @@
 #include "systems/sound.h"
 #include "systems/stats.h"
 #include "systems/stats_screens.h"
+#include "systems/text_input.h"
 #include "systems/title_screens.h"
 #include "systems/two_player_round.h"
 #include "systems/two_player_setup.h"
@@ -851,8 +852,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         // interrupt. After the dispatch comes the master's once-a-frame send, which the original makes
         // from its vertical-blank handler, and then whatever the frame queued goes out.
         //
-        // A tick that starts on a text field's row declares text input, so what the player types
-        // reaches the field with this tick's buttons; leaving the row turns it off the next tick.
+        // A tick that starts with the cursor on a text field declares text input, so what the player
+        // types reaches the field with this tick's buttons; leaving the field turns it off the next tick.
         //
         // A pause the other copy has just started or ended takes effect before the dispatch, and one it
         // has ended closes the settings screen this copy has over the round, so the dispatch finds the

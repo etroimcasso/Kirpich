@@ -19,8 +19,8 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/render/ghost_piece.h` / `.cpp` | The falling piece's shadow, drawn in a two-player round under the host's rule (`ghostPieceOn`, `ghostVisible`; [rendering.md](rendering.md#the-ghost-piece--srcrenderghost_pieceh)). |
 | `src/systems/picture.h` / `.cpp`, `src/render/picture.h` / `.cpp` | The two pictures, when each is up, and where a screen sits in the wider one ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)). |
 | `src/systems/link_discovery.h` / `.cpp` | The announce a waiting host sends on the local network (`Announce`, `writeAnnounce`, `readAnnounce`, `kDiscoveryPort`, `kAnnounceEveryTicks`) and `LinkDiscovery`, the datagram sockets that send and hear it. |
-| `src/systems/text_field.h` / `.cpp` | `TextField`, the address and password field the pad and the keyboard write together, and its four operations. |
-| `src/render/screens/connect/` | The connect screens: their state (`connect_state.h`, `ConnectState`), their logic and wiring (`connect.h`, `ConnectWiring`, `openConnectMenu`, `textFieldFocused`, `installConnectScreens`), their pictures (`screen.h`, `ConnectScreen`, `connectScreenShown`), their components (`MenuRows`, `TextFieldLines`, `StatusLine`, `NoticeLines`) and `layout.h`, which holds every word and position. |
+| `src/systems/text_field.h` / `.cpp`, `src/render/components/text_field.h` / `.cpp` | `TextField`, the field the pad and the keyboard write together, which the address and the passwords are, and its picture ([input.md](input.md#a-text-field)). |
+| `src/render/screens/connect/` | The connect screens: their state (`connect_state.h`, `ConnectState`), their logic and wiring (`connect.h`, `ConnectWiring`, `openConnectMenu`, `connectFieldFocused`, `installConnectScreens`), their pictures (`screen.h`, `ConnectScreen`, `connectScreenShown`), their components (`MenuRows`, `StatusLine`, `NoticeLines`) and `layout.h`, which holds every word and position. |
 | `src/systems/two_player_setup.h` / `.cpp` | The seven setup handlers, the bulk transfer's two arrivals, the round's rules arriving (`onRulesArrived`), `attackRowHoleColumn`, `TwoPlayerWiring`, `MusicQuery`, and `installTwoPlayerSetupHandlers`. |
 | `src/systems/two_player_round.h` / `.cpp` | The round: `twoPlayerGame` and its four helpers, the gauge's constants, `kDangerHeight`, `kMatchWonTally`, `copyObjects`, and `installTwoPlayerRoundHandler`. |
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
@@ -127,7 +127,7 @@ On the game options screen Left turns the rule off and Right turns it on; a pres
 
 ```cpp
 void openConnectMenu(GameContext& game);                       // the screens' state reset, the cursor shown
-[[nodiscard]] bool textFieldFocused(const GameContext& game) noexcept;
+[[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;   // the cursor is on a field
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
 ```
 
@@ -135,40 +135,23 @@ Each screen's state is `GameContext::connect`, a `ConnectState`: each screen's r
 
 ### The text fields
 
-The address and the password are `TextField`s (`src/systems/text_field.h`): a row of places, one of them picked. The address uses 40 places, drawn as three lines of sixteen inside the screen's margins (`kFieldMargin`, 16 pixels each side); a password uses 16.
+The address and the password are `TextField`s walked `FREE` on the default wheel ([input.md](input.md#a-text-field)): a row of places, one of them picked. Each screen hands the frame to the field its cursor is on (`textFieldFrame`) and acts on the answer. The address uses 40 places, drawn as three lines of sixteen inside the screen's margins (`kFieldMargin`, 16 pixels each side); a password uses 16.
 
 | Input | On a field's row |
 |---|---|
 | Up, Down | turn the picked place's wheel — `abcdefghijklmnopqrstuvwxyz0123456789.-:` and the space, round the ring — on the key repeat |
 | A, Right | move the pick forward, stopping at the last place |
 | B, Left | move the pick back; Left stops at the first place, and B there, or in an empty field, backs out |
+| Start | dials, or starts hosting |
 | Escape | backs out, wherever the pick is, keeping what is written |
 | Select on a pad, Tab on the keyboard | move to the next row, from the last back to the first |
-| typing | each character lands at the pick and moves it on; Backspace clears the picked place when something is written in it, and otherwise the place before; with nothing to clear it backs out |
+| typing | each character lands at the pick and moves it on; Backspace clears the picked place when something is written in it, and otherwise the place before; in an empty field it backs out |
 
-Backing out goes to the row above: from the host's password to `mode`, and from the direct screen's password to the address, at its first place so that a Backspace still held clears none of it. From a screen's first row — the address, or the search screen's password — it returns to the menu. Escape is an action of its own, `LeaveField`, bound to `kCancelKey` (`src/state/controls.h`), because B's key is one of those that type.
+Backing out goes to the row above: from the host's password to `mode`, and from the direct screen's password to the address, its pick on the first place. A Backspace still held does nothing there until it is let go (`ignoreHeldBackspace`). From a screen's first row — the address, or the search screen's password — it returns to the menu. Escape is an action of its own, `LeaveField`, bound to `kCancelKey` (`src/state/controls.h`), because B's key is one of those that type.
 
 `NextField` is its own action, bound to Tab (`kNextFieldKey`, `src/state/controls.h`) and to the controller button the player's Select is bound to, but not to Select's key, so Backspace does nothing on a row that is not a field. While a field has the cursor, a keyboard key that types drives no action — with the default controls X, Z and Backspace type rather than act as A, B and Select — so on the keyboard a field row takes the arrows, Enter, Tab and Escape. On a row that is not a field, Up and Down walk the rows and `NextField` does too.
 
-The keyboard writes at the pick through the engine's typed text. Each tick that starts with a field on the cursor, the host declares text input and hands the dispatcher what was typed:
-
-```cpp
-if (kirpich::systems::textFieldFocused(game)) {
-    platform.textInput();
-}
-transport.drain(game);
-dispatcher.tick(game, held, in.textEntered());
-```
-
-The text arrives on `JoypadState::typed`, and the screen writes it into the focused field with `typeIntoTextField`. A letter is written in lowercase; a character the wheel lacks, and every byte of a multi-byte character, is dropped. On the last place a typed character replaces the place and the pick stays.
-
-```cpp
-void openTextField(TextField& field, std::uint8_t limit);           // every place a space, the pick on the first
-void turnTextField(TextField& field, int delta);                     // the wheel, round the ring
-bool moveTextFieldPlace(TextField& field, int delta);                // the pick; false at an end
-bool typeIntoTextField(TextField& field, std::string_view typed);   // the keyboard's text; true when a '\b' had nothing to clear
-[[nodiscard]] std::string_view textFieldValue(const TextField& field);  // up to the last non-space
-```
+`connectFieldFocused` answers whether a field has the cursor: the address or password row of the direct screen, the password row of the search screen once a host that wants one is found, and the setup screen's while its mode is `password`. It is the connect screens' part of `textFieldFocused` (`src/systems/text_input.h`), which the host asks each tick to declare text input ([input.md](input.md#typed-text)). `textFieldValue` reads a field back, up to its last character that is not a space.
 
 ### Hosting
 
@@ -284,7 +267,7 @@ An unset member reads as nothing having happened. The host builds it over its `L
 
 ### The pictures
 
-`ConnectScreen(ui, state, rules, ownAddress, blinkOn, atlas, ramp)` returns a backdrop layer (`connect-backdrop`) and a sprite layer (`connect`, z `kConnectContentZ`) holding the picture for `state`; the host's render loop draws it whenever `connectScreenShown(gameState)` holds. `rules` is `GameFlowState::twoPlayerRules`, which only the confirm screen reads. A field draws a place to a glyph, and a place nothing is written in shows an underscore (`Glyphs`' `_`, the extras sheet's cell 8) in the field's ink, so the field's length shows before anything is typed; two side by side stand apart, as underscores do. The field the cursor is on draws through the selected font palette, its picked place blinking, with an up arrow over it and a down arrow under it (`connect-field-<name>-up` / `-down`); the host's password while open draws dimmed.
+`ConnectScreen(ui, state, rules, ownAddress, blinkOn, atlas, ramp)` returns a backdrop layer (`connect-backdrop`) and a sprite layer (`connect`, z `kConnectContentZ`) holding the picture for `state`; the host's render loop draws it whenever `connectScreenShown(gameState)` holds. `rules` is `GameFlowState::twoPlayerRules`, which only the confirm screen reads. A field is the shared `TextField` component ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), laid out by `fieldAt(y)`: a place to a glyph, and a place nothing is written in shows an underscore (`Glyphs`' `_`, the extras sheet's cell 8) in the field's ink, so the field's length shows before anything is typed; two side by side stand apart, as underscores do. The field the cursor is on draws through the selected font palette, its picked place blinking, with an up arrow over it and a down arrow under it (`connect-field-<name>-up` / `-down`); the host's password while open draws dimmed.
 
 The approval screen and the joiner's two screens are notices: centered lines under a heading, with no cursor.
 
@@ -764,7 +747,9 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | The rules a host can set | a field in `GameRules` (`src/state/game_rules.h`); a row in `GameOptionsRow` and its presses in `gameOptions` (`src/render/screens/connect/connect.cpp`); the row, the search screen's line and the confirm screen's (`gameRulesLine`) in `src/render/screens/connect/screen.cpp`, their words and places in `layout.h`; a bit in `writeAnnounce` and `readAnnounce`; a field in `WelcomeFrame` and `RulesFrame`, with their rows in `linkMessages()` and the places that fill and read them (`approve`, `pairAsJoiner`, `send`, `onRulesArrived`); `kLinkWireVersion`, raised; and the set its rounds are filed under ([statistics.md](statistics.md#adding-a-rule)) |
 | The connect screens' rows and what each press does | `src/render/screens/connect/connect.cpp` |
 | Every word and position on the connect screens, the status words included | `src/render/screens/connect/layout.h` |
-| The characters a field's wheel turns through | `kTextFieldWheel` in `src/systems/text_field.h` |
+| The characters the address and the password take | `kTextFieldWheel` in `src/systems/text_field.h` |
+| What a press does in a field | `textFieldFrame` in `src/systems/text_field.cpp`, which every field in the game shares |
+| Where a field stands, its places a line, and what an empty place shows | `fieldAt` and the constants above it in `src/render/screens/connect/layout.h` |
 | How many places the address and the password take | `kAddressLimit`, `kPasswordLimit` in `src/render/screens/connect/connect_state.h` |
 | The keyboard key that moves between a field screen's rows | `kNextFieldKey` in `src/state/controls.h` |
 | Where the link meets the frame | the calls around `dispatcher.tick` in `src/main.cpp` |

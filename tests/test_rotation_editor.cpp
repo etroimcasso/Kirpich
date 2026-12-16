@@ -1,7 +1,7 @@
 // The rotation editor - behavioral tests over its logic (src/render/screens/rotation_editor/
-// rotation_editor.h), its picture (screen.h beside it and the grid components there), the text input
-// screen it raises (src/render/components/text_entry.h) and the colon it adds to the extras sheet
-// (src/render/glyph_extras.h).
+// rotation_editor.h), its picture (screen.h beside it and the grid components there), the name screen
+// it raises, whose field is tested on its own in test_text_field.cpp, and the colon it adds to the
+// extras sheet (src/render/glyph_extras.h).
 //
 // Device-free. The logic is pure state over the game aggregate and the wirings' seams, and the
 // components are pure functions returning primitives, so the atlas here is a plain value with
@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +33,6 @@
 #include "render/components/level_selector.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
-#include "render/components/text_entry.h"
 #include "render/components/yes_no_question.h"
 #include "render/glyph_extras.h"
 #include "render/palettes.h"
@@ -47,10 +47,12 @@
 #include "state/screen_ui_state.h"
 #include "state/settings.h"
 #include "systems/game_context.h"
+#include "systems/game_state_dispatcher.h"
 #include "systems/input.h"
 #include "systems/palette_settings_screen.h"
 #include "systems/palette_walk.h"
 #include "systems/settings_screen.h"
+#include "systems/text_field.h"
 
 namespace {
 
@@ -146,6 +148,17 @@ RotationName nameOf(std::string_view text) {
     RotationName name = kirpich::blankRotationName();
     std::copy(text.begin(), text.end(), name.begin());
     return name;
+}
+
+// The name screen's field holding `text`, its pick on `place`.
+kirpich::systems::TextField nameField(std::string_view text, std::uint8_t place) {
+    kirpich::systems::TextField field;
+    kirpich::systems::openTextField(field, kirpich::kRotationNameLength,
+                                    kirpich::systems::kRotationNameWheel,
+                                    kirpich::systems::TextFieldEntry::IN_ORDER);
+    std::copy(text.begin(), text.end(), field.text.begin());
+    field.place = place;
+    return field;
 }
 
 // Rotation slots 1, 4 and 7 saved, each ten distinct palettes; the working rotation the fresh one.
@@ -250,12 +263,17 @@ struct Session {
           palettes(withPalettes ? &p.palettes : nullptr),
           game(openEditor(wiring, rotations)) {}
 
-    void step(std::initializer_list<Action> as) {
+    void step(std::initializer_list<Action> as) { type({}, as); }
+    // One frame with `typed` typed and `as` pressed.
+    void type(std::string_view typed, std::initializer_list<Action> as = {}) {
         press(game, as);
+        game.joypad.typed = {};
+        for (const char c : typed) game.joypad.typed.push_back(c);
         kirpich::systems::rotationEditor(game, wiring, rotations, palettes);
     }
     void holdFor(std::initializer_list<Action> as) {
         hold(game, as);
+        game.joypad.typed = {};
         kirpich::systems::rotationEditor(game, wiring, rotations, palettes);
     }
     // Select held, and `as` pressed on this frame.
@@ -267,6 +285,12 @@ struct Session {
         kirpich::systems::rotationEditor(game, wiring, rotations, palettes);
     }
     RotationEditorState& ui() { return game.rotationEditor; }
+    // The name screen's seven places.
+    RotationName written() const {
+        RotationName name{};
+        std::copy_n(game.rotationEditor.name.text.begin(), name.size(), name.begin());
+        return name;
+    }
     SquareSfxId          sound() const { return game.audioCues.square; }
 
     // The cursor onto `row`, walking up or down to it.
@@ -289,6 +313,12 @@ struct Session {
         };
         while (rank(ui().preset) < rank(target)) step({Action::MenuRight});
         while (rank(ui().preset) > rank(target)) step({Action::MenuLeft});
+    }
+    // The name screen up for `target`, a slot the save asks nothing about.
+    void toNaming(RotationChoice target) {
+        toPreset(target);
+        toRow(RotationEditorRow::SAVE);
+        step({Action::Confirm});
     }
 };
 
@@ -382,7 +412,7 @@ TEST(RotationEditor, OpeningResetsTheStateAndSeedsThePreset) {
                                                      .preset    = slot(9),
                                                      .entering  = true,
                                                      .naming    = true,
-                                                     .namePlace = 4,
+                                                     .name      = nameField("neon", 4),
                                                      .question  = RotationEditorQuestion::CLEAR,
                                                      .answerYes = true,
                                                      .previewing = true};
@@ -1486,9 +1516,7 @@ TEST(RotationEditor, EveryFrameNamesEachObjectOnceAndStaysOnScreen) {
         states.push_back(RotationEditorState{.preset = slot(4), .question = q});
     }
     for (std::uint8_t place = 0; place < 7; ++place) {
-        RotationEditorState naming{.naming = true, .namePlace = place};
-        naming.typed = nameOf("ab3.-z9");
-        states.push_back(naming);
+        states.push_back(RotationEditorState{.naming = true, .name = nameField("ab3.-z9", place)});
     }
 
     for (const RotationEditorState& ui : states) {
@@ -1609,8 +1637,8 @@ TEST(RotationEditor, SaveRaisesTheNameScreenHoldingTheSlotsNameOrNumber) {
         s.game.flow.keyRepeatTimer = 4;
         s.step({Action::Confirm});
         EXPECT_TRUE(s.ui().naming);
-        EXPECT_EQ(s.ui().typed, nameOf("5"));
-        EXPECT_EQ(s.ui().namePlace, 0);
+        EXPECT_EQ(s.written(), nameOf("5"));
+        EXPECT_EQ(s.ui().name.place, 0);
         EXPECT_EQ(s.game.flow.keyRepeatTimer, 0);
         EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
         EXPECT_FALSE(probe.rotations.slots[4].present);
@@ -1624,7 +1652,7 @@ TEST(RotationEditor, SaveRaisesTheNameScreenHoldingTheSlotsNameOrNumber) {
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
         EXPECT_TRUE(s.ui().naming);
-        EXPECT_EQ(s.ui().typed, nameOf("neon"));
+        EXPECT_EQ(s.written(), nameOf("neon"));
     }
     {
         Probe probe;
@@ -1640,7 +1668,7 @@ TEST(RotationEditor, SaveRaisesTheNameScreenHoldingTheSlotsNameOrNumber) {
         s.step({Action::MenuRight});
         s.step({Action::Confirm});  // "yes"
         EXPECT_TRUE(s.ui().naming);
-        EXPECT_EQ(s.ui().typed, nameOf("1"));
+        EXPECT_EQ(s.written(), nameOf("1"));
         EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
         EXPECT_EQ(probe.rotationSaves, 0);
     }
@@ -1651,16 +1679,23 @@ TEST(RotationEditor, SaveRaisesTheNameScreenHoldingTheSlotsNameOrNumber) {
 TEST(RotationEditor, TheNameWheel) {
     const std::string_view ring = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
     ASSERT_EQ(ring.size(), 39u);
+    Probe   probe;
+    Session s(probe);
+    s.toNaming(slot(5));
+    const auto turned = [&s](char from, Action way) {
+        s.ui().name.text[0] = from;
+        s.step({way});
+        return s.ui().name.text[0];
+    };
     for (std::size_t i = 0; i < ring.size(); ++i) {
-        EXPECT_EQ(kirpich::systems::turnedNameWheel(ring[i], +1), ring[(i + 1) % ring.size()])
+        EXPECT_EQ(turned(ring[i], Action::MenuUp), ring[(i + 1) % ring.size()])
             << "up from '" << ring[i] << "'";
-        EXPECT_EQ(kirpich::systems::turnedNameWheel(ring[i], -1),
-                  ring[(i + ring.size() - 1) % ring.size()])
+        EXPECT_EQ(turned(ring[i], Action::MenuDown), ring[(i + ring.size() - 1) % ring.size()])
             << "down from '" << ring[i] << "'";
     }
     for (const char c : {'#', 'A', '*'}) {
-        EXPECT_EQ(kirpich::systems::turnedNameWheel(c, +1), 'a');
-        EXPECT_EQ(kirpich::systems::turnedNameWheel(c, -1), '9');
+        EXPECT_EQ(turned(c, Action::MenuUp), 'a');
+        EXPECT_EQ(turned(c, Action::MenuDown), '9');
     }
 }
 
@@ -1674,32 +1709,32 @@ TEST(RotationEditor, UpAndDownTurnTheCharacterAtThePlace) {
     s.step({Action::Confirm});
     s.step({Action::Confirm});
     s.step({Action::Confirm});
-    ASSERT_EQ(s.ui().namePlace, 2);
-    ASSERT_EQ(s.ui().typed, nameOf("5aa"));
+    ASSERT_EQ(s.ui().name.place, 2);
+    ASSERT_EQ(s.written(), nameOf("5aa"));
 
     s.step({Action::MenuUp});
-    EXPECT_EQ(s.ui().typed, nameOf("5ab"));
+    EXPECT_EQ(s.written(), nameOf("5ab"));
     EXPECT_EQ(s.sound(), SquareSfxId::TINK);
     s.step({Action::MenuDown});
-    EXPECT_EQ(s.ui().typed, nameOf("5aa"));
+    EXPECT_EQ(s.written(), nameOf("5aa"));
     s.step({Action::MenuUp, Action::MenuDown});
-    EXPECT_EQ(s.ui().typed, nameOf("5ab")) << "Up is read before Down";
+    EXPECT_EQ(s.written(), nameOf("5ab")) << "Up is read before Down";
     s.step({Action::MenuDown});
 
     std::vector<int> turned;
     for (int frame = 1; frame <= 60; ++frame) {
-        const RotationName before = s.ui().typed;
+        const RotationName before = s.written();
         if (frame == 1) {
             s.step({Action::MenuUp});
         } else {
             s.holdFor({Action::MenuUp});
         }
-        if (s.ui().typed != before) turned.push_back(frame);
+        if (s.written() != before) turned.push_back(frame);
     }
     EXPECT_EQ(turned, (std::vector<int>{1, 24, 33, 42, 51, 60}));
-    EXPECT_EQ(s.ui().typed[0], '5');
-    EXPECT_EQ(s.ui().typed[1], 'a');
-    for (std::size_t i = 3; i < 7; ++i) EXPECT_EQ(s.ui().typed[i], ' ');
+    EXPECT_EQ(s.written()[0], '5');
+    EXPECT_EQ(s.written()[1], 'a');
+    for (std::size_t i = 3; i < 7; ++i) EXPECT_EQ(s.written()[i], ' ');
     EXPECT_FALSE(probe.rotations.slots[4].present);
     EXPECT_EQ(probe.rotationSaves, 0);
 }
@@ -1715,22 +1750,23 @@ TEST(RotationEditor, AMovesOnBMovesBackStartFinishes) {
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
         s.step({Action::Confirm});
-        EXPECT_EQ(s.ui().namePlace, 1);
-        EXPECT_EQ(s.ui().typed, nameOf("5a"));
+        EXPECT_EQ(s.ui().name.place, 1);
+        EXPECT_EQ(s.written(), nameOf("5a"));
         EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
 
         const RotationEditorState before = s.ui();
         s.step({Action::MenuLeft});
+        EXPECT_EQ(s.ui(), before);
         s.step({Action::MenuRight});
         EXPECT_EQ(s.ui(), before);
 
         s.step({Action::Back});
-        EXPECT_EQ(s.ui().namePlace, 0);
+        EXPECT_EQ(s.ui().name.place, 0);
         EXPECT_EQ(s.sound(), SquareSfxId::NONE);
         EXPECT_TRUE(s.ui().naming);
 
         for (int i = 0; i < 6; ++i) s.step({Action::Confirm});
-        EXPECT_EQ(s.ui().namePlace, 6);
+        EXPECT_EQ(s.ui().name.place, 6);
         EXPECT_TRUE(s.ui().naming);
         s.step({Action::Confirm});
         EXPECT_FALSE(s.ui().naming) << "A on the seventh place finishes";
@@ -1744,10 +1780,10 @@ TEST(RotationEditor, AMovesOnBMovesBackStartFinishes) {
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
         for (int i = 0; i < 4; ++i) s.step({Action::Confirm});
-        EXPECT_EQ(s.ui().typed, nameOf("neona")) << "the place after the name starts at a";
+        EXPECT_EQ(s.written(), nameOf("neona")) << "the place after the name starts at a";
         s.step({Action::Back});
         s.step({Action::Back});
-        ASSERT_EQ(s.ui().namePlace, 2);
+        ASSERT_EQ(s.ui().name.place, 2);
         s.step({Action::Start});
         EXPECT_FALSE(s.ui().naming) << "Start finishes from the third place";
         EXPECT_EQ(probe.rotations.slots[3].name, nameOf("neona"));
@@ -1784,7 +1820,7 @@ TEST(RotationEditor, FinishingIsTheSave) {
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
         for (int i = 0; i < 5; ++i) s.step({Action::MenuUp});  // `5` up through `9` to the space
-        ASSERT_EQ(s.ui().typed, kirpich::blankRotationName());
+        ASSERT_EQ(s.written(), kirpich::blankRotationName());
         s.step({Action::Start});
         EXPECT_EQ(probe.rotations.slots[4].name, nameOf("5")) << "a blank name is the slot's number";
     }
@@ -1824,6 +1860,122 @@ TEST(RotationEditor, BOnTheFirstPlaceCancelsTheSave) {
     EXPECT_EQ(s.game.flow.gameState, GameState::ROTATION_EDITOR);
 }
 
+// ── Typing the name ───────────────────────────────────────────────────────────────────────────────
+
+// What the keyboard types lands at the pick in lowercase and moves it on, one name with what the pad
+// turns. The slot is untouched until the name is finished.
+TEST(RotationEditor, TypingWritesTheNameBesideThePad) {
+    Probe   probe;
+    Session s(probe);
+    s.toNaming(slot(5));
+    s.type("Ne");
+    EXPECT_EQ(s.written(), nameOf("ne"));
+    EXPECT_EQ(s.ui().name.place, 2);
+    s.step({Action::MenuUp});  // the space up to `a`
+    s.step({Action::MenuUp});
+    s.step({Action::Confirm});
+    s.type("4 ");
+    EXPECT_EQ(s.written(), nameOf("neb4"));
+    EXPECT_EQ(s.ui().name.place, 5);
+    s.step({Action::Back});
+    s.step({Action::Back});
+    s.step({Action::MenuDown});
+    EXPECT_EQ(s.written(), nameOf("neb3"));
+    EXPECT_FALSE(probe.rotations.slots[4].present);
+    EXPECT_EQ(probe.rotationSaves, 0);
+
+    s.step({Action::Start});
+    EXPECT_FALSE(s.ui().naming);
+    EXPECT_EQ(probe.rotations.slots[4].name, nameOf("neb3"));
+    EXPECT_EQ(probe.rotationSaves, 1);
+}
+
+// Typing the seventh character does not finish the save, and one typed after it replaces it; Start
+// does, with a character typed on its own frame in the name.
+TEST(RotationEditor, TypingTheSeventhCharacterWaitsForTheFinish) {
+    Probe   probe;
+    Session s(probe);
+    s.toNaming(slot(5));
+    s.type("rainbow");
+    EXPECT_TRUE(s.ui().naming);
+    EXPECT_EQ(s.written(), nameOf("rainbow"));
+    EXPECT_EQ(s.ui().name.place, 6);
+    s.type("s", {Action::Start});
+    EXPECT_FALSE(s.ui().naming);
+    EXPECT_EQ(probe.rotations.slots[4].name, nameOf("rainbos"));
+}
+
+// A character the name's wheel lacks is dropped: an address's colon, which the connect fields keep.
+TEST(RotationEditor, TheNameKeepsOnlyItsWheelsCharacters) {
+    Probe   probe;
+    Session s(probe);
+    s.toNaming(slot(5));
+    s.type(":*");
+    EXPECT_EQ(s.written(), nameOf("5"));
+    EXPECT_EQ(s.ui().name.place, 0);
+    s.type("a:b");
+    EXPECT_EQ(s.written(), nameOf("ab"));
+}
+
+// Backspace clears the pick, and cancels the save only once the whole name is empty: held on `neon` at
+// its first place it clears the `n` and stops. Driven through the dispatcher, as the keyboard's text
+// arrives.
+TEST(RotationEditor, BackspaceCancelsOnlyAnEmptyName) {
+    Probe probe;
+    probe.rotations.working       = probe.rotations.slots[3].progression;
+    probe.rotations.slots[3].name = nameOf("neon");
+    const CustomRotations before  = probe.rotations;
+    Session               s(probe);
+    s.toNaming(slot(4));
+
+    kirpich::systems::GameStateDispatcher dispatcher;
+    kirpich::systems::installRotationEditor(dispatcher, s.wiring, s.rotations, s.palettes);
+    const retropp::ActionSet none{};
+    for (int i = 0; i < 5; ++i) {
+        dispatcher.tick(s.game, none, "\b");
+        EXPECT_TRUE(s.ui().naming) << "Backspace " << i;
+        EXPECT_EQ(s.written(), nameOf(" eon"));
+    }
+
+    s.ui().name.place = 3;
+    dispatcher.tick(s.game, none, "\b\b\b");
+    EXPECT_TRUE(s.ui().naming) << "clearing the last character stays";
+    EXPECT_EQ(s.written(), kirpich::blankRotationName());
+    s.game.audioCues = kirpich::systems::AudioCues{};
+    dispatcher.tick(s.game, none, "\b");
+    EXPECT_FALSE(s.ui().naming);
+    EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.rotations, before);
+    EXPECT_EQ(probe.rotationSaves, 0);
+}
+
+// Escape cancels the save from any place, with nothing written.
+TEST(RotationEditor, EscapeCancelsTheSave) {
+    Probe   probe;
+    Session s(probe);
+    s.toNaming(slot(5));
+    s.type("ab");
+    s.step({Action::LeaveField});
+    EXPECT_FALSE(s.ui().naming);
+    EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
+    EXPECT_FALSE(probe.rotations.slots[4].present);
+    EXPECT_EQ(probe.rotationSaves, 0);
+    EXPECT_EQ(s.ui().row, RotationEditorRow::SAVE);
+}
+
+// While Select holds the preview over the name screen, what is typed is dropped.
+TEST(RotationEditor, TypingUnderTheHeldPreviewIsDropped) {
+    Probe   probe;
+    Session s(probe);
+    s.toNaming(slot(5));
+    s.type("ab", {Action::Select});
+    EXPECT_TRUE(s.ui().previewing);
+    EXPECT_EQ(s.written(), nameOf("5"));
+    s.step({});
+    EXPECT_TRUE(s.ui().naming);
+    EXPECT_EQ(s.written(), nameOf("5")) << "nor is it kept for the release";
+}
+
 // (39) The selector reads names: a named slot its name, an unnamed one its number without a leading
 // zero, an empty one dimmed, the shipped three theirs; and a cleared named slot reads its number again.
 TEST(RotationEditor, TheSelectorReadsNames) {
@@ -1861,85 +2013,39 @@ TEST(RotationEditor, TheSelectorReadsNames) {
     EXPECT_EQ(kirpich::systems::rotationPresetText(slot(4), probe.rotations), "4");
 }
 
-// (40) The text input screen as a component: the title centered on its line; the text's glyphs
-// centered as a run through the selected font palette; the glyph at the place present with the blink
-// on and absent with it off; the two arrows over and under that place; every sprite on screen for
-// every place. And while it is up, the editor's frame is the backdrop and that layer alone.
-TEST(RotationEditor, TheTextEntryComponent) {
-    constexpr std::string_view kText = "ab3.-z9";
-    const int textX = kirpich::render::textEntryTextX(kText.size());
-    EXPECT_EQ(textX, 52);
-    EXPECT_EQ(kirpich::render::textEntryTextX(11), 36);
-
-    for (std::size_t place = 0; place < kText.size(); ++place) {
-        for (const bool blinkOn : {false, true}) {
-            const retropp::DrawLayer layer = kirpich::render::TextEntry(
-                "name", "save preset", kText, place, blinkOn, kAtlas, kPlayerRamp);
-            EXPECT_EQ(layer.key.value, "name");
-            EXPECT_EQ(layer.z, kirpich::render::kTextEntryZ);
-            const auto content = std::get<retropp::SpriteContent>(layer.content).sprites;
-
-            expectSprites(content,
-                          kirpich::render::Glyphs("save preset", 36, kirpich::render::kTextEntryTitleY,
-                                                  8, kAtlas, kPlayerRamp),
-                          "title");
-            for (std::size_t i = 0; i < kText.size(); ++i) {
-                const int  x       = textX + static_cast<int>(i) * 8;
-                const auto glyph   = named(content, glyphKey(x, kirpich::render::kTextEntryTextY));
-                const bool visible = i != place || blinkOn;
-                EXPECT_EQ(glyph.has_value(), visible) << "place " << place << " glyph " << i;
-                if (glyph) {
-                    expectSprites(content,
-                                  kirpich::render::SelectedGlyphs(kText.substr(i, 1), x,
-                                                                  kirpich::render::kTextEntryTextY,
-                                                                  8, kAtlas, kPlayerRamp),
-                                  "text");
-                }
-            }
-            const int  placeX = textX + static_cast<int>(place) * 8;
-            const auto up     = named(content, "name-up");
-            const auto down   = named(content, "name-down");
-            ASSERT_TRUE(up);
-            ASSERT_TRUE(down);
-            EXPECT_EQ(up->x, placeX);
-            EXPECT_EQ(up->y, kirpich::render::kTextEntryTextY - kirpich::render::kTextEntryArrowRise);
-            EXPECT_EQ(down->x, placeX);
-            EXPECT_EQ(down->y, kirpich::render::kTextEntryTextY + kirpich::render::kTextEntryArrowRise);
-            expectSprites(content,
-                          kirpich::render::Arrow("name-up", placeX, up->y,
-                                                 kirpich::render::ArrowDirection::UP, up->z, kAtlas,
-                                                 kPlayerRamp),
-                          "up");
-            expectSprites(content,
-                          kirpich::render::Arrow("name-down", placeX, down->y,
-                                                 kirpich::render::ArrowDirection::DOWN, down->z,
-                                                 kAtlas, kPlayerRamp),
-                          "down");
-            for (const retropp::Sprite& s : content) {
-                EXPECT_GE(s.x, 0);
-                EXPECT_LE(s.x + 8, 160);
-                EXPECT_GE(s.y, 0);
-                EXPECT_LE(s.y + 8, 144);
-            }
+// (40) The name screen is the backdrop and one layer: the title centered on the heading's line, and the
+// name as a focused text field of seven places centered under it, the pick blinking between its arrows.
+TEST(RotationEditor, TheNameScreenDrawsTheTitleAndTheField) {
+    const RotationEditorState ui{.naming = true, .name = nameField("neon", 3)};
+    for (const bool blinkOn : {false, true}) {
+        const auto layers = draw(ui, threeRotations(), threePalettes(), blinkOn);
+        ASSERT_EQ(layers.size(), 2u);
+        EXPECT_EQ(layers[0].key.value, "rotation-editor-backdrop");
+        EXPECT_EQ(layers[1].key.value, "rotation-editor-name");
+        EXPECT_EQ(layers[1].z, layout::kContentZ);
+        EXPECT_TRUE(layers[1].regions.empty());
+        const auto plain = kirpich::render::Backdrop(kAtlas, kPlayerRamp);
+        const auto cells = cellsOf(layers);
+        ASSERT_EQ(cells.size(), plain.size());
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            EXPECT_EQ(cells[i].tile, plain[i].tile);
+            EXPECT_EQ(cells[i].palette, plain[i].palette);
         }
-    }
 
-    RotationEditorState ui{.naming = true, .namePlace = 3};
-    ui.typed = nameOf("neon");
-    const auto layers = draw(ui, threeRotations(), threePalettes(), true);
-    ASSERT_EQ(layers.size(), 2u);
-    EXPECT_EQ(layers[0].key.value, "rotation-editor-backdrop");
-    EXPECT_EQ(layers[1].key.value, "rotation-editor-name");
-    EXPECT_TRUE(layers[1].regions.empty());
-    const auto plain = kirpich::render::Backdrop(kAtlas, kPlayerRamp);
-    const auto cells = cellsOf(layers);
-    ASSERT_EQ(cells.size(), plain.size());
-    for (std::size_t i = 0; i < cells.size(); ++i) {
-        EXPECT_EQ(cells[i].tile, plain[i].tile);
-        EXPECT_EQ(cells[i].palette, plain[i].palette);
+        const auto content = spritesOf(layers);
+        expectSprites(content, kirpich::render::Glyphs("save preset", 36, 16, 8, kAtlas, kPlayerRamp),
+                      "title");
+        expectSprites(content, kirpich::render::SelectedGlyphs("neo", 52, 64, 8, kAtlas, kPlayerRamp),
+                      "the name");
+        EXPECT_EQ(named(content, glyphKey(76, 64)).has_value(), blinkOn) << "the pick blinks";
+        EXPECT_FALSE(named(content, glyphKey(84, 64))) << "an empty place shows nothing";
+        const auto up   = named(content, "rotation-editor-name-up");
+        const auto down = named(content, "rotation-editor-name-down");
+        ASSERT_TRUE(up);
+        ASSERT_TRUE(down);
+        EXPECT_EQ(up->x, 76);
+        EXPECT_EQ(up->y, 56);
+        EXPECT_EQ(down->x, 76);
+        EXPECT_EQ(down->y, 72);
     }
-    expectSprites(spritesOf(layers),
-                  kirpich::render::Glyphs(layout::kNameTitle, 36, kirpich::render::kTextEntryTitleY,
-                                          8, kAtlas, kPlayerRamp),
-                  "the name screen's title");
 }

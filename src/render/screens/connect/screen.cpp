@@ -11,11 +11,11 @@
 #include "render/components/backdrop.h"
 #include "render/components/glyphs.h"
 #include "render/components/sprite_layer.h"
+#include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
 #include "render/screens/connect/notice_lines.h"
 #include "render/screens/connect/status_line.h"
-#include "render/screens/connect/text_field_lines.h"
 #include "systems/text_field.h"
 
 namespace kirpich::render {
@@ -52,10 +52,9 @@ public:
         add(NoticeLines(passages, kNoticeTextY, kNoticeLineStep, kNoticeWidth, dots, atlas_, ramp_));
     }
     void presses() { words(kAcceptDenyWords, centeredX(kAcceptDenyWords), kNoticePressesY); }
-    void field(std::string_view stem, const kirpich::systems::TextField& field, int y, bool focused,
-               bool locked, bool blinkOn) {
-        add(TextFieldLines(stem, field, kFieldX, y, kFieldPlacesPerLine, focused, locked, blinkOn,
-                           atlas_, ramp_));
+    void field(std::string_view key, const kirpich::systems::TextField& field, int y,
+               TextFieldLook look, bool blinkOn) {
+        add(TextField(key, field, fieldAt(y), look, blinkOn, atlas_, ramp_));
     }
     void arrow(std::string key, int x, int y, ArrowDirection direction) {
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));
@@ -96,18 +95,24 @@ std::string_view dialerHeading(const ConnectState& ui) {
     return ui.joinedFrom == GameState::CONNECT_SEARCH ? kSearchHeading : kDirectHeading;
 }
 
+// How a field the cursor may be on draws.
+TextFieldLook fieldLook(bool focused) {
+    return focused ? TextFieldLook::FOCUSED : TextFieldLook::PLAIN;
+}
+
 // The password rows and `connect`, where the direct and search screens both draw them.
 void passwordRows(Picture& p, const ConnectState& ui, bool passwordFocused, bool blinkOn) {
     p.words(kPasswordLabel, kLabelX, kPasswordLabelY);
-    p.field("password", ui.password, kPasswordFieldY, passwordFocused, false, blinkOn);
+    p.field("connect-field-password", ui.password, kPasswordFieldY, fieldLook(passwordFocused),
+            blinkOn);
     p.words(kConnectLabel, kLabelX, kConnectRowY);
 }
 
 void directPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.heading(kDirectHeading);
     p.words(kAddressLabel, kLabelX, kAddressLabelY);
-    p.field("address", ui.address, kAddressFieldY, ui.directRow == ConnectDirectRow::ADDRESS, false,
-            blinkOn);
+    p.field("connect-field-address", ui.address, kAddressFieldY,
+            fieldLook(ui.directRow == ConnectDirectRow::ADDRESS), blinkOn);
     passwordRows(p, ui, ui.directRow == ConnectDirectRow::PASSWORD, blinkOn);
     const int cursorY = ui.directRow == ConnectDirectRow::ADDRESS    ? kAddressLabelY
                         : ui.directRow == ConnectDirectRow::PASSWORD ? kPasswordLabelY
@@ -149,8 +154,8 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     } else {
         p.words(kPasswordLabel, kLabelX, kHostPasswordLabelY);
     }
-    p.field("password", ui.password, kHostPasswordFieldY,
-            !locked && ui.hostRow == HostSetupRow::PASSWORD, locked, blinkOn);
+    p.field("connect-field-password", ui.password, kHostPasswordFieldY,
+            locked ? TextFieldLook::DIMMED : fieldLook(ui.hostRow == HostSetupRow::PASSWORD), blinkOn);
 
     p.words(kOptionsWord, kLabelX, kOptionsRowY);
     p.words(kStartHosting, kLabelX, kStartHostingY);

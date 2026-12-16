@@ -20,6 +20,7 @@
 
 #include "render/components/palette_preview.h"   // kPalettePreviewWordFirstY, palettePreviewWordsInside
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
+#include "render/components/text_field.h"        // TextFieldLayout, kTextFieldArrowRise
 #include "render/rotation_presets.h"             // kRotationPresetNameMaxGlyphs
 #include "state/custom_rotations.h"              // kRotationLevelCount, kRotationNameLength
 
@@ -56,8 +57,16 @@ inline constexpr int kPresetValueX         = 88;
 inline constexpr int kPresetRightArrowX    = 152;
 inline constexpr int kPresetValueMaxGlyphs = 7;
 
-// The name screen's title: the save's own.
-inline constexpr std::string_view kNameTitle = "save preset";
+// The name screen: its title, which is the save's own, on the heading's line, and the name's one line of
+// places, each centered. A place nothing is written in shows nothing.
+inline constexpr std::string_view kNameTitle   = "save preset";
+inline constexpr int              kNameTitleX  =
+    (kScreenWidth - static_cast<int>(kNameTitle.size()) * kGlyph) / 2;
+inline constexpr int              kNameTitleY  = kHeadingY;
+inline constexpr TextFieldLayout  kNameField{
+    .x = (kScreenWidth - static_cast<int>(kirpich::kRotationNameLength) * kGlyph) / 2,
+    .y = 64,
+};
 
 // The grid's shape: two columns of five rows.
 inline constexpr int kGridColumns = 2;
@@ -177,6 +186,10 @@ static_assert(kCellSwatchDx + 4 * kCellSquare <= kCellVerticalArrowDx,
               "the up and down arrows run into the swatch");
 static_assert(cellY(kGridRows - 1) + kCellDownArrowDy + kGlyph <= kScreenHeight,
               "the last row's down arrow runs off the screen");
+
+// The name screen.
+static_assert(kNameTitleY + kGlyph <= kNameField.y - kTextFieldArrowRise,
+              "the name's title runs into the arrow over the name");
 
 // The held preview.
 static_assert(kHeadingX >= kPreviewWallLeftX + kPreviewBrickSide,
