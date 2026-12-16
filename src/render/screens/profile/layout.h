@@ -4,7 +4,7 @@
 //
 // Every position here is a pixel. The Profile screen is a heading, the icon centered under it, rows with
 // a label at the left and a value ending at the right, and `edit profile`; the edit profile menu is a
-// heading over three rows; the name screen is a title over the username's places. The checks at the
+// heading over three rows and, under a heading of its own, a fourth; the name screen is a title over the username's places. The checks at the
 // bottom keep them inside the screen and clear of each other. Shared by the screen function and by the
 // tests that read it back.
 //
@@ -80,18 +80,32 @@ inline constexpr std::string_view kEditProfileWord   = "edit profile";
 
 // ── The edit profile menu ───────────────────────────────────────────────────────────────────────
 
-// Three rows at kRowX, kEditRowPitch apart.
+// Three rows at kRowX, kEditRowPitch apart, and under them the heading `tools` in the same column over a row of its
+// own, indented with the cursor as the connection menu's rows are under their headings.
 inline constexpr int kEditRowFirstY = 32;
 inline constexpr int kEditRowPitch  = 12;
-inline constexpr int kEditRowCount  = static_cast<int>(kirpich::EditProfileRow::EXIT) + 1;
+inline constexpr int kToolsHeadingY = 76;
+inline constexpr int kToolsIndent   = 2 * kGlyph;
 
 inline constexpr std::string_view kUsernameWord = "username";
 inline constexpr std::string_view kUserIconWord = "user icon";
 inline constexpr std::string_view kExitWord     = "exit";
+inline constexpr std::string_view kToolsHeading  = "tools";
+inline constexpr std::string_view kResetIconWord = "reset icon";
 
 [[nodiscard]] constexpr int editRowY(kirpich::EditProfileRow row) noexcept {
-    return kEditRowFirstY + static_cast<int>(row) * kEditRowPitch;
+    return row == kirpich::EditProfileRow::RESET_ICON ? kToolsHeadingY + kEditRowPitch
+                                                      : kEditRowFirstY + static_cast<int>(row) * kEditRowPitch;
 }
+
+// How far a row and its cursor stand right of kRowX and kCursorX.
+[[nodiscard]] constexpr int editRowIndent(kirpich::EditProfileRow row) noexcept {
+    return row == kirpich::EditProfileRow::RESET_ICON ? kToolsIndent : 0;
+}
+
+// What the menu asks before it resets the icon, under the row's own word.
+inline constexpr std::string_view kResetFirstLine  = "erase";
+inline constexpr std::string_view kResetSecondLine = "your icon";
 
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
 
@@ -137,8 +151,12 @@ static_assert(clears(kPlayTimeLabel, 8), "the play time runs into its label");
 
 static_assert(kHeadingY + kGlyph <= kEditRowFirstY, "the heading runs into the menu");
 static_assert(kEditRowPitch >= kGlyph, "the menu's rows run into each other");
-static_assert(kEditRowFirstY + (kEditRowCount - 1) * kEditRowPitch + kGlyph <= kScreenHeight,
+static_assert(editRowY(kirpich::EditProfileRow::EXIT) + kGlyph <= kToolsHeadingY,
+              "the menu runs into the tools heading");
+static_assert(editRowY(kirpich::EditProfileRow::RESET_ICON) + kGlyph <= kScreenHeight,
               "the menu runs off the screen");
+static_assert(kRowX + kToolsIndent + static_cast<int>(kResetIconWord.size()) * kGlyph <= kScreenWidth,
+              "reset icon runs off the screen");
 static_assert(kHeadingY + kGlyph <= kNameField.y - kTextFieldArrowRise,
               "the name screen's title runs into the arrow over the name");
 

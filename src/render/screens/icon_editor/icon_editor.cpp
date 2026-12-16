@@ -54,10 +54,57 @@ std::uint8_t& pixel(ProfileIcon& icon, int x, int y) {
 
 // ── The stroke ────────────────────────────────────────────────────────────────────────────────────
 
-void applyAtCursor(IconEditorState& ui) { applyIconTool(ui.canvas, ui.tool, ui.cursor, ui.shade); }
+// `before` is what the canvas held ahead of a step that has changed it. The oldest step goes when there is no
+// room for another, and whatever had been undone can no longer be redone.
+void recordStep(IconEditorState& ui, const ProfileIcon& before) {
+    if (ui.history.size() == kIconHistoryDepth) {
+        ui.history.erase(ui.history.begin());
+    }
+    ui.history.push_back(before);
+    ui.undone.clear();
+}
+
+// The first pixel a stroke changes makes the whole stroke one step, however many more it goes on to change.
+void applyAtCursor(IconEditorState& ui) {
+    const ProfileIcon before = ui.canvas;
+    applyIconTool(ui.canvas, ui.tool, ui.cursor, ui.shade);
+    if (!ui.strokeRecorded && ui.canvas != before) {
+        recordStep(ui, before);
+        ui.strokeRecorded = true;
+    }
+}
+
+// The stroke that is down, if one is, ends. An eyedropper that has been used gives way to the tool it was picked up
+// from.
+void endStroke(IconEditorState& ui) {
+    if (!ui.stroking) {
+        return;
+    }
+    ui.stroking = false;
+    if (ui.tool == IconTool::DROPPER) {
+        ui.tool = ui.toolAfterDropper;
+    }
+}
+
+// One step along the history: the canvas goes onto `to` and the newest of `from` takes its place, ending any
+// stroke that is down. Returns whether there was one.
+bool stepHistory(IconEditorState& ui, std::vector<ProfileIcon>& from, std::vector<ProfileIcon>& to) {
+    if (from.empty()) {
+        return false;
+    }
+    to.push_back(ui.canvas);
+    ui.canvas = from.back();
+    from.pop_back();
+    endStroke(ui);
+    return true;
+}
+
+bool undo(IconEditorState& ui) { return stepHistory(ui, ui.history, ui.undone); }
+bool redo(IconEditorState& ui) { return stepHistory(ui, ui.undone, ui.history); }
 
 void beginStroke(IconEditorState& ui) {
-    ui.stroking = true;
+    ui.stroking       = true;
+    ui.strokeRecorded = false;
     applyAtCursor(ui);
 }
 
@@ -100,8 +147,11 @@ void applyPreview(const IconEditorState& ui, const IconEditorWiring& wiring) {
     }
 }
 
-// One stop along the walk. Returns whether there was one.
+// One stop along the walk. Returns whether there was one, which there never is while the palette is held.
 bool stepPreview(IconEditorState& ui, const IconEditorWiring& wiring, int delta) {
+    if (ui.paletteHeld) {
+        return false;
+    }
     const std::optional<PaletteChoice> next = nextPaletteChoice(ui.preview, wiring.palettes, delta);
     if (!next) {
         return false;
@@ -111,18 +161,23 @@ bool stepPreview(IconEditorState& ui, const IconEditorWiring& wiring, int delta)
     return true;
 }
 
-// What A does on the sidebar's item: the tool picked, the palette stepped on one, or the grid shown or hidden.
-// Returns whether anything happened.
-bool takeItem(IconEditorState& ui, const IconEditorWiring& wiring) {
+// What A does on the sidebar's item: a tool is picked and the focus goes back to the canvas to use it, and the
+// grid is shown or hidden. The palette is Left and Right's, and A does nothing on it. Returns whether anything
+// happened.
+bool takeItem(IconEditorState& ui) {
     if (const std::optional<IconTool> tool = toolOf(ui.item)) {
-        ui.tool = *tool;
+        if (*tool == IconTool::DROPPER && ui.tool != IconTool::DROPPER) {
+            ui.toolAfterDropper = ui.tool;
+        }
+        ui.tool  = *tool;
+        ui.focus = IconEditorFocus::CANVAS;
         return true;
     }
     if (ui.item == SidebarItem::GRID) {
         ui.grid = !ui.grid;
         return true;
     }
-    return stepPreview(ui, wiring, +1);
+    return false;
 }
 
 // ── The menu ──────────────────────────────────────────────────────────────────────────────────────
@@ -130,8 +185,7 @@ bool takeItem(IconEditorState& ui, const IconEditorWiring& wiring) {
 void openMenu(GameContext& game) {
     IconEditorState& ui = game.iconEditor;
     ui.menuOpen         = true;
-    ui.menuRow          = IconMenuRow::SAVE;
-    ui.stroking         = false;
+    endStroke(ui);
     cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
 }
@@ -180,11 +234,18 @@ void walkMenu(GameContext& game, int delta) {
 }
 
 void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
-    const IconEditorState& ui = game.iconEditor;
+    IconEditorState& ui = game.iconEditor;
     if (!iconMenuRowCanAct(ui.menuRow, ui)) {
         return;
     }
     switch (ui.menuRow) {
+        case IconMenuRow::UNDO:
+            // The menu comes down, so the canvas shows what changed.
+            if (undo(ui)) closeMenu(game);
+            return;
+        case IconMenuRow::REDO:
+            if (redo(ui)) closeMenu(game);
+            return;
         case IconMenuRow::SAVE:
             saveIcon(game, wiring);
             return;
@@ -198,7 +259,35 @@ void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
                 leave(game);
             }
             return;
+        case IconMenuRow::CONTROLS:
+            ui.help = IconHelp::FROM_MENU;
+            cue(game, SquareSfxId::CHANGE_SCREEN);
+            showCursor(game);
+            return;
     }
+}
+
+// The controls page. The first time, only A closes it - the left button is A - and having closed it is saved; from
+// the menu any way out does, the right button among them.
+void helpFrame(GameContext& game, const IconEditorWiring& wiring) {
+    IconEditorState& ui        = game.iconEditor;
+    const bool       firstTime = ui.help == IconHelp::FIRST_TIME;
+    const PointerState& mouse  = game.joypad.pointer;
+    const bool accepts = pressed(game, Action::Confirm) || (mouse.onScreen && mouse.clicked);
+    const bool backs   = pressed(game, Action::Back) || pressed(game, Action::Start) ||
+                       pressed(game, Action::LeaveField) || (mouse.onScreen && mouse.rightClicked);
+    const bool leaves = accepts || (!firstTime && backs);
+    if (!leaves) {
+        return;
+    }
+    if (firstTime && wiring.profile != nullptr) {
+        wiring.profile->iconHelpSeen = true;
+        if (wiring.save) wiring.save(*wiring.profile);
+    }
+    ui.help                  = IconHelp::NONE;
+    game.flow.keyRepeatTimer = 0;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
 }
 
 void questionFrame(GameContext& game) {
@@ -209,6 +298,7 @@ void questionFrame(GameContext& game) {
     }
     if (result == QuestionResult::YES) {
         if (ui.question == IconEditorQuestion::REVERT) {
+            recordStep(ui, ui.canvas);
             ui.canvas = ui.saved;
         } else {
             leave(game);
@@ -221,11 +311,16 @@ void questionFrame(GameContext& game) {
 // ── The focus ─────────────────────────────────────────────────────────────────────────────────────
 
 void giveFocus(GameContext& game, IconEditorFocus focus) {
+    endStroke(game.iconEditor);
     game.iconEditor.focus    = focus;
-    game.iconEditor.stroking = false;
     game.flow.keyRepeatTimer = 0;
     cue(game, SquareSfxId::TINK);
     showCursor(game);
+}
+
+// The cursor's shade to the next lighter, and from the lightest to the darkest.
+void turnShade(IconEditorState& ui) {
+    ui.shade = ui.shade == kLightestShade ? std::uint8_t{0} : static_cast<std::uint8_t>(ui.shade + 1);
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────
@@ -235,29 +330,45 @@ struct Bind {
     void (*effect)(GameContext&, const IconEditorWiring&);
 };
 
+// The shoulders, on either side: a step that way, announced when there is one.
+void undoStep(GameContext& game, const IconEditorWiring&) {
+    if (undo(game.iconEditor)) cue(game, SquareSfxId::TINK);
+}
+
+void redoStep(GameContext& game, const IconEditorWiring&) {
+    if (redo(game.iconEditor)) cue(game, SquareSfxId::TINK);
+}
+
 constexpr std::array kCanvasBinds{
     Bind{Action::Confirm, [](GameContext& g, const IconEditorWiring&) { beginStroke(g.iconEditor); }},
     Bind{Action::Back,
          [](GameContext& g, const IconEditorWiring&) {
-             std::uint8_t& shade = g.iconEditor.shade;
-             shade = shade == kLightestShade ? std::uint8_t{0} : static_cast<std::uint8_t>(shade + 1);
+             turnShade(g.iconEditor);
              cue(g, SquareSfxId::TINK);
          }},
     Bind{Action::Select,
          [](GameContext& g, const IconEditorWiring&) { giveFocus(g, IconEditorFocus::SIDEBAR); }},
     Bind{Action::Start, [](GameContext& g, const IconEditorWiring&) { openMenu(g); }},
+    Bind{Action::LeaveField, [](GameContext& g, const IconEditorWiring&) { openMenu(g); }},
+    Bind{Action::Undo, undoStep},
+    Bind{Action::Redo, redoStep},
 };
 
 constexpr std::array kSidebarBinds{
     Bind{Action::Confirm,
-         [](GameContext& g, const IconEditorWiring& w) {
-             if (takeItem(g.iconEditor, w)) cue(g, SquareSfxId::TINK);
+         [](GameContext& g, const IconEditorWiring&) {
+             if (!takeItem(g.iconEditor)) return;
+             cue(g, SquareSfxId::TINK);
+             showCursor(g);
          }},
     Bind{Action::Back,
          [](GameContext& g, const IconEditorWiring&) { giveFocus(g, IconEditorFocus::CANVAS); }},
     Bind{Action::Select,
          [](GameContext& g, const IconEditorWiring&) { giveFocus(g, IconEditorFocus::CANVAS); }},
     Bind{Action::Start, [](GameContext& g, const IconEditorWiring&) { openMenu(g); }},
+    Bind{Action::LeaveField, [](GameContext& g, const IconEditorWiring&) { openMenu(g); }},
+    Bind{Action::Undo, undoStep},
+    Bind{Action::Redo, redoStep},
 };
 
 constexpr std::array kMenuBinds{
@@ -266,6 +377,7 @@ constexpr std::array kMenuBinds{
     Bind{Action::Confirm, takeMenuRow},
     Bind{Action::Start, takeMenuRow},
     Bind{Action::Back, [](GameContext& g, const IconEditorWiring&) { closeMenu(g); }},
+    Bind{Action::LeaveField, [](GameContext& g, const IconEditorWiring&) { closeMenu(g); }},
 };
 
 // The first press the table answers is the frame's.
@@ -310,6 +422,7 @@ void stepCursor(GameContext& game, Action direction) {
         return;
     }
     moveCursor(ui, {.x = static_cast<std::uint8_t>(x), .y = static_cast<std::uint8_t>(y)});
+    showCursor(game);
     cue(game, SquareSfxId::TINK);
 }
 
@@ -330,38 +443,99 @@ void stepSidebar(GameContext& game, const IconEditorWiring& wiring, Action direc
     cue(game, SquareSfxId::TINK);
 }
 
-// The mouse: the cursor to the pixel it has reached, then a click on whatever is under it.
-void pointerFrame(GameContext& game, const IconEditorWiring& wiring) {
-    IconEditorState&    ui    = game.iconEditor;
-    const PointerState& mouse = game.joypad.pointer;
-
-    const std::optional<CanvasCell> cell =
-        mouse.onScreen ? layout::cellAt(mouse.cursor.x, mouse.cursor.y) : std::nullopt;
-    if (cell && cell != ui.pointerCell) {
-        // Joined up only where the mouse was on the canvas a tick ago: one that left and came back starts
-        // where it comes in.
-        if (ui.stroking && ui.pointerCell) {
+// What moving the mouse does. With a stroke down it draws, and the focus stays where it is. Otherwise the focus
+// goes to what the mouse is over, its cursor with it and shown at once; over the heading's end of the sidebar's
+// column nothing changes.
+void followMouse(GameContext& game, std::optional<CanvasCell> from, retropp::Vec2i at) {
+    IconEditorState&                ui   = game.iconEditor;
+    const std::optional<CanvasCell> cell = layout::cellAt(at.x, at.y);
+    if (ui.stroking) {
+        // Joined up only where the mouse was on the canvas a tick ago: one that left and came back starts where
+        // it comes in.
+        if (cell && from) {
             dragCursor(ui, *cell);
-        } else {
+        } else if (cell) {
             moveCursor(ui, *cell);
         }
-    }
-    ui.pointerCell = cell;
-
-    if (!mouse.clicked || !mouse.onScreen) {
+    } else if (const std::optional<SidebarItem> item = layout::itemAt(at.x, at.y)) {
+        ui.focus = IconEditorFocus::SIDEBAR;
+        ui.item  = *item;
+    } else if (at.x < layout::kSidebarX) {
+        ui.focus = IconEditorFocus::CANVAS;
+        if (cell) moveCursor(ui, *cell);
+    } else {
         return;
     }
-    if (cell) {
+    showCursor(game);
+}
+
+// The mouse: what moving it does, then its buttons.
+void pointerFrame(GameContext& game, const IconEditorWiring& wiring) {
+    IconEditorState&                    ui    = game.iconEditor;
+    const PointerState&                 mouse = game.joypad.pointer;
+    const std::optional<retropp::Vec2i> last  = ui.pointer;
+
+    ui.pointer = mouse.onScreen ? std::optional{mouse.cursor} : std::nullopt;
+    if (!ui.pointer) {
+        return;
+    }
+    if (mouse.moved) {
+        followMouse(game, last ? layout::cellAt(last->x, last->y) : std::nullopt, *ui.pointer);
+    }
+    if (mouse.rightClicked) {
+        if (layout::itemAt(ui.pointer->x, ui.pointer->y) == SidebarItem::PALETTE) {
+            stepPreview(ui, wiring, -1);
+        } else {
+            turnShade(ui);
+        }
+    }
+    if (!mouse.clicked) {
+        return;
+    }
+    if (const std::optional<CanvasCell> cell = layout::cellAt(ui.pointer->x, ui.pointer->y)) {
         ui.focus  = IconEditorFocus::CANVAS;
         ui.cursor = *cell;
         beginStroke(ui);
-    } else if (const std::optional<SidebarItem> item =
-                   layout::itemAt(mouse.cursor.x, mouse.cursor.y)) {
-        ui.focus    = IconEditorFocus::SIDEBAR;
-        ui.item     = *item;
-        ui.stroking = false;
-        takeItem(ui, wiring);
+    } else if (const std::optional<SidebarItem> item = layout::itemAt(ui.pointer->x, ui.pointer->y)) {
+        endStroke(ui);
+        ui.focus = IconEditorFocus::SIDEBAR;
+        ui.item  = *item;
+        // A click is A, but for the palette: the mouse has no Left and Right, so its two buttons step it.
+        if (*item == SidebarItem::PALETTE) {
+            stepPreview(ui, wiring, +1);
+        } else {
+            takeItem(ui);
+        }
+    } else if (const std::optional<HeaderButton> button =
+                   layout::headerButtonAt(ui.pointer->x, ui.pointer->y)) {
+        switch (*button) {
+            case HeaderButton::MENU: openMenu(game); return;
+            case HeaderButton::UNDO: undo(ui); return;
+            case HeaderButton::REDO: redo(ui); return;
+        }
     }
+}
+
+// The menu's frame: the mouse puts the cursor on the row it moves onto, its left button takes the row under it, and
+// the back arrow, or the right button anywhere, closes it. Then the table.
+void menuFrame(GameContext& game, const IconEditorWiring& wiring) {
+    if (const PointerState& mouse = game.joypad.pointer; mouse.onScreen) {
+        const std::optional<IconMenuRow> row = layout::menuRowAt(mouse.cursor.x, mouse.cursor.y);
+        if (row && (mouse.moved || mouse.clicked)) {
+            game.iconEditor.menuRow = *row;
+            showCursor(game);
+        }
+        if (mouse.clicked && row) {
+            takeMenuRow(game, wiring);
+            return;
+        }
+        if (mouse.rightClicked || (mouse.clicked && layout::headerButtonAt(mouse.cursor.x, mouse.cursor.y) ==
+                                                        HeaderButton::MENU)) {
+            closeMenu(game);
+            return;
+        }
+    }
+    dispatch(game, wiring, kMenuBinds);
 }
 
 // The direction is read before the table, and neither keeps the other from the frame: a press that begins a
@@ -369,9 +543,12 @@ void pointerFrame(GameContext& game, const IconEditorWiring& wiring) {
 void drawingFrame(GameContext& game, const IconEditorWiring& wiring) {
     IconEditorState& ui = game.iconEditor;
     if (!held(game, Action::Confirm) && !game.joypad.pointer.held) {
-        ui.stroking = false;
+        endStroke(ui);
     }
     pointerFrame(game, wiring);
+    if (ui.menuOpen) {
+        return;  // the mouse has just opened it, and it has the next frame's presses
+    }
 
     const std::optional<Action> direction = repeatedDirection(game);
     if (ui.focus == IconEditorFocus::CANVAS) {
@@ -394,9 +571,16 @@ void openIconEditor(GameContext& game, const IconEditorWiring& wiring) {
         ui.canvas = wiring.unpaintedIcon().value_or(blankProfileIcon());
     }
     ui.saved   = ui.canvas;
-    ui.preview = wiring.settings != nullptr ? paletteChoiceOf(*wiring.settings, wiring.palettes)
-                                            : PaletteChoice{};
+    ui.paletteHeld = wiring.settings != nullptr && paletteLocked(*wiring.settings);
+    ui.preview     = ui.paletteHeld ? PaletteChoice{.value = render::kDmgGreenRampIndex}
+                     : wiring.settings != nullptr
+                         ? paletteChoiceOf(*wiring.settings, wiring.palettes)
+                         : PaletteChoice{};
     applyPreview(ui, wiring);
+    if (wiring.profile != nullptr && !wiring.profile->iconHelpSeen) {
+        ui.help = IconHelp::FIRST_TIME;
+    }
+    ui.mouseHere = game.joypad.pointer.onScreen && game.joypad.pointer.cursor != retropp::Vec2i{};
 
     game.flow.keyRepeatTimer = 0;
     game.flow.gameState      = GameState::ICON_EDITOR;
@@ -407,12 +591,28 @@ void openIconEditor(GameContext& game, const IconEditorWiring& wiring) {
 bool iconUnsaved(const IconEditorState& ui) noexcept { return ui.canvas != ui.saved; }
 
 bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept {
-    return row == IconMenuRow::EXIT || iconUnsaved(ui);
+    switch (row) {
+        case IconMenuRow::UNDO:
+            return !ui.history.empty();
+        case IconMenuRow::REDO:
+            return !ui.undone.empty();
+        case IconMenuRow::SAVE:
+        case IconMenuRow::REVERT:
+            return iconUnsaved(ui);
+        case IconMenuRow::EXIT:
+        case IconMenuRow::CONTROLS:
+            break;
+    }
+    return true;
 }
 
-void applyIconTool(ProfileIcon& icon, IconTool tool, CanvasCell at, std::uint8_t shade) {
-    if (tool != IconTool::FILL) {
-        pixel(icon, at.x, at.y) = tool == IconTool::ERASE ? kLightestShade : shade;
+void applyIconTool(ProfileIcon& icon, IconTool tool, CanvasCell at, std::uint8_t& shade) {
+    if (tool == IconTool::PENCIL) {
+        pixel(icon, at.x, at.y) = shade;
+        return;
+    }
+    if (tool == IconTool::DROPPER) {
+        shade = pixel(icon, at.x, at.y);
         return;
     }
     const std::uint8_t from = pixel(icon, at.x, at.y);
@@ -433,10 +633,14 @@ void applyIconTool(ProfileIcon& icon, IconTool tool, CanvasCell at, std::uint8_t
 
 void iconEditor(GameContext& game, const IconEditorWiring& wiring) {
     blinkScreenCursor(game);
-    if (game.iconEditor.question != IconEditorQuestion::NONE) {
+    const PointerState& mouse = game.joypad.pointer;
+    game.iconEditor.mouseHere = mouse.onScreen && (game.iconEditor.mouseHere || mouse.moved);
+    if (game.iconEditor.help != IconHelp::NONE) {
+        helpFrame(game, wiring);
+    } else if (game.iconEditor.question != IconEditorQuestion::NONE) {
         questionFrame(game);
     } else if (game.iconEditor.menuOpen) {
-        dispatch(game, wiring, kMenuBinds);
+        menuFrame(game, wiring);
     } else {
         drawingFrame(game, wiring);
     }

@@ -32,16 +32,21 @@ namespace kirpich::systems {
 inline constexpr std::size_t kTypedPerTick = 64;
 
 // The mouse as one tick sees it: where it is in pixels of the Game Boy's screen, whether it is over the
-// picture at all, and its left button - held this tick, and newly pressed since the last. `cursor` means
-// something only while `onScreen` is set.
+// picture at all, its left button - held this tick, and newly pressed since the last - and whether its right
+// button is newly pressed. `moved` is whether it is somewhere it was not on the last tick, so a screen can follow a
+// mouse that is being used and leave its cursor to the pad while one lies still. `cursor` and `moved` mean something
+// only while `onScreen` is set.
 //
-// Positions are the engine's viewport pixels, handed over as they are. On the Game Boy's picture a viewport
-// pixel is a screen pixel (systems/picture.h), and every screen that reads the pointer is drawn on it.
+// pointerState hands over the engine's viewport pixels. The host moves them into the screen's own before a handler
+// sees them (pointerInScreen, render/picture.h), so a screen compares the cursor with its own layout whichever
+// picture is up.
 struct PointerState {
     retropp::Vec2i cursor{};
-    bool           onScreen = false;
-    bool           held     = false;
-    bool           clicked  = false;
+    bool           onScreen     = false;
+    bool           moved        = false;
+    bool           held         = false;
+    bool           clicked      = false;
+    bool           rightClicked = false;
 
     friend constexpr bool operator==(const PointerState&, const PointerState&) = default;
 };
@@ -59,8 +64,8 @@ struct PointerState {
 // systems/text_field.h).
 //
 // `pointer` is the mouse, written by the dispatcher on every tick the host hands it one; with none it reads
-// as a mouse off the picture. The icon editor (render/screens/icon_editor/icon_editor.h) is the one screen
-// that reads it.
+// as a mouse off the picture. The icon editor (render/screens/icon_editor/icon_editor.h) and the yes/no question
+// (systems/yes_no_question.h) read it.
 struct JoypadState {
     retropp::ActionSet              held;
     retropp::ActionSet              pressed;
@@ -124,8 +129,8 @@ bool keyRepeatFire(std::uint8_t& timer, bool pressed, bool held);
 // system that introduces it.
 retropp::ActionSet heldActions(const retropp::InputState& in);
 
-// The mouse this tick: the cursor and whether it is over the picture, and the left button's level and edge.
-// The edge is the engine's own, taken as it is.
+// The mouse this tick: the cursor and whether it is over the picture, the left button's level and edge, and the
+// right button's edge. The edges are the engine's own, taken as they are.
 [[nodiscard]] PointerState pointerState(const retropp::InputState& in);
 
 // The action map for the default controls: actionMapFor(kDefaultControls) (src/systems/controls.h,

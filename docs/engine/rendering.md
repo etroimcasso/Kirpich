@@ -101,8 +101,9 @@ Uploads all four extracted sheets, the port's own two, and every palette, once, 
 | 9 | the vertical bar |
 | 10 | the underline a run of text can carry |
 | 11–14 | the question mark that stands for a player with no username, in four quarters |
-| 15–18, 19–22, 23–26, 27–30, 31–34 | the icon editor's pencil, eraser, fill, palette and grid, each in four quarters |
+| 15–18, 19–22, 23–26, 27–30, 31–34 | the icon editor's pencil, eyedropper, fill, palette and grid, each in four quarters |
 | 35 | one tile of the icon editor's pixel grid |
+| 36, 37, 38 | the icon editor's menu button, its undo arrow, which mirrored is its redo arrow, and its menu's back arrow |
 
 The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas — is drawn from it.
 
@@ -274,6 +275,8 @@ void placeInPicture(retropp::FrameDrawState& frame, retropp::ViewportResolution 
 **Where a screen sits.** In the two-player picture a round is at the left, with the opponent's field in the 96 pixels beside it ([two-player.md](two-player.md#the-opponents-field)). Every other two-player screen stands alone and is centered, `kCenteredOffsetX` (48) pixels in, with black margins: the setup and result screens, the dropped-link notice, and the settings screen and every screen it opens over a pause.
 
 `placeInPicture` puts a finished frame where it belongs. It sizes every layer to the picture. With an offset it also moves each layer's scroll by `-offsetX`, moves the points of every region, the layers' and the frame's, by `+offsetX` — regions are in picture pixels, and a scroll does not move them — and appends `":centered"` to each layer's key, so a screen that changes place cuts to it rather than easing. It moves a region's points alone: a region with a curve, a curve mask, or a transform that turns or scales would need a move of its own.
+
+**The mouse goes the other way.** `pointerInScreen(pointer, offsetX)` takes the offset off the cursor before a handler reads it, and a mouse over a margin or the opponent's field is not on the screen ([input.md](input.md#the-pointer)).
 
 **When it changes.** The host compares `pictureFor(game)` with the picture in force at the end of every tick, and on a change sets `renderer.viewport(…)` and the window's size together. Both go into force with the next tick's frame. The fill — the scale mode and the pixel shape ([settings.md](settings.md#applying-a-change)) — takes effect at once, so the host applies it at the start of that next tick instead.
 

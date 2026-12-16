@@ -1,6 +1,6 @@
 #pragma once
 
-// One of the icon editor's sidebar icons, 16 x 16: the pencil, the eraser, the fill, the palette or
+// One of the icon editor's sidebar icons, 16 x 16: the pencil, the eyedropper, the fill, the palette or
 // the pixel grid.
 //
 // It is four sprites, the quarters of one picture in the extras sheet (render/glyph_extras.h), through the

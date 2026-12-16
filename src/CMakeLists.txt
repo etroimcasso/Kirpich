@@ -104,6 +104,8 @@ add_library(kirpich-lib STATIC
     render/screens/achievements/banner.cpp
     render/screens/achievements/notice.cpp
     render/screens/icon_editor/canvas.cpp
+    render/screens/icon_editor/header_buttons.cpp
+    render/screens/icon_editor/help_page.cpp
     render/screens/icon_editor/icon_editor.cpp
     render/screens/icon_editor/screen.cpp
     render/screens/icon_editor/sidebar.cpp

@@ -29,11 +29,14 @@
 //           the picture of a player who has not said who they are. render/components/question_mark.h
 //           draws it;
 //   cells 15-30  the icon editor's four tool icons, each a 16x16 picture in four quarters as the two above
-//           are: the pencil (15-18), the eraser (19-22), the fill (23-26) and the palette (27-30).
+//           are: the pencil (15-18), the eyedropper (19-22), the fill (23-26) and the palette (27-30).
 //           render/screens/icon_editor/tool_icon.h draws them;
 //   cells 31-34  the icon of the same sidebar's pixel grid, in four quarters;
 //   cell 35 one tile of that grid: the cell's right and bottom edges, so a whole grid of them rules a line
-//           between each pixel of the canvas and the next (render/screens/icon_editor/canvas.h).
+//           between each pixel of the canvas and the next (render/screens/icon_editor/canvas.h);
+//   cell 36 the icon editor's menu button,
+//   cell 37 its undo arrow, which is its redo arrow mirrored, and
+//   cell 38 the back arrow its menu has in the menu button's place (render/screens/icon_editor/header_buttons.h).
 //
 // Index 1 is a hole in the sheet itself (kGlyphExtraHoles), not only in the palettes a glyph is drawn
 // through, so a cell can be drawn through any palette and show nothing but its ink.
@@ -53,7 +56,7 @@ namespace kirpich::render {
 inline constexpr int kGlyphExtraSide = 8;
 
 // How many cells the sheet holds.
-inline constexpr int kGlyphExtraCount = 36;
+inline constexpr int kGlyphExtraCount = 39;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -180,7 +183,7 @@ inline constexpr PictureArt kQuestionArt{{
     "................",
 }};
 
-// The icon editor's four tools, in the order its sidebar lists them: a pencil, an eraser, a pouring paint
+// The icon editor's four tools, in the order its sidebar lists them: a pencil, an eyedropper, a pouring paint
 // bucket, and a painter's palette.
 inline constexpr PictureArt kPencilArt{{
     "............##..",
@@ -201,22 +204,22 @@ inline constexpr PictureArt kPencilArt{{
     "................",
 }};
 
-inline constexpr PictureArt kEraserArt{{
-    "................",
-    "................",
-    "......#########.",
-    ".....#.......##.",
-    "....#.......#.#.",
-    "...#.......#..#.",
-    "..#########...#.",
-    "..#.......#..#..",
-    "..#.......#.#...",
-    "..#.......##....",
-    "..#########.....",
-    "................",
-    "................",
-    ".##.##.######...",
-    "................",
+inline constexpr PictureArt kDropperArt{{
+    "............###.",
+    "...........#####",
+    "..........######",
+    "......##.######.",
+    ".......#######..",
+    "........#####...",
+    ".......#.####...",
+    "......#...####..",
+    ".....#...#..#...",
+    "....#...#.......",
+    "...#...#........",
+    "..#...#.........",
+    "..#..#..........",
+    ".#.##...........",
+    ".##.............",
     "................",
 }};
 
@@ -240,9 +243,9 @@ inline constexpr PictureArt kFillArt{{
 }};
 
 //
-// The sidebar colors parts of three of them (render/screens/icon_editor/sidebar.h), and the art leaves those parts
-// blank inside their outlines. The pencil's tip and the paint the bucket pours take the shade being drawn with
-// (ToolPaint). Of the palette's five dots, four take the colors of the palette the canvas is shown under
+// The sidebar colors parts of all four (render/screens/icon_editor/sidebar.h), and the art leaves those parts
+// blank inside their outlines. The pencil's tip, what the dropper holds and the paint the bucket pours take the
+// shade being drawn with (ToolPaint). Of the palette's five dots, four take the colors of the palette the canvas is shown under
 // (PaletteDots): the fourth is the
 // ringed one, which its ring keeps in sight when its color is the background's. The fifth is ink.
 inline constexpr PictureArt kPaletteArt{{
@@ -295,6 +298,41 @@ inline constexpr GlyphArt kGridTileArt{{
     "########",
 }};
 
+// The icon editor's buttons for the mouse: a menu's three lines, an arrow turning back on itself for undo, and a
+// straight one for back.
+inline constexpr GlyphArt kMenuButtonArt{{
+    "........",
+    "#######.",
+    "........",
+    "#######.",
+    "........",
+    "#######.",
+    "........",
+    "........",
+}};
+
+inline constexpr GlyphArt kUndoArrowArt{{
+    "..#.....",
+    ".##.....",
+    "#######.",
+    ".##....#",
+    "..#....#",
+    ".......#",
+    "...####.",
+    "........",
+}};
+
+inline constexpr GlyphArt kBackArrowArt{{
+    "...#....",
+    "..##....",
+    ".#######",
+    "########",
+    ".#######",
+    "..##....",
+    "...#....",
+    "........",
+}};
+
 // One quarter of a picture as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
 [[nodiscard]] constexpr GlyphArt pictureQuarter(const PictureArt& picture, std::size_t quarterRow,
                                                 std::size_t quarterCol) noexcept {
@@ -325,11 +363,14 @@ inline constexpr std::uint16_t kQuestionBottomRightCell = 14;
 
 // Each tool icon's first cell, its top left quarter; the other three follow it, left to right and then down.
 inline constexpr std::uint16_t kPencilFirstCell  = 15;
-inline constexpr std::uint16_t kEraserFirstCell  = 19;
+inline constexpr std::uint16_t kDropperFirstCell = 19;
 inline constexpr std::uint16_t kFillFirstCell    = 23;
 inline constexpr std::uint16_t kPaletteFirstCell = 27;
 inline constexpr std::uint16_t kGridFirstCell    = 31;
 inline constexpr std::uint16_t kGridTileCell     = 35;
+inline constexpr std::uint16_t kMenuButtonCell   = 36;
+inline constexpr std::uint16_t kUndoArrowCell    = 37;
+inline constexpr std::uint16_t kBackArrowCell    = 38;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -391,10 +432,10 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         glyphIndices(pictureQuarter(kPencilArt, 0, 1)),
         glyphIndices(pictureQuarter(kPencilArt, 1, 0)),
         glyphIndices(pictureQuarter(kPencilArt, 1, 1)),
-        glyphIndices(pictureQuarter(kEraserArt, 0, 0)),
-        glyphIndices(pictureQuarter(kEraserArt, 0, 1)),
-        glyphIndices(pictureQuarter(kEraserArt, 1, 0)),
-        glyphIndices(pictureQuarter(kEraserArt, 1, 1)),
+        glyphIndices(pictureQuarter(kDropperArt, 0, 0)),
+        glyphIndices(pictureQuarter(kDropperArt, 0, 1)),
+        glyphIndices(pictureQuarter(kDropperArt, 1, 0)),
+        glyphIndices(pictureQuarter(kDropperArt, 1, 1)),
         glyphIndices(pictureQuarter(kFillArt, 0, 0)),
         glyphIndices(pictureQuarter(kFillArt, 0, 1)),
         glyphIndices(pictureQuarter(kFillArt, 1, 0)),
@@ -408,6 +449,9 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         glyphIndices(pictureQuarter(kGridArt, 1, 0)),
         glyphIndices(pictureQuarter(kGridArt, 1, 1)),
         glyphIndices(kGridTileArt),
+        glyphIndices(kMenuButtonArt),
+        glyphIndices(kUndoArrowArt),
+        glyphIndices(kBackArrowArt),
     };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
@@ -424,7 +468,7 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
 static_assert([] {
     for (const GlyphArt& art :
          {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt, kUnderscoreArt, kBarArt,
-          kUnderlineArt, kGridTileArt}) {
+          kUnderlineArt, kGridTileArt, kMenuButtonArt, kUndoArrowArt, kBackArrowArt}) {
         for (const std::string_view row : art) {
             if (row.size() != kGlyphExtraSide) return false;
             for (const char c : row) {
@@ -436,7 +480,7 @@ static_assert([] {
 }(), "every row of a glyph's art is eight characters of '#' and '.'");
 
 static_assert([] {
-    for (const PictureArt& art : {kWarningIconArt, kQuestionArt, kPencilArt, kEraserArt, kFillArt, kPaletteArt, kGridArt}) {
+    for (const PictureArt& art : {kWarningIconArt, kQuestionArt, kPencilArt, kDropperArt, kFillArt, kPaletteArt, kGridArt}) {
         for (const std::string_view row : art) {
             if (row.size() != art.size()) return false;
             for (const char c : row) {
@@ -447,6 +491,6 @@ static_assert([] {
     return true;
 }(), "every row of a picture's art is sixteen characters of '#' and '.'");
 
-static_assert(kGridTileCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
+static_assert(kBackArrowCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

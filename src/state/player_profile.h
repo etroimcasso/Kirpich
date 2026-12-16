@@ -75,6 +75,9 @@ struct PlayerProfile {
     bool        iconEdited = false;
     ProfileIcon icon       = blankProfileIcon();
 
+    // Whether the player has closed the icon editor's controls page, which the editor opens on until they have.
+    bool iconHelpSeen = false;
+
     friend constexpr bool operator==(const PlayerProfile&, const PlayerProfile&) = default;
 };
 
@@ -83,7 +86,8 @@ struct PlayerProfile {
 //
 // 73 bytes:
 //
-//   0      whether the icon has been drawn: written as 1 or 0, and any non-zero byte reads as drawn
+//   0      two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been closed.
+//          The rest are written clear and not read
 //   1-8    the username, a character a byte; eight spaces when the player has not set one
 //   9-72   the icon, two bits a pixel and four pixels a byte, row by row from the top left; a byte's
 //          first pixel is in its low two bits

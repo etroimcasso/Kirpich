@@ -16,7 +16,7 @@ The name a player goes by, the icon they draw, the three figures read from their
 | `src/render/components/profile_icon.h` / `.cpp` | `ProfileIcon`, a player's icon at its own size. |
 | `src/render/icon_sheet.h` / `.cpp` | `IconSheet` and `uploadIcon`, an icon as an uploaded sheet. |
 | `src/render/screens/profile/layout.h` | Every word and position, in viewport pixels, with the checks that keep them apart. |
-| `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, sidebar and tool-icon components. |
+| `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, heading-button, sidebar, tool-icon and controls-page components. |
 | `src/render/face_pixels.h` / `.cpp` | `faceFromSheet` and `marioFacePixels`, the face the editor opens on for a player with no icon. |
 | `src/render/screens/connect/` | The connection menu, whose `user` group opens the profile ([two-player.md](two-player.md#connecting)). |
 | `src/main.cpp` | The load at startup, the icon's upload, the two wirings and their saves, and the screens' frames. |
@@ -43,6 +43,7 @@ struct PlayerProfile {                               // defaulted ==
     std::optional<Username> name{};                  // nothing: the player has not set one
     bool        iconEdited = false;                  // the player has saved an icon
     ProfileIcon icon       = blankProfileIcon();
+    bool        iconHelpSeen = false;                // the player has closed the icon editor's controls page
 };
 
 }
@@ -71,7 +72,7 @@ kirpich::loadProfile(saves, profile);   // false when there is nothing saved yet
 
 | Bytes | Hold |
 |---|---|
-| 0 | whether the icon has been drawn: written as 1 or 0, and any non-zero byte reads as drawn |
+| 0 | two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been closed. The other bits are written clear and not read |
 | 1–8 | the username, a character a byte; eight spaces when it is not set |
 | 9–72 | the icon, two bits a pixel and four pixels a byte, row by row from the top left; a byte's first pixel is in its low two bits |
 
@@ -124,7 +125,7 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 | State | Screen | Presses |
 |---|---|---|
 | `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu; B returns to the connection menu, on `profile` |
-| `EDIT_PROFILE` | the `edit profile` heading over `username`, `user icon` and `exit` | Up and Down walk the rows, stopping at either end; A or Start on `username` raises the name screen, on `user icon` opens the icon editor, and on `exit` returns to the profile; B returns to the profile from any row |
+| `EDIT_PROFILE` | the `edit profile` heading over `username`, `user icon` and `exit`, then `tools` over `reset icon` | Up and Down walk the rows, stopping at either end; A or Start on `username` raises the name screen, on `user icon` opens the icon editor, on `exit` returns to the profile, and on `reset icon` asks and then [resets it](#resetting-the-icon); B returns to the profile from any row |
 | `EDIT_PROFILE`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
 
@@ -158,6 +159,10 @@ kirpich::systems::installProfileScreens(
 
 An unset member of the wiring reads as nothing having happened: with no `profile` the name screen opens empty and finishing it changes nothing, and with no `openIconEditor` the `user icon` row does nothing.
 
+### Resetting the icon
+
+`reset icon` puts the icon back to undrawn: `iconEdited` false and every pixel the lightest shade, saved through `save`. The profile shows Mario's face again and the icon editor opens on it. It asks first, through the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), and with no icon to reset the row is dimmed and is an end stop; `iconCanReset` answers both. The username, and that the controls page has been seen, stay as they are.
+
 ### The name screen
 
 The name screen is a mode of `EDIT_PROFILE`, `ProfileScreenState::naming`. Its one control is a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)) — the field and the wheel a saved rotation is named with ([settings.md](settings.md#naming-a-save)). It opens holding the username, the pick on the first place. Each empty place shows an underscore, so all eight places show before anything is written.
@@ -178,46 +183,69 @@ Finishing makes the eight places the username — or leaves none set, where ever
 
 ### The icon editor
 
-`user icon` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eraser, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player who has saved none.
+`user icon` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eyedropper, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player who has saved none.
 
 | Press | On the canvas | On the sidebar |
 |---|---|---|
 | Up, Down, Left, Right | move the cursor a pixel, stopping at the edges | Up and Down walk the items; on the palette, Left and Right step it along the palette walk ([settings.md](settings.md)) |
-| A | applies the tool at the cursor; held, at every pixel the cursor moves to | picks the tool, steps the palette on one, or shows or hides the grid |
+| A | applies the tool at the cursor; held, at every pixel the cursor moves to | picks the tool and gives the focus back to the canvas, or shows or hides the grid; nothing on the palette |
 | B | turns the cursor's shade to the next lighter, and from the lightest to the darkest | gives the focus back to the canvas |
 | Select | gives the focus to the sidebar | gives it back |
-| Start | opens the menu | opens the menu |
+| Start, or Escape on the keyboard | opens the menu | opens the menu |
+| the left and right shoulders on a controller | undo and redo a step | the same |
 
 The directions are read on the key repeat. A move, a shade, a tool, a step of the palette and a change of focus cue TINK; a stroke and an end stop say nothing.
 
 | Tool | Does |
 |---|---|
 | `PENCIL` | the pixel takes the cursor's shade |
-| `ERASE` | the pixel takes the lightest shade |
+| `DROPPER` | the cursor takes the pixel's shade; the canvas is left alone. Once it is used and let go, the tool in use before it is back (`toolAfterDropper`) |
 | `FILL` | the pixel, and every pixel of its shade joined to it side to side or top to bottom, takes the cursor's shade; nothing where it already is that shade |
 
-The shade belongs to the cursor, so moving and changing tools leave it alone.
+The shade belongs to the cursor, so moving and changing tools leave it alone. B turns it, and the eyedropper picks it up off the canvas.
 
 The grid rules a line between each pixel of the canvas and the next. It is no part of the icon, and it is off each time the editor opens.
 
-**The mouse shares the canvas's cursor.** The cursor goes to the pixel under the mouse when that pixel changes, so a mouse lying still leaves the cursor to the pad. A click on the canvas gives it the focus and is A there; dragging draws, with every pixel along the way filled in. A click on a sidebar item is A on that item. The mouse cues nothing.
+**The focus follows the mouse.** Moving it onto a sidebar item gives the sidebar the focus, with its cursor on that item, and moving it anywhere left of the sidebar gives the canvas the focus, with the cursor on the pixel under it. The sidebar's column belongs to its items from edge to edge (`itemAt`), the palette's part taking in its number, so the item that is marked is the one a click takes. Nothing has to be clicked first, and the cursor shows at once, wherever it was in its blink. Only a move does this, so a mouse lying still leaves both to the pad.
+
+| Mouse | Does |
+|---|---|
+| left button on the canvas | A there; dragging draws, with every pixel along the way filled in |
+| left button on a sidebar item | A on that item |
+| left and right buttons on the palette | step it on one, and back one |
+| right button anywhere else | the next shade, as B on the canvas |
+| left button on the menu button, left of the heading | opens the menu |
+| left button on the arrows over the sidebar | undoes a step, and redoes one |
+
+A stroke keeps the focus until the button comes up, so one that runs over the sidebar does not stop. The mouse cues nothing but the menu opening.
+
+The menu button is drawn only while the mouse is over the picture (`IconEditorState::mouseHere`). A mouse that has never moved is reported at the corner, (0, 0), and does not count until it does. The arrows are always drawn, dim with no step that way, so they tell a player on the pad what the shoulders would do.
 
 **A stroke begins only with a press on the canvas.** The A that chose `user icon` and a drag that starts off the canvas are already down when the cursor gets there, and draw nothing.
 
-**Start opens a menu in the canvas's place**, and the editor is left from it. Up and Down walk the rows, A or Start takes one, and B returns to the canvas:
+**Start opens a menu in the canvas's place**, and the editor is left from it. It has three headings, `edit`, `file` and `help`, and opens on the row it was left on. Up and Down walk the rows, A or Start takes one, and B or Escape returns to the canvas. The mouse puts the cursor on the row it moves onto, its left button takes the row under it, and a back arrow standing where the menu button was closes the menu, as the right button does. The arrow is drawn only while the mouse is here (`BackButton`):
 
 | Row | Does |
 |---|---|
+| `undo` | takes back the last step, and returns to the canvas, which shows it |
+| `redo` | puts back the last step undone, and returns to the canvas |
 | `save` | makes the canvas the player's icon, sets `iconEdited`, and calls the wiring's `save`. The menu stays up |
 | `revert` | asks, then puts back the icon last saved, or what the editor opened on. The menu stays up |
 | `exit` | returns to the edit profile menu, on `user icon`, asking first while the canvas is not saved |
+| `controls` | shows the controls page; A, B, Start, Escape or either mouse button returns to the menu |
 
-`iconUnsaved` compares the canvas with what was last saved. It puts the asterisk after the heading, dims `save` and `revert` when it is false, and decides whether `exit` asks. Both questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)): `no` and B return to the menu with nothing changed.
+**The controls page** lists what every button does, the shoulders by the names printed on the player's controller. The editor opens on it until the player has closed it once: that first time only A, or the mouse's left button, closes it, onto the canvas, and `iconHelpSeen` is set and the profile saved. `IconEditorState::help` says whether it is up and how it got there, which decides what closes it.
+
+`iconUnsaved` compares the canvas with what was last saved. It puts the asterisk after the heading, dims `save` and `revert` when it is false, and decides whether `exit` asks.
+
+A step is a whole stroke, from the press to the letting go, or a revert; one that changes nothing is not a step. `IconEditorState::history` holds the canvas from before each, `kIconHistoryDepth` (256) at most, the oldest dropped for the newest, and `undone` holds the ones taken back. Drawing after an undo empties `undone`. A save is not a step, so one made before it can still be undone, and the canvas then counts as not saved. `undo` and `redo` are dimmed with no step that way.
+
+Both questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)): `no` and B return to the menu with nothing changed.
 
 ```cpp
 struct IconEditorWiring {
     PlayerProfile*                                profile = nullptr;
-    std::function<void(const PlayerProfile&)>     save;            // once the icon is in the profile
+    std::function<void(const PlayerProfile&)>     save;            // handed the profile after every change to it
     std::function<std::optional<ProfileIcon>()>   unpaintedIcon;   // the canvas for a player with no saved icon
     const Settings*                               settings = nullptr;
     const CustomPalettes*                         palettes = nullptr;
@@ -227,16 +255,16 @@ struct IconEditorWiring {
 void openIconEditor(GameContext&, const IconEditorWiring&);        // the canvas filled, ICON_EDITOR, the cue
 bool iconUnsaved(const IconEditorState&) noexcept;
 bool iconMenuRowCanAct(IconMenuRow, const IconEditorState&) noexcept;
-void applyIconTool(ProfileIcon&, IconTool, CanvasCell at, std::uint8_t shade);
+void applyIconTool(ProfileIcon&, IconTool, CanvasCell at, std::uint8_t& shade);   // the eyedropper writes `shade`
 void installIconEditor(GameStateDispatcher&, IconEditorWiring);
 ```
 
-The host's `save` writes the document and uploads the icon again, so the Profile screen shows what was just drawn:
+The host's `save` writes the document and uploads the icon again once there is one, so the Profile screen shows what was just drawn:
 
 ```cpp
 .save = [&](const kirpich::PlayerProfile& p) {
     kirpich::saveProfile(p, saves);
-    kirpich::render::uploadIcon(renderer, ownIcon, p.icon);
+    if (p.iconEdited) kirpich::render::uploadIcon(renderer, ownIcon, p.icon);
 },
 .unpaintedIcon = kirpich::render::marioFacePixels,
 .applyPreview  = [&](const kirpich::render::ShadeRamp& s) {
@@ -248,6 +276,8 @@ An unset member reads as nothing there: with no `profile`, `save` does nothing; 
 
 `applyPreview` is called when the editor opens, with the player's own palette, and at each step after that. It changes the canvas's palette and nothing else: the rest of the screen stays in the player's palette and no setting moves.
 
+While the DMG look draws its tint the palette is held, as the Palette screen's is ([dmg-mode.md](dmg-mode.md#the-palette-lock)): the canvas opens in the handheld's green, nothing steps it, its icon is dim, and `dmg` stands where its number does, in ink because the green's light shade barely shows against it. `IconEditorState::paletteHeld` is read from `paletteLocked` when the editor opens.
+
 `marioFacePixels` reads the face out of the gameplay sheet extracted from the player's cartridge, decoding the file on each call. It answers nothing, and logs a warning, when the file will not read. `faceFromSheet(sheet, objects)` is the part that works on a decoded image.
 
 ## The pictures
@@ -257,7 +287,8 @@ Layers  ProfileScreen(const ProfileScreenState& ui, GameState state, const Playe
                       const systems::ProfileFigures& figures, const IconSheet& ownIcon, bool blinkOn,
                       const TileAtlas& atlas, std::uint8_t ramp);
 bool    profileScreenShown(GameState) noexcept;      // PROFILE and EDIT_PROFILE
-Layers  IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
+Layers  IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp,
+                         retropp::ControllerType padFamily);   // whose shoulders the controls page names
 bool    iconEditorShown(GameState) noexcept;         // ICON_EDITOR
 
 struct  IconSheet { retropp::AtlasId id{}; bool uploaded = false; };
@@ -279,13 +310,13 @@ The picture at the top is one of three. A player with no username has a question
 
 `QuestionMark(keyStem, x, y, atlas, ramp)` is a 16 × 16 picture at the same size, four quarters in the extras sheet (`kQuestionArt`, `src/render/glyph_extras.h`), in the ramp's darkest shade. It is a shared component, so any screen that shows a player can use it.
 
-The icon editor is three layers while drawing, and a fourth with the grid: the backdrop (`icon-editor-backdrop`, depth 0), the canvas (`icon-canvas`, `kCanvasZ`, 5) and the content (`icon-editor`, `kContentZ`, 10), which is the heading, the sidebar and the cursor. The canvas is a `TileLayer` of 256 flat tiles from `TileAtlas::solid`, tile `i` being shade `i`, through `TileAtlas::preview` ([rendering.md](rendering.md#uploading-the-art)).
+The icon editor is three layers while drawing, and a fourth with the grid: the backdrop (`icon-editor-backdrop`, depth 0), the canvas (`icon-canvas`, `kCanvasZ`, 5) and the content (`icon-editor`, `kContentZ`, 10), which is the heading and its buttons (`HeaderButtons`), the sidebar and the cursor. The canvas is a `TileLayer` of 256 flat tiles from `TileAtlas::solid`, tile `i` being shade `i`, through `TileAtlas::preview` ([rendering.md](rendering.md#uploading-the-art)).
 
 While the grid is on, `PixelGrid` is a fourth layer (`icon-grid`, `kGridZ`, 6) over the canvas: one tile a pixel of the icon, inked down its right and along its bottom in the canvas palette's far end from that pixel's shade, at `kGridAlpha`, so the lines show on every shade.
 
-One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. The sidebar's is `SelectionCorners` around its item. The tool in use is in ink and the other two are dim, the grid's icon is in ink while the grid is drawn and dim while it is not, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped, and the pencil's tip and the paint the bucket pours are the shade the cursor carries, in those colors (`ToolPaint`).
+One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. The sidebar's is `SelectionCorners` around its item. The title screen's underline, an icon wide at `kDividerY`, sets the three tools apart from the palette and the grid. The tool in use is in ink and the other two are dim, the grid's icon is in ink while the grid is drawn and dim while it is not, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped, and the pencil's tip, what the dropper holds and the paint the bucket pours are the shade the cursor carries, in those colors (`ToolPaint`).
 
-The menu (`icon-editor-menu`) and a question (`icon-editor-question`) each take the canvas's place and draw over the backdrop alone.
+The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the controls page (`icon-editor-help`) each take the canvas's place and draw over the backdrop alone.
 
 ## Gotchas
 
@@ -309,7 +340,9 @@ The menu (`icon-editor-menu`) and a question (`icon-editor-question`) each take 
 | The rows and what each press does | the dispatch tables in `src/render/screens/profile/profile.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |
 | What a tool does, or which tools there are | `applyIconTool` and `IconTool`; a new tool is also a `SidebarItem`, in the same order, with its art |
 | Where the canvas and the sidebar stand, or how big a pixel of the icon is | `src/render/screens/icon_editor/layout.h`, which the mouse is read through too |
-| The sidebar's pictures | `kPencilArt`, `kEraserArt`, `kFillArt`, `kPaletteArt`, `kGridArt` in `src/render/glyph_extras.h`; the parts that take a color are `kPaletteDots` and `kPaintSpans` in the editor's `layout.h`, which checks they cover no ink |
+| What the controls page says | `kHelpRows` in the editor's `layout.h`, which checks that each row fits |
+| The sidebar's pictures | `kPencilArt`, `kDropperArt`, `kFillArt`, `kPaletteArt`, `kGridArt` in `src/render/glyph_extras.h`; the parts that take a color are `kPaletteDots` and `kPaintSpans` in the editor's `layout.h`, which checks they cover no ink |
+| How many steps can be undone | `kIconHistoryDepth` in the editor's `icon_editor_state.h`; each step kept is 256 bytes |
 | How strong the pixel grid is | `kGridAlpha` in the editor's `layout.h`; its tile is `kGridTileArt` in `src/render/glyph_extras.h` |
 | What the editor opens on for a player with no icon | `IconEditorWiring::unpaintedIcon` in `src/main.cpp` |
 | Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h` |

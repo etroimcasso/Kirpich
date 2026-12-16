@@ -18,13 +18,29 @@
 //
 // It draws nothing and names no drawing type; its picture is the YesNoQuestion component
 // (render/components/yes_no_question.h), handed the same `yes`. The palette editor, the rotation editor, the
-// icon editor and the Controls screen all ask through this one question.
+// edit profile menu, the icon editor and the Controls screen all ask through this one question.
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+
+#include "systems/settings_screen.h"  // kConfirmChoiceRow, kConfirmScreenCols
 
 namespace kirpich::systems {
 
 struct GameContext;
+
+// The answer under a pixel of the screen, true for "yes", or nothing off them. The two halve the width of the screen,
+// "no" the left, on the answers' line and a cell either side of it.
+[[nodiscard]] constexpr std::optional<bool> questionAnswerAt(int x, int y) noexcept {
+    constexpr int kCell  = 8;
+    constexpr int kWidth = static_cast<int>(kConfirmScreenCols) * kCell;
+    constexpr int kTop   = (static_cast<int>(kConfirmChoiceRow) - 1) * kCell;
+    if (x < 0 || x >= kWidth || y < kTop || y >= kTop + 3 * kCell) {
+        return std::nullopt;
+    }
+    return x >= kWidth / 2;
+}
 
 // What a frame of the question asks of its screen.
 enum class QuestionResult : std::uint8_t {
@@ -39,7 +55,9 @@ void openYesNoQuestion(GameContext& game, bool& yes);
 
 // One frame of the question. The first of these that was pressed is the frame's: Left moves the cursor to
 // "no" and Right to "yes", each cueing TINK when it moves and saying nothing when it is already there; A and
-// Start answer with where the cursor is; B answers no. An answer leaves `yes` as it is and cues nothing.
+// Start answer with where the cursor is; B answers no. With none of them pressed, the mouse: moving it onto an answer
+// puts the cursor there, the left button on one answers with it, and the right button answers no, as B does. The
+// mouse cues nothing. An answer leaves `yes` where the cursor was when it was given and cues nothing.
 [[nodiscard]] QuestionResult yesNoQuestionFrame(GameContext& game, bool& yes);
 
 // Take the question down: `yes` false, the cursor shown, the shared blink armed and the screen-change cue

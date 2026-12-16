@@ -62,7 +62,7 @@ dispatcher.softReset = [] { /* reset the machine */ };
 
 // once per sim tick, given the engine's InputState:
 dispatcher.tick(game, kirpich::systems::heldActions(inputState), inputState.textEntered(),
-                kirpich::systems::pointerState(inputState));
+                kirpich::systems::pointerState(inputState));   // on the Game Boy's picture; see input.md
 ```
 
 A slot with no handler installed holds one that logs the state at debug level and leaves `game` untouched, so a state with nothing installed sits in place rather than crashing.
@@ -72,7 +72,7 @@ A slot with no handler installed holds one that logs the state at debug level an
 ```cpp
 transport.drain(game);          // the pairing, then what arrived from the other copy since the last tick
 kirpich::systems::twoPlayerPauseBeat(game, nowNanos);  // the two copies' one pause, kept in step
-dispatcher.tick(game, held, in.textEntered(), kirpich::systems::pointerState(in));
+dispatcher.tick(game, held, in.textEntered(), mouse);   // pointerInScreen(pointerState(in), …)
 kirpich::systems::linkBeat(game);  // the master's once-a-frame send, and the handshake's wait
 transport.send(game);           // what this tick queued, to the other copy
 ```

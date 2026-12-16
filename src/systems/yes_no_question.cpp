@@ -5,6 +5,7 @@
 #include "data/sfx.h"       // SquareSfxId
 #include "retropp/input.h"  // actionId
 #include "systems/game_context.h"
+#include "systems/input.h"            // PointerState
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
 
 namespace kirpich::systems {
@@ -44,6 +45,17 @@ QuestionResult yesNoQuestionFrame(GameContext& game, bool& yes) {
         return yes ? QuestionResult::YES : QuestionResult::NO;
     } else if (pressed(game, Action::Back)) {
         return QuestionResult::NO;
+    } else if (const PointerState& mouse = game.joypad.pointer; mouse.onScreen) {
+        if (mouse.rightClicked) {
+            return QuestionResult::NO;
+        }
+        const std::optional<bool> answer = questionAnswerAt(mouse.cursor.x, mouse.cursor.y);
+        if (answer && (mouse.moved || mouse.clicked)) {
+            yes = *answer;
+        }
+        if (answer && mouse.clicked) {
+            return yes ? QuestionResult::YES : QuestionResult::NO;
+        }
     }
     return QuestionResult::ASKING;
 }

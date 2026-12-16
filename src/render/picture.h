@@ -10,6 +10,7 @@
 #include <retropp/draw_state.h>  // FrameDrawState
 #include <retropp/viewport.h>    // ViewportResolution
 
+#include "systems/input.h"  // PointerState
 #include "systems/picture.h"
 
 namespace kirpich::render {
@@ -52,5 +53,16 @@ static_assert(kCenteredOffsetX * 2 + retropp::ViewportResolution::GameBoy.width 
 // - each layer's key, which gains ":centered". The renderer eases a layer it saw last tick toward its
 //   new scroll, and a new key is a new layer, so a screen that changes place cuts to it.
 void placeInPicture(retropp::FrameDrawState& frame, retropp::ViewportResolution picture, int offsetX);
+
+// The mouse as the screen that is up sees it: `pointer`, in the picture's pixels, moved into the pixels of a screen
+// drawn `offsetX` from its left (screenOffsetX). Over a margin, or over the opponent's field, it is not on the
+// screen.
+[[nodiscard]] constexpr systems::PointerState pointerInScreen(systems::PointerState pointer,
+                                                              int offsetX) noexcept {
+    pointer.cursor.x -= offsetX;
+    pointer.onScreen = pointer.onScreen && pointer.cursor.x >= 0 &&
+                       pointer.cursor.x < retropp::ViewportResolution::GameBoy.width;
+    return pointer;
+}
 
 }  // namespace kirpich::render

@@ -136,13 +136,15 @@ TEST(Input, ConstantsPins) {
 }
 
 // DefaultMapRows — the default bindings: every (action, source) pair present, and no rows for any
-// action beyond the fifteen bound actions (the five piece actions, Start / Select, the six menu
-// actions, the field move on the pad's Select and Tab, and the way out of a field on Escape).
+// action beyond the seventeen bound actions (the five piece actions, Start / Select, the six menu
+// actions, the field move on the pad's Select and Tab, the way out of a field on Escape, and undo and redo on
+// the pad's shoulders).
 TEST(Input, DefaultMapRows) {
     const auto map = kirpich::systems::defaultActionMap();
     const auto rows = map.rows();
-    // Thirteen actions keyboard + gamepad each, NextField's two and LeaveField's one.
-    ASSERT_EQ(rows.size(), 29u);
+    // Thirteen actions keyboard + gamepad each, NextField's two, and one each for LeaveField,
+    // Undo and Redo.
+    ASSERT_EQ(rows.size(), 31u);
 
     auto hasKey = [&](Action a, SDL_Scancode k) {
         return std::any_of(rows.begin(), rows.end(), [&](const retropp::ActionBinding& r) {
@@ -193,9 +195,11 @@ TEST(Input, DefaultMapRows) {
     EXPECT_TRUE(hasPad(Action::NextField, retropp::PadButton::Select));
     EXPECT_TRUE(hasKey(Action::NextField, SDL_SCANCODE_TAB));
     EXPECT_TRUE(hasKey(Action::LeaveField, SDL_SCANCODE_ESCAPE));
+    EXPECT_TRUE(hasPad(Action::Undo, retropp::PadButton::ShoulderL));
+    EXPECT_TRUE(hasPad(Action::Redo, retropp::PadButton::ShoulderR));
 
     for (const retropp::ActionBinding& r : rows) {
-        EXPECT_LT(r.action, 15u) << "unexpected row for action id " << int(r.action);
+        EXPECT_LT(r.action, 17u) << "unexpected row for action id " << int(r.action);
     }
 }
 
@@ -222,8 +226,8 @@ TEST(Input, HeldActionsAdapter) {
               actions({Action::RotateCounterClockwise, Action::Start, Action::Select}));
 }
 
-// PointerAdapter — pointerState reads the cursor, whether it is over the picture, and the left button's level
-// and edge; the edge is gone on the next tick, and the other buttons are not read.
+// PointerAdapter — pointerState reads the cursor, whether it is over the picture, the left button's level and
+// edge, and the right button's edge; an edge is gone on the next tick.
 TEST(Input, PointerAdapter) {
     retropp::InputState                                        state;
     const std::array<retropp::ActionSet, retropp::kMaxPlayers> none{};
@@ -236,15 +240,19 @@ TEST(Input, PointerAdapter) {
     state.sampleTick(sample, none);
     EXPECT_EQ(kirpich::systems::pointerState(state),
               (kirpich::systems::PointerState{
-                  .cursor = {12, 34}, .onScreen = true, .held = true, .clicked = true}));
+                  .cursor = {12, 34}, .onScreen = true, .moved = true, .held = true, .clicked = true}));
 
     state.sampleTick(sample, none);
     EXPECT_FALSE(kirpich::systems::pointerState(state).clicked) << "still down, no longer new";
     EXPECT_TRUE(kirpich::systems::pointerState(state).held);
+    EXPECT_FALSE(kirpich::systems::pointerState(state).moved) << "where it was";
 
     sample.players[0].analog.mouseHeld =
         static_cast<std::uint8_t>(1u << static_cast<unsigned>(retropp::MouseButton::Right));
     state.sampleTick(sample, none);
     EXPECT_FALSE(kirpich::systems::pointerState(state).held);
     EXPECT_FALSE(kirpich::systems::pointerState(state).clicked);
+    EXPECT_TRUE(kirpich::systems::pointerState(state).rightClicked);
+    state.sampleTick(sample, none);
+    EXPECT_FALSE(kirpich::systems::pointerState(state).rightClicked);
 }

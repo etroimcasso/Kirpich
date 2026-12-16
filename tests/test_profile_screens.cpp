@@ -26,6 +26,7 @@
 #include "data/sfx.h"
 #include "render/components/glyphs.h"
 #include "render/components/question_mark.h"
+#include "render/components/yes_no_question.h"
 #include "render/glyph_extras.h"
 #include "render/screens/connect/connect.h"
 #include "render/screens/connect/menu_rows.h"
@@ -270,21 +271,22 @@ TEST(ProfileScreens, NothingElseActsOnTheProfile) {
 
 // ── The edit profile menu ───────────────────────────────────────────────────────────────────────
 
-TEST(ProfileScreens, TheEditMenuWalksThreeRowsAndStops) {
+TEST(ProfileScreens, TheEditMenuWalksItsRowsAndStops) {
     GameContext game = atEditProfile();
     frame(game, {}, {Action::MenuUp});
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USERNAME);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "an end stop says nothing";
-    for (const EditProfileRow row : {EditProfileRow::USER_ICON, EditProfileRow::EXIT}) {
+    for (const EditProfileRow row :
+         {EditProfileRow::USER_ICON, EditProfileRow::EXIT, EditProfileRow::RESET_ICON}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.profileScreen.editRow, row);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     }
     frame(game, {}, {Action::MenuDown});
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::RESET_ICON);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     frame(game, {}, {Action::MenuUp});
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USER_ICON);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT);
 }
 
 TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
@@ -294,7 +296,8 @@ TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
     EXPECT_EQ(exit.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 
     for (const EditProfileRow row :
-         {EditProfileRow::USERNAME, EditProfileRow::USER_ICON, EditProfileRow::EXIT}) {
+         {EditProfileRow::USERNAME, EditProfileRow::USER_ICON, EditProfileRow::EXIT,
+          EditProfileRow::RESET_ICON}) {
         GameContext back = atEditProfile(row);
         frame(back, {}, {Action::Back});
         EXPECT_EQ(back.flow.gameState, GameState::PROFILE) << static_cast<int>(row);
@@ -324,6 +327,40 @@ TEST(ProfileScreens, UserIconOpensTheEditor) {
     EXPECT_FALSE(game.profileScreen.naming);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     EXPECT_TRUE(player.saved.empty());
+}
+
+// `reset icon` asks first, and "yes" takes the icon back to undrawn and leaves everything else of the profile.
+TEST(ProfileScreens, ResetIconAsksAndTakesTheIconBack) {
+    Player player;
+    player.profile = {.name = nameOf("mario"), .iconEdited = true, .iconHelpSeen = true};
+    player.profile.icon.fill(1);
+    const PlayerProfile drawn = player.profile;
+    const auto          w     = player.wiring();
+    GameContext         game  = atEditProfile(EditProfileRow::RESET_ICON);
+
+    for (const Action no : {Action::Confirm, Action::Back}) {
+        frame(game, w, {Action::Confirm});
+        EXPECT_TRUE(game.profileScreen.askingReset);
+        EXPECT_FALSE(game.profileScreen.answerYes);
+        frame(game, w, {no});
+        EXPECT_FALSE(game.profileScreen.askingReset);
+        EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
+        EXPECT_EQ(player.profile, drawn);
+        EXPECT_TRUE(player.saved.empty());
+    }
+
+    frame(game, w, {Action::Start});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(player.profile, (PlayerProfile{.name = nameOf("mario"), .iconHelpSeen = true}));
+    ASSERT_EQ(player.saved.size(), 1u);
+    EXPECT_EQ(player.saved[0], player.profile);
+    EXPECT_FALSE(game.profileScreen.askingReset);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::RESET_ICON);
+
+    frame(game, w, {Action::Confirm});
+    EXPECT_FALSE(game.profileScreen.askingReset) << "with no icon there is nothing to reset";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
 }
 
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
@@ -597,6 +634,24 @@ TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
                            Glyphs("-", 8, at.y, 8, kAtlas, kRamp)))
             << at.word;
     }
+}
+
+// `tools` stands under the three rows with `reset icon` indented beneath it, dimmed until there is an icon.
+TEST(ProfileScreens, TheEditMenuDrawsItsTools) {
+    const ProfileScreenState onReset{.editRow = EditProfileRow::RESET_ICON};
+    auto                     content = contentOf(onReset, GameState::EDIT_PROFILE);
+    EXPECT_TRUE(drawn(content, Glyphs("tools", 24, 76, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("reset icon", 40, 88, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 88, 8, kAtlas, kRamp))) << "the cursor, indented with the row";
+    content = contentOf(onReset, GameState::EDIT_PROFILE, {.iconEdited = true});
+    EXPECT_TRUE(drawn(content, Glyphs("reset icon", 40, 88, 8, kAtlas, kRamp)));
+
+    const auto asking   = contentOf({.askingReset = true}, GameState::EDIT_PROFILE, {.iconEdited = true});
+    const auto question = std::get<retropp::SpriteContent>(
+        kirpich::render::YesNoQuestion("expected", "reset icon", "erase", "your icon", false, true, kAtlas,
+                                       kRamp).content).sprites;
+    EXPECT_TRUE(drawn(asking, {question.begin(), question.end()}));
+    EXPECT_EQ(asking.size(), question.size());
 }
 
 // The name screen stands in the menu's place: its title and the eight centered places, the picked one

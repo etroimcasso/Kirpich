@@ -9,6 +9,8 @@
 #include "render/components/sprite_layer.h"
 #include "render/components/yes_no_question.h"
 #include "render/screens/icon_editor/canvas.h"
+#include "render/screens/icon_editor/header_buttons.h"
+#include "render/screens/icon_editor/help_page.h"
 #include "render/screens/icon_editor/icon_editor.h"  // iconUnsaved, iconMenuRowCanAct
 #include "render/screens/icon_editor/layout.h"
 #include "render/screens/icon_editor/sidebar.h"
@@ -57,6 +59,7 @@ retropp::DrawLayer Content(const IconEditorState& ui, bool blinkOn, const TileAt
                        {
                            Heading(kHeadingY, atlas, ramp),
                            Asterisk(ui, kHeadingY, atlas, ramp),
+                           HeaderButtons(ui, atlas, ramp),
                            Sidebar(ui, atlas, ramp),
                        },
                        LayerOptions{.regions = Colored(ui, blinkOn, atlas, ramp)});
@@ -69,9 +72,16 @@ retropp::DrawLayer Menu(const IconEditorState& ui, bool blinkOn, const TileAtlas
         {
             Heading(kMenuHeadingY, atlas, ramp),
             Asterisk(ui, kMenuHeadingY, atlas, ramp),
+            BackButton(ui, atlas, ramp),
+            Glyphs(kEditWord, kMenuGroupX, kEditGroupY, kGlyph, atlas, ramp),
+            MenuRow(kUndoWord, IconMenuRow::UNDO, ui, atlas, ramp),
+            MenuRow(kRedoWord, IconMenuRow::REDO, ui, atlas, ramp),
+            Glyphs(kFileWord, kMenuGroupX, kFileGroupY, kGlyph, atlas, ramp),
             MenuRow(kSaveWord, IconMenuRow::SAVE, ui, atlas, ramp),
             MenuRow(kRevertWord, IconMenuRow::REVERT, ui, atlas, ramp),
             MenuRow(kExitWord, IconMenuRow::EXIT, ui, atlas, ramp),
+            Glyphs(kHelpWord, kMenuGroupX, kHelpGroupY, kGlyph, atlas, ramp),
+            MenuRow(kControlsWord, IconMenuRow::CONTROLS, ui, atlas, ramp),
             blinkOn ? Glyphs(kMenuCursor, kMenuCursorX, menuRowY(ui.menuRow), kGlyph, atlas, ramp)
                     : Sprites{},
         });
@@ -84,8 +94,14 @@ bool iconEditorShown(kirpich::GameState state) noexcept {
 }
 
 Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas,
-                        std::uint8_t ramp) {
+                        std::uint8_t ramp, retropp::ControllerType padFamily) {
     retropp::DrawLayer backdrop = BackgroundLayer("icon-editor-backdrop", 0, Backdrop(atlas, ramp));
+    if (ui.help != kirpich::IconHelp::NONE) {
+        return {
+            std::move(backdrop),
+            SpriteLayer("icon-editor-help", kContentZ, {HelpPage(ui.help, padFamily, blinkOn, atlas, ramp)}),
+        };
+    }
     if (ui.question != IconEditorQuestion::NONE) {
         return {
             std::move(backdrop),

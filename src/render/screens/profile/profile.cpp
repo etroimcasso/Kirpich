@@ -14,12 +14,11 @@
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"            // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/text_field.h"
+#include "systems/yes_no_question.h"
 
 namespace kirpich::systems {
 
 namespace {
-
-constexpr int kEditRows = static_cast<int>(EditProfileRow::EXIT) + 1;
 
 bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
@@ -57,7 +56,7 @@ void leaveProfile(GameContext& game, const ProfileWiring&) {
 void walkRows(GameContext& game, int delta) {
     EditProfileRow& row  = game.profileScreen.editRow;
     const int       next = static_cast<int>(row) + delta;
-    if (next < 0 || next >= kEditRows) {
+    if (next < 0 || next >= kEditProfileRowCount) {
         return;
     }
     row = static_cast<EditProfileRow>(next);
@@ -91,7 +90,30 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
         case EditProfileRow::EXIT:
             leaveEditMenu(game, wiring);
             return;
+        case EditProfileRow::RESET_ICON:
+            if (wiring.profile != nullptr && iconCanReset(*wiring.profile)) {
+                game.profileScreen.askingReset = true;
+                openYesNoQuestion(game, game.profileScreen.answerYes);
+            }
+            return;
     }
+}
+
+// The question's frame: "yes" takes the icon back to undrawn and saves the profile, and "no" and B leave it. An
+// answer returns to the menu, its cursor still on `reset icon`.
+void resetFrame(GameContext& game, const ProfileWiring& wiring) {
+    ProfileScreenState&  ui     = game.profileScreen;
+    const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
+    if (result == QuestionResult::ASKING) {
+        return;
+    }
+    if (result == QuestionResult::YES && wiring.profile != nullptr) {
+        wiring.profile->iconEdited = false;
+        wiring.profile->icon       = blankProfileIcon();
+        if (wiring.save) wiring.save(*wiring.profile);
+    }
+    ui.askingReset = false;
+    closeYesNoQuestion(game, ui.answerYes);
 }
 
 // ── The name screen ───────────────────────────────────────────────────────────────────────────────
@@ -163,6 +185,8 @@ void dispatch(GameContext& game, const ProfileWiring& wiring, std::span<const Bi
 
 }  // namespace
 
+bool iconCanReset(const PlayerProfile& profile) noexcept { return profile.iconEdited; }
+
 void openProfile(GameContext& game) {
     game.profileScreen.reset();
     showCursor(game);
@@ -182,6 +206,8 @@ void editProfile(GameContext& game, const ProfileWiring& wiring) {
     blinkScreenCursor(game);
     if (game.profileScreen.naming) {
         namingFrame(game, wiring);
+    } else if (game.profileScreen.askingReset) {
+        resetFrame(game, wiring);
     } else {
         dispatch(game, wiring, kEditBinds);
     }

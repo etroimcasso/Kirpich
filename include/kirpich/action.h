@@ -14,8 +14,9 @@
 // cursor, A confirms, B goes back — so each menu action binds to the same sources as its gameplay
 // counterpart (a single press fires both, which is harmless: a state's handler reads only its own
 // vocabulary). NextField moves between the rows of a screen with text fields; it is bound to Tab on
-// the keyboard and to the Select button on a controller (systems/controls.h). LeaveField backs out of a text field; it is bound to Escape, because B's key
-// types while a field has the cursor.
+// the keyboard and to the Select button on a controller (systems/controls.h). LeaveField backs out of a text
+// field; it is bound to Escape, because B's key types while a field has the cursor. Undo and Redo are the
+// controller's shoulders, which no Game Boy button uses by default.
 
 #include <cstdint>
 
@@ -43,7 +44,11 @@ enum class Action : std::uint8_t {
 
     // Text fields.
     NextField,               // Tab, or a controller's Select: move to a field screen's next row
-    LeaveField,              // Escape: back out of the text field the cursor is in
+    LeaveField,              // Escape: back out of the text field the cursor is in, and the icon editor's menu key
+
+    // The icon editor.
+    Undo,                    // a controller's left shoulder: take back the last step
+    Redo,                    // a controller's right shoulder: put it back
 };
 
 }  // namespace kirpich

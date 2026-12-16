@@ -1,7 +1,7 @@
 #pragma once
 
 // The icon editor's logic: a canvas the player draws their icon on, the sidebar of tools beside it, and the
-// Start menu that saves it. It draws nothing and names no drawing type - the picture is a function of the
+// Start menu that takes steps back and saves it. It draws nothing and names no drawing type - the picture is a function of the
 // screen's state, built by IconEditorScreen (screen.h beside this file).
 //
 // It opens from the edit profile menu's `user icon` and returns there. The canvas starts as the player's
@@ -13,37 +13,67 @@
 //   A                       applies the tool at the cursor; held, at every pixel the cursor moves to
 //   B                       turns the cursor's shade to the next lighter, and from the lightest to the darkest
 //   Select                  gives the focus to the sidebar
-//   Start                   opens the menu
+//   Start, Escape           open the menu
 //
-// The sidebar's items are the pencil, the eraser, the fill, the palette the canvas is shown under and the pixel
-// grid:
+// The eyedropper is for one use: when the press that used it is let go, the tool in use before it is back.
+//
+// The sidebar's items are the pencil, the eyedropper, the fill, the palette the canvas is shown under and the
+// pixel grid:
 //
 //   Up, Down                walk the five, on the key repeat, stopping at either end
-//   A                       picks the tool, steps the palette on one, or shows or hides the grid
+//   A                       picks the tool and gives the focus back to the canvas, or shows or hides the grid;
+//                           nothing on the palette
 //   Left, Right             on the palette, step it back and on along the game's palette walk
 //                           (systems/palette_walk.h), on the key repeat, stopping at either end
 //   Select, B               give the focus back to the canvas
-//   Start                   opens the menu
+//   Start, Escape           open the menu
+//
+// On either side a controller's left shoulder undoes a step and its right shoulder redoes one, without the menu.
 //
 // The palette is the canvas's alone: stepping it changes no setting and nothing else on the screen. The grid is
 // drawn over the canvas and is no part of the icon; it is off each time the editor opens.
 //
-// The mouse shares the canvas's cursor. The cursor goes to the pixel under the mouse when that pixel changes,
-// so whichever of the mouse and the pad moved last places it. A click on the canvas gives it the focus and is
-// A there, and dragging draws; a click on a sidebar item gives the sidebar the focus and is A on that item.
-// The mouse cues nothing.
+// While the DMG look draws its tint the palette is locked, as the Palette screen's is (paletteLocked,
+// state/settings.h): the canvas is shown in the handheld's green, and Left, Right and either button on the palette
+// change nothing and cue nothing.
+//
+// The mouse shares the two sides' cursors, and the focus follows it: moving it onto a sidebar item gives the
+// sidebar the focus with its cursor on that item, and moving it anywhere left of the sidebar gives the canvas the
+// focus, with the cursor on the pixel under it. Only a move does this, so whichever of the mouse and the pad moved
+// last has the cursor. The left button is A on what is under it, and dragging it over the canvas draws; a stroke
+// keeps the focus until it ends. The right button turns the shade, as B does on the canvas, wherever the mouse is.
+// Over the palette the two buttons step it instead, the left on and the right back. The mouse cues nothing, but for
+// opening the menu.
+//
+// The heading's line has three buttons for it: the menu at the left, drawn only while the mouse is over the picture,
+// and over the sidebar an arrow that undoes a step and one that redoes it.
+//
+// On the menu the mouse puts the cursor on the row it moves onto and its left button takes the row under it; a back
+// arrow in the menu button's place, and the right button anywhere, close it. On the controls page the left button is A and the
+// right is B.
 //
 // A stroke begins only with a press on the canvas. A button or the mouse already down when the cursor reaches
 // the canvas draws nothing until it is pressed there.
 //
-// The menu takes the screen: `save`, `revert` and `exit`. Up and Down walk it, stopping at either end; A or
-// Start takes the row; B returns to the canvas.
+// The menu takes the screen: `undo` and `redo` under the heading `edit`, `save`, `revert` and `exit` under
+// `file`, and `controls` under `help`. It opens on the row it was left on, the first time on `undo`. Up and Down walk the rows, stopping at
+// either end; A or Start takes the row; B and Escape return to the canvas.
 //
+//   undo     takes back the last step and returns to the canvas, which shows it. A step is a whole stroke, a fill
+//            or a revert; up to kIconHistoryDepth of them can be taken back.
+//   redo     puts back the last step undone, and returns to the canvas. Drawing after an undo leaves nothing to
+//            redo.
 //   save     makes the canvas the player's icon and saves the profile. The menu stays up.
 //   revert   puts back the icon last saved, or what the editor opened on, asking first. The menu stays up.
 //   exit     returns to the edit profile menu, asking first while the canvas is not saved.
 //
-// With nothing unsaved, `save` and `revert` have nothing to do and are end stops. The questions are the
+//   controls shows the controls page, which lists what every button does. A, B, Start or Escape returns to the menu.
+//
+// The editor opens on that page until the player has closed it once (PlayerProfile::iconHelpSeen). That first time only A
+// closes it, by the pad, the keyboard or the mouse's left button, onto the canvas, and the profile is saved so that it is not shown again.
+//
+// A save is no step and leaves the steps alone, so one before it can be undone. A row with nothing to do - `undo`
+// and `redo` with no step that way, `save` and `revert` with nothing unsaved - is an end stop. The questions are the
 // shared yesNoQuestionFrame (systems/yes_no_question.h): "no" and B return to the menu with nothing changed.
 //
 // Input is one dispatch table per mode, so what a button does is data a reader sees in one place. The
@@ -71,32 +101,33 @@ class GameStateDispatcher;
 // palettes alone; and with no `applyPreview` the canvas's colors never change.
 struct IconEditorWiring {
     PlayerProfile*                              profile = nullptr;
-    std::function<void(const PlayerProfile&)>   save;           // handed the profile once the icon is in it
+    std::function<void(const PlayerProfile&)>   save;           // handed the profile after every change to it
     std::function<std::optional<ProfileIcon>()> unpaintedIcon;  // the canvas for a player with no saved icon
     const Settings*                             settings = nullptr;
     const CustomPalettes*                       palettes = nullptr;
     std::function<void(const render::ShadeRamp&)> applyPreview;  // the canvas takes these four colors
 };
 
-// Open the editor: its state reset, the canvas filled, the palette it is shown under set to the player's own
-// and handed to `applyPreview`, the cursor shown and the shared blink armed, with the screen-change cue.
+// Open the editor: its state reset, the canvas filled, the palette it is shown under set to the player's own,
+// or to the handheld's green while the DMG look draws its tint, and handed to `applyPreview`, the cursor shown and the shared blink armed, with the screen-change cue.
 void openIconEditor(GameContext& game, const IconEditorWiring& wiring);
 
 // Whether what is on the canvas differs from what was last saved. The menu's rows, its questions and the
 // heading's asterisk all ask this.
 [[nodiscard]] bool iconUnsaved(const IconEditorState& ui) noexcept;
 
-// Whether a menu row would do anything: `save` and `revert` while the canvas is not saved, `exit` always. The
-// menu's press and its dimmed words both ask this.
+// Whether a menu row would do anything: `undo` and `redo` while there is a step that way, `save` and `revert`
+// while the canvas is not saved, `exit` and `controls` always. The menu's press and its dimmed words both ask this.
 [[nodiscard]] bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept;
 
-// Apply `tool` at one pixel of `icon`, with `shade` for the tools that lay one down. The fill takes the pixels
+// Apply `tool` at one pixel of `icon`. The pencil and the fill lay `shade` down; the eyedropper takes the pixel's
+// shade into it and changes nothing on the icon. The fill takes the pixels
 // joined to `at` side to side and top to bottom, never corner to corner, and changes nothing where the pixel is
 // already `shade`.
-void applyIconTool(ProfileIcon& icon, IconTool tool, CanvasCell at, std::uint8_t shade);
+void applyIconTool(ProfileIcon& icon, IconTool tool, CanvasCell at, std::uint8_t& shade);
 
-// One frame: blink the shared cursor, then the question's frame while one is up, else the menu's while it is
-// up, else the mouse and then the buttons of the side that has the focus.
+// One frame: blink the shared cursor, then the controls page's frame while it is up, else the question's while one
+// is up, else the menu's while it is up, else the mouse and then the buttons of the side that has the focus.
 void iconEditor(GameContext& game, const IconEditorWiring& wiring);
 
 // Install the editor's one handler into the ICON_EDITOR slot. What the wiring points at must outlive the

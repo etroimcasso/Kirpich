@@ -4,10 +4,15 @@
 #include <gtest/gtest.h>
 
 #include <initializer_list>
+#include <optional>
+#include <string_view>
+#include <variant>
 
 #include <kirpich/action.h>
 
 #include "data/sfx.h"
+#include "render/components/yes_no_question.h"
+#include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "systems/game_context.h"
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
@@ -79,4 +84,48 @@ TEST(YesNoQuestion, NoPressKeepsAsking) {
     EXPECT_EQ(press(game, yes, {}), QuestionResult::ASKING);
     EXPECT_EQ(press(game, yes, {Action::Select, Action::MenuUp}), QuestionResult::ASKING);
     EXPECT_TRUE(yes);
+}
+
+// Moving onto an answer puts the cursor on it and a click gives it; the right button is B. A still mouse leaves the
+// cursor to the pad, and one off the answers does nothing.
+TEST(YesNoQuestion, TheMouseAnswers) {
+    sys::GameContext game;
+    bool             yes   = false;
+    const auto       mouse = [&](int x, int y, bool moved, bool clicked = false, bool right = false) {
+        game.joypad.pointer = {.cursor = {x, y}, .onScreen = true, .moved = moved, .clicked = clicked,
+                               .rightClicked = right};
+        return press(game, yes, {});
+    };
+    EXPECT_EQ(mouse(100, 90, true), QuestionResult::ASKING);
+    EXPECT_TRUE(yes);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    press(game, yes, {Action::MenuLeft});
+    EXPECT_EQ(mouse(100, 90, false), QuestionResult::ASKING);
+    EXPECT_FALSE(yes) << "a still mouse";
+    EXPECT_EQ(mouse(100, 90, false, true), QuestionResult::YES);
+    EXPECT_EQ(mouse(50, 90, false, true), QuestionResult::NO);
+    EXPECT_FALSE(yes);
+    EXPECT_EQ(mouse(100, 40, true, true), QuestionResult::ASKING) << "on the question's words";
+    EXPECT_FALSE(yes);
+    EXPECT_EQ(mouse(100, 40, false, false, true), QuestionResult::NO);
+
+    yes                          = true;
+    game.joypad.pointer          = {.cursor = {50, 90}, .moved = true, .clicked = true, .rightClicked = true};
+    EXPECT_EQ(press(game, yes, {}), QuestionResult::ASKING) << "off the screen";
+    EXPECT_TRUE(yes);
+}
+
+// What the mouse is read against is where the picture puts the answers: every pixel of each word answers as it.
+TEST(YesNoQuestion, EachDrawnAnswerIsItsOwnUnderTheMouse) {
+    const auto layer = kirpich::render::YesNoQuestion("q", "", "", "", false, false, {}, 0);
+    int        seen  = 0;
+    for (const retropp::Sprite& glyph : std::get<retropp::SpriteContent>(layer.content).sprites) {
+        for (const int corner : {0, 7}) {
+            const auto answer = sys::questionAnswerAt(glyph.x + corner, glyph.y + corner);
+            ASSERT_TRUE(answer.has_value()) << glyph.x << "," << glyph.y;
+            EXPECT_EQ(*answer, glyph.x >= 80);
+        }
+        ++seen;
+    }
+    EXPECT_EQ(seen, 5) << "n o y e s";
 }

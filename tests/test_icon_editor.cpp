@@ -75,8 +75,9 @@ ProfileIcon face() {
 }
 
 // What the editor works on, and everything it asked of the host.
+// One who has closed the controls page before, so the editor opens on its canvas.
 struct Player {
-    PlayerProfile              profile;
+    PlayerProfile              profile{.iconHelpSeen = true};
     kirpich::Settings          settings;
     kirpich::CustomPalettes    palettes;
     std::vector<PlayerProfile> saved;
@@ -104,8 +105,11 @@ void frame(GameContext& game, const IconEditorWiring& w, std::initializer_list<A
     game.joypad.pressed = actionSet(press);
     game.joypad.held    = actionSet(press);
     for (const Action a : hold) game.joypad.held.set(retropp::actionId(a), true);
-    game.joypad.pointer = pointer;
-    game.audioCues      = {};
+    // As the host hands it over: moved when it is somewhere it was not on the last frame.
+    const PointerState last = game.joypad.pointer;
+    pointer.moved           = pointer.onScreen && pointer.cursor != last.cursor;
+    game.joypad.pointer     = pointer;
+    game.audioCues          = {};
     sys::iconEditor(game, w);
 }
 
@@ -293,10 +297,55 @@ TEST(IconEditor, BTurnsTheShadeAndMovingKeepsIt) {
 
 // ── The tools ───────────────────────────────────────────────────────────────────────────────────
 
-TEST(IconEditor, EraseLaysDownTheLightestWhateverTheShade) {
-    ProfileIcon icon = face();
-    sys::applyIconTool(icon, IconTool::ERASE, {3, 3}, 0);
-    EXPECT_EQ(icon, blankProfileIcon());
+// The eyedropper reads the canvas into the cursor and leaves the canvas alone, so it is no step of the history;
+// held, it reads every pixel it crosses.
+TEST(IconEditor, TheEyedropperPicksUpAShade) {
+    Player      player;
+    const auto  w          = player.wiring();
+    GameContext game       = opened(w);
+    game.iconEditor.tool   = IconTool::DROPPER;
+    game.iconEditor.cursor = {2, 3};
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.shade, 3);
+    frame(game, w, {Action::MenuRight}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.shade, 1) << "the face's one dark pixel";
+    EXPECT_EQ(game.iconEditor.canvas, face());
+    EXPECT_TRUE(game.iconEditor.history.empty());
+    EXPECT_EQ(game.iconEditor.tool, IconTool::DROPPER) << "still held, still reading";
+
+    frame(game, w);
+    EXPECT_EQ(game.iconEditor.tool, IconTool::PENCIL);
+    game.iconEditor.cursor = {9, 9};
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas[at(9, 9)], 1) << "and the pencil draws in it";
+}
+
+// The tool the dropper was picked up from is the one it gives way to, by the pad or the mouse, and only once it has
+// been used.
+TEST(IconEditor, AUsedEyedropperGivesWayToTheLastTool) {
+    GameContext game     = onSidebar({}, SidebarItem::DROPPER);
+    game.iconEditor.tool = IconTool::FILL;
+    frame(game, {}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.tool, IconTool::DROPPER);
+    frame(game, {});
+    frame(game, {}, {Action::MenuRight});
+    frame(game, {}, {Action::Select});
+    EXPECT_EQ(game.iconEditor.tool, IconTool::DROPPER) << "not used yet";
+    game.iconEditor.item = SidebarItem::DROPPER;
+    frame(game, {}, {Action::Confirm});  // picked up again while in hand
+    frame(game, {});
+    frame(game, {}, {Action::Confirm});
+    frame(game, {});
+    EXPECT_EQ(game.iconEditor.tool, IconTool::FILL);
+
+    mouse(game, {}, {.cursor = {140, 45}, .onScreen = true, .held = true, .clicked = true});
+    EXPECT_EQ(game.iconEditor.tool, IconTool::DROPPER);
+    mouse(game, {}, over(3, 3));
+    EXPECT_EQ(game.iconEditor.tool, IconTool::DROPPER);
+    mouse(game, {}, over(3, 3, true, true));
+    mouse(game, {}, over(3, 3));
+    EXPECT_EQ(game.iconEditor.tool, IconTool::FILL);
+    EXPECT_FALSE(sys::iconUnsaved(game.iconEditor)) << "the fill laid nothing down on the way back";
 }
 
 // A ring of dark pixels touching only at its corners holds the fill in; the pixels outside it are the same
@@ -307,7 +356,8 @@ TEST(IconEditor, TheFillStopsAtCorners) {
         icon[at(c.x, c.y)] = 0;
     }
     const ProfileIcon before = icon;
-    sys::applyIconTool(icon, IconTool::FILL, {5, 5}, 1);
+    std::uint8_t shade = 1;
+    sys::applyIconTool(icon, IconTool::FILL, {5, 5}, shade);
     for (const CanvasCell c : {CanvasCell{5, 5}, {5, 4}, {4, 5}, {6, 5}, {5, 6}}) {
         EXPECT_EQ(icon[at(c.x, c.y)], 1) << int{c.x} << "," << int{c.y};
     }
@@ -316,9 +366,11 @@ TEST(IconEditor, TheFillStopsAtCorners) {
 
 TEST(IconEditor, TheFillReachesEveryEdgeAndSkipsItsOwnShade) {
     ProfileIcon icon = blankProfileIcon();
-    sys::applyIconTool(icon, IconTool::FILL, {8, 8}, 3);
+    std::uint8_t shade = 3;
+    sys::applyIconTool(icon, IconTool::FILL, {8, 8}, shade);
     EXPECT_EQ(icon, blankProfileIcon()) << "already that shade";
-    sys::applyIconTool(icon, IconTool::FILL, {8, 8}, 1);
+    shade = 1;
+    sys::applyIconTool(icon, IconTool::FILL, {8, 8}, shade);
     EXPECT_TRUE(std::all_of(icon.begin(), icon.end(), [](std::uint8_t s) { return s == 1; }));
 }
 
@@ -342,7 +394,7 @@ TEST(IconEditor, TheSidebarWalksItsItemsAndStops) {
     EXPECT_EQ(game.iconEditor.item, SidebarItem::PENCIL);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     for (const SidebarItem item :
-         {SidebarItem::ERASE, SidebarItem::FILL, SidebarItem::PALETTE, SidebarItem::GRID}) {
+         {SidebarItem::DROPPER, SidebarItem::FILL, SidebarItem::PALETTE, SidebarItem::GRID}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.iconEditor.item, item);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
@@ -353,14 +405,17 @@ TEST(IconEditor, TheSidebarWalksItsItemsAndStops) {
 }
 
 TEST(IconEditor, APicksTheToolAndLeftAndRightDoNothingOnOne) {
-    GameContext game = onSidebar({}, SidebarItem::ERASE);
+    GameContext game = onSidebar({}, SidebarItem::DROPPER);
     frame(game, {}, {Action::MenuRight});
     EXPECT_EQ(game.iconEditor.tool, IconTool::PENCIL);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     frame(game, {}, {Action::Confirm});
-    EXPECT_EQ(game.iconEditor.tool, IconTool::ERASE);
+    EXPECT_EQ(game.iconEditor.tool, IconTool::DROPPER);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
-    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR);
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::CANVAS) << "ready to use it";
+    EXPECT_TRUE(game.screens.cursorVisible);
+    frame(game, {}, {Action::MenuRight}, {Action::Confirm});
+    EXPECT_FALSE(game.iconEditor.stroking) << "the A that picked it starts no stroke";
 }
 
 // A shows the grid and A hides it. It is off on opening, changes nothing on the canvas, and the other items leave
@@ -398,6 +453,12 @@ TEST(IconEditor, ThePaletteStepsTheWalkAndLeavesTheSettingsAlone) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
 
     frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.preview, PaletteChoice{}) << "A does nothing on it";
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_TRUE(player.shown.empty());
+
+    frame(game, w, {Action::MenuRight});
     EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 1}));
     ASSERT_EQ(player.shown.size(), 1u);
     EXPECT_EQ(player.shown[0].dark, kirpich::render::kShadeRamps[1].dark);
@@ -412,6 +473,34 @@ TEST(IconEditor, ThePaletteStepsTheWalkAndLeavesTheSettingsAlone) {
     EXPECT_EQ(player.settings, before);
 }
 
+// While the DMG look draws its tint the canvas is the handheld's green and nothing steps it; the settings' own
+// palette is untouched. The look without its tint holds nothing.
+TEST(IconEditor, TheDmgTintHoldsThePalette) {
+    Player player;
+    player.settings.shadeRamp   = 4;
+    player.settings.dmg.enabled = kirpich::DmgEnabled::ALL;
+    const auto  before          = player.settings;
+    const auto  w               = player.wiring();
+    GameContext game            = onSidebar(w, SidebarItem::PALETTE);
+    ASSERT_EQ(player.shown.size(), 1u);
+    EXPECT_EQ(player.shown[0].lightest,
+              kirpich::render::kShadeRamps[kirpich::render::kDmgGreenRampIndex].lightest);
+    for (const Action press : {Action::MenuLeft, Action::MenuRight, Action::Confirm}) {
+        frame(game, w, {press});
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    mouse(game, w, {.cursor = {140, 92}, .onScreen = true, .held = true, .clicked = true});
+    EXPECT_EQ(player.shown.size(), 1u);
+    EXPECT_EQ(player.settings, before);
+
+    player.settings.dmg.enabled     = kirpich::DmgEnabled::CUSTOM;
+    player.settings.dmg.custom.tint = false;
+    game                            = onSidebar(w, SidebarItem::PALETTE);
+    EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 4}));
+    frame(game, w, {Action::MenuRight});
+    EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 5}));
+}
+
 // ── The mouse ───────────────────────────────────────────────────────────────────────────────────
 
 TEST(IconEditor, TheCursorFollowsTheMouseOnlyWhenItMoves) {
@@ -423,8 +512,183 @@ TEST(IconEditor, TheCursorFollowsTheMouseOnlyWhenItMoves) {
     EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{6, 9})) << "a still mouse leaves the pad its cursor";
     mouse(game, {}, over(5, 9));
     EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{6, 9}));
-    mouse(game, {}, over(5, 8));
-    EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{5, 8}));
+    PointerState nudged = over(5, 9);
+    ++nudged.cursor.x;
+    mouse(game, {}, nudged);
+    EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{5, 9})) << "the smallest move takes it back";
+}
+
+// The cursor shows the moment the mouse moves, however far through its blink it was.
+TEST(IconEditor, TheCursorShowsWhileTheMouseMoves) {
+    GameContext game = opened({});
+    for (int x = 0; x < 16; ++x) {
+        game.screens.cursorVisible = false;
+        game.flow.timer1           = 3;
+        mouse(game, {}, over(x, 4));
+        EXPECT_TRUE(game.screens.cursorVisible) << x;
+        EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
+    }
+}
+
+// A mouse resting on the canvas when the editor opens waits to be moved.
+TEST(IconEditor, AMouseAlreadyThereWaitsToMove) {
+    GameContext game;
+    game.joypad.pointer = over(9, 9);
+    sys::openIconEditor(game, {});
+    mouse(game, {}, over(9, 9));
+    EXPECT_EQ(game.iconEditor.cursor, CanvasCell{});
+    mouse(game, {}, over(9, 10));
+    EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{9, 10}));
+}
+
+// Moving onto a sidebar item takes the focus there and moving back out of the sidebar returns it, with no click.
+TEST(IconEditor, TheFocusFollowsTheMouse) {
+    GameContext game = opened({});
+    mouse(game, {}, over(3, 3));
+    mouse(game, {}, {.cursor = {140, 70}, .onScreen = true});
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR);
+    EXPECT_EQ(game.iconEditor.item, SidebarItem::FILL);
+    EXPECT_EQ(game.iconEditor.tool, IconTool::PENCIL) << "hovering picks nothing";
+    mouse(game, {}, {.cursor = {140, 59}, .onScreen = true});
+    EXPECT_EQ(game.iconEditor.item, SidebarItem::DROPPER) << "nothing lies between two items";
+    mouse(game, {}, over(15, 7));
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::CANVAS);
+    EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{15, 7}));
+
+    mouse(game, {}, {.cursor = {140, 70}, .onScreen = true, .held = true, .clicked = true});
+    EXPECT_EQ(game.iconEditor.tool, IconTool::FILL);
+    mouse(game, {}, over(4, 4));
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::CANVAS) << "and after a click on a tool";
+    EXPECT_EQ(game.iconEditor.cursor, (CanvasCell{4, 4}));
+    EXPECT_FALSE(sys::iconUnsaved(game.iconEditor));
+
+    frame(game, {}, {Action::Select}, {}, over(4, 4));
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR);
+    mouse(game, {}, over(4, 4));
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR) << "a still mouse leaves the pad its focus";
+}
+
+TEST(IconEditor, AStrokeKeepsTheFocus) {
+    GameContext game = opened({});
+    mouse(game, {}, over(15, 2, true, true));
+    mouse(game, {}, {.cursor = {140, 70}, .onScreen = true, .held = true});
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::CANVAS);
+    EXPECT_EQ(game.iconEditor.item, SidebarItem::PENCIL);
+}
+
+TEST(IconEditor, ARightClickTurnsTheShade) {
+    GameContext game = opened({});
+    for (const int shade : {1, 2, 3, 0}) {
+        PointerState right = over(4, 4);
+        right.rightClicked = true;
+        mouse(game, {}, right);
+        EXPECT_EQ(game.iconEditor.shade, shade);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    EXPECT_FALSE(sys::iconUnsaved(game.iconEditor)) << "it draws nothing";
+}
+
+// The heading's line: the corner at the left opens the menu, and over the sidebar the left half undoes and the right
+// half redoes.
+TEST(IconEditor, TheHeadingsButtonsTakeAClick) {
+    const auto click = [](GameContext& game, int x, int y) {
+        mouse(game, {}, {.cursor = {x, y}, .onScreen = true, .held = true, .clicked = true});
+        mouse(game, {}, {.cursor = {x, y}, .onScreen = true});
+    };
+    for (const auto& [x, y] : {std::pair{0, 0}, {4, 4}, {19, 15}}) {
+        GameContext game = opened({});
+        mouse(game, {}, {.cursor = {x, y}, .onScreen = true, .held = true, .clicked = true});
+        EXPECT_TRUE(game.iconEditor.menuOpen) << x << "," << y;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+
+    GameContext game = opened({});
+    mouse(game, {}, over(2, 2, true, true));
+    mouse(game, {}, over(2, 2));
+    const ProfileIcon drawn = game.iconEditor.canvas;
+    for (const int x : {128, 143}) {
+        click(game, x, 11);
+        EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon()) << x;
+        click(game, 144, 0);
+        EXPECT_EQ(game.iconEditor.canvas, drawn) << x;
+    }
+    click(game, 159, 5);
+    EXPECT_EQ(game.iconEditor.canvas, drawn) << "nothing further on";
+    EXPECT_FALSE(game.iconEditor.menuOpen);
+}
+
+// The mouse is here from its first move until it leaves. One that has never moved is reported at the corner, and is
+// not here.
+TEST(IconEditor, TheMouseIsHereOnceItMoves) {
+    GameContext game;
+    game.joypad.pointer = {.onScreen = true};
+    sys::openIconEditor(game, {});
+    mouse(game, {}, {.onScreen = true});
+    EXPECT_FALSE(game.iconEditor.mouseHere);
+    mouse(game, {}, over(1, 1));
+    EXPECT_TRUE(game.iconEditor.mouseHere);
+    mouse(game, {}, {.onScreen = true});
+    EXPECT_TRUE(game.iconEditor.mouseHere) << "moved to the corner, it still is";
+    mouse(game, {}, {});
+    EXPECT_FALSE(game.iconEditor.mouseHere) << "gone";
+
+    game.joypad.pointer = over(8, 8);
+    sys::openIconEditor(game, {});
+    EXPECT_TRUE(game.iconEditor.mouseHere) << "already in the window";
+}
+
+// The sidebar's column is its items' from edge to edge, and what the mouse is on is what is marked and what a
+// click takes: the palette over its number too.
+TEST(IconEditor, TheSidebarsItemsFillItsColumn) {
+    for (int y = 12; y < 144; ++y) {
+        const SidebarItem item = y < 36    ? SidebarItem::PENCIL
+                                 : y < 60  ? SidebarItem::DROPPER
+                                 : y < 84  ? SidebarItem::FILL
+                                 : y < 120 ? SidebarItem::PALETTE
+                                           : SidebarItem::GRID;
+        for (const int x : {128, 140, 159}) {
+            GameContext game = opened({});
+            mouse(game, {}, {.cursor = {x, y}, .onScreen = true});
+            EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR) << x << "," << y;
+            EXPECT_EQ(game.iconEditor.item, item) << x << "," << y;
+
+            PointerState right{.cursor = {x, y}, .onScreen = true, .rightClicked = true};
+            mouse(game, {}, right);
+            EXPECT_EQ(game.iconEditor.shade, item == SidebarItem::PALETTE ? 0 : 1) << x << "," << y;
+        }
+    }
+}
+
+// Over the palette the right button steps it back, where the left steps it on, and leaves the shade alone; over
+// any other item it is the shade's.
+TEST(IconEditor, ARightClickOnThePaletteStepsItBack) {
+    Player player;
+    player.settings.shadeRamp = 4;
+    const auto  w             = player.wiring();
+    GameContext game          = opened(w);
+    const auto  clickAt       = [&](int y, bool right) {
+        mouse(game, w, {.cursor = {140, y}, .onScreen = true, .clicked = !right, .rightClicked = right});
+    };
+    clickAt(92, true);
+    EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 3}));
+    clickAt(92, true);
+    EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 2}));
+    clickAt(92, false);
+    EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 3}));
+    EXPECT_EQ(game.iconEditor.shade, 0);
+    ASSERT_EQ(player.shown.size(), 4u);
+    EXPECT_EQ(player.shown.back().dark, kirpich::render::kShadeRamps[3].dark);
+
+    clickAt(20, true);  // the pencil
+    EXPECT_EQ(game.iconEditor.shade, 1);
+    EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 3}));
+
+    game.iconEditor.preview = PaletteChoice{};
+    clickAt(92, true);
+    EXPECT_EQ(game.iconEditor.preview, PaletteChoice{}) << "the first palette is an end stop";
+    game.iconEditor.paletteHeld = true;
+    clickAt(92, true);
+    EXPECT_EQ(game.iconEditor.shade, 1) << "and a held one takes neither";
 }
 
 // The canvas's corners in viewport pixels, and the pixels just outside it.
@@ -436,9 +700,10 @@ TEST(IconEditor, TheMousesPixelIsTheCanvasPixelUnderIt) {
     for (const Case& c : {Case{0, 16, CanvasCell{0, 0}}, Case{7, 23, CanvasCell{0, 0}},
                           Case{8, 24, CanvasCell{1, 1}}, Case{127, 143, CanvasCell{15, 15}},
                           Case{0, 15, std::nullopt}, Case{128, 16, std::nullopt}}) {
-        GameContext game = opened({});
+        GameContext game       = opened({});
+        game.iconEditor.cursor = {7, 7};
         mouse(game, {}, {.cursor = {c.x, c.y}, .onScreen = true});
-        EXPECT_EQ(game.iconEditor.pointerCell, c.cell) << c.x << "," << c.y;
+        EXPECT_EQ(game.iconEditor.cursor, c.cell.value_or(CanvasCell{7, 7})) << c.x << "," << c.y;
     }
 }
 
@@ -491,8 +756,8 @@ TEST(IconEditor, AClickOnTheSidebarIsAThere) {
     clickAt(136, 64);  // the fill's top left corner
     EXPECT_EQ(game.iconEditor.tool, IconTool::FILL);
     EXPECT_EQ(game.iconEditor.item, SidebarItem::FILL);
-    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::SIDEBAR);
-    clickAt(151, 103);  // the palette's bottom right
+    EXPECT_EQ(game.iconEditor.focus, IconEditorFocus::CANVAS);
+    clickAt(151, 103);  // the palette's bottom right, which a click steps
     EXPECT_EQ(game.iconEditor.preview, (PaletteChoice{.value = 1}));
     EXPECT_EQ(game.iconEditor.tool, IconTool::FILL);
     clickAt(136, 124);  // the grid's top left
@@ -500,9 +765,12 @@ TEST(IconEditor, AClickOnTheSidebarIsAThere) {
     EXPECT_EQ(game.iconEditor.item, SidebarItem::GRID);
 
     const IconEditorState before = game.iconEditor;
-    for (const auto& [x, y] : {std::pair{135, 64}, {152, 64}, {140, 60}, {140, 104}, {140, 123}, {140, 140}, {60, 6}}) {
+    for (const auto& [x, y] : {std::pair{60, 6}, {20, 6}, {127, 11}}) {
         clickAt(x, y);
-        EXPECT_EQ(game.iconEditor, before) << x << "," << y;
+        EXPECT_EQ(game.iconEditor.tool, before.tool) << x << "," << y;
+        EXPECT_EQ(game.iconEditor.preview, before.preview) << x << "," << y;
+        EXPECT_EQ(game.iconEditor.grid, before.grid) << x << "," << y;
+        EXPECT_EQ(game.iconEditor.canvas, before.canvas) << x << "," << y;
     }
 }
 
@@ -515,28 +783,44 @@ TEST(IconEditor, TheMouseOffThePictureDoesNothing) {
 
 // ── The Start menu ──────────────────────────────────────────────────────────────────────────────
 
+TEST(IconEditor, EscapeOpensTheMenuAndClosesIt) {
+    for (const IconEditorFocus focus : {IconEditorFocus::CANVAS, IconEditorFocus::SIDEBAR}) {
+        GameContext game      = opened({});
+        game.iconEditor.focus = focus;
+        frame(game, {}, {Action::LeaveField});
+        EXPECT_TRUE(game.iconEditor.menuOpen);
+        frame(game, {}, {Action::LeaveField});
+        EXPECT_FALSE(game.iconEditor.menuOpen);
+        EXPECT_EQ(game.flow.gameState, GameState::ICON_EDITOR);
+    }
+}
+
 TEST(IconEditor, StartOpensTheMenuFromEitherSideAndBClosesIt) {
     for (const IconEditorFocus focus : {IconEditorFocus::CANVAS, IconEditorFocus::SIDEBAR}) {
         GameContext game      = opened({});
         game.iconEditor.focus = focus;
         frame(game, {}, {Action::Start});
         EXPECT_TRUE(game.iconEditor.menuOpen);
-        EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::SAVE);
+        EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::UNDO);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        frame(game, {}, {Action::MenuDown});
         frame(game, {}, {Action::Back});
         EXPECT_FALSE(game.iconEditor.menuOpen);
         EXPECT_EQ(game.iconEditor.focus, focus);
         EXPECT_EQ(game.flow.gameState, GameState::ICON_EDITOR);
         EXPECT_EQ(game.iconEditor.shade, 0);
+        frame(game, {}, {Action::Start});
+        EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::REDO) << "it opens on the row it was left on";
     }
 }
 
-TEST(IconEditor, TheMenuWalksThreeRowsAndStops) {
-    GameContext game = atMenu({}, IconMenuRow::SAVE);
+TEST(IconEditor, TheMenuWalksItsRowsAndStops) {
+    GameContext game = atMenu({}, IconMenuRow::UNDO);
     frame(game, {}, {Action::MenuUp});
-    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::SAVE);
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::UNDO);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    for (const IconMenuRow row : {IconMenuRow::REVERT, IconMenuRow::EXIT, IconMenuRow::EXIT}) {
+    for (const IconMenuRow row : {IconMenuRow::REDO, IconMenuRow::SAVE, IconMenuRow::REVERT,
+                                  IconMenuRow::EXIT, IconMenuRow::CONTROLS, IconMenuRow::CONTROLS}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.iconEditor.menuRow, row);
     }
@@ -591,7 +875,7 @@ TEST(IconEditor, RevertAsksAndYesPutsBackTheLastSave) {
     frame(game, w, {Action::MenuRight});
     frame(game, w, {Action::Confirm});  // and draw another
     frame(game, w, {Action::Start});
-    frame(game, w, {Action::MenuDown});
+    frame(game, w, {Action::MenuDown});  // from `save`, where it was left
     const ProfileIcon drawn = game.iconEditor.canvas;
     ASSERT_NE(drawn, saved);
 
@@ -610,6 +894,136 @@ TEST(IconEditor, RevertAsksAndYesPutsBackTheLastSave) {
     EXPECT_TRUE(game.iconEditor.menuOpen);
     EXPECT_EQ(game.flow.gameState, GameState::ICON_EDITOR);
     EXPECT_EQ(player.saved.size(), 1u) << "a revert writes nothing";
+}
+
+// A step is a whole stroke, whatever its length, and undoing or redoing one returns to the canvas.
+TEST(IconEditor, UndoAndRedoTakeAStrokeAtATime) {
+    GameContext       game  = opened({});
+    const ProfileIcon blank = game.iconEditor.canvas;
+    mouse(game, {}, over(2, 2, true, true));
+    mouse(game, {}, over(6, 2, true));
+    mouse(game, {}, over(6, 5, true));
+    mouse(game, {}, over(6, 5));
+    const ProfileIcon one = game.iconEditor.canvas;
+    mouse(game, {}, over(10, 10, true, true));
+    mouse(game, {}, over(10, 10));
+    const ProfileIcon two = game.iconEditor.canvas;
+    ASSERT_EQ(changedPixels(one, blank), 8);
+
+    const auto take = [&game](IconMenuRow row) {
+        frame(game, {}, {Action::Start});
+        game.iconEditor.menuRow = row;
+        frame(game, {}, {Action::Confirm});
+    };
+    take(IconMenuRow::UNDO);
+    EXPECT_EQ(game.iconEditor.canvas, one);
+    EXPECT_FALSE(game.iconEditor.menuOpen) << "back where the change can be seen";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    take(IconMenuRow::UNDO);
+    EXPECT_EQ(game.iconEditor.canvas, blank);
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::UNDO, game.iconEditor));
+    take(IconMenuRow::UNDO);
+    EXPECT_EQ(game.iconEditor.canvas, blank);
+    EXPECT_TRUE(game.iconEditor.menuOpen) << "an end stop leaves the menu up";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, {}, {Action::Back});
+
+    take(IconMenuRow::REDO);
+    EXPECT_EQ(game.iconEditor.canvas, one);
+    take(IconMenuRow::REDO);
+    EXPECT_EQ(game.iconEditor.canvas, two);
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::REDO, game.iconEditor));
+}
+
+// The shoulders take a step from either side with no menu, and an undo ends a stroke still held.
+TEST(IconEditor, TheShouldersUndoAndRedo) {
+    for (const IconEditorFocus focus : {IconEditorFocus::CANVAS, IconEditorFocus::SIDEBAR}) {
+        GameContext game = opened({});
+        frame(game, {}, {Action::Confirm});
+        const ProfileIcon drawn = game.iconEditor.canvas;
+        frame(game, {});
+        game.iconEditor.focus = focus;
+        frame(game, {}, {Action::Undo});
+        EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon());
+        EXPECT_FALSE(game.iconEditor.menuOpen);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+        frame(game, {}, {Action::Undo});
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "nothing further back";
+        frame(game, {}, {Action::Redo});
+        EXPECT_EQ(game.iconEditor.canvas, drawn);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    }
+    GameContext game = opened({});
+    frame(game, {}, {Action::Confirm});
+    frame(game, {}, {Action::Undo}, {Action::Confirm});
+    frame(game, {}, {Action::MenuRight}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon());
+}
+
+TEST(IconEditor, DrawingAfterAnUndoLeavesNothingToRedo) {
+    GameContext game = atMenu({}, IconMenuRow::UNDO);
+    frame(game, {}, {Action::Confirm});
+    ASSERT_TRUE(sys::iconMenuRowCanAct(IconMenuRow::REDO, game.iconEditor));
+    frame(game, {}, {Action::MenuRight});
+    frame(game, {}, {Action::Confirm});
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::REDO, game.iconEditor));
+    EXPECT_EQ(game.iconEditor.history.size(), 1u);
+}
+
+TEST(IconEditor, AStrokeThatChangesNothingIsNoStep) {
+    GameContext game      = opened({});
+    game.iconEditor.shade = 3;  // the lightest, on a blank canvas
+    frame(game, {}, {Action::Confirm});
+    frame(game, {}, {Action::MenuRight}, {Action::Confirm});
+    EXPECT_TRUE(game.iconEditor.history.empty());
+    game.iconEditor.undone = {blankProfileIcon()};
+    frame(game, {}, {});
+    frame(game, {}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.undone.size(), 1u) << "and costs nothing that can be redone";
+}
+
+// The oldest step is dropped for the newest once there are 256.
+TEST(IconEditor, TheHistoryIs256StepsDeep) {
+    GameContext              game = opened({});
+    std::vector<ProfileIcon> drawn;
+    for (int i = 0; i < 300; ++i) {
+        drawn.push_back(game.iconEditor.canvas);
+        game.iconEditor.cursor = {static_cast<std::uint8_t>(i % 16), static_cast<std::uint8_t>(i / 16 % 16)};
+        game.iconEditor.shade  = static_cast<std::uint8_t>(i / 256);
+        frame(game, {}, {Action::Confirm});
+        frame(game, {});
+    }
+    ASSERT_EQ(game.iconEditor.history.size(), 256u);
+    for (int i = 0; i < 256; ++i) {
+        frame(game, {}, {Action::Start});
+        frame(game, {}, {Action::Confirm});
+        ASSERT_EQ(game.iconEditor.canvas, drawn[static_cast<std::size_t>(299 - i)]) << i;
+    }
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::UNDO, game.iconEditor));
+    EXPECT_EQ(game.iconEditor.undone.size(), 256u);
+}
+
+TEST(IconEditor, AStepBeforeASaveCanBeUndoneAndSoCanARevert) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atMenu(w, IconMenuRow::SAVE);
+    frame(game, w, {Action::Confirm});
+    const ProfileIcon drawn = game.iconEditor.canvas;
+    game.iconEditor.menuRow = IconMenuRow::UNDO;
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas, face());
+    EXPECT_TRUE(sys::iconUnsaved(game.iconEditor)) << "what is saved is the drawing";
+    EXPECT_EQ(player.saved.size(), 1u);
+
+    frame(game, w, {Action::Start});
+    game.iconEditor.menuRow = IconMenuRow::REVERT;
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.iconEditor.canvas, drawn);
+    game.iconEditor.menuRow = IconMenuRow::UNDO;
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas, face());
 }
 
 TEST(IconEditor, ExitLeavesAtOnceWithNothingUnsaved) {
@@ -641,7 +1055,127 @@ TEST(IconEditor, ExitAsksFirstWhileTheCanvasIsNotSaved) {
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USER_ICON);
     EXPECT_TRUE(player.saved.empty());
-    EXPECT_EQ(player.profile, PlayerProfile{}) << "the drawing is discarded";
+    EXPECT_EQ(player.profile, PlayerProfile{.iconHelpSeen = true}) << "the drawing is discarded";
+}
+
+// ── The controls page ───────────────────────────────────────────────────────────────────────────
+
+// The editor opens on the page until it has been closed once, and that time only A closes it.
+TEST(IconEditor, TheControlsPageOpensTheFirstTime) {
+    Player player;
+    player.profile   = {};
+    const auto  w    = player.wiring();
+    GameContext game = opened(w);
+    EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::FIRST_TIME);
+    for (const Action press : {Action::Back, Action::Start, Action::LeaveField, Action::Select, Action::Undo,
+                               Action::MenuRight}) {
+        PointerState right = over(4, 4);
+        right.rightClicked = true;
+        frame(game, w, {press}, {}, right);
+        EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::FIRST_TIME) << static_cast<int>(press);
+    }
+    frame(game, w, {}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::FIRST_TIME) << "the A that opened it, still down";
+    EXPECT_EQ(game.iconEditor.canvas, face());
+    EXPECT_TRUE(player.saved.empty());
+
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::NONE);
+    EXPECT_FALSE(game.iconEditor.menuOpen);
+    EXPECT_EQ(game.iconEditor.canvas, face()) << "the press that closes it draws nothing";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    ASSERT_EQ(player.saved.size(), 1u);
+    EXPECT_EQ(player.saved[0], PlayerProfile{.iconHelpSeen = true}) << "kept, and the icon still not drawn";
+
+    EXPECT_EQ(opened(w).iconEditor.help, kirpich::IconHelp::NONE) << "once is enough";
+}
+
+// The mouse's left button is A on the page and its right is B.
+TEST(IconEditor, TheMouseClosesTheControlsPage) {
+    Player player;
+    player.profile   = {};
+    const auto  w    = player.wiring();
+    GameContext game = opened(w);
+    mouse(game, w, over(4, 4, true, true));
+    EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::NONE);
+    EXPECT_TRUE(player.profile.iconHelpSeen);
+    EXPECT_EQ(game.iconEditor.canvas, face());
+
+    for (const bool right : {false, true}) {
+        game = atMenu(w, IconMenuRow::CONTROLS, false);
+        frame(game, w, {Action::Confirm});
+        mouse(game, w, {.cursor = {80, 70}, .onScreen = true, .clicked = !right, .rightClicked = right});
+        EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::NONE);
+        EXPECT_TRUE(game.iconEditor.menuOpen) << "back to the menu, and the click takes no row of it";
+    }
+}
+
+// Moving onto a row puts the cursor on it, a click takes it, and a still mouse leaves the cursor to the pad.
+TEST(IconEditor, TheMenuFollowsTheMouse) {
+    GameContext game = atMenu({}, IconMenuRow::UNDO, false);
+    struct Row {
+        int         y;
+        IconMenuRow row;
+    };
+    for (const Row& at : {Row{42, IconMenuRow::UNDO}, Row{53, IconMenuRow::REDO}, Row{80, IconMenuRow::SAVE},
+                          Row{101, IconMenuRow::REVERT}, Row{102, IconMenuRow::EXIT},
+                          Row{137, IconMenuRow::CONTROLS}}) {
+        for (const int x : {0, 159}) {
+            mouse(game, {}, {.cursor = {x, at.y}, .onScreen = true});
+            EXPECT_EQ(game.iconEditor.menuRow, at.row) << x << "," << at.y;
+            EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+        }
+    }
+    frame(game, {}, {Action::MenuUp}, {}, {.cursor = {159, 137}, .onScreen = true});
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
+    mouse(game, {}, {.cursor = {159, 137}, .onScreen = true});
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT) << "a still mouse";
+    mouse(game, {}, {.cursor = {80, 74}, .onScreen = true, .held = true, .clicked = true});
+    EXPECT_TRUE(game.iconEditor.menuOpen) << "a heading is no row";
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
+}
+
+TEST(IconEditor, AClickTakesAMenuRow) {
+    Player      player;
+    const auto  w       = player.wiring();
+    GameContext game    = atMenu(w, IconMenuRow::UNDO);
+    const auto  clickAt = [&](int x, int y, bool right = false) {
+        mouse(game, w, {.cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right});
+    };
+    clickAt(60, 85);
+    EXPECT_EQ(player.saved.size(), 1u) << "save";
+    clickAt(60, 45);
+    EXPECT_FALSE(game.iconEditor.menuOpen) << "undo";
+    EXPECT_EQ(game.iconEditor.canvas, face());
+
+    for (const bool right : {false, true}) {
+        frame(game, w, {Action::Start});
+        right ? clickAt(60, 85, true) : clickAt(6, 6);
+        EXPECT_FALSE(game.iconEditor.menuOpen) << (right ? "the right button" : "the back arrow");
+    }
+    EXPECT_EQ(player.saved.size(), 1u);
+
+    frame(game, w, {Action::Start});
+    clickAt(60, 107);
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::EXIT);
+    clickAt(120, 90);
+    EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << "yes";
+}
+
+TEST(IconEditor, TheMenuShowsTheControlsAndAnyWayOutReturnsToIt) {
+    for (const Action way : {Action::Confirm, Action::Back, Action::Start, Action::LeaveField}) {
+        Player      player;
+        const auto  w    = player.wiring();
+        GameContext game = atMenu(w, IconMenuRow::CONTROLS, false);
+        frame(game, w, {Action::Confirm});
+        EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::FROM_MENU);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        frame(game, w, {way});
+        EXPECT_EQ(game.iconEditor.help, kirpich::IconHelp::NONE);
+        EXPECT_TRUE(game.iconEditor.menuOpen);
+        EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::CONTROLS);
+        EXPECT_TRUE(player.saved.empty());
+    }
 }
 
 TEST(IconEditor, TheInstallerFillsTheSlot) {
@@ -675,7 +1209,8 @@ kirpich::render::TileAtlas makeAtlas() {
 const kirpich::render::TileAtlas kAtlas = makeAtlas();
 
 kirpich::render::Layers screenOf(const IconEditorState& ui, bool blinkOn = true) {
-    return kirpich::render::IconEditorScreen(ui, blinkOn, kAtlas, kRamp);
+    return kirpich::render::IconEditorScreen(ui, blinkOn, kAtlas, kRamp,
+                                              retropp::ControllerType::PlayStation);
 }
 
 std::vector<retropp::Sprite> spritesOf(const retropp::DrawLayer& layer) {
@@ -773,8 +1308,8 @@ TEST(IconEditor, OneCursorShowsAndItIsTheFocuss) {
 }
 
 TEST(IconEditor, TheToolInUseIsInInkAndTheOthersDim) {
-    for (const IconTool tool : {IconTool::PENCIL, IconTool::ERASE, IconTool::FILL}) {
-        const bool grid = tool == IconTool::ERASE;
+    for (const IconTool tool : {IconTool::PENCIL, IconTool::DROPPER, IconTool::FILL}) {
+        const bool grid = tool == IconTool::DROPPER;
         const auto content = spritesOf(
             screenOf({.tool = tool, .preview = PaletteChoice{.value = 11}, .grid = grid})[2]);
         for (std::size_t i = 0; i < kirpich::kSidebarItemCount; ++i) {
@@ -788,6 +1323,23 @@ TEST(IconEditor, TheToolInUseIsInInkAndTheOthersDim) {
         }
         EXPECT_TRUE(drawn(content, Glyphs("12", 136, 112, 8, kAtlas, kRamp))) << "the palette's number";
     }
+}
+
+// The title's underline, an icon wide, in the gap between the bucket and the palette.
+TEST(IconEditor, ALineSetsTheToolsApartFromTheOptions) {
+    const auto content = spritesOf(screenOf({})[2]);
+    for (const int x : {136, 144}) {
+        EXPECT_TRUE(std::any_of(content.begin(), content.end(), [x](const retropp::Sprite& s) {
+            return s.tile == kirpich::render::kUnderlineCell && s.atlas == kAtlas.glyphExtras && s.x == x &&
+                   s.y == 83;
+        })) << x;
+    }
+    EXPECT_EQ(std::count_if(content.begin(), content.end(),
+                            [](const retropp::Sprite& s) {
+                                return s.atlas == kAtlas.glyphExtras &&
+                                       s.tile == kirpich::render::kUnderlineCell;
+                            }),
+              2);
 }
 
 // The grid is a layer of its own between the canvas and everything over it: one tile a pixel of the icon, inked in
@@ -835,15 +1387,15 @@ TEST(IconEditor, ThePaletteIconsDotsAreTheCanvassColors) {
     }
 }
 
-// The pencil's tip and the bucket's paint are the shade a press would lay down, in the canvas's palette, whichever
+// The pencil's tip, what the dropper holds and the bucket's paint are the shade a press would lay down, in the canvas's palette, whichever
 // tool is in use.
 TEST(IconEditor, ThePencilsTipAndThePaintAreTheShadeInHand) {
     const ShadeRamp&                    ramp = kAtlas.previewShades;
     const std::array<retropp::Rgba8, 4> shades{ramp.darkest, ramp.dark, ramp.light, ramp.lightest};
-    for (const IconTool tool : {IconTool::PENCIL, IconTool::ERASE, IconTool::FILL}) {
+    for (const IconTool tool : {IconTool::PENCIL, IconTool::DROPPER, IconTool::FILL}) {
         for (std::uint8_t shade = 0; shade < 4; ++shade) {
             const auto regions = screenOf({.shade = shade, .tool = tool}, false)[2].regions;
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 10; ++i) {
                 const auto* paint = regionNamed(regions, "icon-paint-" + std::to_string(i));
                 ASSERT_NE(paint, nullptr) << i;
                 EXPECT_EQ(paint->effects[0].fill, shades[shade]) << i;
@@ -861,7 +1413,7 @@ TEST(IconEditor, ThePencilsTipAndThePaintAreTheShadeInHand) {
 // Every icon's four sprites name the four quarters of its own art.
 TEST(IconEditor, EachToolIconIsItsOwnPicture) {
     const auto sheet = kirpich::render::glyphExtraSheet();
-    const std::array arts{&kirpich::render::kPencilArt, &kirpich::render::kEraserArt,
+    const std::array arts{&kirpich::render::kPencilArt, &kirpich::render::kDropperArt,
                           &kirpich::render::kFillArt, &kirpich::render::kPaletteArt,
                           &kirpich::render::kGridArt};
     for (std::size_t i = 0; i < arts.size(); ++i) {
@@ -884,8 +1436,8 @@ TEST(IconEditor, EachToolIconIsItsOwnPicture) {
 
 TEST(IconEditor, TheHeadingCarriesAnAsteriskWhileUnsaved) {
     IconEditorState ui;
-    const auto      star = Glyphs("*", 116, 4, 8, kAtlas, kRamp);
-    EXPECT_TRUE(drawn(spritesOf(screenOf(ui)[2]), Glyphs("user icon", 44, 4, 8, kAtlas, kRamp)));
+    const auto      star = Glyphs("*", 124, 4, 8, kAtlas, kRamp);
+    EXPECT_TRUE(drawn(spritesOf(screenOf(ui)[2]), Glyphs("icon editor", 36, 4, 8, kAtlas, kRamp)));
     EXPECT_FALSE(drawn(spritesOf(screenOf(ui)[2]), star));
     ui.canvas[0] = 0;
     EXPECT_TRUE(drawn(spritesOf(screenOf(ui)[2]), star));
@@ -896,18 +1448,28 @@ TEST(IconEditor, TheMenuDimsWhatHasNothingToDo) {
     auto            layers = screenOf(ui);
     ASSERT_EQ(layers.size(), 2u) << "the menu takes the screen";
     auto content = spritesOf(layers[1]);
-    EXPECT_TRUE(drawn(content, Glyphs("user icon", 44, 16, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("save", 24, 32, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("revert", 24, 44, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("exit", 24, 56, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("-", 8, 44, 8, kAtlas, kRamp))) << "the cursor";
-    EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 8, 44, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("icon editor", 36, 16, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("edit", 24, 32, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("undo", 40, 43, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("redo", 40, 54, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("file", 24, 70, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("save", 40, 81, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("revert", 40, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("exit", 40, 103, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("help", 24, 119, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("controls", 40, 130, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 92, 8, kAtlas, kRamp))) << "the cursor";
+    EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 24, 92, 8, kAtlas, kRamp)));
 
     ui.canvas[0] = 0;
+    ui.history   = {blankProfileIcon()};
+    ui.undone    = {blankProfileIcon()};
     content      = spritesOf(screenOf(ui)[1]);
-    EXPECT_TRUE(drawn(content, Glyphs("save", 24, 32, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("revert", 24, 44, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("*", 116, 16, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("undo", 40, 43, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("redo", 40, 54, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("save", 40, 81, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("revert", 40, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("*", 124, 16, 8, kAtlas, kRamp)));
 }
 
 // Each question is the shared one, titled with the row that raised it and asking about the same thing.
@@ -927,4 +1489,99 @@ TEST(IconEditor, EachQuestionIsTitledWithItsRow) {
         EXPECT_EQ(content.size(), expected.size());
         EXPECT_TRUE(drawn(content, expected)) << asked.title;
     }
+}
+
+// The page takes the screen. The shoulders carry the names printed on the pad in hand, and what closes the page
+// blinks under the list.
+TEST(IconEditor, TheControlsPageListsEveryButton) {
+    const auto layers = screenOf({.menuOpen = true, .help = kirpich::IconHelp::FROM_MENU});
+    ASSERT_EQ(layers.size(), 2u);
+    const auto content = spritesOf(layers[1]);
+    struct Row {
+        std::string_view name, does;
+    };
+    const std::array<Row, 10> rows{{{"d-pad", "move"}, {"a", "use tool"}, {"b", "next shade"},
+                                    {"select", "toolbar"}, {"", "palette"}, {"start", "menu"},
+                                    {"l1", "undo"}, {"r1", "redo"}, {"click", "use tool"},
+                                    {"r-click", "next shade"}}};
+    EXPECT_TRUE(drawn(content, Glyphs("controls", 48, 4, 8, kAtlas, kRamp)));
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const int y = 19 + 11 * static_cast<int>(i);
+        if (!rows[i].name.empty()) {
+            EXPECT_TRUE(drawn(content, Glyphs(rows[i].name, 8, y, 8, kAtlas, kRamp))) << rows[i].name;
+        }
+        EXPECT_TRUE(drawn(content, Glyphs(rows[i].does, 76, y, 8, kAtlas, kRamp))) << rows[i].does;
+    }
+    EXPECT_TRUE(drawn(content, Glyphs("b back", 56, 133, 8, kAtlas, kRamp)));
+
+    const IconEditorState first{.help = kirpich::IconHelp::FIRST_TIME};
+    const auto            press = Glyphs("a continue", 40, 133, 8, kAtlas, kRamp);
+    EXPECT_TRUE(drawn(spritesOf(screenOf(first)[1]), press));
+    EXPECT_FALSE(drawn(spritesOf(screenOf(first, false)[1]), press));
+}
+
+TEST(IconEditor, AHeldPaletteReadsDmg) {
+    IconEditorState ui{.preview = PaletteChoice{.value = 1}, .paletteHeld = true};
+    auto            content = spritesOf(screenOf(ui)[2]);
+    EXPECT_TRUE(drawn(content, Glyphs("dmg", 132, 112, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, kirpich::render::ToolIcon(SidebarItem::PALETTE, false, 136, 88, kAtlas, kRamp)));
+    ui.paletteHeld = false;
+    content        = spritesOf(screenOf(ui)[2]);
+    EXPECT_TRUE(drawn(content, Glyphs("2", 140, 112, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, kirpich::render::ToolIcon(SidebarItem::PALETTE, true, 136, 88, kAtlas, kRamp)));
+}
+
+// The menu's button is the mouse's alone. The arrows are always there, dim with no step that way, and the redo is the
+// undo mirrored.
+TEST(IconEditor, TheHeadingDrawsItsButtons) {
+    const auto button = [](const IconEditorState& ui, std::string_view key) -> std::optional<retropp::Sprite> {
+        for (const retropp::Sprite& s : spritesOf(screenOf(ui)[2])) {
+            if (s.key.value == key) return s;
+        }
+        return std::nullopt;
+    };
+    EXPECT_FALSE(button({}, "icon-button-menu").has_value());
+    EXPECT_FALSE(button({.mouseHere = true}, "icon-button-back").has_value());
+    const auto menu = button({.mouseHere = true}, "icon-button-menu");
+    ASSERT_TRUE(menu.has_value());
+    EXPECT_EQ(menu->x, 4);
+    EXPECT_EQ(menu->y, 4);
+    EXPECT_EQ(menu->tile, kirpich::render::kMenuButtonCell);
+
+    const auto& set = kAtlas.palettes[kRamp];
+    for (const bool back : {true, false}) {
+        IconEditorState ui;
+        (back ? ui.history : ui.undone) = {blankProfileIcon()};
+        const auto undo = button(ui, "icon-button-undo");
+        const auto redo = button(ui, "icon-button-redo");
+        ASSERT_TRUE(undo && redo);
+        EXPECT_EQ(undo->x, 134);
+        EXPECT_EQ(redo->x, 146);
+        EXPECT_EQ(undo->tile, redo->tile);
+        EXPECT_FALSE(undo->flipX);
+        EXPECT_TRUE(redo->flipX);
+        EXPECT_EQ(undo->palette, back ? set.fontSprite : set.fontSpriteDim);
+        EXPECT_EQ(redo->palette, back ? set.fontSpriteDim : set.fontSprite);
+    }
+}
+
+// The open menu has a back arrow exactly where the menu's button was, while there is a mouse to click it.
+TEST(IconEditor, TheMenuHasABackArrowWhereItsButtonWas) {
+    const auto keyed = [](const std::vector<retropp::Sprite>& content, std::string_view key) {
+        return std::find_if(content.begin(), content.end(),
+                            [key](const retropp::Sprite& s) { return s.key.value == key; });
+    };
+    const auto editor = spritesOf(screenOf({.mouseHere = true})[2]);
+    const auto menu   = spritesOf(screenOf({.mouseHere = true, .menuOpen = true})[1]);
+    const auto opens  = keyed(editor, "icon-button-menu");
+    const auto back   = keyed(menu, "icon-button-back");
+    ASSERT_NE(opens, editor.end());
+    ASSERT_NE(back, menu.end());
+    EXPECT_EQ(back->x, opens->x);
+    EXPECT_EQ(back->y, opens->y);
+    EXPECT_EQ(back->tile, kirpich::render::kBackArrowCell);
+    EXPECT_EQ(keyed(menu, "icon-button-menu"), menu.end());
+
+    const auto noMouse = spritesOf(screenOf({.menuOpen = true})[1]);
+    EXPECT_EQ(keyed(noMouse, "icon-button-back"), noMouse.end());
 }

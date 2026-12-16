@@ -111,7 +111,8 @@ struct GameContext {
 
     // The icon editor's own state - the canvas being drawn and what it held when last saved, where the
     // cursor is and the shade it carries, the tool, which side has the focus, the palette the canvas is
-    // shown under, whether its pixel grid is drawn, and whether the Start menu or one of its questions is up. The icon it edits is the
+    // shown under, whether its pixel grid is drawn, the steps that can be
+    // undone and redone, and whether the Start menu, one of its questions or the controls page is up. The icon it edits is the
     // player's and lives outside the game state (see render/screens/icon_editor/icon_editor_state.h).
     IconEditorState iconEditor;
 

@@ -28,8 +28,9 @@ namespace kirpich::systems {
 
 // The engine action map for a set of controls: for each button, its key and its controller button
 // bound to every action the button stands for; NextField on kNextFieldKey (Tab) and on Select's
-// controller button, but not on Select's key; and LeaveField on kCancelKey (Escape). Hand the result to the platform; a change to
-// the controls is a new map handed over again.
+// controller button, but not on Select's key; LeaveField on kCancelKey (Escape); and Undo and Redo on
+// kUndoPad and kRedoPad, each only while no Game Boy button is bound to it. Hand the result to the platform; a
+// change to the controls is a new map handed over again.
 [[nodiscard]] retropp::ActionMap actionMapFor(const Controls& controls);
 
 // Every action the button bound to `key` stands for, or nothing when no button is. The fullscreen

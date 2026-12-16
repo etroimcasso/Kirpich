@@ -10,8 +10,9 @@
 //                 have set no username, whatever icon they have; `username` and the player's name, or
 //                 `player` while they have none; `all-time`, centered and underlined, over `score`,
 //                 `achievements` and `play time`; and `edit profile` with the cursor before it.
-//   EDIT_PROFILE  The `edit profile` heading over `username`, `user icon` and `exit`, with the cursor
-//                 before the row it is on. While the name screen is up, the `username` title over the
+//   EDIT_PROFILE  The `edit profile` heading over `username`, `user icon` and `exit`, then the heading `tools`
+//                 over `reset icon`, dimmed while there is no icon to reset, with the cursor before the row it
+//                 is on. While it asks to reset the icon, the shared YesNoQuestion (`profile-question`) instead. While the name screen is up, the `username` title over the
 //                 name's eight places instead, an underscore in each empty one, the picked place
 //                 blinking with an arrow over and under it (TextField,
 //                 render/components/text_field.h).

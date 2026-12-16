@@ -21,7 +21,7 @@ The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
 ### The Profile screen shows, and one row edits
 
-*"the top header is "Profile" then the profile image, centered. If it's not been edited, it's the Mario face. Then there's Username, the two stats I mentioned, and then at the bottom of the page, always, is "Edit Profile," which then brings you to a screen with a menu: Username / User Icon / Exit"*. Everything on the page but **Edit Profile** is there to be read, so it is the one row the cursor stands on. **Exit** is the menu's last row, as a way out is on the game's other menus, and B goes back too.
+*"the top header is "Profile" then the profile image, centered. If it's not been edited, it's the Mario face. Then there's Username, the two stats I mentioned, and then at the bottom of the page, always, is "Edit Profile," which then brings you to a screen with a menu: Username / User Icon / Exit"*. Everything on the page but **Edit Profile** is there to be read, so it is the one row the cursor stands on. **Exit** closes the menu's first group, **Tools** stands under it, and B goes back too.
 
 A profile needs no creating. A player who has never opened it has one, with no username set.
 
@@ -53,13 +53,19 @@ The icon is 16 × 16, the size of the two faces it takes the place of, in the fo
 
 *"the dpad moves the cursor, A paints, B cycles the shade, select moves between the editor and the tool selector, tools are pencil, erase, and paint bucket / fill"*. The tools could have had a screen of their own, with the canvas larger; a sidebar was chosen — *"sidebar it is, 16 by 16 icons with 8 px gaps to start, see how it looks"* — so the drawing stays in view while a tool is picked. A pixel of the icon is eight on the screen, which is one tile, and leaves the sidebar the 32 pixels its icons need.
 
+Picking a tool puts the player back on the canvas with it. A line under the bucket sets the tools apart from the two options below them; the palette is stepped with Left and Right, and A does nothing on it.
+
 ### The cursor carries the shade, and the mouse moves the same one
 
 *"The cursor for drawing needs to retain the current shade, and the editor needs to allow for mouse-based cursor movement AND controller movement"*. There is one cursor, drawn in the shade a press would lay down, with a ring of the opposite shade inside it so it never disappears into the drawing. The pencil's tip and the paint the bucket pours are in that shade too: *"the color the paint bucket is pouring should match the currently selected palette color as well, and the tip of the pencil should too"*. Whichever of the pad and the mouse moved last places it. A drag fills in the pixels between, because a hand moves faster than a pixel a frame.
 
 ### The palette preview is the canvas's alone
 
-*"the editor should allow you to change the palette it's currently being viewed in *without* changing the global palette colors"*. An icon is seen in other players' palettes, so the palette item steps the canvas through every palette the player has, starting from their own. The rest of the screen keeps the player's palette, and the Palette setting is never written. The item's own icon shows which: *"have 4 of the dots each be one of the colors of the palette"*. The lightest one has a ring, because its color is often the background's.
+*"the editor should allow you to change the palette it's currently being viewed in *without* changing the global palette colors"*. An icon is seen in other players' palettes, so the palette item steps the canvas through every palette the player has, starting from their own. The rest of the screen keeps the player's palette, and the Palette setting is never written. While DMG mode's tint is drawn every palette is the handheld's green, so the item is locked and reads **DMG**, as the Palette screen does. The item's own icon shows which: *"have 4 of the dots each be one of the colors of the palette"*. The lightest one has a ring, because its color is often the background's.
+
+### Steps can be taken back
+
+*"add to the start menu two headings now: "Edit" and "File" … Edit will have Undo, and Redo functionality, with 8 bits of history depth"*. That is 256 steps. A step is a stroke rather than a pixel, so one undo takes back one movement of the hand. The menu covers the canvas, so **Undo** and **Redo** put it away to show what changed, and it opens again on the row it was left on: Start and A repeat either one. **Revert** is a step like any other and can be undone.
 
 ### The grid is there when it is wanted
 
@@ -75,11 +81,33 @@ A player who has drawn nothing starts from Mario's face rather than an empty can
 
 The question is one component, its picture and its buttons together: *"the confirmation dialog should already be a reusable component, but if not ,it needs to be"*. The palette editor, the rotation editor and the Controls screen ask through the same one.
 
+### The mouse can reach the menu and the history
+
+*"In the header bar, at the top left, there needs to be a menu button that only appears when the mouse is in the window, that opens the Start menu, and on the right, above the pencil, an undo and a redo arrow set"*. The menu button would mean nothing to a player with no mouse, so it comes and goes with one. The arrows stay, because dimmed or not they show whether there is a step to take.
+
+*"the Start menu needs to be mouse aware too. As doe the confimration stuff screens and controls screen"*. A menu the mouse can open and not use is worse than no button, so its rows, its questions and the controls page take a click, and it has a back arrow *"in the same spot as the menu button on the editor screen"*. The question is shared, so every yes-or-no question in the palette and rotation editors, the Controls screen and the Edit Profile menu takes one too.
+
+### An icon can be put back
+
+*"on the "Edit Profile" menu page, under "Exit" give it a header "Tools" and one item for now -- Reset Icon. It resets the icon to the unedited state, so it just shows Mario again and they can edit mario's face as a start once again"*. Without it a player who had drawn anything could never get the face back as a starting point. It asks first, as everything that erases does.
+
+### The controls are a page, shown once unasked
+
+*"We need a page that tells you the controls, and have it be at the very bottom of the STart menu under the new "Help" heading, and it shows up the first time you ever load the icon editor, and requires an A press to close that first time"*. The editor has more buttons than any other screen and a mouse besides. Only A closes it that first time, so a stray press does not lose it, and that it was closed is kept with the profile. A shoulder is named as it is printed on the controller in hand.
+
+### An eyedropper, not an eraser
+
+The first tools were a pencil, an eraser and a fill. *"since there are only 4 shades, I think the eraser should be replaced with an eye dropper"*: erasing is drawing in the lightest shade, which is at most three presses of B away, while matching a shade already on the canvas had no tool at all. It is for one use, and then gives way to the tool it was picked up from: *"it should return to the last used tool once you've used it"*. The dropper fills with what it picked up, as the pencil's tip and the bucket's paint do.
+
+### The mouse needs no click to take over
+
+A first version gave the toolbar the focus on a click and gave it back on a click, and the cursor did not follow the mouse in between: *"if I click in the toolbar, i have to click back in the editor for the cursor to follow"*. The focus goes where the mouse moves instead. The right button turns the shade, except over the palette, where the left button steps it on and the right steps it back. Escape opens the menu, and a controller's shoulders undo and redo: *"L1 = Undo, R1 = Redo"*.
+
 ## Implementation details
 
 | What | Where |
 |---|---|
-| The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 1, 73 bytes |
+| The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 1, 73 bytes, the controls page's flag among them |
 | The figures | `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
 | The menu's `user` group | `ConnectMenuRow::PROFILE` and `SETTINGS`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
 | The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`) and `ICON_EDITOR` (`$6E`) in `include/kirpich/game_state.h` |

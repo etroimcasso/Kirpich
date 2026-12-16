@@ -705,14 +705,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
     // The icon editor, opened from the edit profile menu. Its `save` writes the profile's document and makes
-    // the drawn icon the sheet the profile shows. The palette it shows the canvas under starts as the
+    // the drawn icon, once there is one, the sheet the profile shows. The palette it shows the canvas under starts as the
     // player's and is the atlas's canvas palette alone, so stepping it changes no setting.
     const kirpich::systems::IconEditorWiring iconEditorWiring{
         .profile = &profile,
         .save =
             [&saves, &renderer, &ownIcon](const kirpich::PlayerProfile& current) {
                 kirpich::saveProfile(current, saves);
-                kirpich::render::uploadIcon(renderer, ownIcon, current.icon);
+                if (current.iconEdited) {
+                    kirpich::render::uploadIcon(renderer, ownIcon, current.icon);
+                }
             },
         .unpaintedIcon = kirpich::render::marioFacePixels,
         .settings      = &settings,
@@ -909,7 +911,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         //
         // A tick that starts with the cursor on a text field declares text input, so what the player
         // types reaches the field with this tick's buttons; leaving the field turns it off the next tick.
-        // The mouse goes in with them, and needs no asking for.
+        // The mouse goes in with them, in the pixels of the screen that is up, and needs no asking for.
         //
         // A pause the other copy has just started or ended takes effect before the dispatch, and one it
         // has ended closes the settings screen this copy has over the round, so the dispatch finds the
@@ -919,7 +921,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
         transport.drain(game);
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
-        dispatcher.tick(game, held, in.textEntered(), kirpich::systems::pointerState(in));
+        dispatcher.tick(game, held, in.textEntered(),
+                        kirpich::render::pointerInScreen(
+                            kirpich::systems::pointerState(in),
+                            kirpich::render::screenOffsetX(
+                                renderer.viewport(), kirpich::systems::twoPlayerRoundOnScreen(game))));
         kirpich::systems::linkBeat(game);
         transport.send(game);
 
@@ -978,6 +984,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
             frame.postEffects.push_back(*look);
         }
         renderer.renderFrame(frame);
+    };
+
+    // The kind of controller whose printed names a screen shows: the first one connected, when there are several,
+    // and an Xbox pad when there is none.
+    const auto padFamilyInHand = [&platform] {
+        const std::vector<retropp::GamepadInfo> pads = platform.connectedGamepads();
+        return pads.empty() ? retropp::ControllerType::Standard : pads.front().family;
     };
 
     loop.renderLoop([&] {
@@ -1048,7 +1061,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::render::iconEditorShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::IconEditorScreen(
-                game.iconEditor, game.screens.cursorVisible, tiles, paletteIndex);
+                game.iconEditor, game.screens.cursorVisible, tiles, paletteIndex, padFamilyInHand());
             submit(screen);
             return;
         }
@@ -1103,16 +1116,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 return;
             }
             case kirpich::GameState::CONTROLS_SETTINGS: {
-                // Controller buttons are named as they are printed on the pad the player has
-                // connected - the first one, when there are several - and as on an Xbox pad when there
-                // is none.
-                const std::vector<retropp::GamepadInfo> pads = platform.connectedGamepads();
-                const retropp::ControllerType padFamily =
-                    pads.empty() ? retropp::ControllerType::Standard : pads.front().family;
-
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::ControlsScreen(
-                    game.controlsScreen, controls, padFamily, game.screens.cursorVisible, tiles,
+                    game.controlsScreen, controls, padFamilyInHand(), game.screens.cursorVisible, tiles,
                     paletteIndex);
                 submit(screen);
                 return;

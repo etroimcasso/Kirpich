@@ -156,7 +156,7 @@ TEST(PlayerProfile, AnImageOfTheWrongLengthIsRefused) {
 
 TEST(PlayerProfile, ADamagedNameCostsOnlyItsCharacters) {
     auto image = kirpich::encodeProfile(seeded());
-    image[0]   = 0x80;  // any non-zero byte is an icon that has been drawn
+    image[0]   = 0xFD;  // every bit but the controls page's: an icon that has been drawn
     image[1]   = 'Q';   // an uppercase letter
     image[2]   = ':';   // a character the name's wheel lacks
     image[3]   = 0xFF;
@@ -164,6 +164,7 @@ TEST(PlayerProfile, ADamagedNameCostsOnlyItsCharacters) {
     PlayerProfile p;
     ASSERT_TRUE(kirpich::decodeProfile(image, p));
     EXPECT_TRUE(p.iconEdited);
+    EXPECT_FALSE(p.iconHelpSeen);
     EXPECT_EQ(p.name, nameOf("q  b-2z"));
     EXPECT_EQ(p.icon, seeded().icon);
 }
@@ -243,4 +244,18 @@ TEST(PlayerProfile, TheFiguresAreTheStatisticsPages) {
     EXPECT_EQ(figures.score, all.score);
     EXPECT_EQ(figures.playSeconds, all.seconds);
     EXPECT_EQ(figures.achievements, kirpich::systems::achievementsUnlocked(game));
+}
+
+// The first byte holds two flags that do not touch each other.
+TEST(PlayerProfile, TheControlsPagesFlagHasItsOwnBit) {
+    for (const bool edited : {false, true}) {
+        for (const bool seen : {false, true}) {
+            const PlayerProfile p{.iconEdited = edited, .iconHelpSeen = seen};
+            const auto          image = kirpich::encodeProfile(p);
+            EXPECT_EQ(image[0], (edited ? 1 : 0) + (seen ? 2 : 0));
+            PlayerProfile back;
+            ASSERT_TRUE(kirpich::decodeProfile(image, back));
+            EXPECT_EQ(back, p);
+        }
+    }
 }

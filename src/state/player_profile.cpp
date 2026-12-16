@@ -8,6 +8,10 @@ namespace kirpich {
 
 namespace {
 
+// The first byte's flags.
+constexpr std::uint8_t kIconEditedFlag   = 0x01;
+constexpr std::uint8_t kIconHelpSeenFlag = 0x02;
+
 // Where the username and the icon start in the image.
 constexpr std::size_t kNameOffset = 1;
 constexpr std::size_t kIconOffset = kNameOffset + kUsernameLength;
@@ -48,7 +52,8 @@ std::string_view usernameText(const Username& name) noexcept {
 
 std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile& profile) {
     std::array<std::uint8_t, kProfileImageBytes> image{};
-    image[0] = profile.iconEdited ? 1 : 0;
+    image[0] = static_cast<std::uint8_t>((profile.iconEdited ? kIconEditedFlag : 0) |
+                                         (profile.iconHelpSeen ? kIconHelpSeenFlag : 0));
     for (std::size_t i = 0; i < kUsernameLength; ++i) {
         image[kNameOffset + i] = static_cast<std::uint8_t>(profile.name ? (*profile.name)[i] : ' ');
     }
@@ -63,7 +68,8 @@ bool decodeProfile(std::span<const std::uint8_t> image, PlayerProfile& profile) 
     if (image.size() != kProfileImageBytes) return false;
 
     PlayerProfile decoded;
-    decoded.iconEdited = image[0] != 0;
+    decoded.iconEdited   = (image[0] & kIconEditedFlag) != 0;
+    decoded.iconHelpSeen = (image[0] & kIconHelpSeenFlag) != 0;
     Username written{};
     for (std::size_t i = 0; i < kUsernameLength; ++i) {
         written[i] = nameCharOf(image[kNameOffset + i]);

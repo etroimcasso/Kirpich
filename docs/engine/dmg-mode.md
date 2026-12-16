@@ -223,7 +223,7 @@ While the tint is drawn — `ALL`, or `CUSTOM` with the tint part on — the gam
 
 `paletteIndexOf` returns `render::kDmgGreenRampIndex` while the palette is locked, and `systems::framePaletteIndex` checks the lock first, so a round draws in the green over a palette rotation too. `shadeRamp` and `customPalette` keep their values underneath, and the player's palette is back the moment the tint is not drawn.
 
-The settings screen's palette row is locked with it: its label is drawn dimmed, it carries no arrow, and a press on it opens nothing and cues nothing. The `(dmg tint)` note stands under it in place of `(rotating)` ([The notes](#the-notes)). The Palette screen locks its own selector the same way — the row reads `dmg`, dimmed and with no arrows — should it be reached while the lock holds. The settings-screen side is in [settings.md](settings.md#the-drawn-parts).
+The settings screen's palette row is locked with it: its label is drawn dimmed, it carries no arrow, and a press on it opens nothing and cues nothing. The `(dmg tint)` note stands under it in place of `(rotating)` ([The notes](#the-notes)). The Palette screen locks its own selector the same way — the row reads `dmg`, dimmed and with no arrows — should it be reached while the lock holds. So does the icon editor's palette, which shows its canvas in the green ([player-profile.md](player-profile.md#the-icon-editor)). The settings-screen side is in [settings.md](settings.md#the-drawn-parts).
 
 ## How the host uses it — `src/main.cpp`
 

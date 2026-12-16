@@ -43,12 +43,18 @@ Sprites Sidebar(const kirpich::IconEditorState& ui, const TileAtlas& atlas, std:
     for (std::size_t i = 0; i < kirpich::kSidebarItemCount; ++i) {
         const auto    item = static_cast<kirpich::SidebarItem>(i);
         const auto    tool = kirpich::toolOf(item);
-        const bool    ink  = tool ? *tool == ui.tool : item != kirpich::SidebarItem::GRID || ui.grid;
+        const bool    ink  = tool ? *tool == ui.tool
+                             : item == kirpich::SidebarItem::PALETTE ? !ui.paletteHeld
+                                                                     : ui.grid;
         const Sprites icon = ToolIcon(item, ink, kIconX, iconY(item), atlas, ramp);
         out.insert(out.end(), icon.begin(), icon.end());
     }
-    const std::string stop = kirpich::systems::paletteChoiceText(ui.preview);
-    const Sprites     text = Glyphs(stop, stopTextX(stop), kStopTextY, kGlyph, atlas, ramp);
+    const Sprites divider = Glyphs(kDividerRun, kIconX, kDividerY - kUnderlineDrop, kGlyph, atlas, ramp,
+                                   GlyphUnderline{});
+    out.insert(out.end(), divider.begin(), divider.end());
+    const std::string stop =
+        ui.paletteHeld ? std::string{kHeldWord} : kirpich::systems::paletteChoiceText(ui.preview);
+    const Sprites text = Glyphs(stop, stopTextX(stop), kStopTextY, kGlyph, atlas, ramp);
     out.insert(out.end(), text.begin(), text.end());
     return out;
 }

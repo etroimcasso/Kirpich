@@ -10,8 +10,10 @@
 #include "render/components/question_mark.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
+#include "render/components/yes_no_question.h"
 #include "render/screens/profile/layout.h"
 #include "render/screens/profile/mario_face.h"
+#include "render/screens/profile/profile.h"  // iconCanReset
 #include "systems/stats.h"  // formatDuration
 
 namespace kirpich::render {
@@ -43,8 +45,8 @@ Sprites Value(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t
     return Glyphs(text, valueX(text), y, kGlyph, atlas, ramp);
 }
 
-Sprites Cursor(bool blinkOn, int y, const TileAtlas& atlas, std::uint8_t ramp) {
-    return blinkOn ? Glyphs(kCursor, kCursorX, y, kGlyph, atlas, ramp) : Sprites{};
+Sprites Cursor(bool blinkOn, int y, const TileAtlas& atlas, std::uint8_t ramp, int indent = 0) {
+    return blinkOn ? Glyphs(kCursor, kCursorX + indent, y, kGlyph, atlas, ramp) : Sprites{};
 }
 
 // The player's picture: a question mark for one who has set no username, whatever icon they have; then the
@@ -86,8 +88,10 @@ retropp::DrawLayer Profile(const PlayerProfile& player, const ProfileFigures& fi
         });
 }
 
-retropp::DrawLayer EditMenu(EditProfileRow row, bool blinkOn, const TileAtlas& atlas,
-                            std::uint8_t ramp) {
+retropp::DrawLayer EditMenu(EditProfileRow row, const PlayerProfile& player, bool blinkOn,
+                            const TileAtlas& atlas, std::uint8_t ramp) {
+    const int resetX = kRowX + editRowIndent(EditProfileRow::RESET_ICON);
+    const int resetY = editRowY(EditProfileRow::RESET_ICON);
     return SpriteLayer(
         "profile", kProfileContentZ,
         {
@@ -95,7 +99,11 @@ retropp::DrawLayer EditMenu(EditProfileRow row, bool blinkOn, const TileAtlas& a
             Row(kUsernameWord, editRowY(EditProfileRow::USERNAME), atlas, ramp),
             Row(kUserIconWord, editRowY(EditProfileRow::USER_ICON), atlas, ramp),
             Row(kExitWord, editRowY(EditProfileRow::EXIT), atlas, ramp),
-            Cursor(blinkOn, editRowY(row), atlas, ramp),
+            Row(kToolsHeading, kToolsHeadingY, atlas, ramp),
+            kirpich::systems::iconCanReset(player)
+                ? Glyphs(kResetIconWord, resetX, resetY, kGlyph, atlas, ramp)
+                : DimGlyphs(kResetIconWord, resetX, resetY, kGlyph, atlas, ramp),
+            Cursor(blinkOn, editRowY(row), atlas, ramp, editRowIndent(row)),
         });
 }
 
@@ -122,7 +130,9 @@ Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const Player
         BackgroundLayer("profile-backdrop", 0, Backdrop(atlas, ramp)),
         state == GameState::PROFILE ? Profile(player, figures, ownIcon, blinkOn, atlas, ramp)
         : ui.naming                 ? NameScreen(ui.name, blinkOn, atlas, ramp)
-                                    : EditMenu(ui.editRow, blinkOn, atlas, ramp),
+        : ui.askingReset            ? YesNoQuestion("profile-question", kResetIconWord, kResetFirstLine,
+                                                    kResetSecondLine, ui.answerYes, blinkOn, atlas, ramp)
+                                    : EditMenu(ui.editRow, player, blinkOn, atlas, ramp),
     };
 }
 

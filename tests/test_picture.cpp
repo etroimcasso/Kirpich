@@ -205,3 +205,17 @@ TEST(Picture, PlacingInTheCenterMovesTheLayersAndEveryRegion) {
     EXPECT_EQ(frame.regions[0].shape.points,
               (std::vector<retropp::Point>{{68.0f, 0.0f}, {76.0f, 0.0f}, {76.0f, 8.0f}}));
 }
+
+// The mouse in a screen's own pixels: as it is on the Game Boy's picture, shifted on one centered in the wide picture,
+// and off the screen over either margin or the opponent's field.
+TEST(Picture, TheMouseIsInTheScreensPixels) {
+    using kirpich::render::pointerInScreen;
+    const auto at = [](int x) { return kirpich::systems::PointerState{.cursor = {x, 50}, .onScreen = true}; };
+    EXPECT_EQ(pointerInScreen(at(10), 0), at(10));
+    EXPECT_FALSE(pointerInScreen(at(160), 0).onScreen) << "the opponent's field";
+    EXPECT_EQ(pointerInScreen(at(48), 48), at(0));
+    EXPECT_EQ(pointerInScreen(at(207), 48), at(159));
+    EXPECT_FALSE(pointerInScreen(at(47), 48).onScreen);
+    EXPECT_FALSE(pointerInScreen(at(208), 48).onScreen);
+    EXPECT_FALSE(pointerInScreen({.cursor = {100, 50}}, 48).onScreen) << "it was not on the picture at all";
+}
