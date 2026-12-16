@@ -463,7 +463,8 @@ void initTwoPlayerRound(GameContext& game) {
     drawNumber(game.display.map, kLinesRow, kLinesCol, kTwoPlayerLines, kLinesDigitPairs);
 
     // Level 1, whatever was chosen for one player (upstream: "Why? Bug"), and the gravity it reads. The
-    // master's heart setting is the round's heart rule; the slave's comes over the link.
+    // master's heart setting is the round's heart rule; the slave's comes over the link, with the
+    // master's copy of the game's rules.
     flow.level                = kTwoPlayerLevel;
     multiplayer.isMultiplayer = true;
     if (isMaster(game)) {
@@ -623,7 +624,8 @@ void onRulesArrived(GameContext& game, const RulesFrame& frame) {
     if (isMaster(game)) {
         return;
     }
-    game.flow.twoPlayerHeart = frame.heart;
+    game.flow.twoPlayerHeart       = frame.heart;
+    game.flow.twoPlayerRules.ghost = frame.ghost;
     setTwoPlayerGravity(game.flow);
 }
 

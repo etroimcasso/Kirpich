@@ -12,6 +12,7 @@
 #include <kirpich/game_state.h>
 
 #include "render/sprites.h"  // oamEntrySprite, kSpriteSizePx
+#include "render/two_player_pause.h"  // twoPlayerPauseShown
 #include "state/display_state.h"
 #include "state/playing_field_state.h"
 #include "state/sprite_renderer_state.h"  // kActivePieceSlot
@@ -102,6 +103,11 @@ systems::PieceCell cellOfEntry(const OamEntry& entry) {
 
 }  // namespace
 
+bool ghostPieceOn(const systems::GameContext& game, const Settings& settings) noexcept {
+    return game.flow.gameState == GameState::TWO_PLAYER_GAME ? game.flow.twoPlayerRules.ghost
+                                                             : settings.ghostPiece;
+}
+
 int ghostDropRows(const systems::GameContext& game) {
     const BoundedVec<systems::PieceCell, 4> cells = systems::activePieceCells(game);
     if (cells.empty()) {
@@ -125,12 +131,14 @@ int ghostDropRows(const systems::GameContext& game) {
 }
 
 bool ghostVisible(const systems::GameContext& game) {
-    if (game.flow.gameState != GameState::NORMAL_GAMEPLAY) {
+    if (game.flow.gameState != GameState::NORMAL_GAMEPLAY &&
+        game.flow.gameState != GameState::TWO_PLAYER_GAME) {
         return false;
     }
-    // Pausing puts the second map on screen; the playing field is not what is being shown, so
-    // nothing about the piece belongs on it.
-    if (game.display.displayed != DisplayedMap::FIRST) {
+    // A one-player pause puts the second map on screen, and a two-player pause is drawn over the first.
+    // Under either, the playing field is not what is being shown, so nothing about the piece belongs
+    // on it.
+    if (game.display.displayed != DisplayedMap::FIRST || twoPlayerPauseShown(game)) {
         return false;
     }
     if (game.spriteRenderer.slots[kActivePieceSlot].hidden) {

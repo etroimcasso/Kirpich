@@ -17,8 +17,13 @@
 //           soon as it is heard; a host that wants a password shows the password row and `connect`,
 //           and is dialed when the player presses.
 //   game    The host's setup: `mode` reads open or password, `password` is the host's password (dimmed
-//           while open), and `start hosting` opens the waiting screen. Start starts hosting from any
-//           row.
+//           while open), `game options` opens the game options screen, and `start hosting` opens the
+//           waiting screen. Start starts hosting from any row but `game options`, which it opens.
+//
+// The game options screen holds the rules of the game about to be hosted (state/game_rules.h), one row
+// a rule: `ghost` reads off or on, Left for off and Right for on. B returns to the setup screen with the
+// cursor on `game options`; no other press leaves it. Opening the setup screen from the menu returns
+// every rule to off, and starting to host makes them the game's (GameFlowState::twoPlayerRules).
 //
 // The waiting screen shows the host's address, its port and its password while it listens, and
 // announces itself on the local network. The tick a joiner is accepted the host clocks the handshake,
@@ -74,7 +79,7 @@ struct ConnectWiring {
     // menu opens.
     std::function<void()> stopHosting;
 
-    // Send one announce of the host's port and mode on the local network.
+    // Send one announce of the host's port, mode and rules on the local network.
     std::function<void()> announce;
 
     // Listen for announces. False when another program holds the port they arrive on.
@@ -127,9 +132,10 @@ void connectDirect(GameContext& game, const ConnectWiring& wiring);
 void connectSearch(GameContext& game, const ConnectWiring& wiring);
 void hostSetup(GameContext& game, const ConnectWiring& wiring);
 void hostWaiting(GameContext& game, const ConnectWiring& wiring);
+void gameOptions(GameContext& game, const ConnectWiring& wiring);
 
-// Install the five handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP
-// and HOST_WAITING.
+// Install the six handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP,
+// HOST_WAITING and GAME_OPTIONS.
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
 
 }  // namespace kirpich::systems

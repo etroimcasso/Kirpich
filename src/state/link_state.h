@@ -86,7 +86,7 @@ struct LinkState {
     BulkStep bulk = BulkStep::NONE;
     bool sendBoard = false;         // the master has reached BOARD this tick and the block goes out
     bool sendList = false;          // the master has reached LIST this tick and the list goes out
-    bool sendRules = false;         // the master has laid a round this tick and its heart rule goes out
+    bool sendRules = false;         // the master has laid a round this tick and the round's rules go out
     bool pausedHere = false;        // this copy is holding the round paused; only it can let go (systems/two_player_round.h)
     bool pausedThere = false;       // the other copy is, as it last said
     bool sendPause = false;         // pausedHere has changed, and the other copy has yet to be sent it

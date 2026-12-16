@@ -26,7 +26,7 @@ namespace kirpich::systems {
 // them name nothing and keep the default handler, as does $36 - the original's pointer table has a
 // 55th entry there holding a raw address rather than a handler, a dispatch over-read and not a state
 // (see include/kirpich/game_state.h).
-inline constexpr std::size_t kGameStateCount = 0x68;
+inline constexpr std::size_t kGameStateCount = 0x69;
 
 // The frame dispatcher. Holds one handler per game state, the input mechanism (the previous-held set
 // the edge relation needs is mechanism state, not game state, so it lives here rather than on

@@ -49,6 +49,10 @@ void coldBoot(GameContext& game);
 // the original, so there is no clear boundary for it to sit across. Its session timing is part of
 // what survives - a zeroed stamp would leave the next reading measuring from the clock's origin
 // instead of from this session.
+//
+// The two-player game's rules (GameFlowState::twoPlayerRules) are carried while another copy is linked,
+// since the link stays open through a reset and the next match over it is still the host's game. With
+// nobody linked they return to off.
 void softReset(GameContext& game);
 
 // Start a session: a cold boot, then the player's saved top scores and statistics read back over the

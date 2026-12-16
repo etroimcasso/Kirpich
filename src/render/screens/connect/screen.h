@@ -9,15 +9,17 @@
 //   CONNECT_DIRECT  The `direct` heading; the `address` label and its field on the three lines under it;
 //                   the `password` label and its field on one line; the `connect` row; the cursor
 //                   before the row it is on; the status line at the bottom.
-//   CONNECT_SEARCH  The `search` heading and the status line under it; the found host's address and its
-//                   port; and, once a host that wants a password is found, the `password` rows and
-//                   `connect` as on the direct screen.
+//   CONNECT_SEARCH  The `search` heading and the status line under it; the found host's address, its
+//                   port and its rules, `ghost` reading `on` or `off`; and, once a host that wants a
+//                   password is found, the `password` rows and `connect` as on the direct screen.
 //   HOST_SETUP      The `host game` heading; `mode` reading `open` or `password` with an arrow on each
 //                   side it can still step to; the `password` label and field, dimmed while open;
-//                   `start hosting`; the cursor; the status line at the bottom.
+//                   `game options`; `start hosting`; the cursor; the status line at the bottom.
 //   HOST_WAITING    The `host game` heading and the status line under it; the address another copy
 //                   dials and the port; and the password while the host wants one, so the host can read
 //                   it to the other player.
+//   GAME_OPTIONS    The `game options` heading; `ghost` reading `off` or `on` with an arrow on the side
+//                   it can step to; the cursor.
 //
 // The field the cursor is on draws with its picked place blinking and an arrow over and under it
 // (TextFieldLines). Every number is decimal. Everything draws through the palette `ramp`; laid out in
@@ -34,7 +36,7 @@
 
 namespace kirpich::render {
 
-// Whether `state` is one of the five connect screens, which draw through ConnectScreen.
+// Whether `state` is one of the six connect screens, which draw through ConnectScreen.
 [[nodiscard]] bool connectScreenShown(kirpich::GameState state) noexcept;
 
 // The screen for `state` and the screens' state `ui`. `ownAddress` is this machine's address for the

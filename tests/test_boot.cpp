@@ -284,6 +284,24 @@ TEST(Boot, SoftResetMatchesColdBootElsewhere) {
     EXPECT_TRUE(viaSoft == viaCold);
 }
 
+// A link stays open through a reset, so the hosted game's rules do too: either copy can start the next
+// match, and the one that does sends its rules to the other. With nobody linked they return to off, as
+// a cold boot leaves them.
+TEST(Boot, SoftResetKeepsTheHostsRulesWhileLinked) {
+    for (const bool linked : {true, false}) {
+        GameContext game;
+        game.link.linked               = linked;
+        game.flow.twoPlayerRules.ghost = true;
+        kirpich::systems::softReset(game);
+        EXPECT_EQ(game.flow.twoPlayerRules.ghost, linked);
+    }
+    GameContext cold;
+    cold.link.linked               = true;
+    cold.flow.twoPlayerRules.ghost = true;
+    kirpich::systems::coldBoot(cold);
+    EXPECT_FALSE(cold.flow.twoPlayerRules.ghost);
+}
+
 // ── Test 5: BootOrderKeepsSavedScores ──────────────────────────────────────────────────────────────
 // bootGame clears and then loads, in that order. Reversed, a launch would wipe the tables it had just
 // read — every launch, and nothing else in the suite would see it. Through a hermetic store.

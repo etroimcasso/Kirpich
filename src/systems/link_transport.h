@@ -4,19 +4,20 @@
 // adapter that moves them between a retropp::net::Link and the game's state.
 //
 // Three of the messages pair two copies before anything else crosses. A joiner that has dialed sends
-// HELLO, carrying its password (spaces when none) and its wire version. The host answers WELCOME and
-// accepts it, or REFUSED with the reason - the version differs (kRefusedVersion), another copy is
-// already accepted (kRefusedBusy), or the password is not the host's (kRefusedPassword) - and hangs up
-// on it. An open host accepts the first joiner whatever its password; a host that wants a password
-// accepts the first joiner that presents it. pairingRefusal is the host's verdict, in that order.
+// HELLO, carrying its password (spaces when none) and its wire version. The host answers WELCOME, which
+// carries the rules of the game it hosts (state/game_rules.h), and accepts it, or REFUSED with the
+// reason - the version differs (kRefusedVersion), another copy is already accepted (kRefusedBusy), or
+// the password is not the host's (kRefusedPassword) - and hangs up on it. An open host accepts the
+// first joiner whatever its password; a host that wants a password accepts the first joiner that
+// presents it. pairingRefusal is the host's verdict, in that order.
 //
-// Six are the two-player protocol's. Two make up a transfer (systems/serial_link.h): a CLOCK
-// is the byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent
-// back as the reply. Two carry the round start's bulk transfer whole: BOARD is the master's ten rows of
-// starting garbage, and PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart
-// rule from the master, which sends it at the end of the tick that laid the round. LEFT says this copy
-// is leaving the link though the connection stays up - its reset sends it. They cross only with the
-// accepted peer.
+// Six are the two-player protocol's. Two make up a transfer (systems/serial_link.h): a CLOCK is the
+// byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent back as
+// the reply. Two carry the round start's bulk transfer whole: BOARD is the master's ten rows of starting
+// garbage, and PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart rule and
+// the game's rules from the master, which sends them at the end of the tick that laid the round. LEFT
+// says this copy is leaving the link though the connection stays up - its reset sends it. They cross
+// only with the accepted peer.
 //
 // The last two are no part of the protocol, and go to the accepted peer. PAUSE says that this copy has
 // started holding the round paused or has stopped (systems/two_player_round.h). FIELD is this copy's
@@ -24,8 +25,8 @@
 // round is on screen.
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// RULES, LEFT, WELCOME, REFUSED or PAUSE is four bytes, a HELLO 20, a BOARD 103, a FIELD 199 and a
-// PIECE_LIST 259.
+// LEFT, REFUSED or PAUSE is four bytes, a RULES or WELCOME five, a HELLO 20, a BOARD 103, a FIELD 199
+// and a PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving reaches
 // the game as peerLeft (systems/link_notice.h), called by drain when a LEFT arrives or when the
@@ -74,7 +75,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 3;
+inline constexpr std::uint8_t kLinkWireVersion = 4;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -100,7 +101,8 @@ struct PieceListFrame {
     std::array<std::uint8_t, kPieceListEntries> pieces{};  // each entry's piece byte, in play order
 };
 struct RulesFrame {
-    std::uint8_t heart = 0;  // the round's heart rule, GameFlowState::twoPlayerHeart
+    std::uint8_t heart = 0;      // the round's heart rule, GameFlowState::twoPlayerHeart
+    bool         ghost = false;  // the game's rule, GameFlowState::twoPlayerRules
 };
 struct LeftFrame {
     std::uint8_t reason = 0;  // kLeftByReset
@@ -111,6 +113,7 @@ struct HelloFrame {
 };
 struct WelcomeFrame {
     std::uint8_t version = kLinkWireVersion;
+    bool         ghost   = false;  // the game's rule, the host's GameFlowState::twoPlayerRules
 };
 struct RefusedFrame {
     std::uint8_t reason = 0;  // kRefusedPassword, kRefusedVersion or kRefusedBusy
@@ -170,24 +173,25 @@ public:
     void reopen();
 
     // The pairing first: a host answers every HELLO that arrived (pairingRefusal against
-    // ConnectState::hostKeyed and ConnectState::password) and accepts the first it does not refuse; a
-    // joiner reads the host's WELCOME, or its REFUSED - ConnectState::status takes REFUSED_PASSWORD,
-    // REFUSED_VERSION or REFUSED_BUSY and the link is reopened - or finds the host gone without a word
-    // - NO_ANSWER, and the link is reopened. A peer the host refused is hung up on at the next drain.
+    // ConnectState::hostKeyed and ConnectState::password) and accepts the first it does not refuse. A
+    // joiner reads the host's WELCOME, and GameFlowState::twoPlayerRules takes its rules; or its
+    // REFUSED - ConnectState::status takes REFUSED_PASSWORD, REFUSED_VERSION or REFUSED_BUSY and the
+    // link is reopened; or finds the host gone without a word - NO_ANSWER, and the link is reopened. A
+    // peer the host refused is hung up on at the next drain.
     //
     // Then LinkState::linked is set from whether the accepted peer is connected, the opponent's field
     // of a round that is over is forgotten (forgetOldOpponentField), and every message the accepted
     // peer sent since the last call is applied in the order it sent them: a CLOCK to onClockArrived, a
     // SHIFT to onShiftArrived, a BOARD to onBoardArrived, a PIECE_LIST to onPieceListArrived, a RULES
-    // to onRulesArrived, a FIELD to onFieldArrived, a PAUSE to onPauseArrived and a LEFT to peerLeft. Last, an accepted peer that
-    // was connected at the previous call and is not now is read as having left: peerLeft runs, and
-    // nothing is accepted any more, so a host pairs the next joiner. The first call that sees the
-    // accepted peer connected is what arms this.
+    // to onRulesArrived, a FIELD to onFieldArrived, a PAUSE to onPauseArrived and a LEFT to peerLeft.
+    // Last, an accepted peer that was connected at the previous call and is not now is read as having
+    // left: peerLeft runs, and nothing is accepted any more, so a host pairs the next joiner. The first
+    // call that sees the accepted peer connected is what arms this.
     void drain(GameContext& game);
 
     // Send what the protocol queued this tick to the accepted peer - LinkState::outgoing in order, then
-    // the garbage block if sendBoard is set, the piece list if sendList is and the heart rule if
-    // sendRules is - and clear all four. Then whether this copy holds the round paused, if sendPause is
+    // the garbage block if sendBoard is set, the piece list if sendList is and the round's rules
+    // if sendRules is - and clear all four. Then whether this copy holds the round paused, if sendPause is
     // set, and this copy's field, on a tick it crosses (fieldCrossesThisTick). With nothing accepted, or
     // a peer whose outgoing bytes are full, nothing is sent. A pause kept back that way is sent on the
     // next tick, since the other copy would wait on it for good; a field is replaced by the next tick's.

@@ -243,6 +243,21 @@ TEST(TwoPlayerMatch, TheMastersHeartRuleGovernsBoth) {
     EXPECT_TRUE(m.slave.game.stats.match.heart);
 }
 
+// The host's ghost rule governs both copies, in the first round and the one after it, over whatever the
+// other copy held.
+TEST(TwoPlayerMatch, TheHostsGhostRuleGovernsBoth) {
+    for (const bool ghost : {true, false}) {
+        Match m;
+        m.master.game.flow.twoPlayerRules.ghost = ghost;
+        m.slave.game.flow.twoPlayerRules.ghost  = !ghost;
+        toFirstRound(m);
+        EXPECT_EQ(m.master.game.flow.twoPlayerRules.ghost, ghost);
+        EXPECT_EQ(m.slave.game.flow.twoPlayerRules.ghost, ghost);
+        playRound(m, m.master);
+        EXPECT_EQ(m.slave.game.flow.twoPlayerRules.ghost, ghost) << "the round after";
+    }
+}
+
 // Frame by frame through two rounds and the screens between them, the round is called on screen exactly
 // while the displayed map holds its frame. The game state alone does not say so: it names the handler
 // the next frame runs, a frame early at the round's start and for the final board's hold at its end.

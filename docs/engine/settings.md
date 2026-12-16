@@ -33,7 +33,7 @@ struct Settings {
     bool         fullscreen  = false;
     std::uint8_t windowScale = kDefaultWindowScale;  // 4
     std::uint8_t shadeRamp   = 0;                    // the grayscale ramp
-    bool         ghostPiece  = false;                // the falling piece's landing shadow
+    bool         ghostPiece  = false;                // the falling piece's landing shadow, in a one-player round
     bool         newModes    = false;                // the game types the cartridge never had
     bool         fixAudio    = false;                // the title music returns after a demo
     bool         showStats   = false;                // the statistics are offered on the title screen
@@ -442,7 +442,7 @@ No row carries a value of its own. The first page's rows are `display`, `palette
 
 **To add a row:** add an enumerator in the position it should be walked and give it a label in `labelFor`. If it starts a page, or a page would hold more than four rows, add or move an entry in `kSettingsFirstRowOfPage` and a title in `pageTitle`. Then handle it as exactly one kind:
 
-- **A screen opener** — a case in the opener switch in `settingsScreen`, plus a right-only `reachOf` so the arrow points at the screen it leads to. Right, Confirm and Start all open it. A value the player edits lives on the screen the row opens, the way fullscreen and the window size live on the Display screen.
+- **A screen opener** — a case in the opener switch in `settingsScreen`, plus a right-only `reachOf` so the arrow points at the screen it leads to. Right, Confirm and Start all open it. A row that can have nothing to act on also gets a case in `settingsRowLocked`, and the label, the arrow and the press all follow from it. A value the player edits lives on the screen the row opens, the way fullscreen and the window size live on the Display screen.
 - **An action** — a row in `confirmFor`, which maps a row to the `ConfirmAction` it raises, and a question for that action in `confirmContentFor`. Nothing else: the confirm screen itself is general, and the branch that acts on `yes` is the only other place an action is named.
 
 The page a row lands on, and the arrow that advertises the page beyond it, both follow from the enumerator's position and the page table.
@@ -521,15 +521,21 @@ const auto note = kirpich::render::settingsRotationNote(game.screens, settings, 
 sprites.insert(sprites.end(), note.begin(), note.end());
 ```
 
-Three more parts are drawn the same way for the DMG look ([dmg-mode.md](dmg-mode.md#the-notes)), each in `DimGlyphs` and each only while the page shown holds its row:
+Three more parts are drawn the same way, each in `DimGlyphs` and each only while the page shown holds its row. The two notes are the DMG look's ([dmg-mode.md](dmg-mode.md#the-notes)):
 
 | Part | Shown | Where |
 |---|---|---|
 | `settingsDmgNote` — `(dmg mode)` (`render/components/dmg_note.h`) | while the look is not `OFF` | under the display row (`kSettingsDmgNoteX`, `kSettingsDmgNoteY`) |
 | `settingsDmgTintNote` — `(dmg tint)` (`render/components/dmg_tint_note.h`) | while the palette is locked (`paletteLocked`) | under the palette row, in the rotation note's place |
-| `settingsLockedPaletteLabel` — the palette row's label (`settingsRowLabel`) | while the palette is locked | on the palette row |
+| `settingsLockedLabels` — a locked row's label (`settingsRowLabel`) | while the row is locked (`settingsRowLocked`) | on the row |
 
-While the palette is locked the settings screen leaves the palette row's label out of the map, because a cell of the map has no dimmed form, and the locked label is that label, drawn dimmed. The row carries no arrow and opens nothing on Right, Confirm or Start; the cursor still walks onto it. The host appends the three beside the page arrows and the rotation note.
+```cpp
+// src/systems/settings_screen.h
+[[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings,
+                                     bool overTwoPlayerRound) noexcept;
+```
+
+Two rows lock, because what they open cannot act: `PALETTE` while the palette is locked, and `GHOST_PIECE` while the screen is over a two-player round (`settingsOverTwoPlayerRound`, `src/systems/picture.h`), where the host's rule decides the shadow ([two-player.md](two-player.md#the-rules)). The settings screen leaves a locked row's label out of the map, because a cell of the map has no dimmed form, and `settingsLockedLabels(ui, settings, overTwoPlayerRound, ramp, atlas)` is that label, drawn dimmed. The row carries no arrow and opens nothing on Right, Confirm or Start; the cursor still walks onto it. The host appends the three beside the page arrows and the rotation note.
 
 The arrow on a row that opens a screen is the same selector tile, unturned, placed in the object buffer by `drawValueArrows`. An arrow is emitted only where there is somewhere to go: none above the first page or below the last, and on a row only when the row opens a screen.
 

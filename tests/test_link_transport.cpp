@@ -1,7 +1,8 @@
 // The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
-// crossing, the bulk transfer's two messages, the round's rules, a field crossing whole and the pause crossing from either end, a reset's
-// announcement read as the peer leaving, a peer that goes away read as gone, and the pairing - the
-// host's verdict, an open host and a host that wants a password, and reopening.
+// crossing, the bulk transfer's two messages, the round's rules, a field crossing whole and the pause
+// crossing from either end, a reset's announcement read as the peer leaving, a peer that goes away read
+// as gone, and the pairing - the host's verdict, an open host and a host that wants a password, the
+// host's rules reaching the joiner, and reopening.
 //
 // The link moves bytes on a thread of its own, so each wait is bounded by a deadline, the way the
 // engine's own link checks wait.
@@ -132,8 +133,8 @@ TEST(LinkTransport, TheBoardAndTheListCrossWhole) {
     EXPECT_TRUE(drainUntil(slave, to, [&to] { return !to.link.linked; }));
 }
 
-// The round's heart rule and a reset's announcement each cross as one message: the slave takes the
-// master's rule, and the announcement reaches the other side as the peer leaving.
+// The round's rules and a reset's announcement each cross as one message: the slave takes the master's
+// heart rule and the game's rules, and the announcement reaches the other side as the peer leaving.
 TEST(LinkTransport, TheRulesAndTheLeavingCross) {
     LinkTransport master;
     LinkTransport slave;
@@ -147,11 +148,20 @@ TEST(LinkTransport, TheRulesAndTheLeavingCross) {
     to.flow.gameState     = GameState::INIT_2P_GAME_2;
     ASSERT_TRUE(drainUntil(master, from, [&from] { return from.link.linked; }));
 
-    from.flow.twoPlayerHeart = 1;
-    from.link.sendRules      = true;
+    from.flow.twoPlayerHeart       = 1;
+    from.flow.twoPlayerRules.ghost = true;
+    from.link.sendRules            = true;
     master.send(from);
     EXPECT_FALSE(from.link.sendRules);
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.twoPlayerHeart == 1; }));
+    EXPECT_TRUE(to.flow.twoPlayerRules.ghost);
+
+    // The next round's rules replace these, each on its own.
+    from.flow.twoPlayerRules.ghost = false;
+    from.link.sendRules            = true;
+    master.send(from);
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return !to.flow.twoPlayerRules.ghost; }));
+    EXPECT_EQ(to.flow.twoPlayerHeart, 1);
 
     master.announceLeaving();
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
@@ -313,6 +323,34 @@ TEST(LinkTransport, AnOpenHostAcceptsTheJoiner) {
     EXPECT_TRUE(joiner.accepted());
     EXPECT_TRUE(joiner.dialed());
     EXPECT_FALSE(host.dialed());
+}
+
+// The WELCOME carries the host's rules, on and off, over whatever the joiner held from an earlier game.
+// The host's own are not the joiner's to change.
+TEST(LinkTransport, TheWelcomeCarriesTheHostsRules) {
+    for (const bool ghost : {true, false}) {
+        const std::string_view pair = ghost ? "pairing rules on" : "pairing rules off";
+        LinkTransport          host;
+        LinkTransport          joiner;
+        GameContext            h = hostCopy(false, "");
+        GameContext            j = atTitle();
+        h.flow.twoPlayerRules.ghost = ghost;
+        j.flow.twoPlayerRules.ghost = !ghost;
+        ASSERT_EQ(host.openInProcess(pair, false, false), retropp::net::Status::Ok);
+        ASSERT_EQ(joiner.openInProcess(pair, true, false), retropp::net::Status::Ok);
+
+        ASSERT_TRUE(drainBothUntil(host, h, joiner, j, [&] { return j.link.linked; }));
+        EXPECT_EQ(j.flow.twoPlayerRules.ghost, ghost);
+        EXPECT_EQ(h.flow.twoPlayerRules.ghost, ghost);
+    }
+}
+
+// The two messages that carry the rules are two bytes of fields each, behind the engine's header.
+TEST(LinkTransport, TheRulesAndTheWelcomeAreTwoBytes) {
+    EXPECT_EQ(decltype(retropp::net::wire(&sys::RulesFrame::heart, &sys::RulesFrame::ghost))::kSize, 2u);
+    EXPECT_EQ(decltype(retropp::net::wire(&sys::WelcomeFrame::version, &sys::WelcomeFrame::ghost))::kSize,
+              2u);
+    EXPECT_EQ(sys::kLinkWireVersion, 4);
 }
 
 // A host that wants a password refuses a joiner that presents the wrong one: the REFUSED reaches the

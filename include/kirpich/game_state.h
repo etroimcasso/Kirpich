@@ -116,8 +116,9 @@ enum class GameState : uint8_t {
     CONNECT_MENU            = 0x63,  // Connect: direct, search; Host: game, room - where two-player Start leads with nobody linked
     CONNECT_DIRECT          = 0x64,  // Dial an address the player types
     CONNECT_SEARCH          = 0x65,  // Find a host on the local network and dial it
-    HOST_SETUP              = 0x66,  // Open or password, the password, start hosting
+    HOST_SETUP              = 0x66,  // Open or password, the password, game options, start hosting
     HOST_WAITING            = 0x67,  // Listening for the other copy; the handshake is clocked when it is accepted
+    GAME_OPTIONS            = 0x68,  // The rules of the game a host is about to host; opened from HOST_SETUP
 };
 
 }  // namespace kirpich

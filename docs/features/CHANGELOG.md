@@ -10,6 +10,15 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-15
 
+- **Connecting** ✅ → ✅ — Host Game opens a Game Options screen, where the host sets the rules of the game it hosts; the search screen shows a found host's rules under its port.
+- **Multiplayer** ✅ → ✅ — the host's rules are the round's for both players: the ghost piece is the first, off by default, drawn on both copies when it is on and on neither when it is off, whatever each player's own setting says. A reset keeps the rules while the two copies stay linked.
+- **Ghost piece** ✅ → ✅ — drawn in a two-player round when the host's rule turns it on.
+- **Settings screen** ✅ → ✅ — the `ghost` row is dimmed and locked over a two-player round, where the host's rule decides.
+- **Continuous integration** ⬜ → ✅ — six jobs, green on every platform; the registry had not followed it.
+- **Distributable build** 🟡 → ✅ — every platform's download has shipped; the registry had not followed it.
+- **Sprite-copy routine** ⬜ → 🟫 — the object buffer is submitted to the engine as a layer, so there is no copy to port.
+- **Frame tick handler** ⬜ → 🟫 — the engine's run loop is the tick.
+- **Presentation framework** ⬜ → ✅, **Integer-scale output** ⬜ → ✅, **Free-aspect output** ⬜ → ✅ — all three are the fullscreen scaling and window size the Display screen sets.
 - **DMG mode** ✅ → ✅ — a moving piece no longer jumps ahead of its trail on a display whose refresh is not the game's: the trail follows every frame drawn, and fades at the same rate on every display.
 - **Multiplayer** 🟡 → ✅ — CI green on every platform; on `main`.
 - **Connecting** 🟡 → ✅ — CI green on every platform; on `main`.

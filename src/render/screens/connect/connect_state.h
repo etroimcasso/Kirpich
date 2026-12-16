@@ -1,13 +1,13 @@
 #pragma once
 
 // What the connect screens are currently showing: which row each screen's cursor is on, the two text
-// fields, whether the host wants a password, what the joiner's screen is doing, the host a search has
-// found, and the counts the dial's spacing and the host's announce run on.
+// fields, whether the host wants a password, the rules it sets, what the joiner's screen is doing, the
+// host a search has found, and the counts the dial's spacing and the host's announce run on.
 //
 // This is the screens' own state, not the player's: nothing here persists. A cold boot and the reset
 // chord both return it to the values below (GameContext::reset), and opening the connection menu does
 // the same (openConnectMenu, connect.h beside this file). It is a GameContext member of its own,
-// because the five screens own their whole state space in one place.
+// because the six screens own their whole state space in one place.
 
 #include <array>
 #include <cstddef>
@@ -15,6 +15,7 @@
 #include <optional>
 #include <string_view>
 
+#include "state/game_rules.h"
 #include "systems/text_field.h"
 
 namespace kirpich {
@@ -36,8 +37,12 @@ enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
 // `connect`.
 enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 
-// The host's setup screen's rows: open or password, the password field, and `start hosting`.
-enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, START };
+// The host's setup screen's rows: open or password, the password field, `game options`, and
+// `start hosting`.
+enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, OPTIONS, START };
+
+// The game options screen's rows, one a rule of GameRules.
+enum class GameOptionsRow : std::uint8_t { GHOST };
 
 // What a joiner's screen, or the host's, is doing, and so what its status line says.
 enum class ConnectStatus : std::uint8_t {
@@ -58,11 +63,13 @@ enum class ConnectStatus : std::uint8_t {
 };
 
 // A host a search heard: its address as the announce's sender named it, the port its link listens on,
-// and whether it wants a password. 46 places hold a v6 literal's longest spelling.
+// whether it wants a password, and the rules of the game it hosts. 46 places hold a v6 literal's
+// longest spelling.
 struct FoundHost {
     std::array<char, 46> host{};
     std::uint16_t        port  = 0;
     bool                 keyed = false;
+    GameRules            rules{};
 
     friend bool operator==(const FoundHost&, const FoundHost&) = default;
 };
@@ -74,10 +81,11 @@ struct FoundHost {
 }
 
 struct ConnectState {
-    ConnectMenuRow   menuRow   = ConnectMenuRow::DIRECT;
-    ConnectDirectRow directRow = ConnectDirectRow::ADDRESS;
-    ConnectSearchRow searchRow = ConnectSearchRow::PASSWORD;
-    HostSetupRow     hostRow   = HostSetupRow::MODE;
+    ConnectMenuRow   menuRow    = ConnectMenuRow::DIRECT;
+    ConnectDirectRow directRow  = ConnectDirectRow::ADDRESS;
+    ConnectSearchRow searchRow  = ConnectSearchRow::PASSWORD;
+    HostSetupRow     hostRow    = HostSetupRow::MODE;
+    GameOptionsRow   optionsRow = GameOptionsRow::GHOST;
 
     // The joiner's address, kAddressLimit places, and the password: the joiner's on the direct and
     // search screens, the host's own on its setup screen. kPasswordLimit places.
@@ -86,6 +94,11 @@ struct ConnectState {
 
     // The setup screen's mode: open (false) or password (true).
     bool hostKeyed = false;
+
+    // The rules the host sets on the game options screen. Not a setting and not kept between games:
+    // opening the menu and opening the setup screen from it both return every rule to off. The game
+    // takes them when hosting starts (GameFlowState::twoPlayerRules).
+    GameRules rules{};
 
     ConnectStatus status = ConnectStatus::IDLE;
 

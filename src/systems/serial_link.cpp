@@ -34,6 +34,7 @@ void handshake(GameContext& game, std::uint8_t byte) {
         case GameState::CONNECT_SEARCH:
         case GameState::HOST_SETUP:
         case GameState::HOST_WAITING:
+        case GameState::GAME_OPTIONS:
             if (byte == static_cast<std::uint8_t>(SerialRole::SLAVE)) {
                 game.multiplayer.role = SerialRole::MASTER;
             } else if (byte == static_cast<std::uint8_t>(SerialRole::MASTER)) {

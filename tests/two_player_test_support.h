@@ -80,8 +80,9 @@ inline void deliver(GameContext& from, GameContext& to) {
         from.link.sendList = false;
     }
     if (from.link.sendRules) {
-        kirpich::systems::onRulesArrived(to,
-                                         kirpich::systems::RulesFrame{.heart = from.flow.twoPlayerHeart});
+        kirpich::systems::onRulesArrived(
+            to, kirpich::systems::RulesFrame{.heart = from.flow.twoPlayerHeart,
+                                             .ghost = from.flow.twoPlayerRules.ghost});
         from.link.sendRules = false;
     }
     if (from.link.sendPause) {

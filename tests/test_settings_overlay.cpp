@@ -366,7 +366,7 @@ TEST(SettingsOverlay, TheDmgTintNoteTakesTheRotationNotesPlace) {
         EXPECT_TRUE(kirpich::render::settingsRotationNote(on(row), locked, kRamp, atlas).empty())
             << "the rotation note gives way to the tint note";
 
-        const auto label = kirpich::render::settingsLockedPaletteLabel(on(row), locked, kRamp, atlas);
+        const auto label = kirpich::render::settingsLockedLabels(on(row), locked, false, kRamp, atlas);
         const kirpich::render::Sprites dimLabel =
             kirpich::render::DimGlyphs("palette", kNoteX, kRowY, 8, atlas, kRamp);
         ASSERT_EQ(label.size(), dimLabel.size());
@@ -379,7 +379,7 @@ TEST(SettingsOverlay, TheDmgTintNoteTakesTheRotationNotesPlace) {
 
     for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::RESET_SCORES}) {
         EXPECT_TRUE(kirpich::render::settingsDmgTintNote(on(row), locked, kRamp, atlas).empty());
-        EXPECT_TRUE(kirpich::render::settingsLockedPaletteLabel(on(row), locked, kRamp, atlas).empty());
+        EXPECT_TRUE(kirpich::render::settingsLockedLabels(on(row), locked, false, kRamp, atlas).empty());
     }
 
     // The tint not drawn: no tint note, no dimmed label, and the rotation note is back.
@@ -387,9 +387,38 @@ TEST(SettingsOverlay, TheDmgTintNoteTakesTheRotationNotesPlace) {
     open.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM, .custom = {.tint = false}};
     EXPECT_TRUE(kirpich::render::settingsDmgTintNote(on(SettingsRow::PALETTE), open, kRamp, atlas).empty());
     EXPECT_TRUE(
-        kirpich::render::settingsLockedPaletteLabel(on(SettingsRow::PALETTE), open, kRamp, atlas).empty());
+        kirpich::render::settingsLockedLabels(on(SettingsRow::PALETTE), open, false, kRamp, atlas).empty());
     EXPECT_FALSE(
         kirpich::render::settingsRotationNote(on(SettingsRow::PALETTE), open, kRamp, atlas).empty());
+}
+
+// (3a-iii-d) Over a two-player round the ghost row's label is drawn dimmed on its own line, on the page
+// that holds it, whatever the palette is doing; on the palette's page, and under any other round,
+// nothing of it is drawn.
+TEST(SettingsOverlay, TheLockedGhostRowsLabelIsDimmed) {
+    TileAtlas atlas;
+    for (std::size_t ramp = 0; ramp < kShadeRampCount; ++ramp) {
+        atlas.palettes[ramp].fontSpriteDim = static_cast<retropp::PaletteId>(300 + ramp);
+    }
+    constexpr std::uint8_t  kRamp = 5;
+    const kirpich::Settings settings{};
+    using kirpich::render::settingsLockedLabels;
+
+    for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::NEW_MODES}) {
+        const auto label = settingsLockedLabels(on(row), settings, true, kRamp, atlas);
+        const kirpich::render::Sprites expected =
+            kirpich::render::DimGlyphs("ghost", 24, 40, 8, atlas, kRamp);  // column 3, line 5
+        ASSERT_EQ(label.size(), expected.size());
+        for (std::size_t i = 0; i < label.size(); ++i) {
+            EXPECT_EQ(label[i].key.value, expected[i].key.value);
+            EXPECT_EQ(label[i].tile, expected[i].tile);
+            EXPECT_EQ(label[i].x, expected[i].x);
+            EXPECT_EQ(label[i].y, expected[i].y);
+            EXPECT_EQ(label[i].palette, static_cast<retropp::PaletteId>(300 + kRamp)) << "dimmed";
+        }
+        EXPECT_TRUE(settingsLockedLabels(on(row), settings, false, kRamp, atlas).empty());
+    }
+    EXPECT_TRUE(settingsLockedLabels(on(SettingsRow::PALETTE), settings, true, kRamp, atlas).empty());
 }
 
 // (3a-iv) The note's parentheses: each plane against its art, both in the extras sheet after the

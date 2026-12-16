@@ -113,6 +113,24 @@ Pair pairAtBulkTransfer(std::uint8_t masterHeight, std::uint8_t slaveHeight) {
 
 }  // namespace
 
+// The round's rules on the slave: both the heart rule and the game's rules become its own. The master
+// keeps its own whatever arrives.
+TEST(TwoPlayerSetup, TheSlaveTakesTheRoundsRules) {
+    GameContext slave;
+    slave.multiplayer.role = SerialRole::SLAVE;
+    sys::onRulesArrived(slave, {.heart = 1, .ghost = true});
+    EXPECT_EQ(slave.flow.twoPlayerHeart, 1);
+    EXPECT_TRUE(slave.flow.twoPlayerRules.ghost);
+    sys::onRulesArrived(slave, {.heart = 1, .ghost = false});
+    EXPECT_FALSE(slave.flow.twoPlayerRules.ghost);
+
+    GameContext master;
+    master.multiplayer.role = SerialRole::MASTER;
+    sys::onRulesArrived(master, {.heart = 1, .ghost = true});
+    EXPECT_EQ(master.flow.twoPlayerHeart, 0);
+    EXPECT_FALSE(master.flow.twoPlayerRules.ghost);
+}
+
 // GameState_2A (tetris.asm:880-904).
 TEST(TwoPlayerSetup, TheMusicInitHidesTheGameTypeCursorAndResetsThePipeline) {
     Pair p = linkedPair();

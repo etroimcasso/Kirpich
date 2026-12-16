@@ -2,11 +2,12 @@
 
 // The ghost piece: a shadow of the falling piece on the row it would land on.
 //
-// It is help the original does not give, so it is off until a player asks for it
-// (Settings::ghostPiece, the settings screen's second page). Nothing about it reaches the
-// simulation: no state, no field on GameContext, no tick of its own. The shadow is derived fresh
-// each frame from what the game already holds, and a build with it switched off draws exactly the
-// frames a build without it draws.
+// It is help the original does not give, so it is off until it is asked for: in a one-player round by
+// the player (Settings::ghostPiece, the settings screen's second page), and in a two-player round by
+// the host, for both players (GameRules::ghost, state/game_rules.h). Nothing about it reaches the
+// simulation: no tick of its own, and nothing in the round reads whether it is on. The shadow is
+// derived fresh each frame from what the game already holds, and a build with it switched off draws
+// exactly the frames a build without it draws.
 //
 // The shape is not invented here. Each of the falling piece's parts is already a placed sprite -
 // the frame submits them every tick - and a sprite can hand back its own image as geometry
@@ -27,6 +28,7 @@
 #include "data/bounded_vec.h"
 #include "render/palettes.h"  // kDefaultShadeRamp
 #include "render/tile_atlas.h"
+#include "state/settings.h"
 #include "systems/game_context.h"
 #include "systems/piece.h"  // PieceCell
 
@@ -41,6 +43,11 @@ inline constexpr int kGhostShapeVertices = 16;
 // that it is not mistaken for part of the backdrop.
 inline constexpr float kGhostAlpha = 0.4f;
 
+// Whether the shadow is asked for: in TWO_PLAYER_GAME the game's rule (GameFlowState::twoPlayerRules),
+// whatever the player's own setting says, and in every other state the player's setting. The host asks
+// this before it asks for the regions.
+[[nodiscard]] bool ghostPieceOn(const systems::GameContext& game, const Settings& settings) noexcept;
+
 // How many rows the active piece would fall before it came to rest. Zero when it is already
 // resting, which is when there is nothing to show - a shadow under the piece's own feet is noise.
 //
@@ -48,8 +55,9 @@ inline constexpr float kGhostAlpha = 0.4f;
 // four. The test is the lock's: a cell may fall onto an empty space and onto nothing else.
 [[nodiscard]] int ghostDropRows(const systems::GameContext& game);
 
-// Whether a shadow belongs on screen at all this frame: a round is being played, the display is on
-// the playing field rather than the paused screen, the piece is visible, and the shadow is still
+// Whether a shadow belongs on screen at all this frame: a round is being played, one-player
+// (NORMAL_GAMEPLAY) or two-player (TWO_PLAYER_GAME), the playing field is what is shown rather than a
+// paused screen, the piece is visible, and the shadow is still
 // clear of the piece - which covers a piece already at rest, whose shadow would be entirely under
 // it. Device-free - it reads game state and nothing else.
 [[nodiscard]] bool ghostVisible(const systems::GameContext& game);

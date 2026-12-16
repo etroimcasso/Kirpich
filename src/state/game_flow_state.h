@@ -30,6 +30,8 @@
 #include <kirpich/piece.h>
 #include <kirpich/sprite_id.h>
 
+#include "state/game_rules.h"
+
 namespace kirpich {
 
 struct GameFlowState {
@@ -123,6 +125,13 @@ struct GameFlowState {
     // the RULES message carries it to the slave (systems/link_transport.h), so both copies play at one
     // gravity and record the round under one heart flag. Maps to no HRAM byte, as typeCLevel above.
     uint8_t twoPlayerHeart = 0;
+
+    // The rules of the two-player game being played: the host's Game Options choice. The host sets them
+    // when it starts hosting and the joiner takes them from the host's welcome. The RULES message
+    // restates the master's at every round's start, so both copies play a round by one set of rules.
+    // Boot is every rule off. A reset keeps them while another copy is linked (systems/boot.h). Maps to
+    // no HRAM byte, as twoPlayerHeart above.
+    GameRules twoPlayerRules{};
 
     // The piece after the preview, staged during the piece pipeline (ROM hTempPreviewPiece). This byte
     // is physically shared with the top-score pointer's low byte (hTopScorePointerLo at $FFFC, owned by

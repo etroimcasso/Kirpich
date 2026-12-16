@@ -293,7 +293,7 @@ The settings screen carries two notes for the look, each dimmed (`DimGlyphs`), e
 | `(dmg mode)` (`dmg_note.h`, `settingsDmgNote`) | while the look is not `OFF` | under the display row: x 24, y 48 |
 | `(dmg tint)` (`dmg_tint_note.h`, `settingsDmgTintNote`) | while the palette is locked | under the palette row, in place of `(rotating)`: x 24, y 72 |
 
-Each draws only while the page shown is the one holding its row. The host appends them to the settings screen's sprites beside the page arrows, with `settingsLockedPaletteLabel` — the palette row's label, dimmed, while the palette is locked.
+Each draws only while the page shown is the one holding its row. The host appends them to the settings screen's sprites beside the page arrows, with `settingsLockedLabels` — the label of each locked row, dimmed, which is the palette row's while the palette is locked ([settings.md](settings.md#the-drawn-parts)).
 
 ## The build
 

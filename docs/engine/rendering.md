@@ -176,13 +176,13 @@ This game does not scroll: the visible part of the map and the Game Boy's screen
 
 ### The ghost piece — `src/render/ghost_piece.h`
 
-A shadow of the falling piece on the row it would land on, off unless the player turns it on. It is presentation only: nothing in the simulation records it or reads it. It is drawn in one-player play.
+A shadow of the falling piece on the row it would land on, off unless it is asked for: by the player's setting (`Settings::ghostPiece`) in a one-player round, and by the host's rule (`GameRules::ghost`, [two-player.md](two-player.md#the-rules)) in a two-player round, for both players. It is presentation only: nothing in the simulation reads it.
 
 ```cpp
 #include "render/ghost_piece.h"
 
 retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);
-if (settings.ghostPiece) {
+if (kirpich::render::ghostPieceOn(game, settings)) {
     background.regions =
         kirpich::render::ghostPieceRegions(game, tiles, simTicks, paletteIndex);
 }
@@ -191,6 +191,7 @@ frame.layers.push_back(std::move(background));
 
 | Call | Answers |
 |---|---|
+| `ghostPieceOn(game, settings)` | Whether the shadow is asked for: the host's rule in `TWO_PLAYER_GAME`, the player's setting in every other state |
 | `ghostDropRows(game)` | Rows the piece would fall before coming to rest |
 | `ghostVisible(game)` | Whether a shadow belongs on screen this frame |
 | `ghostShadowCells(game)` | The board cells the shadow occupies — four, or none |
@@ -204,7 +205,9 @@ frame.layers.push_back(std::move(background));
 
 **The landing row is the lock's answer.** The walk steps the piece down and asks the same emptiness test `detectCollision` uses, so the shadow can never sit where the piece could not stop. Rows step *around* the board rather than off the end of it, matching the eight-bit arithmetic a board row is derived by — a cell above the playing field is row 29, 30 or 31, not a negative number.
 
-`ghostPieceRegions` needs the tile art uploaded, since a sprite resolves its coverage against its uploaded sheet. The other three calls read game state alone.
+`ghostPieceRegions` needs the tile art uploaded, since a sprite resolves its coverage against its uploaded sheet. The other calls read game state and settings alone.
+
+`ghostVisible` also answers false outside `NORMAL_GAMEPLAY` and `TWO_PLAYER_GAME`, while the piece is hidden, and while the round is paused. A one-player pause shows the second map; a two-player pause is drawn over the first (`twoPlayerPauseShown`).
 
 ### The heart-mode indicator — `src/render/heart_indicator.h`
 

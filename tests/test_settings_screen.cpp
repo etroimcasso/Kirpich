@@ -558,6 +558,47 @@ TEST(SettingsScreen, DisplayAndPaletteRowsOpenTheirScreens) {
     }
 }
 
+// (7a-iii) Over a paused two-player round the ghost row is locked, because the game's own rule decides
+// the shadow there: no label in the map, no arrow, and Right, Confirm and Start on it open nothing and
+// cue nothing. The cursor still walks onto it.
+TEST(SettingsScreen, TheGhostRowIsLockedOverATwoPlayerRound) {
+    const auto entry = 2 * static_cast<std::size_t>(SettingsRow::GHOST_PIECE);
+    for (const Action act : {Action::MenuRight, Action::Confirm, Action::Start}) {
+        GameContext game;
+        Probe       probe;
+        const auto  wiring = probe.wiring();
+        openFrom(game, wiring, GameState::TWO_PLAYER_GAME);
+        while (game.screens.settingsRow != SettingsRow::GHOST_PIECE) {
+            press(game, {Action::MenuDown});
+            kirpich::systems::settingsScreen(game, wiring);
+        }
+        const BackgroundMap& map = game.display.displayedMap();
+        for (std::size_t col = 0; col < 5; ++col) {
+            EXPECT_EQ(map[kGhostRow][kLabelCol + col], kSpace) << "col " << col;
+        }
+        EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "a locked row has no arrow";
+
+        game.audioCues = kirpich::systems::AudioCues{};
+        press(game, {act});
+        kirpich::systems::settingsScreen(game, wiring);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << "the locked row opens nothing";
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    }
+}
+
+// (7a-iv) The two rows that lock, each on its own condition, and no other row on either.
+TEST(SettingsScreen, OnlyThePaletteAndGhostRowsLock) {
+    Settings tinted;
+    tinted.dmg.enabled = kirpich::DmgEnabled::ALL;
+    for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
+        const auto row = static_cast<SettingsRow>(i);
+        using kirpich::systems::settingsRowLocked;
+        EXPECT_FALSE(settingsRowLocked(row, Settings{}, false)) << "row " << int{i};
+        EXPECT_EQ(settingsRowLocked(row, Settings{}, true), row == SettingsRow::GHOST_PIECE);
+        EXPECT_EQ(settingsRowLocked(row, tinted, false), row == SettingsRow::PALETTE);
+    }
+}
+
 // (7a-ii) While the DMG look draws its tint the palette row is locked: its label is left out of the
 // map (the render layer draws it dimmed), it carries no arrow, and Right, Confirm and Start on it open
 // nothing and cue nothing. The cursor still walks onto it. With the tint not drawn the row is as before.

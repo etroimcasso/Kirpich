@@ -28,7 +28,7 @@ struct GameContext {
     void reset();  // whole-image cold boot (each member to its own boot state)
 };
 
-inline constexpr std::size_t kGameStateCount = 0x68;  // the cartridge's $00–$35 and the port's screens from $40
+inline constexpr std::size_t kGameStateCount = 0x69;  // the cartridge's $00–$35 and the port's screens from $40
 
 class GameStateDispatcher {
 public:

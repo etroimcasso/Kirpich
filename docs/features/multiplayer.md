@@ -1,6 +1,6 @@
 # Multiplayer
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Status:** Complete
 
 ## Concept
@@ -73,6 +73,18 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 *"2P should get heart stats too."* The master's heart setting decides the round's gravity on both copies and crosses the link at the round's start, so both copies play one speed and record the round under one heart flag.
 
+### The host's rules level the field
+
+*"which will enable the ghost piece for all players regardless of their settings, just as it disables it now despite their settings. This way, the playing field is level, everyone plays the same rules, etc."* The host sets the game's rules on the Game Options screen ([`connecting.md`](connecting.md#game-options-on-host-game)), and they are the round's for everyone in it. The first is the ghost piece, off by default.
+
+- **On, both copies draw the falling piece's shadow; off, neither does.** Neither player's own ghost setting counts in a two-player round, so the settings screen's `ghost` row is dimmed and locked while it is open over one.
+- **The rules cross twice.** The host's welcome gives them to the joiner, and the master's rules message restates them at every round's start beside the heart rule, so a round can never be played by two sets.
+- **They last as long as the link.** A rematch keeps them, and so does a reset on either copy while the two stay linked: whichever copy starts the next match, it is still the host's game. Letting a reset clear them was the alternative; a joiner that reset and started first would have turned the host's rule off for both.
+- **The shadow steps aside for the pause**, as it does in a one-player round.
+- **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.
+
+Heart is not one of these rules. It is the master's own title-screen setting, read as each round is laid, as on the cartridge.
+
 ### The opponent's field, in a wider picture
 
 *"a second instance of the game field running next to yours, showing your opponent's play"*. The picture widens from the Game Boy's 160 × 144 to 256 × 144, and the added 96 pixels are exactly a field in its frame: the two frame columns of the round's own backdrop and the ten cells between them. The player's own screen is not moved, scaled or redrawn, and the gauge stays beside it, because *"we do the original as the base, and add the opponent board on top"*.
@@ -104,15 +116,19 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The pause screen | `src/render/two_player_pause.{h,cpp}`; its words, `stampPauseMessage` and `stampSettingsHint` (`src/systems/gameplay.{h,cpp}`) |
 | Quitting to the title screen | `resetConfirmScreen` (`src/systems/settings_screen.cpp`) and `SettingsWiring::leaveRound`, filled in `src/main.cpp` |
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
+| The host's rules | `GameRules` (`src/state/game_rules.h`), `GameFlowState::twoPlayerRules`; `WelcomeFrame` and `RulesFrame` (`src/systems/link_transport.{h,cpp}`), `onRulesArrived`; kept through a reset by `softReset` (`src/systems/boot.cpp`) |
+| The shadow in a round | `ghostPieceOn`, `ghostVisible` (`src/render/ghost_piece.{h,cpp}`) |
+| The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), `settingsLockedLabels` (`src/render/settings_overlay.{h,cpp}`) |
 | The recording | `src/systems/stats.{h,cpp}`, `src/state/stats_state.h`, `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
-| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp` |
+| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp` |
 
 A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 
 ## Open questions / future work
 
+- **Statistics by rule.** A round is recorded by its start height and its heart rule; the game's other rules are not recorded, so a round with the ghost piece on counts beside the rest.
 - **Two-player achievements.**
 - **Hosting a room, and a server.** Several players in a queue, the winner staying on, a player profile, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).

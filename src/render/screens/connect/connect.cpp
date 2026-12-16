@@ -25,11 +25,12 @@ namespace {
 namespace net = retropp::net;
 
 // The rows the cursor walks on the menu: `room` is never the cursor's.
-constexpr int kMenuWalkRows   = static_cast<int>(ConnectMenuRow::HOST_GAME) + 1;
-constexpr int kDirectRows     = static_cast<int>(ConnectDirectRow::CONNECT) + 1;
-constexpr int kSearchRows     = static_cast<int>(ConnectSearchRow::CONNECT) + 1;
-constexpr int kHostSetupRows  = static_cast<int>(HostSetupRow::START) + 1;
-constexpr int kTicksPerSecond = 60;
+constexpr int kMenuWalkRows    = static_cast<int>(ConnectMenuRow::HOST_GAME) + 1;
+constexpr int kDirectRows      = static_cast<int>(ConnectDirectRow::CONNECT) + 1;
+constexpr int kSearchRows      = static_cast<int>(ConnectSearchRow::CONNECT) + 1;
+constexpr int kHostSetupRows   = static_cast<int>(HostSetupRow::START) + 1;
+constexpr int kGameOptionsRows = static_cast<int>(GameOptionsRow::GHOST) + 1;
+constexpr int kTicksPerSecond  = 60;
 
 bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
@@ -197,6 +198,7 @@ void openHostSetup(GameContext& game) {
     ConnectState& ui = game.connect;
     ui.hostKeyed     = false;
     openTextField(ui.password, kPasswordLimit);
+    ui.rules   = {};
     ui.hostRow = HostSetupRow::MODE;
     ui.status  = ConnectStatus::IDLE;
     enter(game, GameState::HOST_SETUP);
@@ -325,6 +327,8 @@ void startHosting(GameContext& game, const ConnectWiring& wiring) {
         ui.status = ConnectStatus::CANNOT_HOST;
         return;
     }
+    game.flow.twoPlayerRules = ui.rules;
+
     ui.hostPort         = started->port;
     ui.handshakeClocked = false;
     ui.status           = ConnectStatus::WAITING;
@@ -343,6 +347,23 @@ void setHostKeyed(GameContext& game, bool keyed) {
 
 bool hostFieldFocused(const ConnectState& ui) {
     return ui.hostRow == HostSetupRow::PASSWORD && ui.hostKeyed;
+}
+
+// ── Game options ──────────────────────────────────────────────────────────────────────────────────
+
+void openGameOptions(GameContext& game) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.connect.optionsRow = GameOptionsRow::GHOST;
+    enter(game, GameState::GAME_OPTIONS);
+}
+
+// Left is off, Right is on. A press on the value already held is an end stop.
+void setGhostRule(GameContext& game, bool on) {
+    if (game.connect.rules.ghost == on) {
+        return;
+    }
+    game.connect.rules.ghost = on;
+    cue(game, SquareSfxId::TINK);
 }
 
 }  // namespace
@@ -493,7 +514,11 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
     const bool    nothingToClear = onField && typeIntoTextField(ui.password, typedText(game));
 
     if (pressed(game, Action::Start)) {
-        startHosting(game, wiring);
+        if (ui.hostRow == HostSetupRow::OPTIONS) {
+            openGameOptions(game);
+        } else {
+            startHosting(game, wiring);
+        }
         return;
     }
     if (pressed(game, Action::NextField)) {
@@ -516,6 +541,8 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
         setHostKeyed(game, false);
     } else if (ui.hostRow == HostSetupRow::MODE && pressed(game, Action::MenuRight)) {
         setHostKeyed(game, true);
+    } else if (ui.hostRow == HostSetupRow::OPTIONS && pressed(game, Action::Confirm)) {
+        openGameOptions(game);
     } else if (ui.hostRow == HostSetupRow::START && pressed(game, Action::Confirm)) {
         startHosting(game, wiring);
     } else if (pressed(game, Action::Back)) {
@@ -568,6 +595,24 @@ void hostWaiting(GameContext& game, const ConnectWiring& wiring) {
     }
 }
 
+void gameOptions(GameContext& game, const ConnectWiring&) {
+    beginFrame(game);
+    ConnectState& ui = game.connect;
+    if (pressed(game, Action::MenuUp)) {
+        walkRow(game, ui.optionsRow, kGameOptionsRows, -1);
+    } else if (pressed(game, Action::MenuDown)) {
+        walkRow(game, ui.optionsRow, kGameOptionsRows, +1);
+    } else if (ui.optionsRow == GameOptionsRow::GHOST && pressed(game, Action::MenuLeft)) {
+        setGhostRule(game, false);
+    } else if (ui.optionsRow == GameOptionsRow::GHOST && pressed(game, Action::MenuRight)) {
+        setGhostRule(game, true);
+    } else if (pressed(game, Action::Back)) {
+        cue(game, SquareSfxId::CHANGE_SCREEN);
+        ui.hostRow = HostSetupRow::OPTIONS;
+        enter(game, GameState::HOST_SETUP);
+    }
+}
+
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring) {
     const auto install = [&dispatcher, &wiring](GameState state,
                                                 void (*handler)(GameContext&, const ConnectWiring&)) {
@@ -578,6 +623,7 @@ void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring
     install(GameState::CONNECT_SEARCH, connectSearch);
     install(GameState::HOST_SETUP, hostSetup);
     install(GameState::HOST_WAITING, hostWaiting);
+    install(GameState::GAME_OPTIONS, gameOptions);
 }
 
 }  // namespace kirpich::systems

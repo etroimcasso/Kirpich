@@ -93,6 +93,11 @@ void softReset(GameContext& game) {
     // correct, because a reset ends any round in progress.
     auto achievements = game.achievements.unlocked;
 
+    // The two-player game's rules are the host's for as long as the two copies are linked, and a link
+    // outlasts a reset. Either copy can start the next match, and the one that does sends its rules to
+    // the other, so a joiner that reset and started first would otherwise turn the host's off.
+    const GameRules rules = game.link.linked ? game.flow.twoPlayerRules : GameRules{};
+
     coldBoot(game);
 
     game.highScores.typeA = typeA;
@@ -103,6 +108,7 @@ void softReset(GameContext& game) {
     game.highScores.typeCHeart = typeCHeart;
     game.stats                 = stats;
     game.achievements.unlocked = achievements;
+    game.flow.twoPlayerRules   = rules;
 }
 
 void bootGame(GameContext& game, retropp::SaveStore& saves) {

@@ -32,10 +32,12 @@ inline constexpr std::string_view kSearchWord     = "search";
 inline constexpr std::string_view kGameWord       = "game";
 inline constexpr std::string_view kRoomWord       = "room";
 
-// The screens' headings: the joiner's two, and the host's two, which share theirs.
+// The screens' headings: the joiner's two, the one the host's setup and waiting screens share, and the
+// game options screen's.
 inline constexpr std::string_view kDirectHeading = "direct";
 inline constexpr std::string_view kSearchHeading = "search";
 inline constexpr std::string_view kHostGameHeading = "host game";
+inline constexpr std::string_view kGameOptionsHeading = "game options";
 
 // The rows' labels and the mode's two values.
 inline constexpr std::string_view kAddressLabel  = "address";
@@ -44,7 +46,14 @@ inline constexpr std::string_view kConnectLabel  = "connect";
 inline constexpr std::string_view kModeLabel     = "mode";
 inline constexpr std::string_view kOpenValue     = "open";
 inline constexpr std::string_view kPasswordValue = "password";
+inline constexpr std::string_view kOptionsWord   = "game options";
 inline constexpr std::string_view kStartHosting  = "start hosting";
+
+// The ghost rule's label and its two values, on the game options screen and, with a space between, on
+// the search screen under a found host's port. The settings screen's ghost row reads the same word.
+inline constexpr std::string_view kGhostLabel = "ghost";
+inline constexpr std::string_view kOffValue   = "off";
+inline constexpr std::string_view kOnValue    = "on";
 
 // The waiting screen's port label, and the search screen's, before the number.
 inline constexpr std::string_view kPortLabel = "port";
@@ -109,7 +118,7 @@ inline constexpr int kMenuCursorX    = kMenuRowX - 2 * kGlyph;
     return kConnectHeadingY;
 }
 
-// ── The other four screens ──────────────────────────────────────────────────────────────────────
+// ── The other five screens ──────────────────────────────────────────────────────────────────────
 
 // Each screen's heading, centered on the heading line.
 inline constexpr int kScreenHeadingY = 16;
@@ -149,19 +158,26 @@ inline constexpr int kConnectRowY    = 128;
 inline constexpr int kStatusBottomY = 136;
 inline constexpr int kStatusTopY    = 32;
 
-// The search screen: the found host's address and its port under the status line; the password rows
-// stand where the direct screen's do.
-inline constexpr int kFoundHostY = 48;
-inline constexpr int kFoundPortY = 56;
+// The search screen: the found host's address, its port and its rules under the status line; the
+// password rows stand where the direct screen's do.
+inline constexpr int kFoundHostY  = 48;
+inline constexpr int kFoundPortY  = 56;
+inline constexpr int kFoundRulesY = 64;
 
-// The host's setup: the mode row with its selector, the password label and line, and `start hosting`.
+// The host's setup: the mode row with its selector, the password label and line, `game options`, and
+// `start hosting`.
 inline constexpr int kModeRowY        = 32;
 inline constexpr int kModeLeftArrowX  = 72;
 inline constexpr int kModeValueX      = 80;
 inline constexpr int kModeRightArrowX = 144;
 inline constexpr int kHostPasswordLabelY = 48;
 inline constexpr int kHostPasswordFieldY = 64;
-inline constexpr int kStartHostingY      = 88;
+inline constexpr int kOptionsRowY        = 88;
+inline constexpr int kStartHostingY      = 104;
+
+// The game options screen: its one row stands on the mode row's line, its value and arrows where the
+// mode's are, so the two host screens' selectors line up.
+inline constexpr int kGhostRowY = kModeRowY;
 
 // The waiting screen: the address label and the address, the port, and the password label and the
 // password while the host wants one.
@@ -206,7 +222,8 @@ static_assert(static_cast<int>(kDroppedWords.size()) * kGlyph <= kScreenWidth,
 static_assert(static_cast<int>(kDifferentVersionWords.size()) <= static_cast<int>(kDroppedWords.size()),
               "connection dropped is the longest status");
 static_assert(kStatusTopY + kGlyph <= kFoundHostY, "the status runs into the found host");
-static_assert(kFoundPortY + kGlyph <= kPasswordLabelY, "the found port runs into the password label");
+static_assert(kFoundPortY + kGlyph <= kFoundRulesY, "the found port runs into the rules");
+static_assert(kFoundRulesY + kGlyph <= kPasswordLabelY, "the found rules run into the password label");
 static_assert(kLabelX + static_cast<int>(kModeLabel.size()) * kGlyph <= kModeLeftArrowX,
               "the mode label runs into its arrow");
 static_assert(kModeLeftArrowX + kGlyph <= kModeValueX, "the left arrow runs into the mode");
@@ -216,8 +233,14 @@ static_assert(kModeRightArrowX + kGlyph <= kScreenWidth, "the right arrow runs o
 static_assert(kModeRowY + kGlyph <= kHostPasswordLabelY, "the mode row runs into the password label");
 static_assert(kHostPasswordLabelY + kGlyph <= kHostPasswordFieldY - kFieldArrowRise,
               "the host's password label runs into the arrow over its line");
-static_assert(kHostPasswordFieldY + kFieldArrowRise + kGlyph <= kStartHostingY,
-              "the host's password arrow runs into start hosting");
+static_assert(kHostPasswordFieldY + kFieldArrowRise + kGlyph <= kOptionsRowY,
+              "the host's password arrow runs into game options");
+static_assert(kOptionsWord.size() <= kStartHosting.size(), "start hosting is the longest label");
+static_assert(kOptionsRowY + kGlyph <= kStartHostingY, "game options runs into start hosting");
+static_assert(kLabelX + static_cast<int>(kGhostLabel.size()) * kGlyph <= kModeLeftArrowX,
+              "the ghost label runs into its arrow");
+static_assert(kOffValue.size() <= kPasswordValue.size() && kOnValue.size() <= kPasswordValue.size(),
+              "a rule's value runs into its right arrow");
 static_assert(kStartHostingY + kGlyph <= kStatusBottomY, "start hosting runs into the status line");
 static_assert(kStatusTopY + kGlyph <= kOwnAddressLabelY, "the status runs into the address label");
 static_assert(kOwnPasswordY + kGlyph <= kScreenHeight, "the host's password runs off the screen");

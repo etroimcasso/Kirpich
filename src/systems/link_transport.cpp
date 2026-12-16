@@ -59,10 +59,10 @@ net::MessageMap linkMessages() {
         {LinkMessage::SHIFT, net::wire(&ShiftFrame::byte)},
         {LinkMessage::BOARD, net::wire(&BoardFrame::cells)},
         {LinkMessage::PIECE_LIST, net::wire(&PieceListFrame::pieces)},
-        {LinkMessage::RULES, net::wire(&RulesFrame::heart)},
+        {LinkMessage::RULES, net::wire(&RulesFrame::heart, &RulesFrame::ghost)},
         {LinkMessage::LEFT, net::wire(&LeftFrame::reason)},
         {LinkMessage::HELLO, net::wire(&HelloFrame::password, &HelloFrame::version)},
-        {LinkMessage::WELCOME, net::wire(&WelcomeFrame::version)},
+        {LinkMessage::WELCOME, net::wire(&WelcomeFrame::version, &WelcomeFrame::ghost)},
         {LinkMessage::REFUSED, net::wire(&RefusedFrame::reason)},
         {LinkMessage::FIELD, net::wire(&FieldFrame::cells, &FieldFrame::pieceY, &FieldFrame::pieceX,
                                        &FieldFrame::pieceTile, &FieldFrame::pieceXflip)},
@@ -172,7 +172,8 @@ void LinkTransport::pairAsHost(GameContext& game) {
         if (!refusal) {
             accepted_ = true;
             peer_     = hello.peer;
-            expectDeclared(from.send(LinkMessage::WELCOME, WelcomeFrame{}));
+            expectDeclared(from.send(LinkMessage::WELCOME,
+                                     WelcomeFrame{.ghost = game.flow.twoPlayerRules.ghost}));
             continue;
         }
         expectDeclared(from.send(LinkMessage::REFUSED, RefusedFrame{.reason = *refusal}));
@@ -185,7 +186,11 @@ void LinkTransport::pairAsJoiner(GameContext& game) {
         return;
     }
     net::Peer host = link_->peer(pending_);
-    if (!host.arrived<WelcomeFrame>(LinkMessage::WELCOME).empty()) {
+    const std::span<const net::Arrived<WelcomeFrame>> welcomes =
+        host.arrived<WelcomeFrame>(LinkMessage::WELCOME);
+    if (!welcomes.empty()) {
+        game.flow.twoPlayerRules.ghost = welcomes.front().value.ghost;
+
         accepted_ = true;
         peer_     = pending_;
         pending_  = -1;
@@ -324,8 +329,9 @@ void LinkTransport::send(GameContext& game) {
             expectDeclared(to.send(LinkMessage::PIECE_LIST, pieceListFrame(game)));
         }
         if (state.sendRules) {
-            expectDeclared(
-                to.send(LinkMessage::RULES, RulesFrame{.heart = game.flow.twoPlayerHeart}));
+            expectDeclared(to.send(LinkMessage::RULES,
+                                   RulesFrame{.heart = game.flow.twoPlayerHeart,
+                                              .ghost = game.flow.twoPlayerRules.ghost}));
         }
         if (state.sendPause) {
             const net::Status sent = to.send(

@@ -659,7 +659,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 if (!transport.accepted()) transport.reopen();
             },
         .announce = [&discovery, &game] {
-            discovery.announce(game.connect.hostPort, game.connect.hostKeyed);
+            discovery.announce(game.connect.hostPort, game.connect.hostKeyed, game.connect.rules);
         },
         .startSearch = [&discovery] { return discovery.listen(); },
         .stopSearch  = [&discovery] { discovery.stop(); },
@@ -1068,9 +1068,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto tintNote =
                 kirpich::render::settingsDmgTintNote(game.screens, settings, paletteIndex, tiles);
             sprites.insert(sprites.end(), tintNote.begin(), tintNote.end());
-            const auto lockedLabel = kirpich::render::settingsLockedPaletteLabel(
-                game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), lockedLabel.begin(), lockedLabel.end());
+            const auto lockedLabels = kirpich::render::settingsLockedLabels(
+                game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
+                paletteIndex, tiles);
+            sprites.insert(sprites.end(), lockedLabels.begin(), lockedLabels.end());
         }
 
         // The heart-mode indicator, beside a difficulty screen's heading. Gated rather than written
@@ -1164,11 +1165,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);
 
-        // The shadow of the falling piece, when the player has asked for one: the silhouette of each
-        // of the piece's own sprites, moved down to where it would land — drawn from the piece rather
-        // than from a description of one. It rides the background layer so the piece passes in front
-        // of it; on the frame it would grade the piece too. Nothing in the simulation knows about it.
-        if (settings.ghostPiece) {
+        // The shadow of the falling piece, when it is asked for - by the player's setting in a
+        // one-player round, by the host's rule in a two-player one: the silhouette of each of the
+        // piece's own sprites, moved down to where it would land — drawn from the piece rather than
+        // from a description of one. It rides the background layer so the piece passes in front of it;
+        // on the frame it would grade the piece too. Nothing in the simulation reads it.
+        if (kirpich::render::ghostPieceOn(game, settings)) {
             background.regions =
                 kirpich::render::ghostPieceRegions(game, tiles, simTicks, paletteIndex);
         }

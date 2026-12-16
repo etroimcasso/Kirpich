@@ -32,7 +32,7 @@ Files:
 
 - `src/systems/game_context.h` — `kirpich::systems::GameContext`: the game's state structs and the port's own screens' states, plus `JoypadState`, all by value, with a `reset()` (whole-image cold boot) and defaulted `operator==`.
 - `src/systems/game_state_dispatcher.h` / `.cpp` — `kirpich::systems::GameStateDispatcher`:
-  - `kGameStateCount` (`$68`) — the dispatch domain: the cartridge's 54 states and the port's own from `$40`; the over-read 55th table slot is not modeled.
+  - `kGameStateCount` (`$69`) — the dispatch domain: the cartridge's 54 states and the port's own from `$40`; the over-read 55th table slot is not modeled.
   - `setHandler(GameState, Handler)` — install a state's handler.
   - `tick(GameContext&, retropp::ActionSet held, std::string_view typed = {})` — one frame: sample (with the typed text) → dispatch (index read once) → audio → chord → timers.
   - `reset()` — return the input mechanism to boot; the table and hooks persist.
