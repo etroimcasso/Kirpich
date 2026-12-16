@@ -94,7 +94,8 @@ TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
     for (const bool cursorOnTwoPlayers : {false, true}) {
         for (const GameState state :
              {GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::HOST_WAITING,
-              GameState::GAME_OPTIONS, GameState::NORMAL_GAMEPLAY}) {
+              GameState::GAME_OPTIONS, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
+              GameState::JOIN_CONFIRM, GameState::NORMAL_GAMEPLAY}) {
             EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
                 << static_cast<int>(state);
         }

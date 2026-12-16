@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-15
 
+- **Connecting** ✅ → ✅ — both players confirm before the game starts: the host accepts or denies whoever dials in, then the joiner sees the host and its rules and accepts or denies the game. Every wait shows moving dots. A joiner that dials a host that is not waiting for one reads that it is busy.
 - **Connecting** ✅ → ✅ — Host Game opens a Game Options screen, where the host sets the rules of the game it hosts; the search screen shows a found host's rules under its port.
 - **Multiplayer** ✅ → ✅ — the host's rules are the round's for both players: the ghost piece is the first, off by default, drawn on both copies when it is on and on neither when it is off, whatever each player's own setting says. A reset keeps the rules while the two copies stay linked.
 - **Ghost piece** ✅ → ✅ — drawn in a two-player round when the host's rule turns it on.

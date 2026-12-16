@@ -55,7 +55,7 @@ Either player can open the settings screen during a pause. The player who paused
 
 ### Quitting to the title screen disconnects
 
-*"I was able to still open the pause menu, then quit to the title in the middle of a game *as the host* and it didn't disconnect"*. Quitting to the title screen from the pause closes the connection, whichever player does it. The round and the match end as abandoned on both copies, the other player sees CONNECTION DROPPED, and two-player Start opens the connection menu on both. The four-button reset keeps the connection, so two players who reset can start again from their title screens.
+*"I was able to still open the pause menu, then quit to the title in the middle of a game *as the host* and it didn't disconnect"*. Quitting to the title screen from the pause closes the connection, whichever player does it. The round and the match end as abandoned on both copies, the other player sees CONNECTION DROPPED, and two-player Start opens the connection menu on both. The four-button reset keeps the connection of a match, so two players who reset can start again from their title screens.
 
 ### Recording opens with the pieces and closes where play stops
 
@@ -78,7 +78,7 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 *"which will enable the ghost piece for all players regardless of their settings, just as it disables it now despite their settings. This way, the playing field is level, everyone plays the same rules, etc."* The host sets the game's rules on the Game Options screen ([`connecting.md`](connecting.md#game-options-on-host-game)), and they are the round's for everyone in it. The first is the ghost piece, off by default.
 
 - **On, both copies draw the falling piece's shadow; off, neither does.** Neither player's own ghost setting counts in a two-player round, so the settings screen's `ghost` row is dimmed and locked while it is open over one.
-- **The rules cross twice.** The host's welcome gives them to the joiner, and the master's rules message restates them at every round's start beside the heart rule, so a round can never be played by two sets.
+- **The rules cross twice.** The host's welcome gives them to the joiner, whose player accepts them before the match, and the master's rules message restates them at every round's start beside the heart rule, so a round can never be played by two sets.
 - **They last as long as the link.** A rematch keeps them, and so does a reset on either copy while the two stay linked: whichever copy starts the next match, it is still the host's game. Letting a reset clear them was the alternative; a joiner that reset and started first would have turned the host's rule off for both.
 - **The shadow steps aside for the pause**, as it does in a one-player round.
 - **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.

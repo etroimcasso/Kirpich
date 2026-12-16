@@ -20,6 +20,15 @@
 //                   it to the other player.
 //   GAME_OPTIONS    The `game options` heading; `ghost` reading `off` or `on` with an arrow on the side
 //                   it can step to; the cursor.
+//   HOST_APPROVAL   The `host game` heading; the joiner's address, or `a player` while it has none, over
+//                   `wants to connect`; `a accept  b deny` at the bottom.
+//   JOIN_WAITING    The heading of the screen the joiner dialed from; `awaiting approval from host` over
+//                   the host's address and port, with the dots after the port.
+//   JOIN_CONFIRM    The same heading; `host`, its address and port, and `connected`; `game rules:` and
+//                   the rules that are on, or `none`; `a accept  b deny` at the bottom.
+//
+// The last three are notices (NoticeLines): centered lines with no cursor. A status line whose screen is
+// waiting on the network has its dots after it (StatusLine).
 //
 // The field the cursor is on draws with its picked place blinking and an arrow over and under it
 // (TextFieldLines). Every number is decimal. Everything draws through the palette `ramp`; laid out in
@@ -33,16 +42,18 @@
 #include "render/screens/connect/connect_state.h"
 #include "render/tile_atlas.h"
 #include "render/types.h"
+#include "state/game_rules.h"
 
 namespace kirpich::render {
 
-// Whether `state` is one of the six connect screens, which draw through ConnectScreen.
+// Whether `state` is one of the nine connect screens, which draw through ConnectScreen.
 [[nodiscard]] bool connectScreenShown(kirpich::GameState state) noexcept;
 
-// The screen for `state` and the screens' state `ui`. `ownAddress` is this machine's address for the
+// The screen for `state` and the screens' state `ui`. `rules` are the rules of the game this copy was
+// welcomed to (GameFlowState::twoPlayerRules), for the confirm screen; `ownAddress` is this machine's address for the
 // waiting screen, empty when it has none; `blinkOn` is the shared cursor's blink.
 [[nodiscard]] Layers ConnectScreen(const kirpich::ConnectState& ui, kirpich::GameState state,
-                                   std::string_view ownAddress, bool blinkOn, const TileAtlas& atlas,
-                                   std::uint8_t ramp);
+                                   const kirpich::GameRules& rules, std::string_view ownAddress,
+                                   bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 
 }  // namespace kirpich::render

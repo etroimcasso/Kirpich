@@ -103,6 +103,7 @@ add_library(kirpich-lib STATIC
     render/screens/controls/screen.cpp
     render/screens/connect/connect.cpp
     render/screens/connect/menu_rows.cpp
+    render/screens/connect/notice_lines.cpp
     render/screens/connect/screen.cpp
     render/screens/connect/status_line.cpp
     render/screens/connect/text_field_lines.cpp

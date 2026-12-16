@@ -1,5 +1,7 @@
 #include "render/screens/connect/screen.h"
 
+#include <array>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -11,6 +13,7 @@
 #include "render/components/sprite_layer.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
+#include "render/screens/connect/notice_lines.h"
 #include "render/screens/connect/status_line.h"
 #include "render/screens/connect/text_field_lines.h"
 #include "systems/text_field.h"
@@ -44,7 +47,11 @@ public:
     void cursor(bool blinkOn, int y) {
         if (blinkOn) words(kCursor, kCursorX, y);
     }
-    void status(kirpich::ConnectStatus status, int y) { add(StatusLine(status, y, atlas_, ramp_)); }
+    void status(const ConnectState& ui, int y) { add(StatusLine(ui.status, ui.tick, y, atlas_, ramp_)); }
+    void notice(std::span<const std::string_view> passages, int dots = 0) {
+        add(NoticeLines(passages, kNoticeTextY, kNoticeLineStep, kNoticeWidth, dots, atlas_, ramp_));
+    }
+    void presses() { words(kAcceptDenyWords, centeredX(kAcceptDenyWords), kNoticePressesY); }
     void field(std::string_view stem, const kirpich::systems::TextField& field, int y, bool focused,
                bool locked, bool blinkOn) {
         add(TextFieldLines(stem, field, kFieldX, y, kFieldPlacesPerLine, focused, locked, blinkOn,
@@ -71,6 +78,24 @@ std::string rulesLine(const kirpich::GameRules& rules) {
 
 std::string portLine(std::uint16_t port) { return std::string{kPortLabel} + " " + std::to_string(port); }
 
+// A game's rules on one line: the label, then the rules that are on with the separator between, or
+// `none`.
+std::string gameRulesLine(const kirpich::GameRules& rules) {
+    std::string on;
+    const auto  add = [&on](bool isOn, std::string_view label) {
+        if (!isOn) return;
+        if (!on.empty()) on += kRuleSeparator;
+        on += label;
+    };
+    add(rules.ghost, kGhostLabel);
+    return std::string{kGameRulesLabel} + " " + (on.empty() ? std::string{kNoRulesWord} : on);
+}
+
+// The heading of the screen the joiner dialed from.
+std::string_view dialerHeading(const ConnectState& ui) {
+    return ui.joinedFrom == GameState::CONNECT_SEARCH ? kSearchHeading : kDirectHeading;
+}
+
 // The password rows and `connect`, where the direct and search screens both draw them.
 void passwordRows(Picture& p, const ConnectState& ui, bool passwordFocused, bool blinkOn) {
     p.words(kPasswordLabel, kLabelX, kPasswordLabelY);
@@ -88,12 +113,12 @@ void directPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
                         : ui.directRow == ConnectDirectRow::PASSWORD ? kPasswordLabelY
                                                                      : kConnectRowY;
     p.cursor(blinkOn, cursorY);
-    p.status(ui.status, kStatusBottomY);
+    p.status(ui, kStatusBottomY);
 }
 
 void searchPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.heading(kSearchHeading);
-    p.status(ui.status, kStatusTopY);
+    p.status(ui, kStatusTopY);
     if (!ui.found) {
         return;
     }
@@ -134,12 +159,12 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
                         : ui.hostRow == HostSetupRow::OPTIONS  ? kOptionsRowY
                                                                : kStartHostingY;
     p.cursor(blinkOn, cursorY);
-    p.status(ui.status, kStatusBottomY);
+    p.status(ui, kStatusBottomY);
 }
 
 void hostWaitingPicture(Picture& p, const ConnectState& ui, std::string_view ownAddress) {
     p.heading(kHostGameHeading);
-    p.status(ui.status, kStatusTopY);
+    p.status(ui, kStatusTopY);
     p.words(kAddressLabel, kLabelX, kOwnAddressLabelY);
     p.words(ownAddress, kLabelX, kOwnAddressY);
     p.words(portLine(ui.hostPort), kLabelX, kOwnPortY);
@@ -161,6 +186,29 @@ void gameOptionsPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.cursor(blinkOn, kGhostRowY);
 }
 
+void hostApprovalPicture(Picture& p, const ConnectState& ui) {
+    const std::string_view name = kirpich::addressText(ui.joinerName);
+    p.heading(kHostGameHeading);
+    p.notice(std::array{name.empty() ? kJoinerPlaceholder : name, kWantsToConnect});
+    p.presses();
+}
+
+void joinWaitingPicture(Picture& p, const ConnectState& ui) {
+    const std::string port = portLine(ui.joinedPort);
+    p.heading(dialerHeading(ui));
+    p.notice(std::array{kAwaitingApproval, kirpich::addressText(ui.joinedHost), std::string_view{port}},
+             waitDots(ui.tick));
+}
+
+void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameRules& rules) {
+    const std::string port      = portLine(ui.joinedPort);
+    const std::string gameRules = gameRulesLine(rules);
+    p.heading(dialerHeading(ui));
+    p.notice(std::array{kHostWord, kirpich::addressText(ui.joinedHost), std::string_view{port},
+                        kConnectedWord, std::string_view{gameRules}});
+    p.presses();
+}
+
 }  // namespace
 
 bool connectScreenShown(GameState state) noexcept {
@@ -171,14 +219,18 @@ bool connectScreenShown(GameState state) noexcept {
         case GameState::HOST_SETUP:
         case GameState::HOST_WAITING:
         case GameState::GAME_OPTIONS:
+        case GameState::HOST_APPROVAL:
+        case GameState::JOIN_WAITING:
+        case GameState::JOIN_CONFIRM:
             return true;
         default:
             return false;
     }
 }
 
-Layers ConnectScreen(const ConnectState& ui, GameState state, std::string_view ownAddress,
-                     bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
+Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::GameRules& rules,
+                     std::string_view ownAddress, bool blinkOn, const TileAtlas& atlas,
+                     std::uint8_t ramp) {
     Picture p(atlas, ramp);
     switch (state) {
         case GameState::CONNECT_MENU:
@@ -198,6 +250,15 @@ Layers ConnectScreen(const ConnectState& ui, GameState state, std::string_view o
             break;
         case GameState::GAME_OPTIONS:
             gameOptionsPicture(p, ui, blinkOn);
+            break;
+        case GameState::HOST_APPROVAL:
+            hostApprovalPicture(p, ui);
+            break;
+        case GameState::JOIN_WAITING:
+            joinWaitingPicture(p, ui);
+            break;
+        case GameState::JOIN_CONFIRM:
+            joinConfirmPicture(p, ui, rules);
             break;
         default:
             break;

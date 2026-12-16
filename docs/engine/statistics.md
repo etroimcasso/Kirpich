@@ -139,7 +139,7 @@ The counts only two-player has arrive after `endRound` has closed the round bloc
 - `recordGarbageSent` and `recordGarbageReceived` add an attack's rows and count the attack.
 - `recordMatchEnd` counts a match a side won (`ourWins` at five is a win), lets its round count compete for `longestMatchRounds`, and closes the match block. `recordMatchAbandoned` counts one that ended early and closes the block.
 
-`recordLinkDropped` counts the other copy leaving, whether or not a match is open. `foldTwoPlayerCounts` adds one set of two-player counts into another — every count adds, saturating, and `longestMatchRounds` takes the larger.
+`recordLinkDropped` counts the other copy leaving a game both had accepted, whether or not a match is open. `foldTwoPlayerCounts` adds one set of two-player counts into another — every count adds, saturating, and `longestMatchRounds` takes the larger.
 
 ### The program's own time
 

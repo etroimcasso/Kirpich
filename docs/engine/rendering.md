@@ -98,6 +98,7 @@ Uploads all four extracted sheets, the port's own glyph sheet, and every palette
 | 2, 3 | the opening and closing parentheses |
 | 4–7 | the dropped-link notice's warning icon, in four quarters |
 | 8 | the underscore |
+| 9 | the vertical bar |
 
 Per shade ramp the atlas holds a `RampPalettes` of nine `retropp::PaletteId`s — plus two live sets whose colors change in place under the same handles. `custom` is the player's own palette, which `updateCustomPalette` writes ([settings.md](settings.md#the-custom-set)). `rotation` is the palette a round is drawn through while its palette follows the level, which `updateRotationPalette` writes; the host's per-tick reconcile is its only writer ([settings.md](settings.md#the-frames-palette)). Index `kCustomRamp` selects the first and `kRotationRamp` the second, and `customShades` / `rotationShades` record what each currently draws. Both are arranged as a built-in ramp's set is:
 

@@ -5,7 +5,7 @@
 
 #include <kirpich/char_tile.h>
 
-#include "render/glyph_extras.h"  // kAsteriskCell, kColonCell, kOpenParenCell, kCloseParenCell, kUnderscoreCell
+#include "render/glyph_extras.h"  // kAsteriskCell, kColonCell, kOpenParenCell, kCloseParenCell, kUnderscoreCell, kBarCell
 
 namespace kirpich::render {
 
@@ -70,6 +70,9 @@ enum class Ink : std::uint8_t {
     if (c == '_') {
         return ResolvedTile{.atlas = atlas.glyphExtras, .cell = kUnderscoreCell, .palette = palette};
     }
+    if (c == '|') {
+        return ResolvedTile{.atlas = atlas.glyphExtras, .cell = kBarCell, .palette = palette};
+    }
     const std::optional<std::uint8_t> glyph = glyphIndexFor(c);
     if (!glyph) {
         return std::nullopt;
@@ -132,7 +135,7 @@ std::vector<std::string_view> wrapText(std::string_view text, std::size_t width)
         }
         std::size_t cut = text.rfind(' ', start + width);
         if (cut == std::string_view::npos || cut <= start) {
-            cut = start + width;  // one long word: let it take the whole line
+            cut = start + width;  // one long word: cut it at the width
         }
         lines.push_back(text.substr(start, cut - start));
         start = cut < text.size() && text[cut] == ' ' ? cut + 1 : cut;

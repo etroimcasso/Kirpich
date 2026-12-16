@@ -34,7 +34,7 @@ void clearFirstBackgroundMap(DisplayState& display);
 | the unlocked achievements | `AchievementState::unlocked` |
 | the rules of a two-player game, while another copy is linked | `GameFlowState::twoPlayerRules` |
 
-Everything else returns to boot, the four score-entry bytes that live alongside the tables in `HighScoreState` included. The rules are carried only while `LinkState::linked` is true: the link stays open through a reset, and either copy can start the next match over it ([two-player.md](two-player.md#the-rules)).
+Everything else returns to boot, the four score-entry bytes that live alongside the tables in `HighScoreState` included. The rules are carried only while `LinkState::linked` is true: the link between two copies that are playing stays open through a reset, and either copy can start the next match over it ([two-player.md](two-player.md#the-rules)).
 
 `bootGame` is `coldBoot` followed by a read of the player's saved top scores, statistics and achievements. It exists so that ordering lives in one place: the boot clears the tables, so the loads have to follow it.
 
@@ -49,7 +49,8 @@ kirpich::systems::GameStateDispatcher dispatcher;
 // detect the chord. The dispatcher's own reset goes with it, so the frame after a reset reads every
 // held button as freshly pressed.
 const auto reset = [&game, &dispatcher] {
-    // The host also announces the reset over a link and closes the round being recorded.
+    // The host also announces the reset over a link, or hangs up on a connect screen, and closes the
+    // round being recorded.
     kirpich::systems::softReset(game);
     dispatcher.reset();
 };
