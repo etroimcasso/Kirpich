@@ -10,6 +10,7 @@
 #include <kirpich/serial_role.h>
 
 #include "data/sfx.h"                 // SquareSfxId
+#include "render/screens/profile/profile.h"  // openProfile
 #include "retropp/input.h"            // actionId
 #include "systems/game_state_dispatcher.h"
 #include "systems/link_discovery.h"   // kAnnounceEveryTicks
@@ -24,8 +25,7 @@ namespace {
 
 namespace net = retropp::net;
 
-// The rows the cursor walks on the menu: `room` is never the cursor's.
-constexpr int kMenuWalkRows    = static_cast<int>(ConnectMenuRow::HOST_GAME) + 1;
+constexpr int kMenuRows        = static_cast<int>(ConnectMenuRow::SETTINGS) + 1;
 constexpr int kDirectRows      = static_cast<int>(ConnectDirectRow::CONNECT) + 1;
 constexpr int kSearchRows      = static_cast<int>(ConnectSearchRow::CONNECT) + 1;
 constexpr int kHostSetupRows   = static_cast<int>(HostSetupRow::START) + 1;
@@ -52,13 +52,6 @@ void enter(GameContext& game, GameState state) {
     game.connect.tick          = 0;
     game.connect.attempt       = 0;
     game.connect.notBeforeTick = 0;
-}
-
-// Back to the menu, the cursor on the row that opened the screen being left.
-void backToMenu(GameContext& game, ConnectMenuRow row) {
-    cue(game, SquareSfxId::CHANGE_SCREEN);
-    openConnectMenu(game);
-    game.connect.menuRow = row;
 }
 
 // What every screen does first each frame. A copy on a connect screen offers the SLAVE code to whoever
@@ -166,6 +159,20 @@ void giveUpHost(GameContext& game, const ConnectWiring& wiring) {
 
 // ── The menu ──────────────────────────────────────────────────────────────────────────────────────
 
+// Up and Down along the menu, past the rows the cursor never stands on. A move cues the menu move; with
+// no such row left that way it is an end stop and says nothing.
+void walkMenu(GameContext& game, int delta) {
+    ConnectState& ui = game.connect;
+    for (int next = static_cast<int>(ui.menuRow) + delta; next >= 0 && next < kMenuRows; next += delta) {
+        const auto row = static_cast<ConnectMenuRow>(next);
+        if (connectMenuRowSelectable(row)) {
+            ui.menuRow = row;
+            cue(game, SquareSfxId::TINK);
+            return;
+        }
+    }
+}
+
 void openDirect(GameContext& game) {
     ConnectState& ui = game.connect;
     openTextField(ui.address, kAddressLimit);
@@ -208,7 +215,13 @@ void openMenuRow(GameContext& game, const ConnectWiring& wiring) {
         case ConnectMenuRow::HOST_GAME:
             openHostSetup(game);
             return;
+        case ConnectMenuRow::PROFILE:
+            openProfile(game);
+            return;
+        case ConnectMenuRow::JOIN_TOURNAMENT:
         case ConnectMenuRow::HOST_ROOM:
+        case ConnectMenuRow::HOST_TOURNAMENT:
+        case ConnectMenuRow::SETTINGS:
             return;  // drawn, never the cursor's
     }
 }
@@ -297,7 +310,7 @@ void dialKeyedHost(GameContext& game, const ConnectWiring& wiring) {
 void leaveSearch(GameContext& game, const ConnectWiring& wiring) {
     if (wiring.stopSearch) wiring.stopSearch();
     if (wiring.cancelDial) wiring.cancelDial();
-    backToMenu(game, ConnectMenuRow::SEARCH);
+    returnToConnectMenu(game, ConnectMenuRow::SEARCH);
 }
 
 // ── Host ──────────────────────────────────────────────────────────────────────────────────────────
@@ -364,6 +377,12 @@ void openConnectMenu(GameContext& game) {
     enter(game, GameState::CONNECT_MENU);
 }
 
+void returnToConnectMenu(GameContext& game, ConnectMenuRow row) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    openConnectMenu(game);
+    game.connect.menuRow = row;
+}
+
 bool connectFieldFocused(const GameContext& game) noexcept {
     const ConnectState& ui = game.connect;
     switch (game.flow.gameState) {
@@ -388,9 +407,9 @@ void connectMenu(GameContext& game, const ConnectWiring& wiring) {
         if (wiring.cancelDial) wiring.cancelDial();
     }
     if (pressed(game, Action::MenuUp)) {
-        walkRow(game, ui.menuRow, kMenuWalkRows, -1);
+        walkMenu(game, -1);
     } else if (pressed(game, Action::MenuDown)) {
-        walkRow(game, ui.menuRow, kMenuWalkRows, +1);
+        walkMenu(game, +1);
     } else if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
         openMenuRow(game, wiring);
     } else if (pressed(game, Action::Back)) {
@@ -404,7 +423,7 @@ void connectDirect(GameContext& game, const ConnectWiring& wiring) {
     ConnectState& ui    = game.connect;
     const auto    leave = [&] {
         if (wiring.cancelDial) wiring.cancelDial();
-        backToMenu(game, ConnectMenuRow::DIRECT);
+        returnToConnectMenu(game, ConnectMenuRow::DIRECT);
     };
     if (TextField* field = directField(ui)) {
         switch (textFieldFrame(game, *field)) {
@@ -528,7 +547,7 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
     } else if (ui.hostRow == HostSetupRow::START && pressed(game, Action::Confirm)) {
         startHosting(game, wiring);
     } else if (pressed(game, Action::Back)) {
-        backToMenu(game, ConnectMenuRow::HOST_GAME);
+        returnToConnectMenu(game, ConnectMenuRow::HOST_GAME);
     }
 }
 

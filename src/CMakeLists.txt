@@ -16,6 +16,7 @@ add_library(kirpich-lib STATIC
     state/custom_palettes.cpp
     state/custom_rotations.cpp
     state/high_score_persistence.cpp
+    state/player_profile.cpp
     state/settings.cpp
     state/stats_persistence.cpp
     systems/achievement_notice.cpp
@@ -63,6 +64,7 @@ add_library(kirpich-lib STATIC
     systems/palette_walk.cpp
     systems/rotation_walk.cpp
     systems/frame_palette.cpp
+    systems/profile_figures.cpp
     systems/sound.cpp
     systems/sprite_renderer.cpp
     systems/stats.cpp
@@ -86,6 +88,7 @@ add_library(kirpich-lib STATIC
     render/components/level_selector.cpp
     render/components/yes_no_question.cpp
     render/components/text_field.cpp
+    render/components/question_mark.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
     render/two_player_pause.cpp
@@ -121,6 +124,9 @@ add_library(kirpich-lib STATIC
     render/screens/rotation_editor/level_cell_swatches.cpp
     render/screens/rotation_editor/rotation_editor.cpp
     render/screens/rotation_editor/screen.cpp
+    render/screens/profile/mario_face.cpp
+    render/screens/profile/profile.cpp
+    render/screens/profile/screen.cpp
     render/screens/palette_settings/ramp_swatch.cpp
     render/screens/palette_settings/screen.cpp
     render/settings_overlay.cpp

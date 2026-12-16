@@ -10,7 +10,7 @@ The engine's run loop drives the frame timing (one call per sim tick); the dispa
 
 ## Design decisions
 
-**The dispatcher is a class; the game context is a plain aggregate.** The state a handler reads and writes — the seven ported state structs plus this tick's joypad snapshot — is one aggregate held by value, so it is trivially default-constructed to boot and compared in tests. The dispatcher is a separate object because it owns things the game state is not: the 54-entry handler table, the input mechanism (the previous-held byte the edge relation needs is per-run mechanism state, not game state), and the two seams. Keeping them apart keeps the context a pure state image.
+**The dispatcher is a class; the game context is a plain aggregate.** The state a handler reads and writes — the game's state structs plus this tick's joypad snapshot — is one aggregate held by value, so it is trivially default-constructed to boot and compared in tests. The dispatcher is a separate object because it owns things the game state is not: the handler table, the input mechanism (the previous-held byte the edge relation needs is per-run mechanism state, not game state), and the two seams. Keeping them apart keeps the context a pure state image.
 
 - **Rejected — folding the input mechanism into the context.** The previous-held byte is not game state; the original keeps it in engine-owned HRAM the input bridge manages, and the port keeps it on the dispatcher for the same reason.
 
@@ -32,7 +32,7 @@ Files:
 
 - `src/systems/game_context.h` — `kirpich::systems::GameContext`: the game's state structs and the port's own screens' states, plus `JoypadState`, all by value, with a `reset()` (whole-image cold boot) and defaulted `operator==`.
 - `src/systems/game_state_dispatcher.h` / `.cpp` — `kirpich::systems::GameStateDispatcher`:
-  - `kGameStateCount` (`$6C`) — the dispatch domain: the cartridge's 54 states and the port's own from `$40`; the over-read 55th table slot is not modeled.
+  - `kGameStateCount` (`$6F`) — the dispatch domain: the cartridge's 54 states and the port's own from `$40`; the over-read 55th table slot is not modeled.
   - `setHandler(GameState, Handler)` — install a state's handler.
   - `tick(GameContext&, retropp::ActionSet held, std::string_view typed = {})` — one frame: sample (with the typed text) → dispatch (index read once) → audio → chord → timers.
   - `reset()` — return the input mechanism to boot; the table and hooks persist.
@@ -45,4 +45,4 @@ Wiring: `src/main.cpp`'s run loop calls `tick` once per sim tick, between the li
 
 ## Open questions / future work
 
-- **No hardware trace.** Verification substitutes the dispatch sweep, the beat ordering, the chord vectors, and the timer law for a side-by-side trace against the original, which is not possible before the handlers exist. Recorded in the contract (§8).
+None open.

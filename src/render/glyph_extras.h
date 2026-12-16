@@ -21,7 +21,16 @@
 //           and render/screens/link_notice/warning_icon.h draws it;
 //   cell 8  the underscore, which marks each place of a text field nothing is written in. It is the
 //           bottom row inked short of both edges, so two side by side stand apart as underscores do;
-//   cell 9  the vertical bar, which stands between one of a game's rules and the next.
+//   cell 9  the vertical bar, which stands between one of a game's rules and the next;
+//   cell 10 the underline a run of text can carry (GlyphUnderline, render/components/glyphs.h): the
+//           title screen's own line, the cell's first pixel row inked from edge to edge. No character maps
+//           to it;
+//   cells 11-14  a question mark, a 16x16 picture in four quarters as the warning icon is (kQuestionArt):
+//           the picture of a player who has not said who they are. render/components/question_mark.h
+//           draws it.
+//
+// Index 1 is a hole in the sheet itself (kGlyphExtraHoles), not only in the palettes a glyph is drawn
+// through, so a cell can be drawn through any palette and show nothing but its ink.
 //
 // To add a glyph: draw its art here, give it the next cell, raise kGlyphExtraCount, add it to
 // glyphExtraSheet, and map its character in render/components/glyphs.cpp.
@@ -31,12 +40,14 @@
 #include <cstdint>
 #include <string_view>
 
+#include <retropp/image.h>  // TransparentIndices
+
 namespace kirpich::render {
 
 inline constexpr int kGlyphExtraSide = 8;
 
 // How many cells the sheet holds.
-inline constexpr int kGlyphExtraCount = 10;
+inline constexpr int kGlyphExtraCount = 15;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -106,11 +117,25 @@ inline constexpr GlyphArt kBarArt{{
     "...##...",
 }};
 
+inline constexpr GlyphArt kUnderlineArt{{
+    "########",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+}};
+
 // The warning icon: the settings screen's arrow turned to point up, hollowed to an outline two pixels
 // thick, with an exclamation mark in the hollow. Sixteen rows of sixteen.
 inline constexpr int kWarningIconSide = 2 * kGlyphExtraSide;
 
-inline constexpr std::array<std::string_view, kWarningIconSide> kWarningIconArt{{
+// A 16x16 picture, which the sheet holds as four quarters.
+using PictureArt = std::array<std::string_view, 2 * kGlyphExtraSide>;
+
+inline constexpr PictureArt kWarningIconArt{{
     ".......##.......",
     "......####......",
     ".....##..##.....",
@@ -129,12 +154,32 @@ inline constexpr std::array<std::string_view, kWarningIconSide> kWarningIconArt{
     "################",
 }};
 
-// One quarter of the icon as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
-[[nodiscard]] constexpr GlyphArt warningIconQuarter(std::size_t quarterRow,
-                                                    std::size_t quarterCol) noexcept {
+// The question mark: two-and-three-pixel strokes, in the size of a player's icon.
+inline constexpr PictureArt kQuestionArt{{
+    "................",
+    ".....######.....",
+    "....########....",
+    "...###....###...",
+    "...###....###...",
+    "..........###...",
+    ".........###....",
+    "........###.....",
+    ".......###......",
+    ".......###......",
+    ".......###......",
+    "................",
+    ".......###......",
+    ".......###......",
+    ".......###......",
+    "................",
+}};
+
+// One quarter of a picture as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
+[[nodiscard]] constexpr GlyphArt pictureQuarter(const PictureArt& picture, std::size_t quarterRow,
+                                                std::size_t quarterCol) noexcept {
     GlyphArt art{};
     for (std::size_t row = 0; row < static_cast<std::size_t>(kGlyphExtraSide); ++row) {
-        art[row] = kWarningIconArt[quarterRow * kGlyphExtraSide + row].substr(
+        art[row] = picture[quarterRow * kGlyphExtraSide + row].substr(
             quarterCol * kGlyphExtraSide, kGlyphExtraSide);
     }
     return art;
@@ -151,6 +196,11 @@ inline constexpr std::uint16_t kWarningBottomLeftCell = 6;
 inline constexpr std::uint16_t kWarningBottomRightCell = 7;
 inline constexpr std::uint16_t kUnderscoreCell         = 8;
 inline constexpr std::uint16_t kBarCell                = 9;
+inline constexpr std::uint16_t kUnderlineCell          = 10;
+inline constexpr std::uint16_t kQuestionTopLeftCell     = 11;
+inline constexpr std::uint16_t kQuestionTopRightCell    = 12;
+inline constexpr std::uint16_t kQuestionBottomLeftCell  = 13;
+inline constexpr std::uint16_t kQuestionBottomRightCell = 14;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -186,6 +236,9 @@ using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
 inline constexpr int kGlyphExtraSheetWidth  = kGlyphExtraCount * kGlyphExtraSide;
 inline constexpr int kGlyphExtraSheetHeight = kGlyphExtraSide;
 
+// The index the sheet's art leaves see-through: its background.
+inline constexpr retropp::TransparentIndices kGlyphExtraHoles = retropp::TransparentIndices::of({1});
+
 using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraSheetHeight>;
 
 [[nodiscard]] constexpr GlyphSheet glyphExtraSheet() noexcept {
@@ -194,12 +247,17 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         colonIndices(),
         openParenIndices(),
         closeParenIndices(),
-        glyphIndices(warningIconQuarter(0, 0)),
-        glyphIndices(warningIconQuarter(0, 1)),
-        glyphIndices(warningIconQuarter(1, 0)),
-        glyphIndices(warningIconQuarter(1, 1)),
+        glyphIndices(pictureQuarter(kWarningIconArt, 0, 0)),
+        glyphIndices(pictureQuarter(kWarningIconArt, 0, 1)),
+        glyphIndices(pictureQuarter(kWarningIconArt, 1, 0)),
+        glyphIndices(pictureQuarter(kWarningIconArt, 1, 1)),
         glyphIndices(kUnderscoreArt),
         glyphIndices(kBarArt),
+        glyphIndices(kUnderlineArt),
+        glyphIndices(pictureQuarter(kQuestionArt, 0, 0)),
+        glyphIndices(pictureQuarter(kQuestionArt, 0, 1)),
+        glyphIndices(pictureQuarter(kQuestionArt, 1, 0)),
+        glyphIndices(pictureQuarter(kQuestionArt, 1, 1)),
     };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
@@ -215,7 +273,8 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
 
 static_assert([] {
     for (const GlyphArt& art :
-         {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt, kUnderscoreArt, kBarArt}) {
+         {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt, kUnderscoreArt, kBarArt,
+          kUnderlineArt}) {
         for (const std::string_view row : art) {
             if (row.size() != kGlyphExtraSide) return false;
             for (const char c : row) {
@@ -227,15 +286,17 @@ static_assert([] {
 }(), "every row of a glyph's art is eight characters of '#' and '.'");
 
 static_assert([] {
-    for (const std::string_view row : kWarningIconArt) {
-        if (row.size() != static_cast<std::size_t>(kWarningIconSide)) return false;
-        for (const char c : row) {
-            if (c != '#' && c != '.') return false;
+    for (const PictureArt& art : {kWarningIconArt, kQuestionArt}) {
+        for (const std::string_view row : art) {
+            if (row.size() != art.size()) return false;
+            for (const char c : row) {
+                if (c != '#' && c != '.') return false;
+            }
         }
     }
     return true;
-}(), "every row of the warning icon's art is sixteen characters of '#' and '.'");
+}(), "every row of a picture's art is sixteen characters of '#' and '.'");
 
-static_assert(kBarCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
+static_assert(kQuestionBottomRightCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

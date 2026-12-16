@@ -22,6 +22,7 @@
 #include "render/screens/dmg_screen/dmg_screen_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
+#include "render/screens/profile/profile_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
 #include "state/achievement_notice_state.h"
 #include "state/achievement_state.h"
@@ -101,6 +102,11 @@ struct GameContext {
     // fields, the host's mode, what the screen is doing and the host a search found. The link itself is
     // the host's and lives outside the game state (see render/screens/connect/connect_state.h).
     ConnectState connect;
+
+    // The profile screens' own state - which row the edit profile menu's cursor is on, whether the name
+    // screen is up and what has been written on it. The profile itself is the player's and lives outside
+    // the game state (see render/screens/profile/profile_state.h).
+    ProfileScreenState profileScreen;
 
     // The end-of-round notice's own state - what a finished round just earned and has still to show,
     // and where it was going when the notice took the frame (see state/achievement_notice_state.h).

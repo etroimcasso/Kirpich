@@ -20,7 +20,7 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/picture.h` / `.cpp`, `src/render/picture.h` / `.cpp` | The two pictures, when each is up, and where a screen sits in the wider one ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)). |
 | `src/systems/link_discovery.h` / `.cpp` | The announce a waiting host sends on the local network (`Announce`, `writeAnnounce`, `readAnnounce`, `kDiscoveryPort`, `kAnnounceEveryTicks`) and `LinkDiscovery`, the datagram sockets that send and hear it. |
 | `src/systems/text_field.h` / `.cpp`, `src/render/components/text_field.h` / `.cpp` | `TextField`, the field the pad and the keyboard write together, which the address and the passwords are, and its picture ([input.md](input.md#a-text-field)). |
-| `src/render/screens/connect/` | The connect screens: their state (`connect_state.h`, `ConnectState`), their logic and wiring (`connect.h`, `ConnectWiring`, `openConnectMenu`, `connectFieldFocused`, `installConnectScreens`), their pictures (`screen.h`, `ConnectScreen`, `connectScreenShown`), their components (`MenuRows`, `StatusLine`, `NoticeLines`) and `layout.h`, which holds every word and position. |
+| `src/render/screens/connect/` | The connect screens: their state (`connect_state.h`, `ConnectState`), their logic and wiring (`connect.h`, `ConnectWiring`, `openConnectMenu`, `returnToConnectMenu`, `connectMenuRowSelectable`, `connectFieldFocused`, `installConnectScreens`), their pictures (`screen.h`, `ConnectScreen`, `connectScreenShown`), their components (`MenuRows`, `StatusLine`, `NoticeLines`) and `layout.h`, which holds every word and position. |
 | `src/systems/two_player_setup.h` / `.cpp` | The seven setup handlers, the bulk transfer's two arrivals, the round's rules arriving (`onRulesArrived`), `attackRowHoleColumn`, `TwoPlayerWiring`, `MusicQuery`, and `installTwoPlayerSetupHandlers`. |
 | `src/systems/two_player_round.h` / `.cpp` | The round: `twoPlayerGame` and its four helpers, the gauge's constants, `kDangerHeight`, `kMatchWonTally`, `copyObjects`, and `installTwoPlayerRoundHandler`. |
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
@@ -99,7 +99,7 @@ On the next frame the poll sees the completed transfer — the title screen's, t
 
 ## Connecting
 
-Two-player Start with no other copy linked opens the connection menu. One copy hosts and the other joins it, by typing the host's address or by finding it on the local network. The host sets the rules both copies play by before it starts. Nobody plays before both players have said yes:
+Two-player Start with no other copy linked opens the connection menu. Its first two groups connect two copies; its third, `user`, opens the player's own profile ([player-profile.md](player-profile.md)). One copy hosts and the other joins it, by typing the host's address or by finding it on the local network. The host sets the rules both copies play by before it starts. Nobody plays before both players have said yes:
 
 1. The joiner's dial is answered. The host sees who wants to connect; the joiner waits, seeing whose approval it waits for.
 2. The host accepts or denies. An accepted joiner sees the host and the rules of its game.
@@ -111,7 +111,7 @@ A no at either step, and a copy that goes, leaves the other where it can try aga
 
 | State | Screen | Rows, top to bottom | Leaves |
 |---|---|---|---|
-| `CONNECT_MENU` | the connection menu | under `connect`: `direct`, `search`; under `host`: `game`, `room` | A or Start opens the row's screen; B goes to the title screen with the cursor on two players |
+| `CONNECT_MENU` | the connection menu | under `connect`: `direct`, `search`, `tournament`; under `host`: `game`, `room`, `tournament`; under `user`: `profile`, `settings` | A or Start opens the row's screen; B goes to the title screen with the cursor on two players |
 | `CONNECT_DIRECT` | `direct` | `address`, `password`, `connect` | dials the address, and opens the joiner's waiting screen when a host answers; B from `connect`, and backing out of the address, return to the menu |
 | `CONNECT_SEARCH` | `search` | none until a host that wants a password is found; then `password`, `connect`. Above them, the found host's address, its port and its rules (`ghost on` or `ghost off`) | dials what it heard, and opens the joiner's waiting screen when the host answers; B, and backing out of the password, return to the menu |
 | `HOST_SETUP` | `host game` | `mode` (`open` or `password`), `password`, `game options`, `start hosting` | `game options` opens the game options screen; `start hosting` opens the waiting screen; B returns to the menu |
@@ -121,12 +121,14 @@ A no at either step, and a copy that goes, leaves the other where it can try aga
 | `JOIN_WAITING` | the heading of the screen that dialed | none: `awaiting approval from host` over the host's address and port, with the dots | opens the confirm screen when the host accepts; returns to the screen that dialed when the host refuses or goes; B hangs up and returns there |
 | `JOIN_CONFIRM` | the heading of the screen that dialed | none: `host`, its address and port, `connected`, and the rules of the game; `a accept  b deny` | A accepts the game, and the host's handshake goes to the music screen; B hangs up and returns to the screen that dialed; so does the host going |
 
-`room` is drawn dimmed and the cursor never stands on it: it is a mode that is not built yet. On the menu Up and Down walk the other three rows. Opening the menu gives up whatever an earlier match left of the link — `connectMenu`'s first frame calls `stopHosting` and `cancelDial` — because a host goes on listening after its joiner leaves, and a transport that is hosting never reads the answer to a dial. The host's `password` row is dimmed and takes no press while the mode is `open`. Start acts from any row: it dials on the direct and search screens and starts hosting on the setup screen — except on `game options`, which it opens. A and B are the only presses on the approval and confirm screens, and B the only one on the joiner's waiting screen.
+Both `tournament` rows, `room` and `settings` are drawn dimmed and the cursor steps over them: nothing is behind any of them yet (`connectMenuRowSelectable`). On the menu Up and Down walk the other four rows. Opening the menu gives up whatever an earlier match left of the link — `connectMenu`'s first frame calls `stopHosting` and `cancelDial` — because a host goes on listening after its joiner leaves, and a transport that is hosting never reads the answer to a dial. The host's `password` row is dimmed and takes no press while the mode is `open`. Start acts from any row: it dials on the direct and search screens and starts hosting on the setup screen — except on `game options`, which it opens. A and B are the only presses on the approval and confirm screens, and B the only one on the joiner's waiting screen.
 
 On the game options screen Left turns the rule off and Right turns it on; a press on the value it already holds does nothing. Start and A do nothing there. The rules start from off every time the setup screen opens from the menu, and going to the game options screen and back keeps them, the mode and the password.
 
 ```cpp
 void openConnectMenu(GameContext& game);                       // the screens' state reset, the cursor shown
+void returnToConnectMenu(GameContext& game, ConnectMenuRow row);   // the same, the cursor on `row`, with the cue
+[[nodiscard]] constexpr bool connectMenuRowSelectable(ConnectMenuRow row) noexcept;
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;   // the cursor is on a field
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
 ```
@@ -746,6 +748,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | How far apart a search's dials are | `dialBackoffTicks` in `src/render/screens/connect/connect.cpp` |
 | The rules a host can set | a field in `GameRules` (`src/state/game_rules.h`); a row in `GameOptionsRow` and its presses in `gameOptions` (`src/render/screens/connect/connect.cpp`); the row, the search screen's line and the confirm screen's (`gameRulesLine`) in `src/render/screens/connect/screen.cpp`, their words and places in `layout.h`; a bit in `writeAnnounce` and `readAnnounce`; a field in `WelcomeFrame` and `RulesFrame`, with their rows in `linkMessages()` and the places that fill and read them (`approve`, `pairAsJoiner`, `send`, `onRulesArrived`); `kLinkWireVersion`, raised; and the set its rounds are filed under ([statistics.md](statistics.md#adding-a-rule)) |
 | The connect screens' rows and what each press does | `src/render/screens/connect/connect.cpp` |
+| Which of the menu's rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h` |
 | Every word and position on the connect screens, the status words included | `src/render/screens/connect/layout.h` |
 | The characters the address and the password take | `kTextFieldWheel` in `src/systems/text_field.h` |
 | What a press does in a field | `textFieldFrame` in `src/systems/text_field.cpp`, which every field in the game shares |

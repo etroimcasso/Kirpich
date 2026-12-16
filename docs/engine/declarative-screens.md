@@ -68,13 +68,18 @@ These live in `src/render/components/`, one to a file, because more than one scr
 
 ```cpp
 Sprites Glyphs(std::string_view text, int x, int y, int pitch,
-               const TileAtlas& atlas, std::uint8_t ramp);
+               const TileAtlas& atlas, std::uint8_t ramp,
+               std::optional<GlyphUnderline> underline = std::nullopt);
 Sprites DimGlyphs(std::string_view text, int x, int y, int pitch,
-                  const TileAtlas& atlas, std::uint8_t ramp);
+                  const TileAtlas& atlas, std::uint8_t ramp,
+                  std::optional<GlyphUnderline> underline = std::nullopt);
 Sprites SelectedGlyphs(std::string_view text, int x, int y, int pitch,
-                       const TileAtlas& atlas, std::uint8_t ramp);
+                       const TileAtlas& atlas, std::uint8_t ramp,
+                       std::optional<GlyphUnderline> underline = std::nullopt);
 std::vector<std::string_view> wrapText(std::string_view text, std::size_t width);
 Cells   Backdrop(const TileAtlas& atlas, std::uint8_t ramp);
+Sprites QuestionMark(std::string_view keyStem, int x, int y,
+                     const TileAtlas& atlas, std::uint8_t ramp);
 Regions SelectionCorners(std::string_view key, float x, float y, float w, float h,
                          retropp::Rgba8 colour);
 Sprites Arrow(std::string key, int x, int y, ArrowDirection direction, std::int32_t z,
@@ -103,6 +108,26 @@ Sprites TextField(std::string_view key, const kirpich::systems::TextField& field
 
 `DimGlyphs` and `SelectedGlyphs` are the same run through the ramp's other two font object palettes, under the same names: dim is inked in the light shade, for text present but with nothing to do; selected is inked in the dark shade, for text being edited. A run that changes between the three keeps its identity.
 
+Any of the three can be underlined. `GlyphUnderline{}` is the title screen's line, one pixel high in the ramp's light shade, under every place of the run, spaces included. It stands `kUnderlineDrop` (7) pixels below the top of the run, where it touches the letters; an offset of `{.y = 1}` leaves the blank row the title's own items have. It is unbroken at a pitch of eight or less, and each of its tiles is named `glyph-line-<x>-<y>` after its place.
+
+```cpp
+struct PaletteColor { retropp::PaletteId palette{}; std::uint16_t index = 0; };   // one entry of any uploaded palette
+struct PixelOffset  { int x = 0, y = 0; };                                        // right and down positive, left and up negative
+struct GlyphUnderline {
+    std::optional<PaletteColor> color{};    // the ramp's light shade when unset
+    PixelOffset                 offset{};   // from where the line stands with none
+};
+
+// `all-time` on the Profile screen: a pixel clear of the letters, as on the title screen
+Glyphs("all-time", x, y, 8, atlas, ramp, GlyphUnderline{.offset = {.y = 1}});
+
+// in the ramp's darkest shade, and in the sixth color of a palette the game uploaded itself
+Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{palettesFor(atlas, ramp).content, 0}});
+Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5}});
+```
+
+`color` takes any entry of any palette the renderer holds, not only the game's ramps, and it follows that palette when its colors change (`Renderer::updatePalette`). The index must be inside the palette: a `PaletteId` does not carry its length, so one past the end names a color of some other palette. A line moved up into the run is drawn over the letters.
+
 `Arrow` is one sprite: the game's selector tile (`kSelectorTile`, `src/state/display_state.h`) from the copyright-and-title art, pointing `RIGHT` as drawn, `LEFT` flipped, `UP` and `DOWN` turned a quarter. Every arrow the render layer draws is one. `PageArrows` is a screen's pair of page arrows built from it: `<keyStem>-up` above the heading and `<keyStem>-down` below the body, on the center column, each only while its flag is set, at `kPageArrowZ` (100).
 
 `PiecePreview` is the seven pieces at their spawn orientation in two centered rows, L J I O over S Z T, at a fixed place every screen shares (`kPiecePreviewFirstRowY`, `kPiecePreviewSecondRowY`), each part named `<keyStem>-<kind>-<part>`.
@@ -127,9 +152,11 @@ struct TextFieldLayout {
 enum class TextFieldLook : std::uint8_t { PLAIN, FOCUSED, DIMMED };
 ```
 
-A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do with an underscore in each empty place, or under a title on a screen to itself, as the rotation editor's name does.
+A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or under a title on a screen to itself, as the rotation editor's name and the profile's username do. The address, the passwords and the username show an underscore in each empty place (`kTextFieldUnderscore`); the rotation's name shows nothing there.
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
+
+`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`.
 
 `Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is tiles rather than sprites.
 
@@ -211,7 +238,7 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The held preview all three palette screens draw, the text field the connect screens and the rotation editor share, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The profile screens do the same in `src/render/screens/profile/`: two states, one state struct, one logic module, one layout and one screen function, with the face they draw beside them. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.

@@ -182,7 +182,7 @@ void openNaming(GameContext& game, const CustomRotations& rotations) {
     const std::string    text = rotationPresetText(ui.preset, rotations);
 
     ui.naming = true;
-    openTextField(ui.name, kRotationNameLength, kRotationNameWheel, TextFieldEntry::IN_ORDER);
+    openTextField(ui.name, kRotationNameLength, kNameWheel, TextFieldEntry::IN_ORDER);
     std::copy_n(text.begin(), std::min(text.size(), kRotationNameLength), ui.name.text.begin());
 
     game.flow.keyRepeatTimer   = 0;

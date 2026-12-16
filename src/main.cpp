@@ -10,8 +10,9 @@
 // pacing at the true Game Boy rate, so the port sets no rate of its own.
 //
 // The cartridge's screens are two layers: the displayed map as tiles, and the object buffer as sprites
-// over it. The port's own screens return their layers themselves (render/screens/). In two-player play the picture is wider (render/picture.h), and while the round is on screen a third
-// layer draws the opponent's field beside the player's.
+// over it. The port's own screens return their layers themselves (render/screens/). In two-player play
+// the picture is wider (render/picture.h), and while the round is on screen a third layer draws the
+// opponent's field beside the player's.
 //
 // The machine starts from the ported boot path (systems/boot.h), which is also what the four-button
 // reset chord runs. What that path does NOT do is write the original's display, interrupt, stack and
@@ -81,6 +82,8 @@
 #include "render/screens/palette_editor/screen.h"
 #include "render/screens/palette_rotation/rotation_screen.h"
 #include "render/screens/palette_rotation/screen.h"
+#include "render/screens/profile/profile.h"
+#include "render/screens/profile/screen.h"
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
@@ -95,6 +98,7 @@
 #include "state/custom_palettes.h"
 #include "state/high_score_persistence.h"
 #include "state/custom_rotations.h"
+#include "state/player_profile.h"
 #include "state/settings.h"
 #include "state/stats_persistence.h"
 #include "systems/achievement_notice.h"
@@ -120,6 +124,7 @@
 #include "systems/menu_screens.h"
 #include "systems/palette_settings_screen.h"
 #include "systems/picture.h"
+#include "systems/profile_figures.h"
 #include "systems/readouts.h"
 #include "systems/rising_floor.h"
 #include "systems/scoring.h"
@@ -266,6 +271,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // compiled in and need no loading.
     kirpich::CustomRotations rotations;
     kirpich::loadCustomRotations(saves, rotations);
+    // The player's own profile: the name they go by and the icon they draw.
+    kirpich::PlayerProfile profile;
+    kirpich::loadProfile(saves, profile);
 
     // How the picture fills the screen at launch, so the first frame is drawn the way the settings ask.
     const kirpich::render::DisplayFill startupFill = kirpich::render::displayFillFor(settings);
@@ -685,6 +693,18 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
+    // The profile screens, opened by the connection menu's `profile` row. They edit the player's profile
+    // and write its document on every change. The reset chord leaves the profile alone, as it leaves the
+    // settings: neither is part of the game state.
+    kirpich::systems::installProfileScreens(
+        dispatcher, kirpich::systems::ProfileWiring{
+                        .profile = &profile,
+                        .save =
+                            [&saves](const kirpich::PlayerProfile& current) {
+                                kirpich::saveProfile(current, saves);
+                            },
+                    });
+
     kirpich::systems::SoundSystem sound;
     kirpich::systems::installSoundTick(dispatcher, sound, game);
 
@@ -971,6 +991,18 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ConnectScreen(
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
+                game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // And the profile screens. The three figures are read from the records as the frame is built, so
+        // what is on the screen is what the statistics and the achievements hold.
+        if (kirpich::render::profileScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ProfileScreen(
+                game.profileScreen, game.flow.gameState, profile,
+                kirpich::systems::profileFigures(game.stats, game.achievements),
                 game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;

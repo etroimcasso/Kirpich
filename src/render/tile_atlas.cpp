@@ -173,7 +173,9 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
                             .uploadAtlas(extras.data(), kGlyphExtraSheetWidth,
                                          kGlyphExtraSheetHeight,
                                          retropp::AssetDimensions::GameBoy8x8,
-                                         retropp::ContentKind::Tileset)
+                                         retropp::ContentKind::Tileset,
+                                         retropp::ReadOrder::LeftRightThenDown, kGlyphExtraCount,
+                                         kGlyphExtraHoles)
                             .atlasId;
 
     // One set of palettes per shade ramp, all uploaded here. A ramp only changes what the four shades

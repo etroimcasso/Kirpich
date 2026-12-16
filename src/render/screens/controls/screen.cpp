@@ -1,5 +1,6 @@
 #include "render/screens/controls/screen.h"
 
+#include <optional>
 #include <array>
 #include <string>
 #include <string_view>
@@ -67,7 +68,7 @@ retropp::DrawLayer BindingsTable(const kirpich::ControlsScreenState& ui,
         // Dimmed while there is nothing to restore - the row is there, and does nothing.
         (bindings == kirpich::kDefaultControls ? DimGlyphs : Glyphs)(
             kRestoreLabel, kRestoreLabelX, rowY(kirpich::ControlsRow::RESTORE_DEFAULTS), kPitch,
-            atlas, ramp),
+            atlas, ramp, std::nullopt),
         (blinkOn || ui.listening)
             ? Glyphs("-", cursorX(ui.row, ui.column), rowY(ui.row), kPitch, atlas, ramp)
             : Sprites{},

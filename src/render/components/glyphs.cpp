@@ -5,7 +5,7 @@
 
 #include <kirpich/char_tile.h>
 
-#include "render/glyph_extras.h"  // kAsteriskCell, kColonCell, kOpenParenCell, kCloseParenCell, kUnderscoreCell, kBarCell
+#include "render/glyph_extras.h"  // kAsteriskCell, kColonCell, kOpenParenCell, kCloseParenCell, kUnderscoreCell, kBarCell, kUnderlineCell
 
 namespace kirpich::render {
 
@@ -82,11 +82,42 @@ enum class Ink : std::uint8_t {
     return art;
 }
 
-// Every form: the run through one of the ramp's font object palettes.
+// The entry of an object palette that is the ramp's light shade, which the title screen's line is drawn
+// in.
+constexpr std::uint16_t kLightShade = 2;
+
+// The palette that reads `color` at index 0, where the line's art keeps its ink. A PaletteId is its
+// palette's place in the renderer's one run of colors, so the palette starting `index` colors further on
+// has the wanted color first. The art's other index is a hole in the sheet, so no other color is drawn.
+constexpr retropp::PaletteId paletteFrom(PaletteColor color) noexcept {
+    return static_cast<retropp::PaletteId>(static_cast<std::uint16_t>(color.palette) + color.index);
+}
+
+// The underline of a run of `places` characters.
+void addUnderline(Sprites& out, const GlyphUnderline& underline, std::size_t places, int x, int y,
+                  int pitch, const TileAtlas& atlas, std::uint8_t ramp) {
+    const PaletteColor color = underline.color.value_or(
+        PaletteColor{.palette = palettesFor(atlas, ramp).sprite0, .index = kLightShade});
+    for (std::size_t i = 0; i < places; ++i) {
+        const int at = x + static_cast<int>(i) * pitch;
+        out.push_back(retropp::Sprite{
+            .key = retropp::ObjectKey{"glyph-line-" + std::to_string(at) + "-" + std::to_string(y)},
+            .x       = at + underline.offset.x,
+            .y       = y + kUnderlineDrop + underline.offset.y,
+            .z       = kGlyphZ,
+            .atlas   = atlas.glyphExtras,
+            .tile    = kUnderlineCell,
+            .palette = paletteFrom(color),
+        });
+    }
+}
+
+// Every form: the run through one of the ramp's font object palettes, and its underline.
 Sprites glyphRun(std::string_view text, int x, int y, int pitch, const TileAtlas& atlas,
-                 std::uint8_t ramp, Ink ink) {
+                 std::uint8_t ramp, Ink ink,
+                 const std::optional<GlyphUnderline>& underline) {
     Sprites out;
-    out.reserve(text.size());
+    out.reserve(underline ? 2 * text.size() : text.size());
 
     for (std::size_t i = 0; i < text.size(); ++i) {
         const std::optional<ResolvedTile> found = glyphArt(text[i], ink, atlas, ramp);
@@ -104,24 +135,27 @@ Sprites glyphRun(std::string_view text, int x, int y, int pitch, const TileAtlas
             .palette = art.palette,
         });
     }
+    if (underline) {
+        addUnderline(out, *underline, text.size(), x, y, pitch, atlas, ramp);
+    }
     return out;
 }
 
 }  // namespace
 
 Sprites Glyphs(std::string_view text, int x, int y, int pitch, const TileAtlas& atlas,
-               std::uint8_t ramp) {
-    return glyphRun(text, x, y, pitch, atlas, ramp, Ink::INK);
+               std::uint8_t ramp, std::optional<GlyphUnderline> underline) {
+    return glyphRun(text, x, y, pitch, atlas, ramp, Ink::INK, underline);
 }
 
 Sprites DimGlyphs(std::string_view text, int x, int y, int pitch, const TileAtlas& atlas,
-                  std::uint8_t ramp) {
-    return glyphRun(text, x, y, pitch, atlas, ramp, Ink::DIM);
+                  std::uint8_t ramp, std::optional<GlyphUnderline> underline) {
+    return glyphRun(text, x, y, pitch, atlas, ramp, Ink::DIM, underline);
 }
 
 Sprites SelectedGlyphs(std::string_view text, int x, int y, int pitch, const TileAtlas& atlas,
-                       std::uint8_t ramp) {
-    return glyphRun(text, x, y, pitch, atlas, ramp, Ink::SELECTED);
+                       std::uint8_t ramp, std::optional<GlyphUnderline> underline) {
+    return glyphRun(text, x, y, pitch, atlas, ramp, Ink::SELECTED, underline);
 }
 
 std::vector<std::string_view> wrapText(std::string_view text, std::size_t width) {

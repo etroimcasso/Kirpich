@@ -113,7 +113,7 @@ enum class GameState : uint8_t {
     NAME_DIGITS_SCREEN      = 0x60,  // The name-digits screen
     DMG_SCREEN              = 0x61,  // The DMG mode's screen: its selection, its five parts, its contrast, and a preview that carries the look
     LINK_DROPPED            = 0x62,  // The other copy has left the link; a notice says so until a press
-    CONNECT_MENU            = 0x63,  // Connect: direct, search; Host: game, room - where two-player Start leads with nobody linked
+    CONNECT_MENU            = 0x63,  // Connect: direct, search, tournament; Host: game, room, tournament; User: profile, settings - where two-player Start leads with nobody linked
     CONNECT_DIRECT          = 0x64,  // Dial an address the player types
     CONNECT_SEARCH          = 0x65,  // Find a host on the local network and dial it
     HOST_SETUP              = 0x66,  // Open or password, the password, game options, start hosting
@@ -122,6 +122,9 @@ enum class GameState : uint8_t {
     HOST_APPROVAL           = 0x69,  // A joiner has dialed in, and the host accepts or denies it
     JOIN_WAITING            = 0x6A,  // The joiner has dialed and waits for the host's answer
     JOIN_CONFIRM            = 0x6B,  // The host has accepted; the joiner sees the host and its rules, and accepts or denies
+    PROFILE                 = 0x6C,  // The player's profile: the icon, the username, the three figures, and edit profile
+    EDIT_PROFILE            = 0x6D,  // Username, user icon, exit; the username's name screen is a mode of this state
+    ICON_EDITOR             = 0x6E,  // The pixel editor that draws the profile's icon
 };
 
 }  // namespace kirpich

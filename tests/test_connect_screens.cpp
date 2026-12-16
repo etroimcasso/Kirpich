@@ -264,9 +264,9 @@ TEST(ConnectScreens, OpeningTheMenuResetsTheScreens) {
     EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
 }
 
-// The cursor walks direct, search and game, with the menu move on each move and nothing at the ends;
-// `room` is never the cursor's.
-TEST(ConnectScreens, TheMenuWalkSkipsRoom) {
+// The cursor walks direct, search, game and profile, with the menu move on each move and nothing at the
+// ends; the unfinished rows - both `tournament`s, `room` and `settings` - are never the cursor's.
+TEST(ConnectScreens, TheMenuWalkSkipsTheUnfinishedRows) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atMenu();
@@ -275,11 +275,16 @@ TEST(ConnectScreens, TheMenuWalkSkipsRoom) {
     EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::SEARCH);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     frame(game, w, {Action::MenuDown});
-    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_GAME);
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_GAME) << "over connect's tournament";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     frame(game, w, {Action::MenuDown});
-    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_GAME) << "room is never the cursor's";
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE) << "over room and host's tournament";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE) << "settings is never the cursor's";
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
 
+    frame(game, w, {Action::MenuUp});
     frame(game, w, {Action::MenuUp});
     frame(game, w, {Action::MenuUp});
     EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::DIRECT);
@@ -1385,16 +1390,20 @@ TEST(ConnectScreens, AClockOnAnyConnectScreenElectsTheRole) {
 
 // ── The pictures ────────────────────────────────────────────────────────────────────────────────
 
-TEST(ConnectScreens, TheMenuDrawsRoomDimmed) {
+TEST(ConnectScreens, TheMenuDrawsTheUnfinishedRowsDimmed) {
     kirpich::ConnectState ui;
     const auto layers = kirpich::render::ConnectScreen(ui, GameState::CONNECT_MENU, {}, {}, true, kAtlas, kRamp);
     ASSERT_EQ(layers.size(), 2u);
     const auto content = contentOf(layers);
     expectDrawn(content,
-                kirpich::render::DimGlyphs("room", 40, 96, 8, kAtlas, kRamp), "the room row");
-    expectDrawn(content, kirpich::render::Glyphs("game", 40, 84, 8, kAtlas, kRamp), "the game row");
-    expectDrawn(content, kirpich::render::Glyphs("connect", 24, 24, 8, kAtlas, kRamp), "a heading");
-    expectDrawn(content, kirpich::render::Glyphs("-", 24, 36, 8, kAtlas, kRamp), "the cursor");
+                kirpich::render::DimGlyphs("room", 40, 79, 8, kAtlas, kRamp), "the room row");
+    for (const int y : {39, 90}) {
+        expectDrawn(content, kirpich::render::DimGlyphs("tournament", 40, y, 8, kAtlas, kRamp),
+                    "a tournament row");
+    }
+    expectDrawn(content, kirpich::render::Glyphs("game", 40, 68, 8, kAtlas, kRamp), "the game row");
+    expectDrawn(content, kirpich::render::Glyphs("connect", 24, 6, 8, kAtlas, kRamp), "a heading");
+    expectDrawn(content, kirpich::render::Glyphs("-", 24, 17, 8, kAtlas, kRamp), "the cursor");
 }
 
 // The address field draws a place to a glyph inside the screen's margins: sixteen to a line from

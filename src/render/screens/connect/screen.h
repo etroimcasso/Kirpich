@@ -5,7 +5,8 @@
 // Two layers: the backdrop (Backdrop) and the content, which is the picture for the state the game is
 // in.
 //
-//   CONNECT_MENU    The two headed groups of rows and the cursor (MenuRows); `room` dimmed.
+//   CONNECT_MENU    The three headed groups of rows and the cursor (MenuRows); both `tournament` rows,
+//                   `room` and `settings` dimmed.
 //   CONNECT_DIRECT  The `direct` heading; the `address` label and its field on the three lines under it;
 //                   the `password` label and its field on one line; the `connect` row; the cursor
 //                   before the row it is on; the status line at the bottom.
@@ -31,8 +32,9 @@
 // waiting on the network has its dots after it (StatusLine).
 //
 // The field the cursor is on draws with its picked place blinking and an arrow over and under it
-// (TextField, render/components/text_field.h); a place nothing is written in shows an underscore. Every number is decimal. Everything draws through the palette `ramp`; laid out in
-// pixels by layout.h beside this file.
+// (TextField, render/components/text_field.h); a place nothing is written in shows an underscore. Every
+// number is decimal. Everything draws through the palette `ramp`; laid out in pixels by layout.h beside
+// this file.
 
 #include <cstdint>
 #include <string_view>
@@ -50,8 +52,8 @@ namespace kirpich::render {
 [[nodiscard]] bool connectScreenShown(kirpich::GameState state) noexcept;
 
 // The screen for `state` and the screens' state `ui`. `rules` are the rules of the game this copy was
-// welcomed to (GameFlowState::twoPlayerRules), for the confirm screen; `ownAddress` is this machine's address for the
-// waiting screen, empty when it has none; `blinkOn` is the shared cursor's blink.
+// welcomed to (GameFlowState::twoPlayerRules), for the confirm screen; `ownAddress` is this machine's
+// address for the waiting screen, empty when it has none; `blinkOn` is the shared cursor's blink.
 [[nodiscard]] Layers ConnectScreen(const kirpich::ConnectState& ui, kirpich::GameState state,
                                    const kirpich::GameRules& rules, std::string_view ownAddress,
                                    bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);

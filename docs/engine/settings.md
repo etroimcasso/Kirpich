@@ -140,9 +140,9 @@ Step 4 is not optional, and the short-image path is not a substitute for it. A b
 
 ### One version and one migration chain per store, not per document
 
-`SaveStore::setCurrentVersion` and `registerMigration` are properties of the **store**, and this port keeps every document it saves in the same store — the settings, the controls, the custom palettes and rotations, the top scores, the statistics and the achievements. Declaring one version therefore changes the terms every document in that store is read under.
+`SaveStore::setCurrentVersion` and `registerMigration` are properties of the **store**, and this port keeps every document it saves in the same store — the settings, the controls, the custom palettes and rotations, the player profile ([player-profile.md](player-profile.md#the-save-document)), the top scores, the statistics and the achievements. Declaring one version therefore changes the terms every document in that store is read under.
 
-What keeps them apart is that each loader names its own version immediately before its own read — `loadSettings` sets 11 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1, `loadCustomRotations` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's version. Any new document type in this store follows the same rule.
+What keeps them apart is that each loader names its own version immediately before its own read — `loadSettings` sets 11 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1, `loadCustomRotations` sets 1, `loadProfile` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's version. Any new document type in this store follows the same rule.
 
 ## The custom palettes
 
@@ -1014,7 +1014,7 @@ case kirpich::GameState::PALETTE_ROTATION: {
 | File | Holds |
 |---|---|
 | `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name's field, the question and the held preview's flag — and `RotationEditorRow`, `RotationEditorQuestion` |
-| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `kRotationNameWheel`, `rotationEditorNaming`, the installer, and the answers the picture asks for |
+| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `rotationEditorNaming`, the installer, and the answers the picture asks for |
 | `layout.h` | every position, in viewport pixels, the grid's cell functions, where the name's field stands (`kNameField`), and the fit checks |
 | `level_cells.h` / `.cpp` | `LevelCells`, the grid's text: each level's digit, colon and number, the entered number's arrows and the grid's cursor |
 | `level_cell_swatches.h` / `.cpp` | `LevelCellSwatches`, each level's four colors under its text |
@@ -1102,10 +1102,9 @@ A question opens on `no` with the screen-change cue and the blink re-armed. `yes
 
 ### Naming a save
 
-`save preset` raises the name screen: `naming` set, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `name` is a `TextField` of seven places on `kRotationNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the pick on the first place. Nothing is written to the slot until the name is finished.
+`save preset` raises the name screen: `naming` set, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `name` is a `TextField` of seven places on `kNameWheel` (`src/systems/text_field.h`), walked `IN_ORDER` ([input.md](input.md#a-text-field)). The wheel is the one a player's username is written on too ([player-profile.md](player-profile.md#the-name-screen)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the pick on the first place. Nothing is written to the slot until the name is finished.
 
 ```cpp
-inline constexpr std::string_view kRotationNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
 bool rotationEditorNaming(const GameContext&) noexcept;   // the name screen is up
 ```
 

@@ -242,7 +242,7 @@ Everything above is composed for the Game Boy's 160 × 144. The picture it is dr
 
 | `Picture` | `viewportFor` | While |
 |---|---|---|
-| `GAME_BOY` | 160 × 144 | every one-player screen, the title and the connect screens |
+| `GAME_BOY` | 160 × 144 | every one-player screen, the title, the connect screens and the profile screens |
 | `TWO_PLAYER` | 256 × 144 (`kTwoPlayerPicture`) | two-player play, from the music screen to the title or the reset that ends it |
 
 ```cpp

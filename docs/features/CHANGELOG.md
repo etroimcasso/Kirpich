@@ -10,6 +10,9 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
+- **Title / config / menu screens** ✅ → ✅ — the lines under the title screen's `settings` and `stats` stand a pixel clear of the letters, as the player options' do.
+- **Player profile** ⬜ → 🟡 — a player has a username, written on the pad or the keyboard and kept across launches, and a Profile screen showing it with their all-time score, achievements and play time.
+- **Connecting** ✅ → ✅ — the connection menu has a third group, **User**, with **Profile** and a dimmed **Settings**, and a dimmed **Tournament** under both **Connect** and **Host**.
 - **Golden-frame test harness** ⬜ → 🟫, **Demo-replay integration test** ⬜ → 🟫 — neither is needed.
 - **Palette rotation** ✅ → ✅ — the rotation editor's name screen takes the keyboard beside the pad: typing lands at the place, Backspace clears, Enter saves and Escape cancels.
 - **Connecting** ✅ → ✅ — holding Backspace in the direct screen's password stops at the address; it no longer clears the address's first character and leaves the screen.

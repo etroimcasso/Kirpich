@@ -5,15 +5,14 @@
 // Every position here is a pixel. Each screen is a heading, rows of labels with the cursor before the
 // row it is on, text fields drawn a place to a glyph, and a status line; or, where one copy answers the
 // other, a heading over a notice's centered lines. The checks at the bottom keep the words inside the
-// screen and clear of each other. Shared by the screen function and by the tests
-// that read it back.
+// screen and clear of each other. Shared by the screen function and by the tests that read it back.
 //
 // The words are lowercase in the source, as every string the font draws: the font draws capitals.
 
 #include <cstdint>
 #include <string_view>
 
-#include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise
+#include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/connect/connect_state.h"
 
 namespace kirpich::render::connect {
@@ -26,13 +25,17 @@ inline constexpr int kGlyph = 8;
 
 // ── Words ───────────────────────────────────────────────────────────────────────────────────────
 
-// The menu's two headings and four rows.
+// The menu's three headings and their rows. `tournament` stands under both `connect` and `host`.
 inline constexpr std::string_view kConnectHeading = "connect";
 inline constexpr std::string_view kHostHeading    = "host";
+inline constexpr std::string_view kUserHeading    = "user";
 inline constexpr std::string_view kDirectWord     = "direct";
 inline constexpr std::string_view kSearchWord     = "search";
 inline constexpr std::string_view kGameWord       = "game";
 inline constexpr std::string_view kRoomWord       = "room";
+inline constexpr std::string_view kTournamentWord = "tournament";
+inline constexpr std::string_view kProfileWord    = "profile";
+inline constexpr std::string_view kSettingsWord   = "settings";
 
 // The screens' headings: the joiner's two, which its waiting and confirm screens keep from the screen it
 // dialed from; the one the host's setup, waiting and approval screens share; and the game options
@@ -138,21 +141,26 @@ inline constexpr int           kMaxWaitDots  = 3;
 
 // ── The menu ────────────────────────────────────────────────────────────────────────────────────
 
-// The two headings at kHeadingX, each with its two rows under it, indented and kMenuRowPitch apart;
+// The three headings at kHeadingX, each with its rows under it, indented and kMenuRowPitch apart;
 // the cursor stands before the row it is on.
-inline constexpr int kHeadingX       = 24;
-inline constexpr int kConnectHeadingY = 24;
-inline constexpr int kHostHeadingY   = 72;
-inline constexpr int kMenuRowX       = 40;
-inline constexpr int kMenuRowPitch   = 12;
-inline constexpr int kMenuCursorX    = kMenuRowX - 2 * kGlyph;
+inline constexpr int kHeadingX        = 24;
+inline constexpr int kConnectHeadingY = 6;
+inline constexpr int kHostHeadingY    = 57;
+inline constexpr int kUserHeadingY    = 108;
+inline constexpr int kMenuRowX        = 40;
+inline constexpr int kMenuRowPitch    = 11;
+inline constexpr int kMenuCursorX     = kMenuRowX - 2 * kGlyph;
 
 [[nodiscard]] constexpr int menuRowY(kirpich::ConnectMenuRow row) noexcept {
     switch (row) {
-        case kirpich::ConnectMenuRow::DIRECT:    return kConnectHeadingY + kMenuRowPitch;
-        case kirpich::ConnectMenuRow::SEARCH:    return kConnectHeadingY + 2 * kMenuRowPitch;
-        case kirpich::ConnectMenuRow::HOST_GAME: return kHostHeadingY + kMenuRowPitch;
-        case kirpich::ConnectMenuRow::HOST_ROOM: return kHostHeadingY + 2 * kMenuRowPitch;
+        case kirpich::ConnectMenuRow::DIRECT:          return kConnectHeadingY + kMenuRowPitch;
+        case kirpich::ConnectMenuRow::SEARCH:          return kConnectHeadingY + 2 * kMenuRowPitch;
+        case kirpich::ConnectMenuRow::JOIN_TOURNAMENT: return kConnectHeadingY + 3 * kMenuRowPitch;
+        case kirpich::ConnectMenuRow::HOST_GAME:       return kHostHeadingY + kMenuRowPitch;
+        case kirpich::ConnectMenuRow::HOST_ROOM:       return kHostHeadingY + 2 * kMenuRowPitch;
+        case kirpich::ConnectMenuRow::HOST_TOURNAMENT: return kHostHeadingY + 3 * kMenuRowPitch;
+        case kirpich::ConnectMenuRow::PROFILE:         return kUserHeadingY + kMenuRowPitch;
+        case kirpich::ConnectMenuRow::SETTINGS:        return kUserHeadingY + 2 * kMenuRowPitch;
     }
     return kConnectHeadingY;
 }
@@ -173,14 +181,12 @@ inline constexpr int kCursorX = 8;
 // A text field: its places a glyph apart from kFieldX, kFieldPlacesPerLine to a line and its lines
 // kFieldLineGap apart, which leaves a line between them for the arrows over and under the picked
 // place. A field keeps kFieldMargin clear at each side of the screen, as the rest of the screen's words
-// do. A place nothing is written in shows kEmptyPlace, so the field's length shows before anything is
-// typed; two underscores side by side stand apart.
+// do. A place nothing is written in shows an underscore (kTextFieldUnderscore), so the field's length
+// shows before anything is typed.
 inline constexpr int kFieldMargin        = 16;
 inline constexpr int kFieldX             = kFieldMargin;
 inline constexpr int kFieldPlacesPerLine = (kScreenWidth - 2 * kFieldMargin) / kGlyph;
 inline constexpr int kFieldLineGap       = 16;
-
-inline constexpr std::string_view kEmptyPlace = "_";
 
 // A field whose first line stands at `y`.
 [[nodiscard]] constexpr TextFieldLayout fieldAt(int y) noexcept {
@@ -188,7 +194,7 @@ inline constexpr std::string_view kEmptyPlace = "_";
             .y             = y,
             .placesPerLine = kFieldPlacesPerLine,
             .lineGap       = kFieldLineGap,
-            .emptyPlace    = kEmptyPlace};
+            .emptyPlace    = kTextFieldUnderscore};
 }
 
 // How many lines the address takes.
@@ -259,10 +265,15 @@ static_assert(kAddressLines == 3, "the address takes three lines");
 static_assert(kirpich::kPasswordLimit <= kFieldPlacesPerLine, "a password is one line");
 static_assert(kMenuCursorX >= 0, "the menu's cursor runs off the screen");
 static_assert(kMenuCursorX + kGlyph <= kMenuRowX, "the menu's cursor runs into its row");
-static_assert(kConnectHeadingY + 2 * kMenuRowPitch + kGlyph <= kHostHeadingY,
+static_assert(kMenuRowPitch > kGlyph, "the menu's rows run into each other");
+static_assert(kMenuRowX + static_cast<int>(kTournamentWord.size()) * kGlyph <= kScreenWidth,
+              "the menu's longest row runs off the screen");
+static_assert(menuRowY(kirpich::ConnectMenuRow::JOIN_TOURNAMENT) + kGlyph <= kHostHeadingY,
               "the connect rows run into the host heading");
-static_assert(kHostHeadingY + 2 * kMenuRowPitch + kGlyph <= kScreenHeight,
-              "the host rows run off the screen");
+static_assert(menuRowY(kirpich::ConnectMenuRow::HOST_TOURNAMENT) + kGlyph <= kUserHeadingY,
+              "the host rows run into the user heading");
+static_assert(menuRowY(kirpich::ConnectMenuRow::SETTINGS) + kGlyph <= kScreenHeight,
+              "the user rows run off the screen");
 static_assert(kCursorX + kGlyph <= kLabelX, "the cursor runs into a label");
 static_assert(kLabelX + static_cast<int>(kStartHosting.size()) * kGlyph <= kScreenWidth,
               "the longest label runs off the screen");

@@ -5,11 +5,13 @@
 // picture is a function of the screens' state, built by ConnectScreen (screen.h beside this file).
 //
 // The connection menu opens from the title screen's two-player Start while no other copy is linked
-// (openConnectMenu). Its rows sit under two headings: under `connect`, `direct` and `search`; under
-// `host`, `game` and `room`. `room` is drawn dimmed and the cursor never stands on it. Up and Down walk
-// the other three, A or Start opens the row's screen, and B returns to the title screen with the cursor
-// still on two players. Opening the menu gives up whatever an earlier match left of the link - a
-// listener still waiting, a dial whose host has gone - so every row starts from a closed one.
+// (openConnectMenu). Its rows sit under three headings: under `connect`, `direct`, `search` and
+// `tournament`; under `host`, `game`, `room` and `tournament`; under `user`, `profile` and `settings`.
+// Both `tournament` rows, `room` and `settings` are drawn dimmed and the cursor steps over them
+// (connectMenuRowSelectable). Up and Down walk the other four, A or Start opens the row's screen, and B
+// returns to the title screen with the cursor still on two players. Opening the menu gives up whatever
+// an earlier match left of the link - a listener still waiting, a dial whose host has gone - so every
+// row starts from a closed one.
 //
 //   direct  The joiner types the host's address as `host:port` and, for a host that wants one, the
 //           password; `connect` dials. Start dials from any row.
@@ -19,6 +21,8 @@
 //   game    The host's setup: `mode` reads open or password, `password` is the host's password (dimmed
 //           while open), `game options` opens the game options screen, and `start hosting` opens the
 //           waiting screen. Start starts hosting from any row but `game options`, which it opens.
+//   profile The player's own profile, which is no part of connecting: its screens are in
+//           render/screens/profile/profile.h, and B on the first of them returns here.
 //
 // The game options screen holds the rules of the game about to be hosted (state/game_rules.h), one row
 // a rule: `ghost` reads off or on, Left for off and Right for on. B returns to the setup screen with the
@@ -52,8 +56,8 @@
 // dials, or starts hosting. NextField - Tab, or a controller's Select - moves the cursor to the next row,
 // wrapping from the last to the first; on every other row Up and Down walk the rows, and NextField does
 // too. Backing out goes to the row above - from the host's password to `mode`, from the direct screen's
-// password to the address, its pick at the first place, where a Backspace still held does nothing - and from a screen's first row, the address or
-// the search screen's password, to the menu.
+// password to the address, its pick at the first place, where a Backspace still held does nothing - and
+// from a screen's first row, the address or the search screen's password, to the menu.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -136,6 +140,28 @@ struct ConnectWiring {
 // Open the connection menu: the screens' state reset (the cursor on `direct`, both fields empty, no
 // status), the cursor shown and the shared blink armed.
 void openConnectMenu(GameContext& game);
+
+// Back to the connection menu from a screen one of its rows opened: the menu opened afresh with the
+// cursor on `row`, and the screen-change cue.
+void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
+
+// Whether the menu's cursor can stand on `row`. It cannot on a row nothing is behind yet: either
+// tournament, HOST_ROOM and SETTINGS. The walk steps over a row this denies, and the menu draws it dimmed.
+[[nodiscard]] constexpr bool connectMenuRowSelectable(ConnectMenuRow row) noexcept {
+    switch (row) {
+        case ConnectMenuRow::JOIN_TOURNAMENT:
+        case ConnectMenuRow::HOST_ROOM:
+        case ConnectMenuRow::HOST_TOURNAMENT:
+        case ConnectMenuRow::SETTINGS:
+            return false;
+        case ConnectMenuRow::DIRECT:
+        case ConnectMenuRow::SEARCH:
+        case ConnectMenuRow::HOST_GAME:
+        case ConnectMenuRow::PROFILE:
+            break;
+    }
+    return true;
+}
 
 // Whether a connect screen's text field has the cursor in the state `game` is in: the address or
 // password row of the direct screen, the password row of the search screen while a host that wants one

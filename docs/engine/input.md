@@ -179,7 +179,7 @@ if (kirpich::systems::keyRepeatFire(flow.keyRepeatTimer, pressed, held)) { /* sh
 
 ## Typed text
 
-A text field takes what the keyboard types beside what the pad turns. The game has three kinds, all one `TextField`: the connect screens' address and passwords ([two-player.md](two-player.md#the-text-fields)) and the rotation editor's name ([settings.md](settings.md#naming-a-save)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field on the cursor, and passes what was typed to the dispatcher:
+A text field takes what the keyboard types beside what the pad turns. The game has four kinds, all one `TextField`: the connect screens' address and passwords ([two-player.md](two-player.md#the-text-fields)), the rotation editor's name ([settings.md](settings.md#naming-a-save)) and the profile's username ([player-profile.md](player-profile.md#the-name-screen)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field on the cursor, and passes what was typed to the dispatcher:
 
 ```cpp
 if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
@@ -188,7 +188,7 @@ if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
 dispatcher.tick(game, held, in.textEntered());
 ```
 
-`textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`) and `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`). A screen that gains a field adds its own there.
+`textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`) and `profileNaming` (`src/render/screens/profile/profile.h`). A screen that gains a field adds its own there.
 
 `GameStateDispatcher::tick` copies the text into `JoypadState::typed` after the sample, its first `kTypedPerTick` bytes, so a handler reads it with the buttons. It is UTF-8 in the order it was typed, each Backspace as `'\b'` in its place; a held key's repeats arrive as repeated characters. It is empty on a tick with nothing typed, on every tick the host did not declare, and on every demo tick.
 
@@ -245,7 +245,7 @@ What was typed is written before any press is read, so a frame that carries both
 
 A screen that backs out of one field into another calls `ignoreHeldBackspace` on the second, so the Backspace that emptied the first does not go on into it. The field drops every Backspace until `kHeldBackspaceTicks` (60) ticks pass without one, and keeps whatever else is typed.
 
-`wheel` is both the ring Up and Down turn and the characters typing keeps: a character it lacks is dropped, and so is every byte of a multi-byte character. It must hold a space, which is what an empty place holds, and outlive the field. `kTextFieldWheel` is the one an address needs, `a` to `z`, `0` to `9`, `.`, `-`, `:` and the space.
+`wheel` is both the ring Up and Down turn and the characters typing keeps: a character it lacks is dropped, and so is every byte of a multi-byte character. It must hold a space, which is what an empty place holds, and outlive the field. `kTextFieldWheel` is the one an address needs, `a` to `z`, `0` to `9`, `.`, `-`, `:` and the space. `kNameWheel` is the one a name is written on, a rotation's and the player's username: `a` to `z`, `.`, `-`, `0` to `9` and the space, the top-score entry's order.
 
 While text input is on, a key that types drives no action — the engine's rule. With the default controls that is X, Z and Backspace: on a field they type rather than act as A, B and Select, and the keyboard acts with Enter, Tab, Escape and the arrows. Moving the cursor off the field ends the declaration on the next tick, and a key that was typing returns to its actions once it is released.
 
@@ -259,7 +259,7 @@ While text input is on, a key that types drives no action — the engine's rule.
 - **A new controls field** changes the save document's shape: raise `kControlsSchemaVersion`, register a migration from the previous version in `loadControls`, and update `encodeControls` / `decodeControls` together.
 - **The key that moves between a field screen's rows** is `kNextFieldKey` in `src/state/controls.h`; **the key that backs out of a field** is `kCancelKey` beside it, which is also the Controls screen's cancel.
 - **What a press does in a field** is `textFieldFrame` in `src/systems/text_field.cpp`, for every field at once; what differs between fields is their `TextFieldEntry`.
-- **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`; **which characters a field keeps** is the wheel its screen hands `openTextField` — `kTextFieldWheel` in `src/systems/text_field.h` where it hands none, `kRotationNameWheel` in `src/render/screens/rotation_editor/rotation_editor.h` for a rotation's name.
+- **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`; **which characters a field keeps** is the wheel its screen hands `openTextField`, both in `src/systems/text_field.h` — `kTextFieldWheel` where it hands none, `kNameWheel` for a rotation's name and the username.
 
 ## Build and test
 

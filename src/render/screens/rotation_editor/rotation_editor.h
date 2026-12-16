@@ -34,7 +34,7 @@
 // rotations out through the wiring's `save`. A keeps the number; B puts back the palette the level wore
 // when it was entered.
 //
-// The name screen is one text field (systems/text_field.h) of seven places on kRotationNameWheel, walked
+// The name screen is one text field (systems/text_field.h) of seven places on kNameWheel, walked
 // TextFieldEntry::IN_ORDER, so the pad writes it as it does a top-score name and the keyboard types into
 // it. It opens holding the slot's name, or its number. Finishing the field is the save - nothing is
 // written before it - and typing the seventh character does not finish it: Start does from any place,
@@ -95,10 +95,6 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations);
 // ask this.
 [[nodiscard]] std::string rotationPresetText(RotationChoice preset,
                                              const CustomRotations& rotations);
-
-// The characters a name is written in, in the order Up turns them - the top-score wheel's. A typed
-// character outside them is dropped.
-inline constexpr std::string_view kRotationNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
 
 // Whether the name screen is up in the state `game` is in, the held preview over it or not. It is the
 // rotation editor's part of textFieldFocused (systems/text_input.h), which the host asks.

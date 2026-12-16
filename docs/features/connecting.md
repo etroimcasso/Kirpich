@@ -13,11 +13,15 @@ The guide is [`../engine/two-player.md`](../engine/two-player.md#connecting).
 
 ## Design decisions
 
-### The menu: two groups, and a row for later
+### The menu: three groups, and rows for later
 
 The screen two-player Start opens is *"(Header: Connect) Direct | Search (Header: Host) Game | Room"*. **Direct** dials an address the player types; **Search** finds a host on the local network and dials it; **Game** hosts a game for one other player; **Room** hosts several in a queue, the winner staying on. A three-row menu — *"Direct Connect | Find Player | Host Room"* — was rejected for the two groups because a room and a single game are different things: *"we need Host Room to be where you can have multiples in that queue, and then we need a Host Game one that's just for a single other player to join"*.
 
 Room is not built: *"the room stuff is going to require functionality where each Kirpich player creates a profile in their game, and their stats come across and can be shown in the rooms in another UI that shows player profiles"*. It stands on the menu dimmed, by a rule for every unfinished row: *"Future functionality that is not complete yet will show as dimmed text in the root menu it appears"*. The cursor passes over it.
+
+**Tournament** stands dimmed under both **Connect** and **Host**, for joining one and for hosting one, under the same rule.
+
+A third group, **User**, holds the player's own rows rather than a way to connect: **Profile** opens their profile ([`player-profile.md`](player-profile.md)), and **Settings** stands dimmed under the same rule.
 
 ### Hosting opens a setup screen first
 
@@ -114,7 +118,7 @@ No test opens a socket. Listening and dialing over TCP, the announce on a real n
 
 ## Open questions / future work
 
-- **Host Room.** Several players, a first-come-first-served queue with the winner staying on, its setup page the host's plus **Max Players**, a player profile, statistics carried across the link and a room screen showing who is there.
+- **Host Room.** Several players, a first-come-first-served queue with the winner staying on, its setup page the host's plus **Max Players**, and a room screen showing who is there. It waits on the player profile and on profiles crossing the link ([`player-profile.md`](player-profile.md)).
 - **The joiner's name on the host's approval screen**, `a player` until the engine names the address a joiner connected from.
 - **More rules** on the game options screen, which Host Room will share.
 - **A server application** that hosts games with no player's copy running, so no player needs a port forward; tournaments on top of it.

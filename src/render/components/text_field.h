@@ -28,6 +28,10 @@ namespace kirpich::render {
 inline constexpr int kTextFieldGlyph     = 8;
 inline constexpr int kTextFieldArrowRise = 8;
 
+// What an empty place shows in a field whose length should show before anything is typed. Two side by
+// side stand apart.
+inline constexpr std::string_view kTextFieldUnderscore = "_";
+
 // Where a screen puts a field, in viewport pixels, and what its empty places show. A field of one line
 // leaves `lineGap` out; on more, a gap of two glyphs leaves room between the lines for the arrows.
 struct TextFieldLayout {

@@ -61,14 +61,14 @@ constexpr std::uint8_t kCursorX2P = 0x60;
 // because they are positioned per pixel while a background cell cannot be.
 //
 // Object coordinates are offset from the screen's by (8, 16). A word's letters ink screen rows
-// 122-127, its line lands on 128 directly beneath them, and the copyright keeps a whole cell to
-// itself at the bottom of the panel.
+// 124-129 and its line is row 131, so one blank row stands between them, as one does under the player
+// options. The copyright keeps a whole cell to itself below.
 constexpr std::uint8_t kObjectOriginX = 8;
 constexpr std::uint8_t kObjectOriginY = 16;
 
 constexpr std::size_t  kSettingsTextCol = 6;  // "settings" - eight cells, centered in twenty
 constexpr std::uint8_t kSettingsTextY   = 123 + kObjectOriginY;
-constexpr std::uint8_t kSettingsLineY   = 130 + kObjectOriginY;
+constexpr std::uint8_t kSettingsLineY   = 131 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorY = 123 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorX = 0x30;  // one cell left of the word
 
@@ -108,6 +108,8 @@ static_assert(kTitleBottomRowObjects >= 2 * kSettingsWord.size(),
 // running it into the bottom of the screen.
 constexpr std::size_t  kCopyrightRow = 16;
 constexpr std::uint8_t kCopyrightY   = 135 + kObjectOriginY;
+
+static_assert(kSettingsLineY < kCopyrightY, "the bottom row's line runs into the copyright");
 
 // The object entries the bottom row and the copyright line occupy. Entry 0 stays the selector, as
 // the stored screen has it, and everything from here up is redrawn together each frame.

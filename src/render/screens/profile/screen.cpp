@@ -1,0 +1,123 @@
+#include "render/screens/profile/screen.h"
+
+#include <string>
+#include <string_view>
+
+#include "render/components/backdrop.h"
+#include "render/components/background_layer.h"
+#include "render/components/glyphs.h"
+#include "render/components/question_mark.h"
+#include "render/components/sprite_layer.h"
+#include "render/components/text_field.h"
+#include "render/screens/profile/layout.h"
+#include "render/screens/profile/mario_face.h"
+#include "systems/stats.h"  // formatDuration
+
+namespace kirpich::render {
+
+using namespace profile;
+
+namespace {
+
+using kirpich::EditProfileRow;
+using kirpich::GameState;
+using kirpich::PlayerProfile;
+using kirpich::ProfileScreenState;
+using kirpich::systems::ProfileFigures;
+
+Sprites Heading(std::string_view text, const TileAtlas& atlas, std::uint8_t ramp) {
+    return Glyphs(text, centeredX(text), kHeadingY, kGlyph, atlas, ramp);
+}
+
+Sprites Label(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t ramp) {
+    return Glyphs(text, kLabelX, y, kGlyph, atlas, ramp);
+}
+
+// A row the cursor can stand on.
+Sprites Row(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t ramp) {
+    return Glyphs(text, kRowX, y, kGlyph, atlas, ramp);
+}
+
+Sprites Value(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t ramp) {
+    return Glyphs(text, valueX(text), y, kGlyph, atlas, ramp);
+}
+
+Sprites Cursor(bool blinkOn, int y, const TileAtlas& atlas, std::uint8_t ramp) {
+    return blinkOn ? Glyphs(kCursor, kCursorX, y, kGlyph, atlas, ramp) : Sprites{};
+}
+
+// The player's picture: the game's own face for one who has set a username, and a question mark for one
+// who has not.
+Sprites Icon(const PlayerProfile& player, const TileAtlas& atlas, std::uint8_t ramp) {
+    return player.name ? MarioFace(kIconX, kIconY, atlas, ramp)
+                       : QuestionMark("profile-unnamed", kIconX, kIconY, atlas, ramp);
+}
+
+std::string_view nameText(const PlayerProfile& player) {
+    return player.name ? kirpich::usernameText(*player.name) : kirpich::kUnnamedPlayer;
+}
+
+retropp::DrawLayer Profile(const PlayerProfile& player, const ProfileFigures& figures, bool blinkOn,
+                           const TileAtlas& atlas, std::uint8_t ramp) {
+    return SpriteLayer(
+        "profile", kProfileContentZ,
+        {
+            Heading(kProfileHeading, atlas, ramp),
+            Icon(player, atlas, ramp),
+            Label(kUsernameLabel, kUsernameRowY, atlas, ramp),
+            Value(nameText(player), kUsernameRowY, atlas, ramp),
+            Glyphs(kAllTimeWord, centeredX(kAllTimeWord), kGroupLineY, kGlyph, atlas, ramp,
+                   GlyphUnderline{.offset = kAllTimeLineOffset}),
+            Label(kScoreLabel, kScoreRowY, atlas, ramp),
+            Value(std::to_string(figures.score), kScoreRowY, atlas, ramp),
+            Label(kAchievementsLabel, kAchievementsRowY, atlas, ramp),
+            Value(std::to_string(figures.achievements), kAchievementsRowY, atlas, ramp),
+            Label(kPlayTimeLabel, kPlayTimeRowY, atlas, ramp),
+            Value(kirpich::systems::formatDuration(figures.playSeconds).view(), kPlayTimeRowY, atlas,
+                  ramp),
+            Row(kEditProfileWord, kEditProfileRowY, atlas, ramp),
+            Cursor(blinkOn, kEditProfileRowY, atlas, ramp),
+        });
+}
+
+retropp::DrawLayer EditMenu(EditProfileRow row, bool blinkOn, const TileAtlas& atlas,
+                            std::uint8_t ramp) {
+    return SpriteLayer(
+        "profile", kProfileContentZ,
+        {
+            Heading(kEditProfileHeading, atlas, ramp),
+            Row(kUsernameWord, editRowY(EditProfileRow::USERNAME), atlas, ramp),
+            Row(kUserIconWord, editRowY(EditProfileRow::USER_ICON), atlas, ramp),
+            Row(kExitWord, editRowY(EditProfileRow::EXIT), atlas, ramp),
+            Cursor(blinkOn, editRowY(row), atlas, ramp),
+        });
+}
+
+retropp::DrawLayer NameScreen(const kirpich::systems::TextField& name, bool blinkOn,
+                              const TileAtlas& atlas, std::uint8_t ramp) {
+    return SpriteLayer("profile", kProfileContentZ,
+                       {
+                           Heading(kUsernameTitle, atlas, ramp),
+                           TextField("profile-field-username", name, kNameField,
+                                     TextFieldLook::FOCUSED, blinkOn, atlas, ramp),
+                       });
+}
+
+}  // namespace
+
+bool profileScreenShown(GameState state) noexcept {
+    return state == GameState::PROFILE || state == GameState::EDIT_PROFILE;
+}
+
+Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const PlayerProfile& player,
+                     const ProfileFigures& figures, bool blinkOn, const TileAtlas& atlas,
+                     std::uint8_t ramp) {
+    return {
+        BackgroundLayer("profile-backdrop", 0, Backdrop(atlas, ramp)),
+        state == GameState::PROFILE ? Profile(player, figures, blinkOn, atlas, ramp)
+        : ui.naming                 ? NameScreen(ui.name, blinkOn, atlas, ramp)
+                                    : EditMenu(ui.editRow, blinkOn, atlas, ramp),
+    };
+}
+
+}  // namespace kirpich::render

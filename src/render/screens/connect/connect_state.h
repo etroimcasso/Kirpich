@@ -30,9 +30,19 @@ namespace kirpich {
 inline constexpr std::uint8_t kAddressLimit  = 40;
 inline constexpr std::uint8_t kPasswordLimit = 16;
 
-// The connection menu's rows, top to bottom: under `connect`, direct and search; under `host`, game
-// and room. HOST_ROOM is drawn dimmed and the cursor never stands on it.
-enum class ConnectMenuRow : std::uint8_t { DIRECT, SEARCH, HOST_GAME, HOST_ROOM };
+// The connection menu's rows, top to bottom: under `connect`, direct, search and tournament; under
+// `host`, game, room and tournament; under `user`, profile and settings. Both tournament rows, HOST_ROOM
+// and SETTINGS are drawn dimmed and the cursor never stands on them.
+enum class ConnectMenuRow : std::uint8_t {
+    DIRECT,
+    SEARCH,
+    JOIN_TOURNAMENT,
+    HOST_GAME,
+    HOST_ROOM,
+    HOST_TOURNAMENT,
+    PROFILE,
+    SETTINGS,
+};
 
 // The direct screen's rows: the address field, the password field, and `connect`.
 enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
