@@ -221,6 +221,21 @@ frame.layers.push_back(std::move(background));
 
 `ghostVisible` also answers false outside `NORMAL_GAMEPLAY` and `TWO_PLAYER_GAME`, while the piece is hidden, and while the round is paused. A one-player pause shows the second map; a two-player pause is drawn over the first (`twoPlayerPauseShown`).
 
+### What joins the two layers
+
+Some of what is drawn over the cartridge's screens is neither a cell nor an object. The host adds it to the frame's two layers as it composes them, each behind its own test of the game's state:
+
+| Added | To | Page |
+|---|---|---|
+| the falling piece's shadow | the background layer's regions | [above](#the-ghost-piece--srcrenderghost_pieceh) |
+| the white under a stacked title's two names, on the two-player height screen | the background layer's regions | [two-player.md](two-player.md#the-names-and-the-icons) |
+| the heart-mode indicator | the sprites | [below](#the-heart-mode-indicator--srcrenderheart_indicatorh) |
+| the players' icons, the stacked title's names, and the result screens' names and icons | the sprites | [two-player.md](two-player.md#the-names-and-the-icons) |
+| the opponent's falling piece | the sprites | [two-player.md](two-player.md#where-it-is-drawn) |
+| the settings and statistics screens' arrows, notes and figures | the sprites | [settings.md](settings.md#the-drawn-parts), [statistics.md](statistics.md) |
+
+The background's regions are filled after its cells are drawn and before the sprites, so a region covers the screen's pattern and a sprite stands over the region. Both kinds share one vector: assign the shadow's first and insert the rest after it.
+
 ### The heart-mode indicator — `src/render/heart_indicator.h`
 
 A heart beside a difficulty screen's heading while heart mode is on, saying that the round about to be picked falls at the shifted gravity. It is the glyph the panel draws beside the level digit during the round itself ([readouts.md](readouts.md)), so it needs no art of its own.

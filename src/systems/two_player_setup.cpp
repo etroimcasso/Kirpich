@@ -33,6 +33,7 @@
 #include "systems/serial_link.h"      // clockOut, linkBarrier
 #include "systems/sprite_renderer.h"  // renderCursors, renderActivePieceSprite, renderPreviewPieceSprite
 #include "systems/stats.h"            // beginTwoPlayerRound
+#include "systems/two_player_names.h"  // twoPlayerSides, writeHeightScreenNames
 #include "systems/two_player_round.h"  // copyObjects, the gauge
 #include "vm/garbage_fill.h"          // initGarbage, kMultiplayerGarbageTopRow
 #include "vm/piece_random.h"          // pickRandomPiece
@@ -65,6 +66,12 @@ constexpr int kWarmUpDraws = 3;
 // Where the face objects go in the object buffer: the height screen's pair of faces takes eight
 // entries from 32, and a round's own face four (tetris.asm:1038, :1278).
 constexpr std::size_t kFaceFirstObject = 32;
+
+// The height screen's table holds the master's face, in the upper box, and then the slave's.
+constexpr std::size_t kFaceObjects = kMarioFaceObjects.size();
+static_assert(kMarioLuigiFaceObjects.size() == 2 * kFaceObjects);
+static_assert(kMarioLuigiFaceObjects[0].tile == kMarioFaceObjects[0].tile);
+static_assert(kMarioLuigiFaceObjects[kFaceObjects].tile == kLuigiFaceObjects[0].tile);
 
 // The wipe step at which the round's preparation builds the gauge and punches the hole.
 constexpr std::uint8_t kPrepareWipeStep = 5;
@@ -170,7 +177,7 @@ void roundStart(GameContext& game, const TwoPlayerWiring& wiring) {
         return;
     }
     layGarbage();
-    initTwoPlayerRound(game);
+    initTwoPlayerRound(game, wiring.profile);
 }
 
 // .startGameplay (tetris.asm:1111-1112): the objects cleared, then the round start.
@@ -365,8 +372,19 @@ void initTwoPlayerDifficulty(GameContext& game, const TwoPlayerWiring& wiring) {
         return;
     }
 
+    const TwoPlayerSides sides = twoPlayerSides(game, wiring.profile);
+    writeHeightScreenNames(game.display.map, sides);
+
     switchMusic(game);
-    copyObjects(game, kFaceFirstObject, kMarioLuigiFaceObjects);
+    // A face for each side with no icon of its own. Where a side has one, its entries stay as the clear left
+    // them and the frame draws the icon there.
+    const std::span<const OamObject> faces{kMarioLuigiFaceObjects};
+    if (!sides.master.ownIcon) {
+        copyObjects(game, kFaceFirstObject, faces.first(kFaceObjects));
+    }
+    if (!sides.slave.ownIcon) {
+        copyObjects(game, kFaceFirstObject + kFaceObjects, faces.subspan(kFaceObjects));
+    }
     loadSceneSprites(game.spriteRenderer, twoPlayerHeightSprites());
     updateTwoPlayerHeightCursors(game);
     renderCursors(game);
@@ -421,7 +439,7 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
     walkHeightCursor(game, multiplayer.luigiStartHeight);
 }
 
-void initTwoPlayerRound(GameContext& game) {
+void initTwoPlayerRound(GameContext& game, const PlayerProfile* profile) {
     MultiplayerState& multiplayer = game.multiplayer;
     GameFlowState&    flow        = game.flow;
 
@@ -475,11 +493,14 @@ void initTwoPlayerRound(GameContext& game) {
     flow.completedRowCount = 0;
 
     // This side's face and its own starting height, the master Mario and the slave Luigi
-    // (tetris.asm:1266-1280).
-    const bool         master = isMaster(game);
-    const std::uint8_t height = master ? multiplayer.marioStartHeight : multiplayer.luigiStartHeight;
-    copyObjects(game, kFaceFirstObject, master ? std::span<const OamObject>{kMarioFaceObjects}
-                                               : std::span<const OamObject>{kLuigiFaceObjects});
+    // (tetris.asm:1266-1280). A player with an icon of their own has it there instead, drawn by the frame.
+    const bool           master = isMaster(game);
+    const std::uint8_t   height = master ? multiplayer.marioStartHeight : multiplayer.luigiStartHeight;
+    const TwoPlayerSides sides  = twoPlayerSides(game, profile);
+    if (!(master ? sides.master : sides.slave).ownIcon) {
+        copyObjects(game, kFaceFirstObject, master ? std::span<const OamObject>{kMarioFaceObjects}
+                                                   : std::span<const OamObject>{kLuigiFaceObjects});
+    }
     game.display.map[kHeightRow][kHeightCol]       = height;
     game.display.secondMap[kHeightRow][kHeightCol] = height;
 
@@ -646,7 +667,9 @@ void installTwoPlayerSetupHandlers(GameStateDispatcher& dispatcher, TwoPlayerWir
     dispatcher.setHandler(GameState::SELECT_2P_HEIGHT, [wiring](GameContext& g) {
         selectTwoPlayerHeight(g, wiring);
     });
-    dispatcher.setHandler(GameState::INIT_2P_GAME, initTwoPlayerRound);
+    dispatcher.setHandler(GameState::INIT_2P_GAME, [profile = wiring.profile](GameContext& g) {
+        initTwoPlayerRound(g, profile);
+    });
     dispatcher.setHandler(GameState::INIT_2P_GAME_2, [now = wiring.now](GameContext& g) {
         twoPlayerBulkTransfer(g, now);
     });

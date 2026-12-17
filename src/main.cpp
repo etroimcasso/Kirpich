@@ -58,6 +58,7 @@
 #include <retropp/windowed_host.h>
 
 #include <kirpich/action.h>
+#include <kirpich/serial_role.h>
 
 #include "assets/asset_root.h"
 #include "assets/first_start.h"
@@ -99,6 +100,7 @@
 #include "render/sprites.h"
 #include "render/stats_pages.h"
 #include "render/tile_atlas.h"
+#include "render/two_player_names.h"
 #include "render/two_player_pause.h"
 #include "render/type_c_difficulty.h"
 #include "state/achievement_persistence.h"
@@ -143,6 +145,7 @@
 #include "systems/stats_screens.h"
 #include "systems/text_input.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_names.h"
 #include "systems/two_player_round.h"
 #include "systems/two_player_setup.h"
 #include "systems/two_player_victory.h"
@@ -813,17 +816,19 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // Two-player play, from the title screen through the round to the rematch. The master's piece list
     // and its starting garbage come from the same two byte sources a one-player round draws from, so
     // they stay on the one divider; the round is timed by the same clock, reads the driver for the
-    // danger music, and takes the same reset chord.
+    // danger music, and takes the same reset chord. The player's profile names and pictures their side on
+    // the height screen, in the round and on the result screens.
     const kirpich::systems::TwoPlayerWiring twoPlayerWiring{
         .draw         = drawPiece,
         .garbageFold  = [&garbageFold] { return garbageFold(); },
         .now          = nowNanos,
         .currentMusic = [&sound] { return sound.currentMusic(); },
         .softReset    = reset,
+        .profile      = &profile,
     };
     kirpich::systems::installTwoPlayerSetupHandlers(dispatcher, twoPlayerWiring);
     kirpich::systems::installTwoPlayerRoundHandler(dispatcher, twoPlayerWiring);
-    kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher);
+    kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher, &profile);
 
     // Start the machine: the boot path, then the player's saved top scores read back over the tables
     // it just cleared. bootGame owns that order — reversed, a launch would wipe the scores it had just
@@ -1288,6 +1293,39 @@ int main(int /*argc*/, char* /*argv*/[]) {
             sprites.insert(sprites.end(), shapes.begin(), shapes.end());
         }
 
+        // The two players on the cartridge's two-player screens: an icon where a player's face would be, the
+        // title's names when they do not fit on one line, and the usernames, the won rounds' icons and the
+        // winner's on a result screen, over what the handler left for them. Each reads the answer the handlers wrote the map from.
+        kirpich::render::Regions titlePlates;
+        {
+            const kirpich::systems::TwoPlayerSides sides =
+                kirpich::systems::twoPlayerSides(game, &profile);
+            const bool  ownIsMaster = game.multiplayer.role == kirpich::SerialRole::MASTER;
+            const auto& masterIcon  = ownIsMaster ? ownIcon : opponentIcon;
+            const auto& slaveIcon   = ownIsMaster ? opponentIcon : ownIcon;
+            const auto add = [&sprites](const kirpich::render::Sprites& more) {
+                sprites.insert(sprites.end(), more.begin(), more.end());
+            };
+            if (kirpich::render::twoPlayerHeightFacesShown(game)) {
+                add(kirpich::render::HeightScreenIcons(sides, masterIcon, slaveIcon, tiles, paletteIndex));
+            }
+            if (kirpich::render::twoPlayerHeightScreenShown(game)) {
+                add(kirpich::render::StackedTitleNames(sides, tiles, paletteIndex));
+                titlePlates = kirpich::render::StackedTitlePlates(sides, tiles, paletteIndex);
+            }
+            if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
+                add(kirpich::render::RoundIcon(ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
+                                               paletteIndex));
+            }
+            if (kirpich::render::twoPlayerResultShown(game)) {
+                add(kirpich::render::ResultNames(sides, game.multiplayer, tiles, paletteIndex));
+                add(kirpich::render::ResultIcons(sides, game.multiplayer, masterIcon, slaveIcon, tiles,
+                                                 paletteIndex));
+                add(kirpich::render::WinnerIcon(game, ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
+                                                paletteIndex));
+            }
+        }
+
         // The opponent's side of a two-player round: their falling piece among the sprites, and their
         // field on a layer of its own, in the width the two-player picture adds.
         if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
@@ -1321,6 +1359,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             background.regions =
                 kirpich::render::ghostPieceRegions(game, tiles, simTicks, paletteIndex);
         }
+        // The white under a stacked title's names, over the screen's pattern and under the letters.
+        background.regions.insert(background.regions.end(), titlePlates.begin(), titlePlates.end());
 
         frame.layers.push_back(std::move(background));
         frame.layers.push_back(kirpich::render::spriteLayer(sprites, kViewport));

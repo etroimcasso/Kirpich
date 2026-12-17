@@ -9,11 +9,13 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 
 #include <kirpich/action.h>
 #include <kirpich/serial_role.h>
 
+#include "data/charmap.h"
 #include "data/garbage.h"
 #include "retropp/input.h"
 #include "state/link_state.h"
@@ -67,6 +69,19 @@ inline kirpich::LinkedProfile standInProfile(std::string_view name, std::uint32_
     return profile;
 }
 
+// This copy's own profile: `name`, or no username when it is empty, and an icon of their own or none.
+inline kirpich::PlayerProfile ownProfile(std::string_view name, bool ownIcon) {
+    kirpich::PlayerProfile profile;
+    if (!name.empty()) {
+        kirpich::Username username;
+        username.fill(' ');
+        std::copy(name.begin(), name.end(), username.begin());
+        profile.name = username;
+    }
+    profile.iconEdited = ownIcon;
+    return profile;
+}
+
 inline kirpich::systems::TwoPlayerWiring wiring() {
     return kirpich::systems::TwoPlayerWiring{.draw = standInDraw(), .garbageFold = standInFold()};
 }
@@ -109,6 +124,21 @@ inline void deliver(GameContext& from, GameContext& to) {
     if (kirpich::systems::fieldCrossesThisTick(from)) {
         kirpich::systems::onFieldArrived(to, kirpich::systems::fieldFrame(from));
     }
+}
+
+// What `cols` cells of the displayed map spell from (row, col): a lowercase letter, a digit, a period, a
+// hyphen or a space each, and `?` for any other tile.
+inline std::string mapText(const GameContext& game, std::size_t row, std::size_t col, std::size_t cols) {
+    std::string out;
+    for (std::size_t i = 0; i < cols; ++i) {
+        const std::uint8_t tile = game.display.map[row][col + i];
+        char               c    = '?';
+        for (const char candidate : std::string_view{"abcdefghijklmnopqrstuvwxyz0123456789.- "}) {
+            if (static_cast<std::uint8_t>(*kirpich::getCharmapTile({&candidate, 1})) == tile) c = candidate;
+        }
+        out += c;
+    }
+    return out;
 }
 
 struct Pair {

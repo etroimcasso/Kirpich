@@ -253,7 +253,70 @@ TEST(TwoPlayerVictory, TheMasterSwapsTheNames) {
     }
 }
 
-// DrawVictoryScreen (tetris.asm:2407-2479): each side's stamps, the other side's face on them.
+// A player with a username has their plate's five cells blank for the frame to draw on, at the bottom of their
+// own copy's screen and at the top of the other's; a player with none keeps the banner's letters.
+TEST(TwoPlayerVictory, AUsernamesPlateIsLeftBlank) {
+    const kirpich::PlayerProfile named = ownProfile("dana", false);
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
+        const bool  master = role == SerialRole::MASTER;
+        const auto& ours   = master ? kirpich::kMarioWinsText : kirpich::kLuigiWinsText;
+        const auto& theirs = master ? kirpich::kLuigiWinsText : kirpich::kMarioWinsText;
+
+        GameContext own = atResult(role, 0, 0, true);
+        sys::initTwoPlayerVictory(own, &named);
+        GameContext other = atResult(role, 0, 0, true);
+        other.link.opponentProfile = standInProfile("dana", 0);
+        sys::initTwoPlayerVictory(other);
+        for (std::size_t i = 0; i < 5; ++i) {
+            EXPECT_EQ(at(own, 16, 1 + i), 0x2F);
+            EXPECT_EQ(at(own, 2, 1 + i), theirs[i]);
+            EXPECT_EQ(at(other, 2, 1 + i), 0x2F);
+            EXPECT_EQ(at(other, 16, 1 + i), ours[i]);
+        }
+        for (const GameContext* g : {&own, &other}) {
+            EXPECT_EQ(at(*g, 16, 6), 0x79) << "the plate's edge";
+            EXPECT_EQ(at(*g, 2, 6), 0x79);
+        }
+    }
+}
+
+// A name longer than the plate has the plate's top edge a row higher and both its rows blank; a shorter one's
+// plate stays the banner's.
+TEST(TwoPlayerVictory, ALongUsernamesPlateGrowsARow) {
+    const kirpich::PlayerProfile named = ownProfile("blocky", false);
+    GameContext game = atResult(SerialRole::MASTER, 0, 0, true);
+    game.link.opponentProfile = standInProfile("dana", 0);
+    sys::initTwoPlayerVictory(game, &named);
+    const auto& top    = kirpich::kMultiplayerVictoryTopTilemap;
+    const auto& bottom = kirpich::kMultiplayerVictoryBottomTilemap;
+    for (std::size_t col = 1; col <= 5; ++col) {
+        EXPECT_EQ(at(game, 14, col), bottom[3][col]) << "the top edge";
+        EXPECT_EQ(at(game, 15, col), 0x2F);
+        EXPECT_EQ(at(game, 16, col), 0x2F);
+        EXPECT_EQ(at(game, 17, col), bottom[5][col]);
+        EXPECT_EQ(at(game, 0, col), top[0][col]);
+        EXPECT_EQ(at(game, 1, col), top[1][col]);
+    }
+    EXPECT_EQ(at(game, 14, 0), bottom[2][0]);
+    EXPECT_EQ(at(game, 14, 6), bottom[2][6]) << "the boxes beside it";
+    EXPECT_EQ(at(game, 15, 6), bottom[3][6]);
+}
+
+// A player with an icon of their own has no face stamps: their boxes stay empty for the frame to fill.
+TEST(TwoPlayerVictory, AnIconsStampsAreNotWritten) {
+    const kirpich::PlayerProfile own = ownProfile("dana", true);
+    GameContext game = atResult(SerialRole::MASTER, 1, 2, true);
+    game.link.opponentProfile             = standInProfile("eric", 0);
+    game.link.opponentProfile->iconEdited = false;
+    sys::initTwoPlayerVictory(game, &own);
+    for (std::size_t col = 7; col <= 17; ++col) {
+        EXPECT_EQ(at(game, 15, col), kirpich::kMultiplayerVictoryBottomTilemap[3][col]);
+        EXPECT_EQ(at(game, 16, col), kirpich::kMultiplayerVictoryBottomTilemap[4][col]);
+    }
+    EXPECT_EQ(stampsAlong(game, 1, 0x93), 2) << "the other player has the face";
+}
+
+// DrawVictoryScreen (tetris.asm:2407-2479): each side's stamps, its own face on them.
 TEST(TwoPlayerVictory, EachSidesStampsShowItsWins) {
     GameContext master = atResult(SerialRole::MASTER, 2, 1, true);  // three after the raise
     sys::initTwoPlayerVictory(master);
@@ -284,6 +347,31 @@ TEST(TwoPlayerVictory, AWonMatchSaysWhoWon) {
         EXPECT_EQ(at(slave, 5, 5 + i), kirpich::kMarioWinsText[i]) << "the slave's opponent is Mario";
     }
     EXPECT_EQ(stampsAlong(slave, 1, 0x8F), 4);
+}
+
+// A won match's line for a player with a username: blank cells the width of the name, then WINS! after its
+// space, and the underline under the whole of it - whichever side won.
+TEST(TwoPlayerVictory, AWonMatchLeavesRoomForAUsername) {
+    const auto check = [](const GameContext& game, std::size_t nameLength) {
+        for (std::size_t i = 0; i < nameLength; ++i) EXPECT_EQ(at(game, 5, 5 + i), 0x2F);
+        for (std::size_t i = 0; i < 6; ++i) {
+            EXPECT_EQ(at(game, 5, 5 + nameLength + i), kirpich::kMarioWinsText[5 + i]);
+        }
+        for (std::size_t i = 0; i < nameLength + 6; ++i) EXPECT_EQ(at(game, 6, 5 + i), 0xB6);
+        EXPECT_EQ(at(game, 5, 4), 0x2F);
+        EXPECT_EQ(at(game, 6, 4), 0x2F);
+        EXPECT_EQ(at(game, 5, 5 + nameLength + 6), 0x2F);
+        EXPECT_EQ(at(game, 6, 5 + nameLength + 6), 0x2F);
+    };
+    const kirpich::PlayerProfile named = ownProfile("blockman", false);
+    GameContext won = atResult(SerialRole::MASTER, 3, 2, true);
+    sys::initTwoPlayerVictory(won, &named);
+    check(won, 8);
+
+    GameContext lost = atResult(SerialRole::MASTER, 1, 3, false);
+    lost.link.opponentProfile = standInProfile("al", 0);
+    sys::initTwoPlayerDefeat(lost, &named);
+    check(lost, 2);
 }
 
 // DrawVictoryScreen ends by clearing the objects; only the screen's own sprites are drawn after it.

@@ -1,6 +1,6 @@
 # The player profile
 
-The name a player goes by, the icon they draw or choose, the three figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link, the connection menu's `user` group, the Profile screen, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, and the player card.
+The name a player goes by, the icon they draw or choose, the three figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link, the connection menu's `user` group, the Profile screen, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
 
 ## Where it lives
 
@@ -21,14 +21,15 @@ The name a player goes by, the icon they draw or choose, the three figures read 
 | `src/render/components/notice_lines.h` / `.cpp` | `NoticeLines`, the centered lines the notice is written in ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/render/icon_sheet.h` / `.cpp` | `IconSheet` and `uploadIcon`, an icon as an uploaded sheet. |
 | `src/render/icon_library.h` / `.cpp` | `IconLibrary`, `libraryIcons` and `loadIconLibrary`, the icons a player can take and their sheets. |
+| `src/systems/two_player_names.h` / `.cpp`, `src/render/two_player_names.h` / `.cpp` | The username and the icon on the two-player screens ([below](#on-the-two-player-screens)). |
 | `src/render/screens/profile/layout.h` | Every word and position, in viewport pixels, with the checks that keep them apart. |
 | `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, heading-button, sidebar, tool-icon and controls-page components. |
 | `src/render/screens/icon_library/` | The icon library's screen: its state (`icon_library_state.h`), its logic (`icon_library.{h,cpp}`), its layout and its screen function. |
 | `src/render/face_pixels.h` / `.cpp` | `gameplaySheet`, the extracted art decoded; `faceFromSheet`, a face out of it; and `marioFacePixels`, the face the editor opens on for a player with no icon. |
 | `src/render/screens/connect/` | The connection menu, whose `user` group opens the profile ([two-player.md](two-player.md#connecting)). |
 | `src/systems/title_screens.h` / `.cpp` | Two-player Start, and `UsernameSetQuery`, which it asks first ([menu-screens.md](menu-screens.md#title-and-copyright-screens)). |
-| `src/main.cpp` | The load at startup, the icon's upload, the library's load, the three wirings and their saves, the title screen's query, and the screens' frames. |
-| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_title_screens.cpp` | The tests. |
+| `src/main.cpp` | The load at startup, the icon's upload, the library's load, the three wirings and their saves, the title screen's query, the profile handed to two-player play, and the screens' frames. |
+| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_title_screens.cpp` | The tests. |
 
 ## The profile
 
@@ -444,7 +445,7 @@ The icon library is two layers, the backdrop (`icon-library-backdrop`) and the c
 
 `ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when they have one, and again each time the editor or the library saves.
 
-`RoleFace` is the face two-player play puts in a player's box, Mario's for `MASTER` and Luigi's for `SLAVE`, placed from the same objects (`kMarioFaceObjects`, `kLuigiFaceObjects`): two tiles of the gameplay sheet, each beside its mirror image, through the first object palette. The Profile screen draws Mario's.
+`RoleFace` is the face two-player play puts in the box of a player with no icon of their own, Mario's for `MASTER` and Luigi's for `SLAVE`, placed from the same objects (`kMarioFaceObjects`, `kLuigiFaceObjects`): two tiles of the gameplay sheet, each beside its mirror image, through the first object palette. The Profile screen draws Mario's.
 
 `QuestionMark(keyStem, x, y, atlas, ramp)` is a 16 × 16 picture at the same size, four quarters in the extras sheet (`kQuestionArt`, `src/render/glyph_extras.h`), in the ramp's darkest shade. It is a shared component, so any screen that shows a player can use it.
 
@@ -490,6 +491,35 @@ SpriteLayer("connect", kConnectContentZ,
 
 `score` is one word in both places that write it: the Profile screen's row reads the card's `kScoreWord`. A ten-digit score, the longest there is, clears the label in the connect screens' layout, which checks it.
 
+### On the two-player screens
+
+A player's username takes the place of MARIO or LUIGI, and their own icon the place of the face, on every two-player screen that shows either. The place each has is the cartridge's:
+
+| Screen | The username | The icon |
+|---|---|---|
+| the height screen | on the plate under the player's box, and in the title | in the player's box |
+| the round | — | in the box beside the field, this player's own |
+| the victory and defeat screens | on the plate, this player's at the bottom, and before WINS! at the end of a match | in a box beside the plate for each round won, and as the jumping winner's head on the victory screen |
+
+```cpp
+// src/systems/two_player_names.h
+TwoPlayerSides twoPlayerSides(const GameContext&, const PlayerProfile* own) noexcept;   // each side's name and ownIcon
+
+// src/render/two_player_names.h
+Sprites HeightScreenIcons(const systems::TwoPlayerSides&, const IconSheet& masterSheet, const IconSheet& slaveSheet,
+                          const TileAtlas& atlas, std::uint8_t ramp);
+Sprites RoundIcon(const systems::TwoPlayerSide& own, const IconSheet& ownSheet, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites StackedTitleNames(const systems::TwoPlayerSides&, const TileAtlas& atlas, std::uint8_t ramp);
+Regions StackedTitlePlates(const systems::TwoPlayerSides&, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites ResultNames(const systems::TwoPlayerSides&, const MultiplayerState&, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites ResultIcons(const systems::TwoPlayerSides&, const MultiplayerState&, const IconSheet& masterSheet,
+                    const IconSheet& slaveSheet, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites WinnerIcon(const GameContext&, const systems::TwoPlayerSide& own, const IconSheet& ownSheet,
+                   const TileAtlas& atlas, std::uint8_t ramp);
+```
+
+`twoPlayerSides` reads the player's own name and icon from their profile and the other player's from `LinkState::opponentProfile`, and puts each on the master's side or the slave's by this copy's role. A side with no username is MARIO or LUIGI, and one with no icon of its own has the face; the two are separate, so a named player can still have the face. Each screen's layout, what is written into its map and what is drawn over it, and when each is drawn, are in [two-player.md](two-player.md#the-names-and-the-icons).
+
 ## Gotchas
 
 - **Ask whether there is a name before reading it.** `PlayerProfile::name` is an optional, and `usernameText` takes the username inside it. A stored or written name goes through `usernameFrom`, so a name of spaces never counts as one.
@@ -501,6 +531,7 @@ SpriteLayer("connect", kConnectContentZ,
 - **`naming` means nothing outside `EDIT_PROFILE` and `USERNAME_REQUIRED`.** Ask `profileNaming`, which checks the state too.
 - **A library icon is the player's own once taken.** `iconEdited` does not say whether an icon was drawn or chosen; `libraryHolds` does, by its pixels.
 - **The library can be empty.** With no gameplay sheet to read there is nothing to offer, and the screen has no icons and no brackets.
+- **An icon's sheet has to be uploaded before a frame asks for it.** The two-player screens leave the face out when a side has an icon of its own, and `ProfileIcon` draws nothing with no upload, so the boxes would be empty. The host uploads the player's own when it is loaded or saved, and the other player's on the tick it arrives.
 - **The document is a fixed length.** A change to its shape needs a new `kProfileSchemaVersion` and a migration from the one before, as the settings' does ([settings.md](settings.md#the-save-document)).
 
 ## Where to change things
@@ -510,7 +541,8 @@ SpriteLayer("connect", kConnectContentZ,
 | What a profile holds | `PlayerProfile`, `encodeProfile` / `decodeProfile` and the schema version in `src/state/player_profile.{h,cpp}` |
 | What crosses to the other player | `LinkedProfile` and `linkedProfile` in the same files, and `ProfileFrame` in `src/systems/link_transport.{h,cpp}` with `kLinkWireVersion`, raised |
 | What a player card shows | `PlayerCard` in `src/render/components/player_card.cpp`; where it stands, `kCardLayout` in `src/render/screens/connect/layout.h` |
-| How long a username is | `kUsernameLength` in `src/state/player_profile.h`, which the document's length, the wire's frame, the name screen and the layouts' checks follow; raise the schema version and `kLinkWireVersion` with it |
+| Where a username or an icon goes on the two-player screens | `src/systems/two_player_names.{h,cpp}` for the names in the map and every place, `src/render/two_player_names.{h,cpp}` for what is drawn |
+| How long a username is | `kUsernameLength` in `src/state/player_profile.h`, which the document's length, the wire's frame, the name screen, the height screen's plates and the layouts' checks follow; raise the schema version and `kLinkWireVersion` with it |
 | The characters a name takes | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares, and `nameCharOf` in `src/state/player_profile.cpp`, which reads a stored one |
 | Which figures a profile shows, or where they come from | `profileFigures` in `src/systems/profile_figures.cpp`, and their rows in `src/render/screens/profile/screen.cpp` |
 | The words and positions, the notice's among them | `src/render/screens/profile/layout.h`; the connection menu's are in `src/render/screens/connect/layout.h` |
@@ -532,7 +564,7 @@ SpriteLayer("connect", kConnectContentZ,
 
 ```
 cmake --build build
-ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.'
+ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.'
 ```
 
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the profile as it is sent, and the figures against the statistics and the achievements; `test_player_card.cpp` covers the card, its border and the two faces, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.
+The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the profile as it is sent, and the figures against the statistics and the achievements; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.

@@ -22,6 +22,7 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/text_field.h` / `.cpp`, `src/render/components/text_field.h` / `.cpp` | `TextField`, the field the pad and the keyboard write together, which the address and the passwords are, and its picture ([input.md](input.md#a-text-field)). |
 | `src/render/screens/connect/` | The connect screens: their state (`connect_state.h`, `ConnectState`), their logic and wiring (`connect.h`, `ConnectWiring`, `openConnectMenu`, `returnToConnectMenu`, `connectMenuRowSelectable`, `connectFieldFocused`, `installConnectScreens`), their pictures (`screen.h`, `ConnectScreen`, `connectScreenShown`), their components (`MenuRows`, `StatusLine`) and `layout.h`, which holds every word and position. The notices' lines are the shared `NoticeLines` ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), and their card the shared `PlayerCard` ([player-profile.md](player-profile.md#the-player-card)). |
 | `src/systems/two_player_setup.h` / `.cpp` | The seven setup handlers, the bulk transfer's two arrivals, the round's rules arriving (`onRulesArrived`), `attackRowHoleColumn`, `TwoPlayerWiring`, `MusicQuery`, and `installTwoPlayerSetupHandlers`. |
+| `src/systems/two_player_names.h` / `.cpp`, `src/render/two_player_names.h` / `.cpp` | The players' names and icons on the height screen, in the round and on the result screens: who plays each side (`twoPlayerSides`), where each name goes, and what the frame draws over the screens ([The names and the icons](#the-names-and-the-icons)). |
 | `src/systems/two_player_round.h` / `.cpp` | The round: `twoPlayerGame` and its four helpers, the gauge's constants, `kDangerHeight`, `kMatchWonTally`, `copyObjects`, and `installTwoPlayerRoundHandler`. |
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
 | `src/systems/link_notice.h` / `.cpp` | The other copy leaving: `peerLeft`, the notice's handler `linkNotice`, `LinkNoticeWiring`, and `installLinkNotice`. |
@@ -29,8 +30,8 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/gameplay.h` / `.cpp` | The pause's Start (`handleStartSelect`), a two-player pause taking effect (`applyTwoPlayerPause`), and its word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
 | `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its table by rules and start height, and the `stats-2p` document ([`statistics.md`](statistics.md)). |
 | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start (and `launchMultiplayer`, which the connect screens call too, and `UsernameSetQuery`, which Start asks before it opens the connection menu), the demo's exit, and the one-player config screen turning the cable off. |
-| `src/main.cpp` | The transport and the discovery, the connect screens' wiring, the text input a field asks for, the other player's icon uploaded when their profile arrives, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the notice and the connect screens. |
-| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_player_card.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
+| `src/main.cpp` | The transport and the discovery, the connect screens' wiring, the text input a field asks for, the other player's icon uploaded when their profile arrives, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the players' names and icons, the notice and the connect screens. |
+| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_player_card.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
 
 ## A transfer
 
@@ -421,6 +422,7 @@ struct TwoPlayerWiring {
     NowNanos      now{};           // the clock a round is timed against
     MusicQuery    currentMusic{};  // the song the driver is playing, for the danger music
     SoftResetHook softReset{};     // the Start+Select+B+A chord
+    const PlayerProfile* profile = nullptr;  // this player's, for their name and their icon
 };
 ```
 
@@ -433,27 +435,67 @@ const kirpich::systems::TwoPlayerWiring twoPlayerWiring{
     .now          = nowNanos,
     .currentMusic = [&sound] { return sound.currentMusic(); },
     .softReset    = reset,
+    .profile      = &profile,
 };
 kirpich::systems::installTwoPlayerSetupHandlers(dispatcher, twoPlayerWiring);
 kirpich::systems::installTwoPlayerRoundHandler(dispatcher, twoPlayerWiring);
-kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher);
+kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher, &profile);
 ```
 
-An unset `now` records every round at a length of zero; an unset `currentMusic` answers no song; an unset `softReset` does nothing.
+An unset `now` records every round at a length of zero; an unset `currentMusic` answers no song; an unset `softReset` does nothing; and with no `profile` this side is MARIO or LUIGI, with the face. The handlers read the profile each time they lay a screen, so it has to outlive the dispatcher.
 
 | State | Handler | What the player sees, and what it leaves |
 |---|---|---|
 | `INIT_2P_MUSIC_SELECTION` | `initTwoPlayerMusicSelection` | The config screen's music box, the game-type cursor hidden. Protocol at `ACKNOWLEDGE`, register and transmit byte zeroed, the received-garbage pipeline and the wipe cleared, the sound driver reinitialized. |
 | `SELECT_2P_MUSIC` | `selectTwoPlayerMusic` | The master moves the music cursor; the slave's follows. The master sends its music byte on each completed transfer, then `kSerialMusicChosen` once A or Start is pressed. The slave answers `kSerialMusicAck` every time. Both leave for the height screen on the confirm. |
-| `INIT_2P_DIFFICULTY` | `initTwoPlayerDifficulty` | The master draws three pieces it throws away and the round's 256. Both show the difficulty backdrop, empty the field, request a send and build the attack row of ten bricks. A first round goes on to the music, the two faces, both height cursors and a cleared tally. |
+| `INIT_2P_DIFFICULTY` | `initTwoPlayerDifficulty` | The master draws three pieces it throws away and the round's 256. Both show the difficulty backdrop, empty the field, request a send and build the attack row of ten bricks. A first round goes on to the two players' [names](#the-names-and-the-icons) on the plates and in the title, the music, a face for each side with no icon of its own, both height cursors and a cleared tally. |
 | `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's Start sends `kSerialStartGame`, and the transfer that carries it starts the round on both, the master laying its starting garbage on the way. |
-| `INIT_2P_GAME` | `initTwoPlayerRound` | The round's screen in both maps, the PAUSE label in the second, thirty lines, level 1, this side's face and starting height, Type B. The master sets the round's heart rule and asks for the round's rules to be sent; both take the gravity from the heart rule. Protocol at `RECEIVE`. |
+| `INIT_2P_GAME` | `initTwoPlayerRound` | The round's screen in both maps, the PAUSE label in the second, thirty lines, level 1, this side's face unless the player has an icon of their own, its starting height, Type B. The master sets the round's heart rule and asks for the round's rules to be sent; both take the gravity from the heart rule. Protocol at `RECEIVE`. |
 | `INIT_2P_GAME_2` | `twoPlayerBulkTransfer` | The bulk transfer, below. The screen does not change. |
 | `PREPARE_GARBAGE` | `prepareTwoPlayerRound` | The field is revealed row by row. At the reveal's fifth step: the height gauge's eighteen objects, parked off screen, and the attack row's hole. When the reveal ends: the round-start barrier, then the protocol at `EXCHANGE`, the piece sprites, the music, and `TWO_PLAYER_GAME`. |
 
 **The music screen's first exchange.** The slave's first completed transfer is the handshake's, which carried no music. The slave reads whatever its receive byte held, so its music byte is outside the four choices for one exchange. `positionMusicTypeSprite` and `switchMusic` do nothing with such a byte, and the master's next byte corrects it.
 
-**A rematch skips the height screen.** With `subsequentRound` set, the difficulty init stops after the attack row and goes to the round start: the master lays its garbage, and both copies run the whole round init in the same tick. The next round starts at once, with the first round's heights and music, a cleared field, and a piece list the master has just drawn fresh. The faces, the height cursors, the music call and the tally clear are first-round only.
+**A rematch skips the height screen.** With `subsequentRound` set, the difficulty init stops after the attack row and goes to the round start: the master lays its garbage, and both copies run the whole round init in the same tick. The next round starts at once, with the first round's heights and music, a cleared field, and a piece list the master has just drawn fresh. The names, the pair of faces, the height cursors, the music call and the tally clear are first-round only.
+
+### The names and the icons
+
+A player with a username is named by it on every screen of two-player play, and one with an icon of their own is pictured by it. A player with neither is MARIO or LUIGI, with that face, by the role their copy took. One call answers for both sides, from this player's profile and the one the link holds:
+
+```cpp
+struct TwoPlayerSide {                        // src/systems/two_player_names.h; defaulted ==
+    std::optional<Username> name{};           // nothing: the player has set none
+    bool                    ownIcon = false;  // drawn, or taken from the library
+};
+struct TwoPlayerSides { TwoPlayerSide master{}, slave{}; };
+
+TwoPlayerSides   twoPlayerSides(const GameContext& game, const PlayerProfile* own) noexcept;
+std::string_view sideName(const TwoPlayerSide& side, SerialRole role) noexcept;   // the username, or mario / luigi
+```
+
+The handlers that lay a screen and the frame that draws over it both ask `twoPlayerSides`, so what is written and what is drawn agree. The view `sideName` returns points into the side it was given.
+
+**The height screen's names are cells of its map.** `writeHeightScreenNames(map, sides)` writes both plates and the title after the stored screen is loaded, each cell a letter on white. A plate is as many cells as its name has characters, and the cells a longer name would take keep the screen's pattern (`plateCol`):
+
+| Name | Starts at column | So an eight-letter name takes |
+|---|---|---|
+| five characters or fewer | 3 | — |
+| six to eight | 2 | columns 2 to 9, one to the left of where a five-letter name stands and two to its right |
+
+The title is `<master> vs.<slave>` on row 2, spaced as the stored screen spaces it and centered between the frame's two sides (`heightTitleText`, `heightTitleCol`). Two sides with no username write the stored screen's own cells, so it is unchanged.
+
+**A title too long for one line is stacked.** The frame leaves eighteen columns, so two names of fourteen characters together fit and fifteen do not (`heightTitleFits`). The map then keeps `vs.` alone on the row, and the frame draws the two names after it (`stackedTitleColumns`): the master's `kStackedLift` (4) pixels above the row and the slave's as far below. They are glyphs (`StackedTitleNames`), each over a white rectangle (`StackedTitlePlates`), so they look as the map's letters do. The rectangles are regions of the background layer, beside the ghost piece's, which puts them over the pattern and under the letters.
+
+**An icon stands where the face's objects would.** It has no tile, so it cannot go through the object buffer: the handler leaves that side's four objects as the clear left them, and the frame draws the icon at the same place — in either box of the height screen (`HeightScreenIcons`), or in the round's own box beside the field (`RoundIcon`), which shows this player alone. It draws in the palette of whoever is looking.
+
+| Asks | True |
+|---|---|
+| `twoPlayerHeightScreenShown(game)` | in `SELECT_2P_HEIGHT` and in `INIT_2P_GAME`, which shows the height screen until its handler draws the round: the stacked title |
+| `twoPlayerHeightFacesShown(game)` | in `SELECT_2P_HEIGHT` alone: the icons. The round start clears the faces a frame before the screen goes |
+| `twoPlayerRoundOnScreen(game)` | while the round is on the display: the round's icon |
+| `twoPlayerResultShown(game)` | while the link-cable art is loaded in two-player play: the [result screens' names and icons](#the-screen) |
+
+The host asks all four each frame and adds what they call for to the sprites, with `ownIcon` and `opponentIcon` handed over by role.
 
 ### The bulk transfer
 
@@ -630,7 +672,7 @@ A copy whose settings screen is up sends no field, because the map holds that sc
 
 ## The round's end and the match
 
-`installTwoPlayerVictoryHandlers(dispatcher)` puts six handlers in their slots.
+`installTwoPlayerVictoryHandlers(dispatcher, profile)` puts six handlers in their slots. `profile` is this player's, read for their username by the two inits; null, this side is MARIO or LUIGI.
 
 | State | Handler | What it does |
 |---|---|---|
@@ -645,11 +687,15 @@ The wait before the barrier is the round's own: a side that finished its lines w
 
 ### The screen
 
-Victory and defeat are one screen, drawn into the first background map in the link-cable art (`TileSheet::MULTIPLAYER_BURAN`): the map cleared (`clearFirstBackgroundMap`), the top banner in rows 0–3 and the bottom banner in rows 12–17. The banners carry MARIO at the top and LUIGI at the bottom; the master writes them the other way round, so on every copy this side's own name is at the bottom.
+Victory and defeat are one screen, drawn into the first background map in the link-cable art (`TileSheet::MULTIPLAYER_BURAN`): the map cleared (`clearFirstBackgroundMap`), the top banner in rows 0–3 and the bottom banner in rows 12–17. On every copy this side's own name is on the bottom banner's plate and the other side's on the top one. The stored banners have MARIO at the top and LUIGI at the bottom, so for two players with no username the slave's copy shows them as they are and the master's the other way round.
 
-Each side's rounds are stamps along its banner — this side's from row 15, column 7, the other side's from row 1, column 7, each stamp two by two tiles and the next three columns along. A side stamps the other side's face for each round it took: the master's own stamps are Luigi's face (tiles from `$8F`), the slave's are Mario's (from `$93`).
+**A username is drawn, not written.** The art has no font, only the letters its own words need. For a player with a username the handler leaves the plate's five cells blank and the frame draws the name over them (`ResultNames`, `src/render/two_player_names.h`). A name longer than five characters takes two lines, its first five above the rest, and its plate grows to hold both: the handler moves the plate's dashed top edge up a row and leaves the row it was on blank too.
 
-The match is first to four wins, shown as five. Unless the round does not count, the screen promotes a tally of four to five; a side at five has four stamps and its NAME WINS! over the middle of the screen (row 5, column 5), underlined with the gauge's bar tile.
+Each side's rounds are stamps along its banner — this side's from row 15, column 7, the other side's from row 1, column 7, each stamp two by two tiles and the next three columns along. A side stamps its own face for each round it won: the master's stamps are Mario's face (tiles from `$8F`), the slave's are Luigi's (from `$93`).
+
+**A player's icon takes the face's place here too**, and is drawn rather than written, as it is [everywhere else](#the-names-and-the-icons). The handler writes no stamps for a side with an icon of its own, and the frame draws the icon in as many of its boxes as it has won rounds (`ResultIcons`, `resultStamps`). On the victory screen the big winner wears it for a head (`WinnerIcon`): 16 × 16 over the sixteen-pixel-wide head, where the object for the head is that frame, so it jumps with the body. On the defeat screen nothing changes. The big character there is the loser, and the small winner is drawn from behind.
+
+The match is first to four wins, shown as five. Unless the round does not count, the screen promotes a tally of four to five; a side at five has four stamps and its NAME WINS! over the middle of the screen (row 5, column 5), underlined with the gauge's bar tile. For a player with a username the handler leaves the name's width blank, writes ` WINS!` after it in the banner's letters and underlines the whole, and the frame draws the name.
 
 ### The animations
 
@@ -747,6 +793,9 @@ The screen is built from components, as the achievements notice is: `render::Lin
 - **A opens the settings screen from a two-player pause.** The round is held by the pause, not by the screen: the copy that paused letting go closes whatever the other has open, and both play on.
 - **A draw is caught in two places.** `readRoundStatus` marks it when this side has already ended and then reads the other side's matching end code; `twoPlayerRoundEnd` checks the byte that last arrived once more before the barrier. Either one sets `winDoesNotCount`, and the rematch clears it.
 
+- **A stacked title is in two places.** The map holds `vs.` and the frame the two names, so a frame that leaves them out shows `vs.` alone on the row.
+- **A result screen with a username has a blank plate in the map.** The name is on the display and in no cell, so anything that reads the map finds five blanks there.
+
 ## Where to change things
 
 | To change | Edit |
@@ -760,7 +809,10 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | The gauge's objects | `kGaugeFirstObject` and the constants beside it in `src/systems/two_player_round.h` |
 | The stack height that plays the danger music | `kDangerHeight` in the same file |
 | How many wins take the match | `kMatchWonTally` in the same file |
-| The stamps' tiles and places, the WINS text's place | the constants at the top of `src/systems/two_player_victory.cpp` |
+| What names a side, its default name, or where a name or the WINS line goes | `src/systems/two_player_names.{h,cpp}` |
+| How far a stacked title's names stand from its row, where an icon stands, the winner's among them, or how a username is drawn on a result screen | `src/render/two_player_names.{h,cpp}` |
+| The stamps' places | `kResultStampsCol` and the constants beside it in `src/systems/two_player_names.h` |
+| The stamps' tiles | the constants at the top of `src/systems/two_player_victory.cpp` |
 | The animations' beats, bounces and sinks | the same constants |
 | What the link carries, or how a message crosses | `linkMessages()` and the frame structs in `src/systems/link_transport.h` |
 | What a profile carries, or when it crosses | `LinkedProfile` in `src/state/player_profile.h`; `ProfileFrame`, `profileFrame`, `linkedProfileOf` and the row in `linkMessages()`; `sendHello` and `pairAsHost` in `src/systems/link_transport.cpp`, which send it — raise `kLinkWireVersion` with it |
@@ -803,6 +855,6 @@ cmake --build build
 ctest --test-dir build -R '^SerialLink\.|^TwoPlayer|^LinkTransport\.|^LinkNotice\.|^StatsTwoPlayer\.|^ConnectScreens\.|^PlayerCard\.|^GameRules\.|^GhostPiece\.|^TextField\.|^LinkDiscovery\.|^OpponentField\.|^Picture\.'
 ```
 
-Most of the tests are device-free: two `GameContext`s stand for two Game Boys, and `tests/two_player_test_support.h` hands each side's queued bytes and messages to the other as the transport would. `test_two_player_match.cpp` plays whole matches that way, each copy with its own dispatcher and the frame's beats. `test_link_transport.cpp` and the arrival-order test run the real link over the engine's in-process pair, the pairing and the profiles included. `test_connect_screens.cpp` drives the nine screens with a stand-in wiring, and `test_link_discovery.cpp` the announce's bytes. `test_opponent_field.cpp` reads back what a field carries and what its components return, and `test_picture.cpp` which picture is up and where a screen is placed in it; `test_two_player_pause_screen.cpp` holds the pause screen to the one-player one, cell for cell; the match test holds the round's layout to the map, frame by frame.
+Most of the tests are device-free: two `GameContext`s stand for two Game Boys, and `tests/two_player_test_support.h` hands each side's queued bytes and messages to the other as the transport would. `test_two_player_match.cpp` plays whole matches that way, each copy with its own dispatcher and the frame's beats. `test_two_player_names.cpp` covers the sides, the height screen's cells, and what is drawn over each screen and when; the match test holds an icon to the frames a face would be there. `test_link_transport.cpp` and the arrival-order test run the real link over the engine's in-process pair, the pairing and the profiles included. `test_connect_screens.cpp` drives the nine screens with a stand-in wiring, and `test_link_discovery.cpp` the announce's bytes. `test_opponent_field.cpp` reads back what a field carries and what its components return, and `test_picture.cpp` which picture is up and where a screen is placed in it; `test_two_player_pause_screen.cpp` holds the pause screen to the one-player one, cell for cell; the match test holds the round's layout to the map, frame by frame.
 
 No test opens a socket or a window. The picture widening and narrowing, listening and dialing over TCP, the announce on a real network, two machines, and the Windows firewall prompt are checked by hand: two copies on one machine through `127.0.0.1`, a search on a local network, a host that wants a password given a wrong and then a right one, a joiner the host denies, a game the joiner denies, the card on each notice for a player with an icon and one without, each of them backing out or closing while the other waits, the dots on every wait, a game hosted with the ghost rule on and one with it off, a network pulled mid-round, and the settings screen opened by each copy over a pause.

@@ -10,6 +10,9 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
+- **Player profile** 🟡 → ✅ — a player's username takes the place of MARIO or LUIGI on the two-player height, victory and defeat screens, and their own icon the place of the face on the height screen, beside the field, on the stamps for each round won and on the jumping winner. A player with neither is MARIO or LUIGI as before.
+- **Victory / defeat screens** ✅ → ✅ — each plate and the winner's line carry the player's username; one longer than five letters takes two lines on a plate that grows to hold them. A player with an icon of their own has it on their stamps and for the winner's head.
+- **Multiplayer** ✅ → ✅ — the height screen names both players on their plates and in its title, which stacks the two names when they do not fit on one line, and the box beside the field shows the player's own icon.
 - **Player profile** 🟡 → 🟡 — two-player play needs a username, and two-player Start asks a player who has set none for one. **User Icon** on the Edit Profile menu is a heading over **Icon Editor**, **Icon Library** and **Reset Icon**, and the menu takes the mouse. The icon library is a grid of icons to choose from, Mario's face and Luigi's to start, and asks before it replaces an icon that was drawn. The Profile screen takes the mouse, and it, the library and the username's screen have the icon editor's back arrow for it.
 - **Settings screen** ✅ → ✅ — **Exit Game** and the four resets ask through the same dialog as every other question, so they take the mouse.
 - **Title / config / menu screens** ✅ → ✅ — the title screen takes the mouse: the cursor follows it onto an item, and a click starts that item.

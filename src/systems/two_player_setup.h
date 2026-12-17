@@ -34,7 +34,8 @@
 #include <functional>
 #include <optional>
 
-#include "data/music.h"  // MusicId
+#include "data/music.h"            // MusicId
+#include "state/player_profile.h"  // PlayerProfile
 #include "systems/game_context.h"
 #include "systems/gameplay.h"        // SoftResetHook
 #include "systems/link_transport.h"  // BoardFrame, PieceListFrame, RulesFrame
@@ -66,6 +67,10 @@ struct TwoPlayerWiring {
 
     // The Start+Select+B+A chord, as the one-player frame has it.
     SoftResetHook softReset{};
+
+    // This player's profile, read for their username and whether they have an icon of their own; it must
+    // outlive the handlers. Unset, this side is MARIO or LUIGI, with the face.
+    const PlayerProfile* profile = nullptr;
 };
 
 // ── State handlers ──────────────────────────────────────────────────────────────────────────────────
@@ -93,8 +98,10 @@ void selectTwoPlayerMusic(GameContext& game);
 // request a send, clear the protocol bytes and build the attack row of ten bricks.
 //
 // A rematch (subsequentRound) stops there and goes to the round start - the master's garbage and the
-// round init, in this same tick. A first round goes on: the music, the two faces, both height cursors,
-// the tallies cleared, and the height screen.
+// round init, in this same tick. A first round goes on: the two players' names on the plates and in the
+// title (systems/two_player_names.h), the music, a face for each side with no icon of its own, both height
+// cursors, the tallies cleared, and the height screen. A side that has an icon gets no face objects; the
+// frame draws its icon there (render/two_player_names.h).
 void initTwoPlayerDifficulty(GameContext& game, const TwoPlayerWiring& wiring);
 
 // GameState_17 (tetris.asm:1073-1196) — the height screen. Each side walks its own cursor over the two
@@ -106,13 +113,14 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring);
 // GameState_18 (tetris.asm:1217-1289) — lay the round: the piece slots from their templates, the
 // score and the line-clear list cleared, the two-player backdrop in both maps with the pause message in
 // the second, thirty lines, level 1, this side's face and starting height, Type B. The protocol goes to
-// RECEIVE for the transfer that follows.
+// RECEIVE for the transfer that follows. The face is written only when `profile`, this player's, has no
+// icon of its own, or is null; otherwise the frame draws the icon in its place.
 //
 // The master also sets the round's heart rule (GameFlowState::twoPlayerHeart) from its own heart
 // setting and asks for it to be sent with the game's rules (GameFlowState::twoPlayerRules), through
 // LinkState::sendRules; the slave keeps its own values until they arrive (onRulesArrived). Both take the
 // round's gravity from the heart rule.
-void initTwoPlayerRound(GameContext& game);
+void initTwoPlayerRound(GameContext& game, const PlayerProfile* profile = nullptr);
 
 // GameState_19 (tetris.asm:1299-1551) — the bulk transfer, one step per tick (LinkState::bulk): a
 // sync, the master's ten rows of garbage, a sync, the master's piece list, and a closing sync. Each side

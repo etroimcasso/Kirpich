@@ -1,7 +1,7 @@
 # Player profile
 
 **Date:** 2026-12-16
-**Status:** In progress
+**Status:** Complete
 
 ## Concept
 
@@ -9,7 +9,7 @@ A player has a profile: a name they go by, an icon they draw or choose, and a fe
 
 The request: *"so we'll need in the profile a Username, the icon, and then stats pulled from their stats, with the primary one being "All-time score" and "Total Achievements" to start"*, and then *"maybe total playtime should be another one there, ALL TIME PLAY TIME"*.
 
-The profile, its screens, its document, the icon editor and the icon library are built, two-player play asks for a username, and two copies that connect show each other their players' cards. The names and icons on the two-player screens are the rest of the feature.
+A player writes the name and draws or chooses the icon from the connection menu's **User** group, and two-player play asks for a name before it starts. Two players who connect see each other's card, and the game they play names them by their usernames and shows their icons where MARIO and LUIGI and their faces would be.
 
 The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
@@ -141,6 +141,28 @@ It is a message of its own, the same one in both directions, rather than fields 
 
 The figures are the ones that stood when the two copies paired, and a match does not change them. What each copy knows of the other lasts as long as the link, through a match and through a reset of either copy, since a reset leaves two linked copies linked.
 
+### The username replaces MARIO and LUIGI
+
+*"the username in the profile replaces Mario and Luigi. If no one sets a username, their name stays either Mario or Luigi, depending on their role"*. That is every place the game writes either for a player: the plates and the title of the height screen, the plates of the victory and defeat screens, and the winner's line. The two characters still jump and cry as the game has them.
+
+On the height screen a name is written into the screen itself, in the cells MARIO and LUIGI have, so it looks as they do. *"any overflow past 5 characters that are default extends one to the left and two to the right"*: a sixth letter goes to the left of where the name would start, and a seventh and an eighth to the right. The title keeps the game's own spacing, `MARIO VS.LUIGI`, and stays centered, so it is where the game has it when neither player has a name.
+
+### A title that does not fit is stacked
+
+Two long names are wider than the height screen's frame. *"when there's overflow, the Mario line shifts upward and the vs. Luigi line shifts down a tiny bit, so the lines are stacked and centered"*, *"with vs centered vertically between the two lines, so it rests on its own line between the two"*. Each name stands four pixels off the title's row, which keeps the lower one clear of the box under it, with **VS.** to their left on the row itself. The letters need white behind them to be read over the screen's pattern, so each name has a white plate its own width, as the one-line title's letters do.
+
+### A long name on a result screen takes two lines
+
+A plate there holds five letters. *"when there's overflow, the first line is shifted updward into the dark space above the name and the second one appears where the current line without overflow appears"*. The first five letters stood on the dark strip in the light shade at first, with the plate left as it was, and the two lines did not look like one name: *"that dashed area needs to cover the other letters too"*. So the plate grows by a line and holds them both, its dashed edge around the whole name.
+
+The winner's line has room for eight letters, so a name is whole there. **WINS!** stays in the banner's own heavier letters beside a name in the game's font: the font has no exclamation mark, and the word is the game's.
+
+### The icon stands where the face would
+
+The icon is the size of the face, so it takes its place: *"what's the size of the sprites for mario and luigi in the 2P field? The icon should be that size"*. It is in the player's box on the height screen, where each player sees the other's too, and in the box beside the field during a round. A player with no icon of their own has the face of their role, name or no name. The icon comes and goes on the frames the face does.
+
+The victory and defeat screens show a face for every round a player has won, and those are the player's too: *"the icon in those 4 squares there needs to be the user's"*. So is the winner's head: *"if you could replace the *face* on the winning sprite with the user's icon as well, that'd be awesome"*. The big winner's head is exactly as wide as an icon, so the icon stands on the shoulders and jumps with them. The small winner on the loser's screen is drawn from behind and has no face to replace.
+
 ## Implementation details
 
 | What | Where |
@@ -155,6 +177,7 @@ The figures are the ones that stood when the two copies paired, and a match does
 | The profile as the other copy has it | `LinkedProfile` and `linkedProfile` (`src/state/player_profile.{h,cpp}`); `LinkState::opponentProfile` and `opponentIconPending` (`src/state/link_state.h`), kept through a reset by `softReset` (`src/systems/boot.cpp`) |
 | Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 86 bytes; wire version 6 |
 | The card | `PlayerCard` (`src/render/components/player_card.{h,cpp}`) in a `BoxBorder` (`box_border.{h,cpp}`), placed by `kCardLayout` (`src/render/screens/connect/layout.h`) |
+| The names and icons on the two-player screens | `src/systems/two_player_names.{h,cpp}` — `twoPlayerSides`, `sideName`, the places, `writeHeightScreenNames`; `src/render/two_player_names.{h,cpp}` — `HeightScreenIcons`, `RoundIcon`, `StackedTitleNames`, `StackedTitlePlates`, `ResultNames`, `ResultIcons`, `WinnerIcon` and when each is drawn; the profile, `TwoPlayerWiring::profile` and `installTwoPlayerVictoryHandlers` |
 | The icon editor | `src/render/screens/icon_editor/` — `IconEditorState` (a member of `GameContext`), `IconEditorWiring`, `openIconEditor`, the tools in `applyIconTool`, and its canvas, sidebar and tool icons |
 | The icon library | `src/render/screens/icon_library/` — `IconLibraryState` (a member of `GameContext`), `IconLibraryWiring`, `openIconLibrary`, `libraryHolds`, its grid and its screen; the icons, `libraryIcons` and `loadIconLibrary` (`src/render/icon_library.{h,cpp}`) |
 | The icon's picture | `ProfileIcon` (`src/render/components/profile_icon.{h,cpp}`) over an `IconSheet` (`src/render/icon_sheet.{h,cpp}`) |
@@ -165,12 +188,11 @@ The figures are the ones that stood when the two copies paired, and a match does
 | The question | `src/systems/yes_no_question.{h,cpp}`, with its picture in `src/render/components/yes_no_question.{h,cpp}` |
 | The name's wheel | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares |
 | Typed text | `profileNaming`, joined by `textFieldFocused` (`src/systems/text_input.h`) |
-| The host | `src/main.cpp` — the load, the icon's upload and the other player's, the profile the link sends, the library's load, the three wirings and their saves, the title screen's query, the screens' frames |
-| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
+| The host | `src/main.cpp` — the load, the icon's upload and the other player's, the profile the link sends, the library's load, the three wirings and their saves, the title screen's query, the profile two-player play reads, the screens' frames |
+| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, the name and icon cases in `tests/test_two_player_setup.cpp`, `tests/test_two_player_victory.cpp` and `tests/test_two_player_match.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
 
 ## Open questions / future work
 
-- **The names and icons on the two-player screens.** The username in place of MARIO and LUIGI, and the icon in place of the face.
 - **What Settings holds** under **User**.
 - **The mouse on every other menu.**
 - **Which icons join the library.** The seven pieces are the first idea. There is room for twenty-two more.

@@ -1,5 +1,6 @@
 #include "systems/two_player_victory.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +26,7 @@
 #include "systems/serial_link.h"      // linkBarrier
 #include "systems/sprite_renderer.h"  // renderSprites
 #include "systems/stats.h"            // recordTwoPlayerOutcome, recordMatchEnd
+#include "systems/two_player_names.h"  // twoPlayerSides, the plates' and the WINS line's places
 #include "systems/two_player_round.h"  // copyObjects, kGaugeTile, kMatchWonTally
 
 namespace kirpich::systems {
@@ -44,32 +46,32 @@ constexpr std::uint8_t kVictoryCountdownBeats  = 29;
 // The tally a match is promoted from: four wins win the match, and the screen shows five.
 constexpr std::uint8_t kPromotedTally = kMatchWonTally - 1;
 
-// Where the victory screen's two banner strips go in the first map ($9800 and $9980), and where each
-// side's name sits in them ($9841, $9A01) - the master writes the names the other way round, so its
-// own, MARIO, is at the bottom.
-constexpr std::size_t kTopStripRow    = 0;
-constexpr std::size_t kBottomStripRow = 12;
-constexpr std::size_t kTopNameRow     = 2;
-constexpr std::size_t kBottomNameRow  = 16;
-constexpr std::size_t kNameCol        = 1;
-constexpr std::size_t kNameLength     = 5;
+// Where the victory screen's two banners go in the first map ($9800 and $9980). Where each side's name sits
+// in them ($9841, $9A01) and where a won match's line starts ($98A5) are in systems/two_player_names.h.
+constexpr std::size_t kTopBannerRow    = 0;
+constexpr std::size_t kBottomBannerRow = 12;
 
-// Where a side's stamps start: this side's along the bottom banner ($99E7), the other side's along
-// the top one ($9827). A stamp is two by two tiles, and the next one is three columns along.
-constexpr std::size_t kOurStampsRow   = 15;
-constexpr std::size_t kTheirStampsRow = 1;
-constexpr std::size_t kStampsCol      = 7;
-constexpr std::size_t kStampPitch     = 3;
+// The empty cell of the link-cable art, which the cleared map holds too: an inside cell of the top banner's
+// first stamp box.
+constexpr std::uint8_t kBlankTile =
+    kMultiplayerVictoryTopTilemap[kResultTopStampsRow][kResultStampsCol];
 
-// The four tiles of a face stamp start here: the face on Luigi's tiles and the face on Mario's. Each
-// side stamps the other side's face for the rounds it took (tetris.asm:2430-2435, :2471-2476).
-constexpr std::uint8_t kLuigiFaceStampTile = 0x8F;
-constexpr std::uint8_t kMarioFaceStampTile = 0x93;
+// The tile above a plate: the banner's dark, with the plate's dashed top edge along its foot.
+constexpr std::uint8_t kPlateTopTile =
+    kMultiplayerVictoryTopTilemap[kResultTopNameRow - 1][kResultNameCol];
 
-// A won match's text, NAME WINS!, over the middle of the screen ($98A5), underlined by the same bar
-// tile the height gauge is drawn with.
-constexpr std::size_t  kWinsTextRow  = 5;
-constexpr std::size_t  kWinsTextCol  = 5;
+// What follows the name in a win text: the space and WINS!, the same cells whoever won.
+constexpr std::size_t kWinsWordLength = kMarioWinsText.size() - kResultNameLength;
+static_assert(std::equal(kMarioWinsText.begin() + kResultNameLength, kMarioWinsText.end(),
+                         kLuigiWinsText.begin() + kResultNameLength, kLuigiWinsText.end()));
+
+// The four tiles of a face stamp start here: Mario's face and Luigi's. Each side stamps its own face for
+// the rounds it won, so the master's are Mario's and the slave's Luigi's (tetris.asm:2430-2435, :2471-2476,
+// whose comments name the two faces the other way round).
+constexpr std::uint8_t kMarioFaceStampTile = 0x8F;
+constexpr std::uint8_t kLuigiFaceStampTile = 0x93;
+
+// A won match's text, NAME WINS!, is underlined by the same bar tile the height gauge is drawn with.
 constexpr std::uint8_t kUnderlineTile = kGaugeTile;
 
 // The scene sprites the two screens load: the winner's three (the big winner's two halves and the
@@ -157,7 +159,7 @@ void printUnderlinedText(BackgroundMap& map, std::size_t row, std::size_t col,
 void drawVictoryStamps(BackgroundMap& map, std::size_t row, std::size_t col, std::uint8_t baseTile,
                        std::uint8_t count) {
     for (std::uint8_t stamp = 0; stamp < count; ++stamp) {
-        const std::size_t at = col + kStampPitch * stamp;
+        const std::size_t at = col + kResultStampPitch * stamp;
         map[row][at]         = baseTile;
         map[row][at + 1]     = static_cast<std::uint8_t>(baseTile + 1);
         map[row + 1][at]     = static_cast<std::uint8_t>(baseTile + 2);
@@ -182,49 +184,87 @@ void promoteFourWins(MultiplayerState& multiplayer) {
     multiplayer.deuce           = 0;
 }
 
-// One side's stamps: at five, NAME WINS! underlined and four stamps; otherwise one stamp a win.
-void drawSideWins(BackgroundMap& map, std::uint8_t wins, std::span<const std::uint8_t> winsText,
-                  std::size_t stampsRow, std::uint8_t faceTile) {
-    if (wins == 0) {
+// MARIO WINS! or LUIGI WINS!, in the banner's letters.
+std::span<const std::uint8_t> winsTextOf(SerialRole role) {
+    return role == SerialRole::MASTER ? std::span<const std::uint8_t>{kMarioWinsText}
+                                      : std::span<const std::uint8_t>{kLuigiWinsText};
+}
+
+// A side's name on its plate: the letters of MARIO or LUIGI, or five blank cells for a player with a
+// username, which the frame draws over them. A username longer than the plate has the plate's top edge moved
+// up a row and the row it was on blank too, so one plate holds both lines.
+void drawPlateName(BackgroundMap& map, std::size_t row, const TwoPlayerSide& side, SerialRole role) {
+    const auto cells = map[row].begin() + kResultNameCol;
+    if (side.name) {
+        std::fill_n(cells, kResultNameLength, kBlankTile);
+        if (usernameText(*side.name).size() > kResultNameLength) {
+            std::fill_n(map[row - 1].begin() + kResultNameCol, kResultNameLength, kBlankTile);
+            std::fill_n(map[row - 2].begin() + kResultNameCol, kResultNameLength, kPlateTopTile);
+        }
+    } else {
+        std::copy_n(winsTextOf(role).begin(), kResultNameLength, cells);
+    }
+}
+
+// A won match's line, underlined: the whole win text, or for a player with a username blank cells the width
+// of the name, which the frame draws over them, and then the text from its space on.
+void drawWinsLine(BackgroundMap& map, const TwoPlayerSide& side, SerialRole role) {
+    const std::span<const std::uint8_t> text = winsTextOf(role);
+    if (!side.name) {
+        printUnderlinedText(map, kWinsTextRow, kWinsTextCol, text);
         return;
     }
-    std::uint8_t stamps = wins;
+    const std::size_t nameLength = usernameText(*side.name).size();
+    std::array<std::uint8_t, kUsernameLength> blanks{};
+    blanks.fill(kBlankTile);
+    printUnderlinedText(map, kWinsTextRow, kWinsTextCol, std::span{blanks}.first(nameLength));
+    printUnderlinedText(map, kWinsTextRow, kWinsTextCol + nameLength, text.last(kWinsWordLength));
+}
+
+// One side's wins: NAME WINS! underlined at five, and its stamps. A player with an icon of their own is
+// stamped with that, which the frame draws in the boxes this leaves blank.
+void drawSideWins(BackgroundMap& map, std::uint8_t wins, const TwoPlayerSide& side, SerialRole role,
+                  std::size_t stampsRow) {
     if (wins == kMatchWonTally) {
-        printUnderlinedText(map, kWinsTextRow, kWinsTextCol, winsText);
-        stamps = kPromotedTally;
+        drawWinsLine(map, side, role);
     }
-    drawVictoryStamps(map, stampsRow, kStampsCol, faceTile, stamps);
+    if (!side.ownIcon) {
+        drawVictoryStamps(map, stampsRow, kResultStampsCol,
+                          role == SerialRole::MASTER ? kMarioFaceStampTile : kLuigiFaceStampTile,
+                          resultStamps(wins));
+    }
 }
 
 // DrawVictoryScreen (tetris.asm:2369-2502): the link-cable art, the first map cleared and the two
-// banners drawn into it, the names swapped on the master, a tally of four promoted to five, each side's
-// stamps and - at five - its WINS text, and the objects cleared. The advantage and deuce branches read
-// bytes nothing sets and are not ported (the contract's dead-path note).
-void drawVictoryScreen(GameContext& game) {
+// banners drawn into it, each side's name - the other side's at the top and this side's at the bottom - a
+// tally of four promoted to five, each side's stamps and - at five - its WINS text, and the objects
+// cleared. The stored banners have MARIO at the top and LUIGI at the bottom, which is the slave's view; the
+// original swaps them on the master, and writing both plates on both copies comes to the same cells. The
+// advantage and deuce branches read bytes nothing sets and are not ported (the contract's dead-path note).
+void drawVictoryScreen(GameContext& game, const TwoPlayerSides& sides) {
     MultiplayerState& multiplayer = game.multiplayer;
     BackgroundMap&    map         = game.display.map;
     const bool        master      = isMaster(game);
 
+    const TwoPlayerSide& ours      = master ? sides.master : sides.slave;
+    const TwoPlayerSide& theirs    = master ? sides.slave : sides.master;
+    const SerialRole     ourRole   = master ? SerialRole::MASTER : SerialRole::SLAVE;
+    const SerialRole     theirRole = master ? SerialRole::SLAVE : SerialRole::MASTER;
+
     loadTileSheet(game.display, TileSheet::MULTIPLAYER_BURAN);
     clearFirstBackgroundMap(game.display);
-    stampRows(map, kTopStripRow, kMultiplayerVictoryTopTilemap);
-    stampRows(map, kBottomStripRow, kMultiplayerVictoryBottomTilemap);
+    stampRows(map, kTopBannerRow, kMultiplayerVictoryTopTilemap);
+    stampRows(map, kBottomBannerRow, kMultiplayerVictoryBottomTilemap);
 
-    if (master) {
-        for (std::size_t i = 0; i < kNameLength; ++i) {
-            map[kTopNameRow][kNameCol + i]    = kLuigiWinsText[i];
-            map[kBottomNameRow][kNameCol + i] = kMarioWinsText[i];
-        }
-    }
+    drawPlateName(map, kResultTopNameRow, theirs, theirRole);
+    drawPlateName(map, kResultBottomNameRow, ours, ourRole);
 
     if (!multiplayer.winDoesNotCount) {
         promoteFourWins(multiplayer);
     }
 
-    drawSideWins(map, multiplayer.ourWins, master ? kMarioWinsText : kLuigiWinsText, kOurStampsRow,
-                 master ? kLuigiFaceStampTile : kMarioFaceStampTile);
-    drawSideWins(map, multiplayer.theirWins, master ? kLuigiWinsText : kMarioWinsText,
-                 kTheirStampsRow, master ? kMarioFaceStampTile : kLuigiFaceStampTile);
+    drawSideWins(map, multiplayer.ourWins, ours, ourRole, kResultBottomStampsRow);
+    drawSideWins(map, multiplayer.theirWins, theirs, theirRole, kResultTopStampsRow);
 
     clearOamObjects(game);
 }
@@ -348,7 +388,7 @@ void animateDefeatScreen(GameContext& game) {
 }
 
 // GameState_1D / GameState_1E: one body for the two, by whether this side won.
-void initResultScreen(GameContext& game, bool won) {
+void initResultScreen(GameContext& game, const PlayerProfile* profile, bool won) {
     MultiplayerState& multiplayer = game.multiplayer;
     if (game.flow.timer1 != 0) {
         return;
@@ -356,7 +396,7 @@ void initResultScreen(GameContext& game, bool won) {
     if (!multiplayer.winDoesNotCount) {
         ++(won ? multiplayer.ourWins : multiplayer.theirWins);
     }
-    drawVictoryScreen(game);
+    drawVictoryScreen(game, twoPlayerSides(game, profile));
 
     const bool master = isMaster(game);
     loadSceneSprites(game.spriteRenderer,
@@ -442,9 +482,13 @@ void twoPlayerRoundEnd(GameContext& game) {
     game.flow.coarseCountdown = kVictoryCountdownBeats;
 }
 
-void initTwoPlayerVictory(GameContext& game) { initResultScreen(game, /*won=*/true); }
+void initTwoPlayerVictory(GameContext& game, const PlayerProfile* profile) {
+    initResultScreen(game, profile, /*won=*/true);
+}
 
-void initTwoPlayerDefeat(GameContext& game) { initResultScreen(game, /*won=*/false); }
+void initTwoPlayerDefeat(GameContext& game, const PlayerProfile* profile) {
+    initResultScreen(game, profile, /*won=*/false);
+}
 
 void twoPlayerVictoryScreen(GameContext& game) { resultScreen(game, /*won=*/true); }
 
@@ -469,10 +513,12 @@ void twoPlayerRematch(GameContext& game) {
     game.flow.gameState = GameState::INIT_2P_DIFFICULTY;
 }
 
-void installTwoPlayerVictoryHandlers(GameStateDispatcher& dispatcher) {
+void installTwoPlayerVictoryHandlers(GameStateDispatcher& dispatcher, const PlayerProfile* profile) {
     dispatcher.setHandler(GameState::TWO_PLAYER_END_JINGLE, twoPlayerRoundEnd);
-    dispatcher.setHandler(GameState::INIT_2P_VICTORY, initTwoPlayerVictory);
-    dispatcher.setHandler(GameState::INIT_2P_DEFEAT, initTwoPlayerDefeat);
+    dispatcher.setHandler(GameState::INIT_2P_VICTORY,
+                          [profile](GameContext& g) { initTwoPlayerVictory(g, profile); });
+    dispatcher.setHandler(GameState::INIT_2P_DEFEAT,
+                          [profile](GameContext& g) { initTwoPlayerDefeat(g, profile); });
     dispatcher.setHandler(GameState::TWO_PLAYER_VICTORY, twoPlayerVictoryScreen);
     dispatcher.setHandler(GameState::TWO_PLAYER_DEFEAT, twoPlayerDefeatScreen);
     dispatcher.setHandler(GameState::INIT_2P_GAME_3, twoPlayerRematch);

@@ -46,6 +46,7 @@ add_library(kirpich-lib STATIC
     systems/picture.cpp
     systems/text_field.cpp
     systems/text_input.cpp
+    systems/two_player_names.cpp
     systems/two_player_round.cpp
     systems/two_player_setup.cpp
     systems/two_player_victory.cpp
@@ -101,6 +102,7 @@ add_library(kirpich-lib STATIC
     render/components/player_card.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
+    render/two_player_names.cpp
     render/two_player_pause.cpp
     render/picture.cpp
     render/sprites.cpp

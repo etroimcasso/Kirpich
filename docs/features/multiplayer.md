@@ -110,6 +110,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 |---|---|
 | The frame, the stack measure, the status byte, the gauge, the attack's apply | `src/systems/two_player_round.{h,cpp}` |
 | The round's end, the victory and defeat screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
+| The players' usernames on the setup and result screens, and their icons in the boxes | `src/systems/two_player_names.{h,cpp}`, `src/render/two_player_names.{h,cpp}` ([`player-profile.md`](player-profile.md#the-username-replaces-mario-and-luigi)) |
 | What is sent of a field and what is kept | `src/systems/opponent_field.{h,cpp}`, `FieldFrame` and `LinkState::opponent` (`src/state/link_state.h`) |
 | The opponent's field and piece | `src/render/opponent_field.{h,cpp}`, on a layer from `src/render/components/tile_layer.{h,cpp}` |
 | Which picture is up, and where a screen sits in it | `src/systems/picture.{h,cpp}`, `src/render/picture.{h,cpp}` |
@@ -125,7 +126,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |
 | The host's wiring | `src/main.cpp` |
-| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp` |
+| Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp` |
 
 A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 
