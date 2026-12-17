@@ -1,6 +1,6 @@
 #pragma once
 
-// What the connect screens are currently showing: which row each screen's cursor is on, the two text
+// What the connect screens are currently showing: which row each screen's cursor is on, the three text
 // fields, whether the host wants a password, the rules it sets, what the joiner's screen is doing, the
 // host a search has found, the joiner asking to connect, the host this copy dialed, what each of the
 // two has accepted, and the counts the dial's spacing, the host's announce and the waits' dots run on.
@@ -24,11 +24,12 @@
 
 namespace kirpich {
 
-// How many places the address field and the password field use. Forty takes three lines of sixteen
-// inside the screen's margins (layout.h beside this file); sixteen is one line, and the password a
-// joiner sends with its hello (systems/link_transport.h).
+// How many places the address, password and port fields use. Forty takes three lines of sixteen inside
+// the screen's margins (layout.h beside this file); sixteen is one line, and the password a joiner sends
+// with its hello (systems/link_transport.h); five hold every port's digits, up to 65535.
 inline constexpr std::uint8_t kAddressLimit  = 40;
 inline constexpr std::uint8_t kPasswordLimit = 16;
+inline constexpr std::uint8_t kPortLimit     = 5;
 
 // The connection menu's rows, top to bottom: under `connect`, direct, search and tournament; under
 // `host`, game, room and tournament; under `user`, profile and settings. Both tournament rows, HOST_ROOM
@@ -51,9 +52,9 @@ enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
 // `connect`.
 enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 
-// The host's setup screen's rows: open or password, the password field, `game options`, and
-// `start hosting`.
-enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, OPTIONS, START };
+// The host's setup screen's rows: open or password, the password field, the port field, `game
+// options`, and `start hosting`.
+enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, OPTIONS, START };
 
 // The game options screen's rows, one a rule of GameRules.
 enum class GameOptionsRow : std::uint8_t { GHOST };
@@ -72,6 +73,7 @@ enum class ConnectStatus : std::uint8_t {
     REFUSED_BUSY,      // the host has another copy, or is on no screen that takes one
     DECLINED,          // the host denied this copy
     BAD_ADDRESS,       // the address has no host or no port
+    BAD_PORT,          // the host's port is not a number from 0 to 65535
     CANNOT_SEARCH,     // another program holds the port a search listens on
     CANNOT_HOST,       // no port could be taken to listen on
     DROPPED,           // the copy that was linked has gone
@@ -123,6 +125,10 @@ struct ConnectState {
     // search screens, the host's own on its setup screen. kPasswordLimit places.
     systems::TextField address{};
     systems::TextField password{};
+
+    // The port the host listens on, kPortLimit places of digits; empty, or 0, means the operating system
+    // picks it.
+    systems::TextField port{};
 
     // The setup screen's mode: open (false) or password (true).
     bool hostKeyed = false;

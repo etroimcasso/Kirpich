@@ -146,8 +146,8 @@ net::Status LinkTransport::openInProcess(std::string_view pair, bool asDialer, b
     return joined.status;
 }
 
-std::optional<std::uint16_t> LinkTransport::host() {
-    const net::Taken taken = link_->listen({.port = 0});
+std::optional<std::uint16_t> LinkTransport::host(std::uint16_t port) {
+    const net::Taken taken = link_->listen({.port = port});
     if (taken.status != net::Status::Ok) {
         return std::nullopt;
     }

@@ -65,9 +65,9 @@ public:
                              shadesOf(atlas_, ramp_)[0]);
     }
     void presses() { words(kAcceptDenyWords, centeredX(kAcceptDenyWords), kNoticePressesY); }
-    void field(std::string_view key, const kirpich::systems::TextField& field, int y,
+    void field(std::string_view key, const kirpich::systems::TextField& field, const TextFieldLayout& layout,
                TextFieldLook look, bool blinkOn) {
-        add(TextField(key, field, fieldAt(y), look, blinkOn, atlas_, ramp_));
+        add(TextField(key, field, layout, look, blinkOn, atlas_, ramp_));
     }
     void arrow(std::string key, int x, int y, ArrowDirection direction) {
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));
@@ -135,7 +135,7 @@ TextFieldLook fieldLook(bool focused) {
 // The password rows and `connect`, where the direct and search screens both draw them.
 void passwordRows(Picture& p, const ConnectState& ui, bool passwordFocused, bool blinkOn) {
     p.words(kPasswordLabel, kLabelX, kPasswordLabelY);
-    p.field("connect-field-password", ui.password, kPasswordFieldY, fieldLook(passwordFocused),
+    p.field("connect-field-password", ui.password, fieldAt(kPasswordFieldY), fieldLook(passwordFocused),
             blinkOn);
     p.words(kConnectLabel, kLabelX, kConnectRowY);
 }
@@ -143,7 +143,7 @@ void passwordRows(Picture& p, const ConnectState& ui, bool passwordFocused, bool
 void directPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.heading(kDirectHeading);
     p.words(kAddressLabel, kLabelX, kAddressLabelY);
-    p.field("connect-field-address", ui.address, kAddressFieldY,
+    p.field("connect-field-address", ui.address, fieldAt(kAddressFieldY),
             fieldLook(ui.directRow == ConnectDirectRow::ADDRESS), blinkOn);
     passwordRows(p, ui, ui.directRow == ConnectDirectRow::PASSWORD, blinkOn);
     const int cursorY = ui.directRow == ConnectDirectRow::ADDRESS    ? kAddressLabelY
@@ -186,13 +186,18 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     } else {
         p.words(kPasswordLabel, kLabelX, kHostPasswordLabelY);
     }
-    p.field("connect-field-password", ui.password, kHostPasswordFieldY,
+    p.field("connect-field-password", ui.password, fieldAt(kHostPasswordFieldY),
             locked ? TextFieldLook::DIMMED : fieldLook(ui.hostRow == HostSetupRow::PASSWORD), blinkOn);
+
+    // The port row takes a press whatever the mode, so it is never dimmed.
+    p.words(kPortLabel, kLabelX, kPortRowY);
+    p.field("connect-field-port", ui.port, portField(), fieldLook(ui.hostRow == HostSetupRow::PORT), blinkOn);
 
     p.words(kOptionsWord, kLabelX, kOptionsRowY);
     p.words(kStartHosting, kLabelX, kStartHostingY);
     const int cursorY = ui.hostRow == HostSetupRow::MODE       ? kModeRowY
                         : ui.hostRow == HostSetupRow::PASSWORD ? kHostPasswordLabelY
+                        : ui.hostRow == HostSetupRow::PORT     ? kPortRowY
                         : ui.hostRow == HostSetupRow::OPTIONS  ? kOptionsRowY
                                                                : kStartHostingY;
     p.cursor(blinkOn, cursorY);

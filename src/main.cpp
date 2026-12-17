@@ -692,11 +692,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::systems::installLinkNotice(dispatcher);
 
     // The connect screens, where two-player Start leads while nobody is linked. They reach the network
-    // through this wiring alone: the transport listens and dials, the discovery announces and hears,
-    // and the waiting screen shows the first address this machine holds off the loopback.
+    // through this wiring alone: the transport listens on the port the setup screen asks for and dials,
+    // the discovery announces and hears, and the waiting screen shows the first address this machine
+    // holds off the loopback.
     const kirpich::systems::ConnectWiring connectWiring{
-        .host = [&transport](std::string_view) -> std::optional<kirpich::systems::HostStarted> {
-            if (const std::optional<std::uint16_t> port = transport.host()) {
+        .host = [&transport](std::string_view,
+                             std::uint16_t asked) -> std::optional<kirpich::systems::HostStarted> {
+            if (const std::optional<std::uint16_t> port = transport.host(asked)) {
                 return kirpich::systems::HostStarted{.port = *port};
             }
             return std::nullopt;

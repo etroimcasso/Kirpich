@@ -74,6 +74,7 @@ struct Probe {
     int         hosted = 0, stoppedHosting = 0, announced = 0, searches = 0, searchesStopped = 0,
         cancels = 0, approved = 0, declined = 0, confirmed = 0;
     std::string hostPassword;
+    int         hostPort = -1;  // the port the last host call asked for; -1 before one
 
     struct Dial {
         std::string   host;
@@ -85,9 +86,10 @@ struct Probe {
     ConnectWiring wiring() {
         return ConnectWiring{
             .host =
-                [this](std::string_view password) {
+                [this](std::string_view password, std::uint16_t port) {
                     ++hosted;
                     hostPassword = std::string{password};
+                    hostPort     = port;
                     return hostAnswer;
                 },
             .stopHosting   = [this] { ++stoppedHosting; },
@@ -497,7 +499,8 @@ TEST(ConnectScreens, BackingOutOfTheHostsPasswordGoesToMode) {
 }
 
 // Backspace is Select's key, and on a row that is not a field it does nothing: having backed out to
-// `mode`, pressing it again does not walk back into the password.
+// `mode`, pressing it again does not walk back into the password. The port's row is a field whatever
+// the mode, so it is not among them.
 TEST(ConnectScreens, BackspaceOnARowThatIsNotAFieldDoesNothing) {
     Probe       probe;
     const auto  w       = probe.wiring();
@@ -660,6 +663,11 @@ TEST(ConnectScreens, TextFieldFocusedFollowsTheCursor) {
     for (const HostSetupRow row : {HostSetupRow::OPTIONS, HostSetupRow::START}) {
         host.connect.hostRow = row;
         EXPECT_FALSE(sys::connectFieldFocused(host));
+    }
+    for (const bool keyed : {false, true}) {
+        host.connect.hostKeyed = keyed;
+        host.connect.hostRow   = HostSetupRow::PORT;
+        EXPECT_TRUE(sys::connectFieldFocused(host)) << "the port whatever the mode: " << keyed;
     }
 
     EXPECT_FALSE(sys::connectFieldFocused(atGameOptions(w)));
@@ -1088,23 +1096,28 @@ TEST(ConnectScreens, TheHostsPasswordIsLockedWhileOpen) {
     frame(game, w, {}, "abc");
     EXPECT_TRUE(sys::textFieldValue(game.connect.password).empty());
     frame(game, w, {Action::MenuDown});
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
 }
 
-// The setup screen's rows in order, by Down with an end stop and by NextField with a wrap: the mode, the
-// password, the game options, and start hosting last.
+// The setup screen's rows in order, by NextField with a wrap: the mode, the password, the port, the game
+// options, and start hosting last. Down walks them with an end stop at start hosting, and on the port, a
+// field, it turns the picked place as on any field.
 TEST(ConnectScreens, TheHostsRowsEndAtStartHosting) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostSetup(w);
-    for (const HostSetupRow row : {HostSetupRow::PASSWORD, HostSetupRow::OPTIONS, HostSetupRow::START,
-                                   HostSetupRow::START}) {
+    for (const HostSetupRow row : {HostSetupRow::PASSWORD, HostSetupRow::PORT, HostSetupRow::PORT}) {
         frame(game, w, {Action::MenuDown});
         EXPECT_EQ(game.connect.hostRow, row);
     }
-    for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::PASSWORD, HostSetupRow::OPTIONS,
-                                   HostSetupRow::START}) {
+    EXPECT_EQ(sys::textFieldValue(game.connect.port), "9") << "Down on the port turns its first place";
+    for (const HostSetupRow row : {HostSetupRow::OPTIONS, HostSetupRow::START, HostSetupRow::MODE,
+                                   HostSetupRow::PASSWORD, HostSetupRow::PORT, HostSetupRow::OPTIONS}) {
         frame(game, w, {Action::NextField});
+        EXPECT_EQ(game.connect.hostRow, row);
+    }
+    for (const HostSetupRow row : {HostSetupRow::START, HostSetupRow::START}) {
+        frame(game, w, {Action::MenuDown});
         EXPECT_EQ(game.connect.hostRow, row);
     }
 }
@@ -1214,8 +1227,8 @@ TEST(ConnectScreens, StartHostingMakesTheRulesTheGames) {
     EXPECT_FALSE(none.flow.twoPlayerRules.ghost);
 }
 
-// Start hosting listens with the password and opens the waiting screen; a port that cannot be taken
-// keeps the setup screen and says so.
+// Start hosting listens with the password, on the system's pick while the port is blank, and opens the
+// waiting screen; a port that cannot be taken keeps the setup screen and says so.
 TEST(ConnectScreens, StartHostingOpensTheWaitingScreen) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -1226,6 +1239,7 @@ TEST(ConnectScreens, StartHostingOpensTheWaitingScreen) {
     frame(game, w, {Action::Start});
     EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPassword, "secret");
+    EXPECT_EQ(probe.hostPort, 0) << "a blank port asks for the system's pick";
     EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
     EXPECT_EQ(game.connect.hostPort, 52011);
     EXPECT_EQ(game.connect.status, ConnectStatus::WAITING);
@@ -1238,6 +1252,123 @@ TEST(ConnectScreens, StartHostingOpensTheWaitingScreen) {
     frame(none, w2, {Action::Confirm});
     EXPECT_EQ(none.flow.gameState, GameState::HOST_SETUP);
     EXPECT_EQ(none.connect.status, ConnectStatus::CANNOT_HOST);
+}
+
+// The setup screen with the cursor on the port, walked there by NextField.
+GameContext atHostPort(const ConnectWiring& w) {
+    GameContext game = atHostSetup(w);
+    frame(game, w, {Action::NextField});
+    frame(game, w, {Action::NextField});
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
+    return game;
+}
+
+// The port takes the keyboard's digits; a letter is dropped.
+TEST(ConnectScreens, TheHostsPortTakesDigits) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostPort(w);
+    frame(game, w, {}, "8a0");
+    EXPECT_EQ(sys::textFieldValue(game.connect.port), "80");
+    EXPECT_EQ(game.connect.port.limit, kirpich::kPortLimit);
+}
+
+// A typed port is the one the host asks to listen on, and the waiting screen shows the port taken.
+TEST(ConnectScreens, ATypedPortIsListenedOn) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostPort(w);
+    frame(game, w, {}, "47000");
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(probe.hosted, 1);
+    EXPECT_EQ(probe.hostPort, 47000);
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    EXPECT_EQ(game.connect.hostPort, 52011) << "what the listen took, not what was typed";
+}
+
+// A typed 0 asks for the system's pick, as a blank port does.
+TEST(ConnectScreens, ATypedZeroIsTheSystemsPick) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostPort(w);
+    frame(game, w, {}, "0");
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(probe.hostPort, 0);
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+}
+
+// A value that is not a port - past 65535, or a space between digits - reads bad port, keeps the screen
+// and the field, and is never listened on.
+TEST(ConnectScreens, AValueThatIsNotAPortReadsBadPort) {
+    for (const std::string_view typed : {"70000", "65536", "1 2"}) {
+        Probe       probe;
+        const auto  w    = probe.wiring();
+        GameContext game = atHostPort(w);
+        frame(game, w, {}, typed);
+        EXPECT_EQ(sys::textFieldValue(game.connect.port), typed);
+        frame(game, w, {Action::Start});
+        EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP) << typed;
+        EXPECT_EQ(game.connect.status, ConnectStatus::BAD_PORT) << typed;
+        EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT) << typed;
+        EXPECT_EQ(probe.hosted, 0) << typed;
+    }
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext top  = atHostPort(w);
+    frame(top, w, {}, "65535");
+    frame(top, w, {Action::Start});
+    EXPECT_EQ(probe.hostPort, 65535) << "the highest port is one";
+}
+
+// The port is not kept between games: opening the setup screen from the menu empties it.
+TEST(ConnectScreens, OpeningHostGameEmptiesThePort) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostPort(w);
+    frame(game, w, {}, "47000");
+    frame(game, w, {Action::LeaveField});
+    ASSERT_EQ(game.connect.hostRow, HostSetupRow::PASSWORD);
+    frame(game, w, {Action::Back});
+    ASSERT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_TRUE(sys::textFieldValue(game.connect.port).empty());
+    EXPECT_EQ(game.connect.port.wheel, sys::kPortWheel);
+}
+
+// Backing out of the port goes to the password, the screen still up and the port kept: Escape over text,
+// B on the first place, Backspace in the empty field. A Backspace held to clear the port does not go on into
+// the password.
+TEST(ConnectScreens, BackingOutOfThePortGoesToThePassword) {
+    Probe      probe;
+    const auto w = probe.wiring();
+
+    GameContext escape = atHostPort(w);
+    frame(escape, w, {}, "4700");
+    frame(escape, w, {Action::LeaveField});
+    EXPECT_EQ(escape.connect.hostRow, HostSetupRow::PASSWORD);
+    EXPECT_EQ(escape.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(escape.audioCues.square, SquareSfxId::TINK);
+    EXPECT_EQ(sys::textFieldValue(escape.connect.port), "4700");
+
+    GameContext b = atHostPort(w);
+    frame(b, w, {Action::Back});
+    EXPECT_EQ(b.connect.hostRow, HostSetupRow::PASSWORD);
+    EXPECT_EQ(b.flow.gameState, GameState::HOST_SETUP);
+
+    GameContext held = atHostSetup(w);
+    frame(held, w, {Action::MenuRight});
+    frame(held, w, {Action::NextField});
+    frame(held, w, {}, "pw");
+    frame(held, w, {Action::NextField});
+    ASSERT_EQ(held.connect.hostRow, HostSetupRow::PORT);
+    frame(held, w, {}, "80");
+    for (int i = 0; i < 300; ++i) frame(held, w, {}, i % 5 == 0 ? "\b" : "");
+    EXPECT_TRUE(sys::textFieldValue(held.connect.port).empty());
+    EXPECT_EQ(held.connect.hostRow, HostSetupRow::PASSWORD);
+    EXPECT_EQ(held.connect.password.place, 0);
+    EXPECT_EQ(sys::textFieldValue(held.connect.password), "pw") << "the held Backspace stops at the password";
+    EXPECT_EQ(held.flow.gameState, GameState::HOST_SETUP);
 }
 
 GameContext atWaiting(const ConnectWiring& w) {
@@ -1584,25 +1715,61 @@ TEST(ConnectScreens, TheWaitingScreenShowsWhereToDial) {
     expectDrawn(content, kirpich::render::Glyphs("waiting", 52, 32, 8, kAtlas, kRamp), "the status");
 }
 
-// The host's setup draws its four rows, start hosting last, with the cursor before the row it is on.
+// The host's setup draws its five rows, the port under the password and start hosting last, with the
+// cursor before the row it is on.
 TEST(ConnectScreens, TheHostSetupDrawsGameOptionsBeforeStartHosting) {
     kirpich::ConnectState ui;
+    sys::openTextField(ui.port, kirpich::kPortLimit, sys::kPortWheel);
     struct At {
         HostSetupRow row;
         int          y;
     };
-    for (const At at : {At{HostSetupRow::MODE, 32}, At{HostSetupRow::PASSWORD, 48},
-                        At{HostSetupRow::OPTIONS, 88}, At{HostSetupRow::START, 104}}) {
+    for (const At at : {At{HostSetupRow::MODE, 32}, At{HostSetupRow::PASSWORD, 48}, At{HostSetupRow::PORT, 88},
+                        At{HostSetupRow::OPTIONS, 104}, At{HostSetupRow::START, 120}}) {
         ui.hostRow         = at.row;
         const auto content = contentOf(
             kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
         expectDrawn(content, kirpich::render::Glyphs("mode", 24, 32, 8, kAtlas, kRamp), "mode");
-        expectDrawn(content, kirpich::render::Glyphs("game options", 24, 88, 8, kAtlas, kRamp),
+        expectDrawn(content, kirpich::render::Glyphs("port", 24, 88, 8, kAtlas, kRamp), "port");
+        expectDrawn(content, kirpich::render::Glyphs("game options", 24, 104, 8, kAtlas, kRamp),
                     "game options");
-        expectDrawn(content, kirpich::render::Glyphs("start hosting", 24, 104, 8, kAtlas, kRamp),
+        expectDrawn(content, kirpich::render::Glyphs("start hosting", 24, 120, 8, kAtlas, kRamp),
                     "start hosting");
         expectDrawn(content, kirpich::render::Glyphs("-", 8, at.y, 8, kAtlas, kRamp), "the cursor");
     }
+}
+
+// The host's port field: five places from x 80 on the port row's line, each an underscore while blank, never
+// dimmed; while the cursor is on it the picked place is drawn selected with its arrows over and under it.
+TEST(ConnectScreens, TheHostsPortFieldDrawsItsPlaces) {
+    kirpich::ConnectState ui;
+    sys::openTextField(ui.port, kirpich::kPortLimit, sys::kPortWheel);
+    ui.hostRow         = HostSetupRow::MODE;
+    const auto blank   = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(blank, kirpich::render::Glyphs("_____", 80, 88, 8, kAtlas, kRamp), "five underscores");
+    EXPECT_FALSE(named(blank, "connect-field-port-up").has_value()) << "no arrows off the row";
+    for (const retropp::Sprite& s : blank) {
+        if (s.y == 88) EXPECT_LE(s.x + 8, 144) << s.key.value << " runs into the right margin";
+    }
+
+    sys::typeIntoTextField(ui.port, "47");
+    ui.hostRow         = HostSetupRow::PORT;
+    const auto focused = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(focused, kirpich::render::SelectedGlyphs("47", 80, 88, 8, kAtlas, kRamp), "the port's digits");
+    const auto up = named(focused, "connect-field-port-up");
+    ASSERT_TRUE(up.has_value());
+    EXPECT_EQ(up->x, 96) << "over the picked place, the third";
+    EXPECT_EQ(up->y, 80);
+    const auto down = named(focused, "connect-field-port-down");
+    ASSERT_TRUE(down.has_value());
+    EXPECT_EQ(down->y, 96);
+
+    ui.status          = ConnectStatus::BAD_PORT;
+    const auto refused = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(refused, kirpich::render::Glyphs("bad port", 48, 136, 8, kAtlas, kRamp), "the status");
 }
 
 // The game options screen draws its heading and the ghost row, the value where the mode's value is and
@@ -2092,8 +2259,13 @@ TEST(ConnectScreens, TheHostsRowsTakeAClick) {
     frame(game, w, {}, {}, clickAt(60, 66));
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::PASSWORD) << "the cursor stands on it, as the pad's does";
     EXPECT_FALSE(sys::connectFieldFocused(game)) << "dimmed while the mode is open";
-    frame(game, w, {}, {}, moveTo(80, 92));
+    frame(game, w, {}, {}, moveTo(80, 108));
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    frame(game, w, {}, {}, clickAt(100, 92));
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
+    EXPECT_TRUE(sys::connectFieldFocused(game)) << "the port takes the keyboard whatever the mode";
+    frame(game, w, {}, {}, moveTo(80, 108));
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT) << "a field keeps the cursor until a click";
 
     frame(game, w, {}, {}, clickAt(120, 36));
     EXPECT_TRUE(game.connect.hostKeyed);
@@ -2105,7 +2277,7 @@ TEST(ConnectScreens, TheHostsRowsTakeAClick) {
     EXPECT_FALSE(game.connect.hostKeyed) << "its other value again";
     frame(game, w, {}, {}, clickAt(120, 36));
 
-    frame(game, w, {}, {}, clickAt(60, 92));
+    frame(game, w, {}, {}, clickAt(60, 108));
     ASSERT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
     frame(game, w, {}, {}, clickAt(60, 36));
     EXPECT_TRUE(game.connect.rules.ghost);
@@ -2115,7 +2287,7 @@ TEST(ConnectScreens, TheHostsRowsTakeAClick) {
     EXPECT_FALSE(game.connect.rules.ghost);
     frame(game, w, {Action::Back});
 
-    frame(game, w, {}, {}, clickAt(60, 108));
+    frame(game, w, {}, {}, clickAt(60, 124));
     EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
     EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPassword, "key");

@@ -198,9 +198,10 @@ public:
                                                      bool paired = true,
                                                      std::string_view password = {});
 
-    // Listen on a TCP port the operating system picks, on every interface's IPv4 address, and act as
-    // the host: drain reads whoever dials in. Answers the port, or nothing when no port could be taken.
-    [[nodiscard]] std::optional<std::uint16_t> host();
+    // Listen on TCP port `port`, or on one the operating system picks when `port` is 0, on every
+    // interface's IPv4 address, and act as the host: drain reads whoever dials in. Answers the port
+    // taken - `port` itself, or the operating system's pick - or nothing when it could not be taken.
+    [[nodiscard]] std::optional<std::uint16_t> host(std::uint16_t port);
 
     // Dial `hostName` at `port`, waiting at most kDialTimeout, and act as the joiner: on Ok the host is
     // sent a HELLO carrying `password` and this copy's profile, and drain reads its answer. Answers what
