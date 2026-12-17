@@ -41,7 +41,8 @@
 //
 // The host owns one LinkTransport. The connect screens reach it through their wiring
 // (render/screens/connect/connect.h): host() listens, dial() dials, approve() and decline() answer the
-// held joiner, confirm() accepts the game a host welcomed this copy to, and reopen() hangs up. The
+// held joiner, confirm() accepts the game a host welcomed this copy to, and reopen() hangs up; the
+// reset chord hangs up through hangUp(), which also reads this copy as unlinked at once. The
 // frame calls it twice a tick, around the dispatch:
 //
 //     transport.drain(game);    // the pairing, then every arrival since the last tick, into the protocol
@@ -82,7 +83,7 @@ enum class LinkMessage : std::uint8_t {
     CONFIRM, PROFILE,
 };
 
-// Why a copy is leaving the link. A reset is the one reason a copy announces.
+// Why a copy is leaving the link, as a LEFT carries it (announceLeaving).
 inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
@@ -225,6 +226,12 @@ public:
     // a peer it has: the other copy's next drain sees the connection gone, and this copy reads nothing.
     void reopen();
 
+    // Hang up on everything, as reopen does, and read this copy as unlinked at once
+    // (LinkState::linked false) rather than at the next drain. The reset chord calls it before it
+    // resets, so a reset always parts two copies: the other copy sees the connection fall and goes
+    // to peerLeft, and both reach the connection menu again from two-player Start.
+    void hangUp(GameContext& game);
+
     // The pairing first. A host answers the HELLOs that arrived: one pairingRefusal refuses - against
     // ConnectState::hostKeyed, ConnectState::password and whether the host is busy - is sent REFUSED, and
     // hung up on if it has not gone by kRefusedDrains; and the first it lets through is held until approve
@@ -259,9 +266,10 @@ public:
     // next tick, since the other copy would wait on it for good; a field is replaced by the next tick's.
     void send(GameContext& game);
 
-    // Tell the accepted peer that this copy is leaving the link, at once, outside the tick's queue. The
-    // reset calls it before it resets, because the reset empties the queue. Does nothing with no peer
-    // accepted and connected.
+    // Tell the accepted peer that this copy is leaving, at once, outside the tick's queue, while the
+    // connection stays up: the peer reads the LEFT as the other copy gone (peerLeft). Does nothing with
+    // no peer accepted and connected. The game's own ways out of play hang up instead (hangUp, and the
+    // quit to the title screen's reopen).
     void announceLeaving();
 
     // Whether this copy dialed the other: the joiner, or the in-process end opened as the dialer.

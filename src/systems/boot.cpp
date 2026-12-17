@@ -95,13 +95,13 @@ void softReset(GameContext& game) {
     // correct, because a reset ends any round in progress.
     auto achievements = game.achievements.unlocked;
 
-    // The two-player game's rules are the host's for as long as the two copies are linked, and a link
-    // outlasts a reset. Either copy can start the next match, and the one that does sends its rules to
-    // the other, so a joiner that reset and started first would otherwise turn the host's off.
+    // The two-player game's rules are the host's for as long as the two copies are linked, so a copy still
+    // linked as this is called keeps them. The reset chord hangs up first (LinkTransport::hangUp), so a
+    // reset itself returns them to off.
     const bool      linked = game.link.linked;
     const GameRules rules  = linked ? game.flow.twoPlayerRules : GameRules{};
 
-    // So is the other player's profile. It crosses once, as two copies pair, and a reset does not part them.
+    // So is the other player's profile, which crosses once, as two copies pair.
     const auto opponentProfile = linked ? game.link.opponentProfile : std::nullopt;
     const bool opponentIcon    = linked && game.link.opponentIconPending;
 

@@ -47,9 +47,13 @@ At a round's start the master sends its ten rows of starting garbage and its 256
 
 If both players press Start on two players in the same instant, both Game Boys clock the MASTER code, both read it, both become the slave, and both wait on each other for good. The cable never had an answer to this. The port breaks the tie by which copy opened the link: a copy still waiting for its own handshake's answer that receives the other's clock gives way if it was dialed, and the copy that dialed stands as master. Nothing else about the handshake changes.
 
-### The link outlives the game
+### A reset hangs up
 
-The transport belongs to the host, not the game state. A soft reset returns both the game and the cable's state to boot, and leaves two linked copies linked at their title screens, as two Game Boys stay cabled through a reset. A reset on a connect screen hangs up with the screen instead, because no game has started and the other player may be waiting on this one's answer.
+The transport belongs to the host, not the game state. A soft reset returns both the game and the cable's state to boot, and hangs the link up from any screen. Two Game Boys stay cabled through a reset, and the link first did the same; but then two-player Start on either copy went straight into a new game with none of the connection screens, so the reset parts the two copies and both start again from the connection menu.
+
+### A starts the round as Start does
+
+On the height screen the cartridge starts the round on the master's Start alone, where the music screen before it takes A or Start. The port takes A there too: *"the screen right before you start the 2 player game requires a Start press. A Confirm press doesn't work. That needs to change"*.
 
 ### Plugging the cable in is the game's own
 
@@ -67,7 +71,7 @@ The config screen a one-player game starts from disables the serial interrupt an
 
 The cable could not tell that the other Game Boy had gone. The game reads a zero on the wire as the other side leaving only during the handshake, so a reset or an unplugged cable in the middle of a match leaves the other player waiting at whatever screen they were on. The request for the port was: *"I want the dropped connection to display a message saying it's happened before a confirmation press from the player proceeds back to the title screen or the soft reset, so they know what happened. Like a little message pops up letting them know, like our achievements dialog is."*
 
-So a copy that sees the other leave — the connection falling, which is also what quitting a round to the title screen does, or a LEFT message, which a copy sends from its reset because a reset does not drop the connection — ends its round and its match as abandoned, returns the protocol to boot, and shows a notice with a warning icon and the words CONNECTION DROPPED; Confirm or Start goes to the title screen. The icon was described as *"take the arrow sprite we use in settings and have it face upward, take the outline, make the outline a little thicker, and then pop the "!" character inside the negative space inside the arrow's outline as the warning indicator"*, *"like how MacOS and Windows used to have little icons in their error windows"*. On the title screen or anywhere a role has not been elected, nothing is shown: a title screen with nobody on the other end looks the same as one with somebody on it, and the title screen's cursor stays where it was. After a reset the link itself stays open, so the two copies can start another match; after the connection falls, they connect again from the connection menu.
+So a copy that sees the other leave — the connection falling, which is also what quitting a round to the title screen and the reset chord do, or a LEFT message over a connection that stays up — ends its round and its match as abandoned, returns the protocol to boot, and shows a notice with a warning icon and the words CONNECTION DROPPED; Confirm or Start goes to the title screen. The icon was described as *"take the arrow sprite we use in settings and have it face upward, take the outline, make the outline a little thicker, and then pop the "!" character inside the negative space inside the arrow's outline as the warning indicator"*, *"like how MacOS and Windows used to have little icons in their error windows"*. On the title screen or anywhere a role has not been elected, nothing is shown: a title screen with nobody on the other end looks the same as one with somebody on it, and the title screen's cursor stays where it was. After the connection falls, they connect again from the connection menu. A reset falls under it — *"yes, always hang up on reset"* — so the reset chord hangs up from any screen, where a cable would have stayed plugged in through it.
 
 ### Heart crosses the link
 

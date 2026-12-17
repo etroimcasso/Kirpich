@@ -8,6 +8,11 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-17
+
+- **Serial protocol** ✅ → ✅ — A starts the round from the height screen, as Start does and as A confirms the music on the screen before.
+- **Multiplayer** ✅ → ✅ — the reset chord hangs up: the other copy shows **Connection Dropped**, and two-player Start on either copy opens the connection menu rather than starting a new game straight away.
+
 ## 2026-12-16
 
 - **Connecting** ✅ → ✅ — Host Game has a **Port** row under **Password**: a port typed there is the one the host listens on, and left blank the system picks one as before. A value that is no port reads **Bad Port**.
