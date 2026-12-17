@@ -1,5 +1,6 @@
 #include "render/sprites.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -108,11 +109,15 @@ std::optional<retropp::Sprite> oamEntrySprite(const EngineState& engine,
 
 void composeSprites(const EngineState& engine, const OamSourceTable& sources, TileSheet sheet,
                     std::uint16_t tick, const TileAtlas& atlas,
-                    std::vector<retropp::Sprite>& sprites, std::uint8_t ramp) {
+                    std::vector<retropp::Sprite>& sprites, std::uint8_t ramp,
+                    std::span<const std::size_t> hidden) {
     sprites.clear();
     sprites.reserve(engine.oam.size());
 
     for (std::size_t i = 0; i < engine.oam.size(); ++i) {
+        if (std::find(hidden.begin(), hidden.end(), i) != hidden.end()) {
+            continue;
+        }
         if (auto sprite = oamEntrySprite(engine, sources, i, sheet, tick, atlas, ramp)) {
             sprites.push_back(std::move(*sprite));
         }

@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <retropp/draw_state.h>  // DrawLayer, Sprite
@@ -98,9 +99,13 @@ inline constexpr int kSpriteSizePx   = 8;
 //
 // `ramp` is the shade ramp the player has chosen (src/render/palettes.h). Objects take it with its
 // last entry made see-through, which is the hardware's own rule.
+//
+// The entries `hidden` names are left out, whatever they hold: the big winner's head while a player's icon
+// stands in for it (winnerHeadObjects, render/two_player_names.h).
 void composeSprites(const EngineState& engine, const OamSourceTable& sources, TileSheet sheet,
                     std::uint16_t tick, const TileAtlas& atlas,
-                    std::vector<retropp::Sprite>& sprites, std::uint8_t ramp = kDefaultShadeRamp);
+                    std::vector<retropp::Sprite>& sprites, std::uint8_t ramp = kDefaultShadeRamp,
+                    std::span<const std::size_t> hidden = {});
 
 // Wrap composed sprites as the frame's object layer, `viewport` in size. The host sizes every layer
 // again to the picture it draws into (placeInPicture, render/picture.h).

@@ -128,7 +128,7 @@ The status lines are the engine's networking example's words where none were giv
 | The field move | `Action::NextField` (`include/kirpich/action.h`), on Tab (`kNextFieldKey`, `src/state/controls.h`) and a controller's Select button |
 | Backing out of a field | `Action::LeaveField`, on Escape (`kCancelKey`); `TextFieldResult::BACKED_OUT`, which B and Backspace answer too |
 | The announce | `src/systems/link_discovery.{h,cpp}` — port 47629, every 30 ticks, header `KIRPICH1`; the rules in the last byte, read back into `FoundHost::rules` |
-| Listening, dialing and the pairing | `LinkTransport::host(port)` — the port asked for, or the system's pick for 0 — `dial`, `reopen` and `pairingRefusal` in `src/systems/link_transport.{h,cpp}` — the HELLO, WELCOME (which carries the rules), REFUSED and PROFILE (which carries the player) messages, wire version 6, a one-second dial |
+| Listening, dialing and the pairing | `LinkTransport::host(port)` — the port asked for, or the system's pick for 0 — `dial`, `reopen` and `pairingRefusal` in `src/systems/link_transport.{h,cpp}` — the HELLO, WELCOME (which carries the rules), REFUSED and PROFILE (which carries the player) messages, wire version 7, a one-second dial |
 | The host's wiring | `src/main.cpp` |
 | Tests | `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_player_card.cpp`, the pairing cases in `tests/test_link_transport.cpp` |
 

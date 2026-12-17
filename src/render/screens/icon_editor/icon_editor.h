@@ -11,7 +11,8 @@
 //
 //   Up, Down, Left, Right   move the cursor a pixel, on the key repeat, stopping at the edges
 //   A                       applies the tool at the cursor; held, at every pixel the cursor moves to
-//   B                       turns the cursor's shade to the next lighter, and from the lightest to the darkest
+//   B                       turns the cursor's shade to the next lighter, from the lightest to transparent,
+//                           and from transparent to the darkest
 //   Select                  gives the focus to the sidebar
 //   Start, Escape           open the menu
 //

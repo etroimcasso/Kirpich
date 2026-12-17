@@ -26,10 +26,12 @@ The name a player goes by, the icon they draw or choose, the three figures read 
 | `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, heading-button, sidebar, tool-icon and controls-page components. |
 | `src/render/screens/icon_library/` | The icon library's screen: its state (`icon_library_state.h`), its logic (`icon_library.{h,cpp}`), its layout and its screen function. |
 | `src/render/face_pixels.h` / `.cpp` | `gameplaySheet`, the extracted art decoded; `faceFromSheet`, a face out of it; and `marioFacePixels`, the face the editor opens on for a player with no icon. |
+| `src/render/shoulders_pixels.h` / `.cpp` | `shouldersFromFace` and `shouldersFromSheet`, the shoulders the big winner wears under a player's icon, made from a face, and the art drawn over it ([below](#the-winners-shoulders)). |
+| `src/assets/shoulders.h` / `.cpp` | `ensureShouldersPresent`, which saves the two shoulders pictures beside the extracted art when either is missing, and `shouldersPng`. |
 | `src/render/screens/connect/` | The connection menu, whose `user` group opens the profile ([two-player.md](two-player.md#connecting)). |
 | `src/systems/title_screens.h` / `.cpp` | Two-player Start, and `UsernameSetQuery`, which it asks first ([menu-screens.md](menu-screens.md#title-and-copyright-screens)). |
 | `src/main.cpp` | The load at startup, the icon's upload, the library's load, the three wirings and their saves, the title screen's query, the profile handed to two-player play, and the screens' frames. |
-| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_title_screens.cpp` | The tests. |
+| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_title_screens.cpp` | The tests. |
 
 ## The profile
 
@@ -40,16 +42,21 @@ inline constexpr std::size_t kUsernameLength    = 8;
 inline constexpr int         kProfileIconSide   = 16;
 inline constexpr std::size_t kProfileIconPixels = 256;   // 16 x 16
 
+inline constexpr std::uint8_t kLightestShade    = 3;
+inline constexpr std::uint8_t kTransparentPixel = 4;   // one past the lightest shade
+
 using Username    = std::array<char, kUsernameLength>;
-using ProfileIcon = std::array<std::uint8_t, kProfileIconPixels>;   // a shade a pixel, 0 to 3
+using ProfileIcon = std::array<std::uint8_t, kProfileIconPixels>;   // a shade a pixel, 0 to 3, or kTransparentPixel
 
 constexpr std::optional<Username> usernameFrom(const Username& written) noexcept;   // nothing when all spaces
 std::string_view      usernameText(const Username&) noexcept;   // up to the last character that is not a space
-constexpr ProfileIcon blankProfileIcon() noexcept;   // every pixel 3, the lightest shade
+constexpr ProfileIcon blankProfileIcon() noexcept;   // every pixel transparent
 std::optional<Username> usernameFromBytes(std::span<const std::uint8_t, kUsernameLength>) noexcept;
 inline constexpr std::string_view kUnnamedPlayer = "player";    // stands for a username that is not set
 
-inline constexpr std::size_t kProfileIconBytes = 64;            // a packed icon
+inline constexpr std::size_t kProfileIconShadeBytes       = 64;  // the shades, two bits a pixel
+inline constexpr std::size_t kProfileIconTransparentBytes = 32;  // the transparent pixels, a bit each
+inline constexpr std::size_t kProfileIconBytes            = 96;  // a packed icon: the two, in that order
 std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon&) noexcept;
 ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>&) noexcept;
 
@@ -71,7 +78,7 @@ A username is eight characters, each a lowercase letter, a digit, a period, a hy
 const std::string_view shown = player.name ? usernameText(*player.name) : kUnnamedPlayer;
 ```
 
-The icon stores shades, not colors: 0 is the darkest and 3 the lightest, as the tile sheets number theirs, row by row from the top left. Drawn through a palette it takes that palette's four colors, so one icon is at home in every palette. While `iconEdited` is false the icon holds nothing to show.
+The icon stores shades, not colors: 0 is the darkest and 3 the lightest, as the tile sheets number theirs, row by row from the top left. Drawn through a palette it takes that palette's four colors, so one icon is at home in every palette. A pixel can also be transparent, `kTransparentPixel`: whatever the icon is drawn over shows through it. A blank icon is transparent all over, so nothing drawn on it covers anything. While `iconEdited` is false the icon holds nothing to show.
 
 The profile is not game state and is not on `GameContext`: it outlives a round, a reset and a launch. The host owns one, loads it beside the settings, and hands the screens a pointer to it:
 
@@ -82,22 +89,28 @@ kirpich::loadProfile(saves, profile);   // false when there is nothing saved yet
 
 ### The save document
 
-`"profile"`, **version 1**, 73 bytes (`kProfileImageBytes`):
+`"profile"`, **version 2**, 105 bytes (`kProfileImageBytes`):
 
 | Bytes | Hold |
 |---|---|
 | 0 | two flags: bit 0, `iconEdited`; bit 1, the icon editor's controls page has been closed. The other bits are written clear and not read |
 | 1–8 | the username, a character a byte; eight spaces when it is not set |
-| 9–72 | the icon as `packIcon` packs it: two bits a pixel and four pixels a byte, row by row from the top left; a byte's first pixel is in its low two bits |
+| 9–72 | the icon's shades as `packIcon` packs them: two bits a pixel and four pixels a byte, row by row from the top left; a byte's first pixel is in its low two bits, and a transparent pixel's two bits are clear |
+| 73–104 | the icon's transparent pixels: a bit a pixel and eight pixels a byte in the same order, a byte's first pixel in its low bit, set for a transparent pixel |
 
 ```cpp
 std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile&);
 bool decodeProfile(std::span<const std::uint8_t> image, PlayerProfile&);   // false, untouched, at any other length
 bool saveProfile(const PlayerProfile&, retropp::SaveStore&);               // the atomic write's result
 bool loadProfile(retropp::SaveStore&, PlayerProfile&);
+std::vector<std::byte> migrateProfileV1ToV2(std::vector<std::byte> payload);
 ```
 
-The username is read through `usernameFromBytes`: an uppercase letter reads as its lowercase, and any other byte outside the name's characters as a space, so a damaged name costs its characters and nothing else. Eight spaces read as no username. `loadProfile` sets the store's version to 1 immediately before its read ([settings.md](settings.md#one-version-and-one-migration-chain-per-store-not-per-document)) and returns `false` for an absent document (leaving the defaults), a corrupt one and a wrong length (each logged, the defaults kept, the file left in place).
+`packIcon` writes a pixel past the lightest shade as transparent, so one that holds anything else reads back as `kTransparentPixel`.
+
+The username is read through `usernameFromBytes`: an uppercase letter reads as its lowercase, and any other byte outside the name's characters as a space, so a damaged name costs its characters and nothing else. Eight spaces read as no username. `loadProfile` sets the store's version to 2 and registers `migrateProfileV1ToV2` immediately before its read ([settings.md](settings.md#one-version-and-one-migration-chain-per-store-not-per-document)), and returns `false` for an absent document (leaving the defaults), a corrupt one and a wrong length (each logged, the defaults kept, the file left in place).
+
+**A version 1 document** is 73 bytes: the same flags and name, and the shades alone. Loading one raises it to version 2. An icon of the player's own keeps every pixel it had and has none transparent, so it looks as it did. An icon that is not the player's own was never shown, so it becomes the blank one, and the editor opens on a transparent canvas. The step passes a payload of any other length through untouched, for the decoder to refuse.
 
 ## The figures
 
@@ -229,7 +242,7 @@ A username can be cleared again from the edit profile menu. The next two-player 
 
 ### Resetting the icon
 
-`reset icon`, the last row under `user icon`, puts the icon back to undrawn: `iconEdited` false and every pixel the lightest shade, saved through `save`. The profile shows Mario's face again and the icon editor opens on it. An icon from the library is reset as a drawn one is. It asks first, through the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), and with no icon to reset the row is dimmed and is an end stop; `iconCanReset` answers both. The username, and that the controls page has been seen, stay as they are.
+`reset icon`, the last row under `user icon`, puts the icon back to undrawn: `iconEdited` false and every pixel transparent, saved through `save`. The profile shows Mario's face again and the icon editor opens on it. An icon from the library is reset as a drawn one is. It asks first, through the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), and with no icon to reset the row is dimmed and is an end stop; `iconCanReset` answers both. The username, and that the controls page has been seen, stay as they are.
 
 ### The name screen
 
@@ -287,10 +300,14 @@ void installIconLibrary(GameStateDispatcher&, IconLibraryWiring);
 struct IconLibrary {                                      // src/render/icon_library.h
     std::vector<ProfileIcon> icons;
     std::vector<IconSheet>   sheets;                      // each icon uploaded, in the same order
+    std::vector<bool>        wearsShoulders;              // the big winner wears its shoulders under each
 };
 std::vector<ProfileIcon> libraryIcons(const retropp::LoadedImage& sheet);   // empty when a face is not on it
 IconLibrary              loadIconLibrary(retropp::Renderer&);
+bool iconWearsShoulders(const IconLibrary&, const ProfileIcon&);   // false for an icon marked to wear none
 ```
+
+**The two faces wear no shoulders.** Mario's face and Luigi's carry their own shoulders in their bottom rows, so `loadIconLibrary` marks both `false` in `wearsShoulders`, and `iconWearsShoulders` answers `false` for an icon equal to either, pixel for pixel. Any other icon wears them, one drawn on from a face included ([the winner's shoulders](#the-winners-shoulders)).
 
 The host loads the library once, at startup, and hands the screen its icons. The wiring reads them through a span, so the library has to outlive the dispatcher. Its `save` is the icon editor's, because a pick changes the icon the Profile screen draws:
 
@@ -311,13 +328,13 @@ The pictures come from the gameplay sheet extracted from the player's cartridge,
 
 ### The icon editor
 
-`icon editor` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eyedropper, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player with none of their own.
+`icon editor` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eyedropper, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player with none of their own, or blank - transparent all over - when there is no face to start from.
 
 | Press | On the canvas | On the sidebar |
 |---|---|---|
 | Up, Down, Left, Right | move the cursor a pixel, stopping at the edges | Up and Down walk the items; on the palette, Left and Right step it along the palette walk ([settings.md](settings.md)) |
 | A | applies the tool at the cursor; held, at every pixel the cursor moves to | picks the tool and gives the focus back to the canvas, or shows or hides the grid; nothing on the palette |
-| B | turns the cursor's shade to the next lighter, and from the lightest to the darkest | gives the focus back to the canvas |
+| B | turns the cursor's shade to the next lighter, from the lightest to transparent, and from transparent to the darkest | gives the focus back to the canvas |
 | Select | gives the focus to the sidebar | gives it back |
 | Start, or Escape on the keyboard | opens the menu | opens the menu |
 | the left and right shoulders on a controller | undo and redo a step | the same |
@@ -330,7 +347,7 @@ The directions are read on the key repeat. A move, a shade, a tool, a step of th
 | `DROPPER` | the cursor takes the pixel's shade; the canvas is left alone. Once it is used and let go, the tool in use before it is back (`toolAfterDropper`) |
 | `FILL` | the pixel, and every pixel of its shade joined to it side to side or top to bottom, takes the cursor's shade; nothing where it already is that shade |
 
-The shade belongs to the cursor, so moving and changing tools leave it alone. B turns it, and the eyedropper picks it up off the canvas.
+The shade belongs to the cursor, so moving and changing tools leave it alone. B turns it, and the eyedropper picks it up off the canvas. Transparent is one of the five it can be, `kTransparentPixel`: the pencil and the fill lay it down as they do a shade, which is how a pixel is erased, and the eyedropper picks it up off a transparent pixel.
 
 The grid rules a line between each pixel of the canvas and the next. It is no part of the icon, and it is off each time the editor opens.
 
@@ -443,17 +460,17 @@ The notice has no heading and no cursor. Its two sentences (`kRequiredPassages`)
 
 The icon library is two layers, the backdrop (`icon-library-backdrop`) and the content (`icon-library`, `kLibraryContentZ`, 10): its heading, the back arrow while the mouse is here, a `ProfileIcon` in each slot that holds one, keyed `library-icon-<slot>`, and `SelectionCorners` around the cursor's slot in the layer's regions, blinking with the shared cursor. The question (`icon-library-question`) takes the content's place.
 
-`ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when they have one, and again each time the editor or the library saves.
+`ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. `uploadIcon` makes `kTransparentPixel` the sheet's one hole, so a transparent pixel draws nothing and whatever the icon stands over shows through it. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when they have one, and again each time the editor or the library saves.
 
 `RoleFace` is the face two-player play puts in the box of a player with no icon of their own, Mario's for `MASTER` and Luigi's for `SLAVE`, placed from the same objects (`kMarioFaceObjects`, `kLuigiFaceObjects`): two tiles of the gameplay sheet, each beside its mirror image, through the first object palette. The Profile screen draws Mario's.
 
 `QuestionMark(keyStem, x, y, atlas, ramp)` is a 16 × 16 picture at the same size, four quarters in the extras sheet (`kQuestionArt`, `src/render/glyph_extras.h`), in the ramp's darkest shade. It is a shared component, so any screen that shows a player can use it.
 
-The icon editor is three layers while drawing, and a fourth with the grid: the backdrop (`icon-editor-backdrop`, depth 0), the canvas (`icon-canvas`, `kCanvasZ`, 5) and the content (`icon-editor`, `kContentZ`, 10), which is the heading and its buttons (`HeaderButtons`), the sidebar and the cursor. The canvas is a `TileLayer` of 256 flat tiles from `TileAtlas::solid`, tile `i` being shade `i`, through `TileAtlas::preview` ([rendering.md](rendering.md#uploading-the-art)).
+The icon editor is three layers while drawing, and a fourth with the grid: the backdrop (`icon-editor-backdrop`, depth 0), the canvas (`icon-canvas`, `kCanvasZ`, 5) and the content (`icon-editor`, `kContentZ`, 10), which is the heading and its buttons (`HeaderButtons`), the sidebar and the cursor. The canvas is a `TileLayer` of 256 tiles from `TileAtlas::solid`, through `TileAtlas::preview` ([rendering.md](rendering.md#uploading-the-art)): tile `i` is shade `i`, flat, and tile `kTransparentCell`, the number a transparent pixel holds, is a checkerboard in squares of four (`src/render/solid_cells.h`). The checkerboard is drawn through a palette of its own, `TileAtlas::transparentChecker`, grey and white (`kCheckerColors`) whatever palette the canvas is shown in, so a transparent pixel never reads as one of the icon's shades.
 
-While the grid is on, `PixelGrid` is a fourth layer (`icon-grid`, `kGridZ`, 6) over the canvas: one tile a pixel of the icon, inked down its right and along its bottom in the canvas palette's far end from that pixel's shade, at `kGridAlpha`, so the lines show on every shade.
+While the grid is on, `PixelGrid` is a fourth layer (`icon-grid`, `kGridZ`, 6) over the canvas: one tile a pixel of the icon, inked down its right and along its bottom in the canvas palette's far end from that pixel's shade, at `kGridAlpha`, so the lines show on every shade. A transparent pixel is ruled in the darkest.
 
-One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. The sidebar's is `SelectionCorners` around its item. The title screen's underline, an icon wide at `kDividerY`, sets the three tools apart from the palette and the grid. The tool in use is in ink and the other two are dim, the grid's icon is in ink while the grid is drawn and dim while it is not, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped, and the pencil's tip, what the dropper holds and the paint the bucket pours are the shade the cursor carries, in those colors (`ToolPaint`).
+One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. Carrying transparent, the outer ring is the checkerboard's grey and the inner the darkest. The sidebar's is `SelectionCorners` around its item. The title screen's underline, an icon wide at `kDividerY`, sets the three tools apart from the palette and the grid. The tool in use is in ink and the other two are dim, the grid's icon is in ink while the grid is drawn and dim while it is not, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped, and the pencil's tip, what the dropper holds and the paint the bucket pours are the shade the cursor carries, in those colors (`ToolPaint`). Carrying transparent, they are the canvas's grey and white, a pixel each and alternating, since they are too small for the canvas's squares.
 
 The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the controls page (`icon-editor-help`) each take the canvas's place and draw over the backdrop alone.
 
@@ -516,9 +533,58 @@ Sprites ResultIcons(const systems::TwoPlayerSides&, const MultiplayerState&, con
                     const IconSheet& slaveSheet, const TileAtlas& atlas, std::uint8_t ramp);
 Sprites WinnerIcon(const GameContext&, const systems::TwoPlayerSide& own, const IconSheet& ownSheet,
                    const TileAtlas& atlas, std::uint8_t ramp);
+Sprites WinnerShoulders(const GameContext&, const systems::TwoPlayerSide& own, bool wearsShoulders,
+                        const TileAtlas& atlas, std::uint8_t ramp);
+std::vector<std::size_t> winnerHeadObjects(const GameContext&, const systems::TwoPlayerSide& own,
+                                           const IconSheet& ownSheet);
 ```
 
 `twoPlayerSides` reads the player's own name and icon from their profile and the other player's from `LinkState::opponentProfile`, and puts each on the master's side or the slave's by this copy's role. A side with no username is MARIO or LUIGI, and one with no icon of its own has the face; the two are separate, so a named player can still have the face. Each screen's layout, what is written into its map and what is drawn over it, and when each is drawn, are in [two-player.md](two-player.md#the-names-and-the-icons).
+
+### The winner's shoulders
+
+The big winner of a victory screen wears its head and its shoulders in one piece. The icon stands where the head is and covers the shoulders with it, so a picture of the shoulders alone is drawn under the icon: Mario's or Luigi's, by whose body the winner is, 16 × 8.
+
+```cpp
+// src/render/shoulders_pixels.h
+enum class Shoulders : std::uint8_t { MARIO, LUIGI };
+using ShouldersPixels = std::array<std::uint8_t, 128>;   // 16 x 8, a shade a pixel or kTransparentPixel
+constexpr ShouldersPixels shouldersFromFace(const ProfileIcon& face, Shoulders who) noexcept;
+std::optional<ShouldersPixels> shouldersFromSheet(const retropp::LoadedImage& sheet, Shoulders who);
+
+// src/assets/shoulders.h
+std::vector<std::uint8_t> shouldersPng(const render::ShouldersPixels&);
+void ensureShouldersPresent();   // never throws
+```
+
+**The picture is made from the character's face**, the one the icon library offers, so no picture of the cartridge's is in a source file. `shouldersFromFace` takes three rows of the lightest shade, then the face's rows 11 to 15 with its dark shade drawn in the light one, and then draws over them the pixels the character's art names (`kMarioShouldersArt`, `kLuigiShouldersArt`): a string a row, `.` keeping the face's pixel and a digit that shade. `shouldersFromSheet` reads the face off a decoded gameplay sheet with `faceFromSheet` and makes the picture from it, and answers nothing when the sheet holds no face.
+
+**The game saves the two pictures itself**, beside the extracted art: `assets/gfx/default/mario-shoulders.png` and `assets/gfx/default/luigi-shoulders.png`. `main()` calls `ensureShouldersPresent` once the extracted art is there, before the engine is built. It makes whichever picture is missing from `gameplaySheet()` and writes it through the asset root's file store, so a first start makes them right after the extraction, and an installation from before them makes them on its next start. Nothing waits on them: a picture that cannot be made or written is logged as a warning and left missing, and the game starts. `shouldersPng` saves an indexed PNG, eight bits a sample, whose palette is the four shades as greys, darkest first (`kShouldersPaletteGreys`), and a fifth entry with no alpha for `kTransparentPixel` (`writeIndexedPng`, [tile-graphics.md](tile-graphics.md)).
+
+`uploadTileAtlas` loads them into `TileAtlas::marioShoulders` and `luigiShoulders`, each one 16 × 8 asset with `kTransparentPixel` its one hole. A picture that is missing or will not decode is logged and left out, and that character's winner wears no shoulders.
+
+**Where and when they are drawn.** `WinnerShoulders` draws them whenever `WinnerIcon` draws the icon, through the same palette, at the icon's x and `kShouldersBelowIcon` (8) under its top, so their top half is under the icon's bottom half. The icon stands `kMarioHeadDrop` (4) below the top of Mario's head tiles and `kLuigiHeadDrop` (0) below Luigi's. They are keyed `2p-shoulders-winner-<y>`, so they arrive at each end of a jump with the icon. Their depth follows the pose:
+
+| Pose | Shoulders | Icon |
+|---|---|---|
+| standing (`JUMPING_LARGE_MARIO_1`, `JUMPING_LARGE_LUIGI_1`) | `kWinnerShouldersZ` (40), over every object | `kWinnerIconZ` (41) |
+| arms up (`JUMPING_LARGE_MARIO_2`, `JUMPING_LARGE_LUIGI_2`) | `kWinnerUnderArmsZ` (23), under the big winner's sixteen objects, so the raised arms are drawn over them | `kWinnerIconZ` (41) |
+
+**The cartridge's head is left out under the icon.** The big winner's head is four objects, the upper and lower tile of the column beside the middle in each of its two halves: entries 1, 3, 9 and 11 of the object buffer, in every pose of either body. While the icon is drawn - the conditions `WinnerIcon` draws under, and the player's sheet uploaded - `winnerHeadObjects` names them, and the host leaves them out of the frame's objects through `composeSprites`'s `hidden` ([rendering.md](rendering.md)), so the head never shows through the icon's transparent pixels. It names nothing otherwise, and the head is drawn as the cartridge has it.
+
+```cpp
+const auto hiddenHead = kirpich::render::winnerHeadObjects(game, own, ownIcon);
+kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet, simTicks, tiles, sprites,
+                                paletteIndex, hiddenHead);
+```
+
+The host passes `iconWearsShoulders(library, profile.icon)` as `wearsShoulders`, so under one of the library's two faces nothing is drawn:
+
+```cpp
+add(kirpich::render::WinnerShoulders(game, own, kirpich::render::iconWearsShoulders(library, profile.icon),
+                                     tiles, paletteIndex));
+add(kirpich::render::WinnerIcon(game, own, ownIcon, tiles, paletteIndex));
+```
 
 ## Gotchas
 
@@ -533,6 +599,9 @@ Sprites WinnerIcon(const GameContext&, const systems::TwoPlayerSide& own, const 
 - **The library can be empty.** With no gameplay sheet to read there is nothing to offer, and the screen has no icons and no brackets.
 - **An icon's sheet has to be uploaded before a frame asks for it.** The two-player screens leave the face out when a side has an icon of its own, and `ProfileIcon` draws nothing with no upload, so the boxes would be empty. The host uploads the player's own when it is loaded or saved, and the other player's on the tick it arrives.
 - **The document is a fixed length.** A change to its shape needs a new `kProfileSchemaVersion` and a migration from the one before, as the settings' does ([settings.md](settings.md#the-save-document)).
+- **A transparent pixel is not the lightest shade.** The two look alike on a light background and nowhere else: the lightest covers what is under the icon, transparent shows it. Erasing on the canvas lays down transparent.
+- **The shoulders are only worth drawing under an icon with transparent pixels.** The icon covers their top half, and an icon with none covers that half whole; their bottom half shows under it either way.
+- **A deleted shoulders picture comes back on the next start**, made from the extracted art. Changing what it looks like is a change to `shouldersFromFace` or the two art tables, never to the saved file.
 
 ## Where to change things
 
@@ -559,12 +628,16 @@ Sprites WinnerIcon(const GameContext&, const systems::TwoPlayerSide& own, const 
 | How strong the pixel grid is | `kGridAlpha` in the editor's `layout.h`; its tile is `kGridTileArt` in `src/render/glyph_extras.h` |
 | What the editor opens on for a player with no icon | `IconEditorWiring::unpaintedIcon` in `src/main.cpp` |
 | Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h` |
+| How a transparent pixel is shown on the canvas | `kTransparentCell`, `kCheckerSide` and `kCheckerColors` in `src/render/solid_cells.h`; the cursor's ring, `ringColor` in the editor's `canvas.cpp` |
+| What the shoulders look like | `kMarioShouldersArt`, `kLuigiShouldersArt` and `shouldersFromFace` in `src/render/shoulders_pixels.h`; the saved file's palette, `kShouldersPaletteGreys` in `src/assets/shoulders.h` |
+| Where the shoulders and the icon stand on the winner, or how deep | `kMarioHeadDrop`, `kLuigiHeadDrop`, `kShouldersBelowIcon` and the three depths in `src/render/two_player_names.h` |
+| Which icons wear no shoulders | `IconLibrary::wearsShoulders`, set in `loadIconLibrary` (`src/render/icon_library.cpp`) |
 
 ## Build and test
 
 ```
 cmake --build build
-ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.'
+ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.'
 ```
 
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the profile as it is sent, and the figures against the statistics and the achievements; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.
+The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the step from a version 1 document, the profile as it is sent, and the figures against the statistics and the achievements; `test_winner_shoulders.cpp` covers the shoulders made from a face it builds, the file they are saved as, the library's mark, and the sprite on the winner in either pose; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.

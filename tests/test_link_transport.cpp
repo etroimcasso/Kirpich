@@ -402,7 +402,7 @@ TEST(LinkTransport, TheWelcomeCarriesTheHostsRules) {
 }
 
 // The two messages that carry the rules are two bytes of fields each, behind the engine's header, and the
-// joiner's yes is one. A profile is 83: eight of name, a flag, 64 of icon and ten of figures.
+// joiner's yes is one. A profile is 115: eight of name, a flag, 96 of icon and ten of figures.
 TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
     EXPECT_EQ(decltype(retropp::net::wire(&sys::RulesFrame::heart, &sys::RulesFrame::ghost))::kSize, 2u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::WelcomeFrame::version, &sys::WelcomeFrame::ghost))::kSize,
@@ -412,8 +412,8 @@ TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
                                           &sys::ProfileFrame::icon, &sys::ProfileFrame::score,
                                           &sys::ProfileFrame::achievements,
                                           &sys::ProfileFrame::playSeconds))::kSize,
-              83u);
-    EXPECT_EQ(sys::kLinkWireVersion, 6);
+              115u);
+    EXPECT_EQ(sys::kLinkWireVersion, 7);
 }
 
 // Each copy has the other's whole profile while the host's player is still deciding: the joiner's is there

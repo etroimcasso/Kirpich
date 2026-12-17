@@ -13,7 +13,8 @@
 // copies paired.
 //
 // The icon holds shades rather than colors, so it is drawn in the palette of whoever is looking at it.
-// A shade is numbered as the tile sheets number theirs: 0 the darkest, 3 the lightest.
+// A shade is numbered as the tile sheets number theirs: 0 the darkest, 3 the lightest. A pixel can also be
+// transparent, and then whatever the icon is drawn over shows through it.
 
 #include <array>
 #include <cstddef>
@@ -21,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include <retropp/save_store.h>
 
@@ -33,8 +35,11 @@ inline constexpr std::size_t kUsernameLength = 8;
 inline constexpr int         kProfileIconSide   = 16;
 inline constexpr std::size_t kProfileIconPixels = std::size_t{kProfileIconSide} * kProfileIconSide;
 
-// The lightest of the four shades, which a pixel nothing is drawn on holds.
+// The lightest of the four shades.
 inline constexpr std::uint8_t kLightestShade = 3;
+
+// What a transparent pixel holds, one past the lightest shade. A pixel nothing is drawn on holds it.
+inline constexpr std::uint8_t kTransparentPixel = kLightestShade + 1;
 
 // A username: eight characters, each a lowercase letter, a digit, a period, a hyphen or a space, padded
 // on the right with spaces, and never all spaces. A player with none has no Username at all
@@ -63,21 +68,27 @@ using Username = std::array<char, kUsernameLength>;
 // What stands in a username's place for a player who has not set one.
 inline constexpr std::string_view kUnnamedPlayer = "player";
 
-// The icon: one shade a pixel, 0 to 3, row by row from the top left.
+// The icon: one pixel a byte, row by row from the top left, each a shade from 0 to 3 or kTransparentPixel.
 using ProfileIcon = std::array<std::uint8_t, kProfileIconPixels>;
 
-// An icon with nothing drawn on it: every pixel the lightest shade.
+// An icon with nothing drawn on it: every pixel transparent.
 [[nodiscard]] constexpr ProfileIcon blankProfileIcon() noexcept {
     ProfileIcon icon{};
-    icon.fill(kLightestShade);
+    icon.fill(kTransparentPixel);
     return icon;
 }
 
-// How many bytes a packed icon takes.
-inline constexpr std::size_t kProfileIconBytes = kProfileIconPixels / 4;
+// How many bytes a packed icon takes: the shades, two bits a pixel, then which pixels are transparent, one
+// bit a pixel.
+inline constexpr std::size_t kProfileIconShadeBytes       = kProfileIconPixels / 4;
+inline constexpr std::size_t kProfileIconTransparentBytes = kProfileIconPixels / 8;
+inline constexpr std::size_t kProfileIconBytes = kProfileIconShadeBytes + kProfileIconTransparentBytes;
 
-// The icon packed as the save document and the link both carry it, and read back: two bits a pixel and
-// four pixels a byte, row by row from the top left, a byte's first pixel in its low two bits.
+// The icon packed as the save document and the link both carry it, and read back. The shades come first, two
+// bits a pixel and four pixels a byte, row by row from the top left, a byte's first pixel in its low two bits;
+// a transparent pixel's two bits are clear. Then the transparent pixels, one bit a pixel and eight pixels a
+// byte in the same order, a byte's first pixel in its low bit, set for a transparent pixel. A pixel past the
+// lightest shade packs as transparent.
 [[nodiscard]] std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon& icon) noexcept;
 [[nodiscard]] ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>& packed) noexcept;
 
@@ -127,16 +138,24 @@ struct LinkedProfile {
 // The save document: schema version and image size. The name is spelled as a literal at the call sites,
 // as the other documents' are.
 //
-// 73 bytes:
+// 105 bytes:
 //
-//   0      two flags: bit 0, iconEdited; bit 1, the icon editor's controls page has been closed. The rest
-//          are written clear and not read
-//   1-8    the username, a character a byte; eight spaces when the player has not set one
-//   9-72   the icon, as packIcon packs it
+//   0       two flags: bit 0, iconEdited; bit 1, the icon editor's controls page has been closed. The rest
+//           are written clear and not read
+//   1-8     the username, a character a byte; eight spaces when the player has not set one
+//   9-104   the icon, as packIcon packs it
 //
 // The username is read back through usernameFromBytes, so eight spaces read as no username.
-inline constexpr std::uint32_t kProfileSchemaVersion = 1;
+//
+// A schema 1 document, from before icons had transparent pixels, is 73 bytes: the same, with the icon's shades
+// alone. Loading one adds the transparent pixels: none on an icon of the player's own, so it looks as it did,
+// and every pixel on one that is not, so the editor opens on a transparent canvas.
+inline constexpr std::uint32_t kProfileSchemaVersion = 2;
 inline constexpr std::size_t   kProfileImageBytes    = 1 + kUsernameLength + kProfileIconBytes;
+
+// A schema 1 image raised to schema 2, as loadProfile does on reading one. An image of any other length is
+// returned as it came, and decodeProfile then refuses it.
+[[nodiscard]] std::vector<std::byte> migrateProfileV1ToV2(std::vector<std::byte> payload);
 
 [[nodiscard]] std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile& profile);
 

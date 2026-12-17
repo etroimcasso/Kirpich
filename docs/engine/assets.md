@@ -193,6 +193,12 @@ missing, prompts for a ROM, extracts, and **re-runs the check against the disk**
 trusting the extractor's return value. It returns `false` if the player cancels, if
 extraction fails, or if the files still are not there afterwards.
 
+Right after it, `main()` calls `kirpich::assets::ensureShouldersPresent()`
+(`src/assets/shoulders.h`), which makes the big winner's two shoulders pictures from the
+extracted gameplay sheet when either is missing. They are no part of the presence check and
+nothing waits on them: one that cannot be made is logged and left missing
+([player-profile.md](player-profile.md#the-winners-shoulders)).
+
 Everything the caller should show the player arrives through `report`, one call per message.
 Today `main()` routes that to the log; once there is a window it can go on screen instead,
 with no change here.

@@ -62,6 +62,7 @@
 
 #include "assets/asset_root.h"
 #include "assets/first_start.h"
+#include "assets/shoulders.h"
 #include "render/background.h"
 #include "render/components/tile_layer.h"
 #include "render/display_fill.h"
@@ -314,6 +315,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
     if (!ready) {
         return EXIT_FAILURE;
     }
+    // The shoulders the big winner wears under a player's own icon are made from those graphics, now if
+    // either is missing. Nothing waits on them.
+    kirpich::assets::ensureShouldersPresent();
 
     retropp::SteadyClock clock;
     retropp::SdlPlatform platform;
@@ -1192,8 +1196,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         kirpich::render::composeBackground(game.display, tiles, cells, paletteIndex);
+        // The big winner's head is left out while the player's icon stands in for it, on Mario's victory screen
+        // and Luigi's alike, so it does not show through the icon's transparent pixels.
+        const kirpich::systems::TwoPlayerSides winnerSides = kirpich::systems::twoPlayerSides(game, &profile);
+        const std::vector<std::size_t> hiddenHead = kirpich::render::winnerHeadObjects(
+            game,
+            game.multiplayer.role == kirpich::SerialRole::MASTER ? winnerSides.master : winnerSides.slave,
+            ownIcon);
         kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet, simTicks,
-                                        tiles, sprites, paletteIndex);
+                                        tiles, sprites, paletteIndex, hiddenHead);
 
         // The settings screen's page arrow is the game's selector tile stood on end, which an object
         // cannot express — the hardware has two flips and no quarter turn — so it joins the object
@@ -1317,6 +1328,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 add(kirpich::render::ResultNames(sides, game.multiplayer, tiles, paletteIndex));
                 add(kirpich::render::ResultIcons(sides, game.multiplayer, masterIcon, slaveIcon, tiles,
                                                  paletteIndex));
+                add(kirpich::render::WinnerShoulders(game, ownIsMaster ? sides.master : sides.slave,
+                                                     kirpich::render::iconWearsShoulders(library, profile.icon),
+                                                     tiles, paletteIndex));
                 add(kirpich::render::WinnerIcon(game, ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
                                                 paletteIndex));
             }

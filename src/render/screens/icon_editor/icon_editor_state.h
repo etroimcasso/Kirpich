@@ -90,9 +90,9 @@ struct IconEditorState {
     std::vector<ProfileIcon> history{};
     std::vector<ProfileIcon> undone{};
 
-    // The cursor the pad and the mouse both move, the shade it carries - 0 the darkest - and the tool a press
-    // applies there. The shade is the cursor's: moving it and changing tools leave it alone, and the
-    // eyedropper picks it up off the canvas.
+    // The cursor the pad and the mouse both move, the shade it carries - 0 the darkest, or kTransparentPixel -
+    // and the tool a press applies there. The shade is the cursor's: moving it and changing tools leave it
+    // alone, and the eyedropper picks it up off the canvas.
     CanvasCell   cursor{};
     std::uint8_t shade = 0;
     IconTool     tool  = IconTool::PENCIL;

@@ -38,7 +38,18 @@ IconLibrary loadIconLibrary(retropp::Renderer& renderer) {
     for (std::size_t i = 0; i < library.icons.size(); ++i) {
         uploadIcon(renderer, library.sheets[i], library.icons[i]);
     }
+    // Every icon here is one of the game's faces.
+    library.wearsShoulders.assign(library.icons.size(), false);
     return library;
+}
+
+bool iconWearsShoulders(const IconLibrary& library, const kirpich::ProfileIcon& icon) {
+    for (std::size_t i = 0; i < library.icons.size() && i < library.wearsShoulders.size(); ++i) {
+        if (library.icons[i] == icon && !library.wearsShoulders[i]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace kirpich::render

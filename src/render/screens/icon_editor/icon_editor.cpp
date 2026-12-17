@@ -319,9 +319,9 @@ void giveFocus(GameContext& game, IconEditorFocus focus) {
     showCursor(game);
 }
 
-// The cursor's shade to the next lighter, and from the lightest to the darkest.
+// The cursor's shade to the next lighter, from the lightest to transparent, and from transparent to the darkest.
 void turnShade(IconEditorState& ui) {
-    ui.shade = ui.shade == kLightestShade ? std::uint8_t{0} : static_cast<std::uint8_t>(ui.shade + 1);
+    ui.shade = ui.shade >= kTransparentPixel ? std::uint8_t{0} : static_cast<std::uint8_t>(ui.shade + 1);
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────

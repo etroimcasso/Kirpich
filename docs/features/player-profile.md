@@ -49,6 +49,12 @@ On the Profile screen a player with no icon of their own has Mario's face, once 
 
 The icon is 16 × 16, the size of the two faces it takes the place of, in the four shades every palette has. It stores which shade each pixel is, so it is drawn in the palette of whoever is looking at it.
 
+### A pixel can be transparent, and a blank icon is
+
+An icon was at first a solid square: every pixel one of the four shades, the lightest where nothing was drawn. On the victory screen that hid what the icon stood over, the winner's shoulders among it: *"the lack of transparency in the profile images makes the shoulders not even visible"*. So a pixel can be transparent too, and *"the background color for the icons transparent by default, so a blank canvas with no additions is transparent"*. Transparent is a fifth choice beside the four shades, on the same B, and erasing is drawing in it. The canvas shows it as a grey-and-white checkerboard, which is how a picture editor usually shows a pixel with nothing in it, and the pencil's tip, the dropper and the bucket's paint show it in the same grey and white, a pixel at a time. They showed nothing at first, and the toolbar is where a player looks to see what a press lays down: *"I meant the fucking icons in the toolbar too, that are supposed to show the current color"*. The checkerboard was first drawn in the palette's two light shades, and those are close in most palettes: *"transparent color is NOT clear *at all*, it just looks like the lightest shade still"*. Its own grey and white, the same in every palette, was the first of three remedies tried; the palette's dark and lightest shades, and an effect over transparent pixels, were the other two.
+
+An icon saved before this had no transparent pixels, and keeps none, so it looks as it did. One that had never been made the player's own is blank, so it becomes transparent.
+
 ### The tools stand beside the canvas
 
 *"the dpad moves the cursor, A paints, B cycles the shade, select moves between the editor and the tool selector, tools are pencil, erase, and paint bucket / fill"*. The tools could have had a screen of their own, with the canvas larger; a sidebar was chosen — *"sidebar it is, 16 by 16 icons with 8 px gaps to start, see how it looks"* — so the drawing stays in view while a tool is picked. A pixel of the icon is eight on the screen, which is one tile, and leaves the sidebar the 32 pixels its icons need.
@@ -121,7 +127,7 @@ A chosen icon becomes the player's own, exactly as a drawn one does, so choosing
 
 ### An eyedropper, not an eraser
 
-The first tools were a pencil, an eraser and a fill. *"since there are only 4 shades, I think the eraser should be replaced with an eye dropper"*: erasing is drawing in the lightest shade, which is at most three presses of B away, while matching a shade already on the canvas had no tool at all. It is for one use, and then gives way to the tool it was picked up from: *"it should return to the last used tool once you've used it"*. The dropper fills with what it picked up, as the pencil's tip and the bucket's paint do.
+The first tools were a pencil, an eraser and a fill. *"since there are only 4 shades, I think the eraser should be replaced with an eye dropper"*: erasing is drawing in transparent, which is at most four presses of B away, while matching a shade already on the canvas had no tool at all. It is for one use, and then gives way to the tool it was picked up from: *"it should return to the last used tool once you've used it"*. The dropper fills with what it picked up, as the pencil's tip and the bucket's paint do.
 
 ### The mouse needs no click to take over
 
@@ -163,11 +169,23 @@ The icon is the size of the face, so it takes its place: *"what's the size of th
 
 The victory and defeat screens show a face for every round a player has won, and those are the player's too: *"the icon in those 4 squares there needs to be the user's"*. So is the winner's head: *"if you could replace the *face* on the winning sprite with the user's icon as well, that'd be awesome"*. The big winner's head is exactly as wide as an icon, so the icon stands on the shoulders and jumps with them. The small winner on the loser's screen is drawn from behind and has no face to replace.
 
+### The winner keeps its shoulders under the icon
+
+The big winner's head and shoulders are one piece of art, so the icon that stands for the head covered the shoulders too. A picture of the shoulders alone, Mario's and Luigi's, is drawn under the icon, *"there to replace the missing shoulders that are part of the head sprite that won't be there if you edit the icon"*. It is drawn only while the player has an icon of their own.
+
+Where it stands and what it covers were settled over mock-ups of both characters in both poses. The shoulders sit under the icon's lower half, and Mario's icon stands two pixels lower than it did, so the two meet on either character. *"I need the mockup (and the code in the end) to have the shoulders above the arms sprites when they're just standing, but *below* the arms sprites when they're raised"*: standing, the shoulders are drawn over the body; with the arms up, under it, so the raised arms cross in front.
+
+The pictures were drawn by hand from the faces the icon library offers, whose bottom rows are those same shoulders. They are not shipped as pictures: *"we gotta figure out how to take the sprites for the heads and turn them into the two pngs I created, so when they're 1. not detected in an existing installation or 2. a new installation, they end up created and the game is never blocked"*. The game makes each from the face on the art extracted from the player's own cartridge: the face's last five rows, with the pixels drawn over them kept in the source, and three rows of the lightest shade above. It saves them beside the extracted art when they are missing, and a game that cannot make them starts anyway, its winner without shoulders.
+
+With transparent pixels in the icon, the cartridge's head showed through them: *"I'M USING A CUSTOM ICON AND THE FUCKING HEAD IS STILL SHOWING UP *BEHIND* IT"*. So while the icon stands in for the head, the head's four tiles are not drawn, on Mario's victory screen and on Luigi's.
+
+Mario's face and Luigi's in the icon library carry their own shoulders in their bottom rows, so they are marked to wear none: *"mark the two library icons derived from the existing game sprites as "do not display shoulders with these""*. A face the player has drawn on is their own icon, and wears them.
+
 ## Implementation details
 
 | What | Where |
 |---|---|
-| The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 1, 73 bytes, the controls page's flag among them |
+| The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 2, 105 bytes, the controls page's flag among them, and `migrateProfileV1ToV2` from version 1 |
 | The figures | `ProfileFigures` (`src/state/player_profile.h`); `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
 | The menu's `user` group | `ConnectMenuRow::PROFILE` and `SETTINGS`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
 | The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`), `ICON_EDITOR` (`$6E`), `ICON_LIBRARY` (`$6F`) and `USERNAME_REQUIRED` (`$70`) in `include/kirpich/game_state.h` |
@@ -175,13 +193,14 @@ The victory and defeat screens show a face for every round a player has won, and
 | The pictures | `src/render/screens/profile/screen.{h,cpp}`, and `layout.h`, which holds every word and position; the faces, `RoleFace` (`src/render/components/role_face.{h,cpp}`) |
 | Asking for a username | `UsernameSetQuery` (`src/systems/title_screens.h`), which two-player Start asks; the notice, `USERNAME_REQUIRED`, its words `kRequiredPassages` (`src/render/screens/profile/layout.h`) drawn by `NoticeLines` (`src/render/components/notice_lines.{h,cpp}`) |
 | The profile as the other copy has it | `LinkedProfile` and `linkedProfile` (`src/state/player_profile.{h,cpp}`); `LinkState::opponentProfile` and `opponentIconPending` (`src/state/link_state.h`), kept through a reset by `softReset` (`src/systems/boot.cpp`) |
-| Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 86 bytes; wire version 6 |
+| Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 118 bytes; wire version 7 |
 | The card | `PlayerCard` (`src/render/components/player_card.{h,cpp}`) in a `BoxBorder` (`box_border.{h,cpp}`), placed by `kCardLayout` (`src/render/screens/connect/layout.h`) |
-| The names and icons on the two-player screens | `src/systems/two_player_names.{h,cpp}` — `twoPlayerSides`, `sideName`, the places, `writeHeightScreenNames`; `src/render/two_player_names.{h,cpp}` — `HeightScreenIcons`, `RoundIcon`, `StackedTitleNames`, `StackedTitlePlates`, `ResultNames`, `ResultIcons`, `WinnerIcon` and when each is drawn; the profile, `TwoPlayerWiring::profile` and `installTwoPlayerVictoryHandlers` |
+| The names and icons on the two-player screens | `src/systems/two_player_names.{h,cpp}` — `twoPlayerSides`, `sideName`, the places, `writeHeightScreenNames`; `src/render/two_player_names.{h,cpp}` — `HeightScreenIcons`, `RoundIcon`, `StackedTitleNames`, `StackedTitlePlates`, `ResultNames`, `ResultIcons`, `WinnerIcon`, `WinnerShoulders` and when each is drawn; the profile, `TwoPlayerWiring::profile` and `installTwoPlayerVictoryHandlers` |
+| The winner's shoulders | `shouldersFromFace`, `shouldersFromSheet` and the two art tables (`src/render/shoulders_pixels.{h,cpp}`); `ensureShouldersPresent` and `shouldersPng` (`src/assets/shoulders.{h,cpp}`), over `writeIndexedPng` (`src/assets/png_writer.{h,cpp}`); `TileAtlas::marioShoulders` and `luigiShoulders`; the library's mark, `IconLibrary::wearsShoulders` and `iconWearsShoulders` |
 | The icon editor | `src/render/screens/icon_editor/` — `IconEditorState` (a member of `GameContext`), `IconEditorWiring`, `openIconEditor`, the tools in `applyIconTool`, and its canvas, sidebar and tool icons |
 | The icon library | `src/render/screens/icon_library/` — `IconLibraryState` (a member of `GameContext`), `IconLibraryWiring`, `openIconLibrary`, `libraryHolds`, its grid and its screen; the icons, `libraryIcons` and `loadIconLibrary` (`src/render/icon_library.{h,cpp}`) |
 | The icon's picture | `ProfileIcon` (`src/render/components/profile_icon.{h,cpp}`) over an `IconSheet` (`src/render/icon_sheet.{h,cpp}`) |
-| The canvas's tiles and colors | `TileAtlas::solid` (`src/render/solid_cells.h`), `TileAtlas::preview` and `updatePreviewPalette` (`src/render/tile_atlas.{h,cpp}`) |
+| The canvas's tiles and colors | `TileAtlas::solid` (`src/render/solid_cells.h`), its checkerboard `kTransparentCell` among them, `TileAtlas::preview` and `updatePreviewPalette` (`src/render/tile_atlas.{h,cpp}`) |
 | The faces as pixels | `gameplaySheet`, `faceFromSheet` and `marioFacePixels` (`src/render/face_pixels.{h,cpp}`) |
 | The mouse | `PointerState` and `pointerState` (`src/systems/input.{h,cpp}`), through `GameStateDispatcher::tick` |
 | The back arrow | `src/systems/back_button.h`, with its picture in `src/render/components/back_button.{h,cpp}` |
@@ -189,7 +208,7 @@ The victory and defeat screens show a face for every round a player has won, and
 | The name's wheel | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares |
 | Typed text | `profileNaming`, joined by `textFieldFocused` (`src/systems/text_input.h`) |
 | The host | `src/main.cpp` — the load, the icon's upload and the other player's, the profile the link sends, the library's load, the three wirings and their saves, the title screen's query, the profile two-player play reads, the screens' frames |
-| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, the name and icon cases in `tests/test_two_player_setup.cpp`, `tests/test_two_player_victory.cpp` and `tests/test_two_player_match.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
+| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, the name and icon cases in `tests/test_two_player_setup.cpp`, `tests/test_two_player_victory.cpp` and `tests/test_two_player_match.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
 
 ## Open questions / future work
 
