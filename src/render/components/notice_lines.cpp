@@ -1,17 +1,21 @@
-#include "render/screens/connect/notice_lines.h"
+#include "render/components/notice_lines.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
 #include "render/components/glyphs.h"
-#include "render/screens/connect/layout.h"
 
 namespace kirpich::render {
 
-using namespace connect;
-
 namespace {
+
+constexpr int kScreenWidth = 160;
+constexpr int kGlyph       = 8;
+
+int centeredX(std::string_view line) {
+    return (kScreenWidth - static_cast<int>(line.size()) * kGlyph) / 2;
+}
 
 std::vector<std::string_view> linesOf(std::span<const std::string_view> passages, int width) {
     std::vector<std::string_view> lines;

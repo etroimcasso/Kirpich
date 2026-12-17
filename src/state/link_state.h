@@ -101,8 +101,8 @@ struct LinkState {
     // dialed or accepted.
     std::optional<LinkedProfile> opponentProfile{};
 
-    // A profile with a drawn icon has arrived and the icon is not uploaded yet. The host program uploads it
-    // and clears this.
+    // A profile with an icon of the player's own has arrived and the icon is not uploaded yet. The host
+    // program uploads it and clears this.
     bool opponentIconPending = false;
 
     void reset() { *this = LinkState{}; }

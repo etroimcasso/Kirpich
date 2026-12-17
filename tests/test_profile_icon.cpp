@@ -1,6 +1,7 @@
 // The player's icon as a picture - behavioral tests over the flat cells the canvas is drawn from
-// (src/render/solid_cells.h), the icon's one sprite (src/render/components/profile_icon.h) and the face read
-// out of a tile sheet (src/render/face_pixels.h).
+// (src/render/solid_cells.h), the icon's one sprite (src/render/components/profile_icon.h), and the faces read
+// out of a tile sheet, one at a time (src/render/face_pixels.h) and as the icon library's
+// (src/render/icon_library.h).
 //
 // Device-free: the sheets are built here, and the atlas is a plain value with distinguishable handles.
 
@@ -10,9 +11,10 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "data/misc.h"  // kMarioFaceObjects
+#include "data/misc.h"  // kMarioFaceObjects, kLuigiFaceObjects
 #include "render/components/profile_icon.h"
 #include "render/face_pixels.h"
+#include "render/icon_library.h"
 #include "render/solid_cells.h"
 #include "render/tile_atlas.h"
 
@@ -110,4 +112,28 @@ TEST(ProfileIcon, AnImageThatCannotHoldTheFaceGivesNone) {
     auto outside = kirpich::kMarioFaceObjects;
     outside[1].x = static_cast<std::uint8_t>(outside[0].x + 9);
     EXPECT_FALSE(faceFromSheet(faceSheet(), outside).has_value());
+}
+
+// Mario's face and then Luigi's, each read as faceFromSheet reads it, or no library at all. Luigi's two tiles are
+// painted one shade here, so the two faces cannot be taken for each other.
+TEST(ProfileIcon, TheLibraryIsMariosFaceThenLuigis) {
+    retropp::LoadedImage sheet = faceSheet();
+    for (const kirpich::OamObject& object : kirpich::kLuigiFaceObjects) {
+        const int tile = object.tile - 0x30;
+        for (int row = 0; row < 8; ++row) {
+            for (int col = 0; col < 8; ++col) {
+                sheet.indices[static_cast<std::size_t>((tile / 16 * 8 + row) * 128 + tile % 16 * 8 + col)] =
+                    static_cast<std::uint8_t>(col < 4 ? 1 : 2);
+            }
+        }
+    }
+    const auto icons = kirpich::render::libraryIcons(sheet);
+    ASSERT_EQ(icons.size(), 2u);
+    EXPECT_EQ(icons[0], faceFromSheet(sheet, kirpich::kMarioFaceObjects));
+    EXPECT_EQ(icons[1], faceFromSheet(sheet, kirpich::kLuigiFaceObjects));
+    for (int x = 0; x < 16; ++x) {
+        EXPECT_EQ(icons[1][static_cast<std::size_t>(x)], x < 4 || x >= 12 ? 1 : 2) << "mirrored at " << x;
+    }
+
+    EXPECT_TRUE(kirpich::render::libraryIcons({}).empty());
 }

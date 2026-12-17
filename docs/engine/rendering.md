@@ -103,7 +103,7 @@ Uploads all four extracted sheets, the port's own two, and every palette, once, 
 | 11–14 | the question mark that stands for a player with no username, in four quarters |
 | 15–18, 19–22, 23–26, 27–30, 31–34 | the icon editor's pencil, eyedropper, fill, palette and grid, each in four quarters |
 | 35 | one tile of the icon editor's pixel grid |
-| 36, 37, 38 | the icon editor's menu button, its undo arrow, which mirrored is its redo arrow, and its menu's back arrow |
+| 36, 37, 38 | the icon editor's menu button, its undo arrow, which mirrored is its redo arrow, and the back arrow a screen has for the mouse |
 
 The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas — is drawn from it.
 

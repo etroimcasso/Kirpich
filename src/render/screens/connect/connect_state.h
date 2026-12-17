@@ -110,6 +110,9 @@ struct FoundHost {
 }
 
 struct ConnectState {
+    // The mouse is over the picture, so the screens' back arrow is drawn (mouseHereNow, systems/back_button.h).
+    bool mouseHere = false;
+
     ConnectMenuRow   menuRow    = ConnectMenuRow::DIRECT;
     ConnectDirectRow directRow  = ConnectDirectRow::ADDRESS;
     ConnectSearchRow searchRow  = ConnectSearchRow::PASSWORD;

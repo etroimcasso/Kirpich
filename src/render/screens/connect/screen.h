@@ -29,10 +29,14 @@
 //   JOIN_CONFIRM    The same heading; `host`, its address and port, and `connected`; `game rules:` and
 //                   the rules that are on, or `none`; the host's card; `a accept  b deny` at the bottom.
 //
+// Every one of them has the back arrow (BackButton) at the top left while the mouse is here, but for
+// JOIN_CONFIRM once this copy has accepted the game, when there is no going back.
+//
 // The last three are notices: centered lines with no cursor (NoticeLines), and under them the other
 // player's card (PlayerCard) in its border (BoxBorder), which is not drawn until their profile has arrived.
-// For a named player with no drawn icon the joiner's card shows Luigi's face and the host's Mario's: the
-// roles they take. A status line whose screen is waiting on the network has its dots after it (StatusLine).
+// For a named player with no icon of their own the joiner's card shows Luigi's face and the host's
+// Mario's: the roles they take. A status line whose screen is waiting on the network has its dots after it
+// (StatusLine).
 //
 // The field the cursor is on draws with its picked place blinking and an arrow over and under it
 // (TextField, render/components/text_field.h); a place nothing is written in shows an underscore. Every

@@ -3,9 +3,11 @@
 #include <string>
 #include <string_view>
 
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
+#include "render/components/notice_lines.h"
 #include "render/components/profile_icon.h"
 #include "render/components/question_mark.h"
 #include "render/components/role_face.h"
@@ -36,9 +38,14 @@ Sprites Label(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t
     return Glyphs(text, kLabelX, y, kGlyph, atlas, ramp);
 }
 
-// A row the cursor can stand on.
-Sprites Row(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t ramp) {
-    return Glyphs(text, kRowX, y, kGlyph, atlas, ramp);
+// Words in the rows' column, `indent` further right: a row the cursor can stand on, or a heading over some.
+Sprites Row(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t ramp, int indent = 0) {
+    return Glyphs(text, kRowX + indent, y, kGlyph, atlas, ramp);
+}
+
+// One of the edit profile menu's rows, on its own line.
+Sprites MenuRow(std::string_view text, EditProfileRow row, const TileAtlas& atlas, std::uint8_t ramp) {
+    return Row(text, editRowY(row), atlas, ramp, editRowIndent(row));
 }
 
 Sprites Value(std::string_view text, int y, const TileAtlas& atlas, std::uint8_t ramp) {
@@ -50,7 +57,7 @@ Sprites Cursor(bool blinkOn, int y, const TileAtlas& atlas, std::uint8_t ramp, i
 }
 
 // The player's picture: a question mark for one who has set no username, whatever icon they have; then the
-// icon they have saved, or the game's own face while they have saved none.
+// icon of their own, or the game's face while they have none.
 Sprites Icon(const PlayerProfile& player, const IconSheet& ownIcon, const TileAtlas& atlas,
              std::uint8_t ramp) {
     if (!player.name) {
@@ -65,12 +72,13 @@ std::string_view nameText(const PlayerProfile& player) {
     return player.name ? kirpich::usernameText(*player.name) : kirpich::kUnnamedPlayer;
 }
 
-retropp::DrawLayer Profile(const PlayerProfile& player, const ProfileFigures& figures,
+retropp::DrawLayer Profile(const ProfileScreenState& ui, const PlayerProfile& player, const ProfileFigures& figures,
                            const IconSheet& ownIcon, bool blinkOn, const TileAtlas& atlas,
                            std::uint8_t ramp) {
     return SpriteLayer(
         "profile", kProfileContentZ,
         {
+            BackButton(ui.mouseHere, atlas, ramp),
             Heading(kProfileHeading, atlas, ramp),
             Icon(player, ownIcon, atlas, ramp),
             Label(kUsernameLabel, kUsernameRowY, atlas, ramp),
@@ -97,23 +105,35 @@ retropp::DrawLayer EditMenu(EditProfileRow row, const PlayerProfile& player, boo
         "profile", kProfileContentZ,
         {
             Heading(kEditProfileHeading, atlas, ramp),
-            Row(kUsernameWord, editRowY(EditProfileRow::USERNAME), atlas, ramp),
-            Row(kUserIconWord, editRowY(EditProfileRow::USER_ICON), atlas, ramp),
-            Row(kExitWord, editRowY(EditProfileRow::EXIT), atlas, ramp),
-            Row(kToolsHeading, kToolsHeadingY, atlas, ramp),
+            MenuRow(kUsernameWord, EditProfileRow::USERNAME, atlas, ramp),
+            Row(kUserIconHeading, kUserIconHeadingY, atlas, ramp),
+            MenuRow(kIconEditorWord, EditProfileRow::ICON_EDITOR, atlas, ramp),
+            MenuRow(kIconLibraryWord, EditProfileRow::ICON_LIBRARY, atlas, ramp),
             kirpich::systems::iconCanReset(player)
-                ? Glyphs(kResetIconWord, resetX, resetY, kGlyph, atlas, ramp)
+                ? MenuRow(kResetIconWord, EditProfileRow::RESET_ICON, atlas, ramp)
                 : DimGlyphs(kResetIconWord, resetX, resetY, kGlyph, atlas, ramp),
+            MenuRow(kExitWord, EditProfileRow::EXIT, atlas, ramp),
             Cursor(blinkOn, editRowY(row), atlas, ramp, editRowIndent(row)),
         });
 }
 
-retropp::DrawLayer NameScreen(const kirpich::systems::TextField& name, bool blinkOn,
-                              const TileAtlas& atlas, std::uint8_t ramp) {
+retropp::DrawLayer Notice(const TileAtlas& atlas, std::uint8_t ramp) {
     return SpriteLayer("profile", kProfileContentZ,
                        {
+                           NoticeLines(kRequiredPassages, kRequiredTextY, kRequiredLineStep,
+                                       kNoticeWidth, 0, atlas, ramp),
+                           Glyphs(kRequiredPresses, centeredX(kRequiredPresses), kRequiredPressesY,
+                                  kGlyph, atlas, ramp),
+                       });
+}
+
+retropp::DrawLayer NameScreen(const ProfileScreenState& ui, bool blinkOn, const TileAtlas& atlas,
+                              std::uint8_t ramp) {
+    return SpriteLayer("profile", kProfileContentZ,
+                       {
+                           BackButton(ui.mouseHere, atlas, ramp),
                            Heading(kUsernameTitle, atlas, ramp),
-                           TextField("profile-field-username", name, kNameField,
+                           TextField("profile-field-username", ui.name, kNameField,
                                      TextFieldLook::FOCUSED, blinkOn, atlas, ramp),
                        });
 }
@@ -121,7 +141,8 @@ retropp::DrawLayer NameScreen(const kirpich::systems::TextField& name, bool blin
 }  // namespace
 
 bool profileScreenShown(GameState state) noexcept {
-    return state == GameState::PROFILE || state == GameState::EDIT_PROFILE;
+    return state == GameState::PROFILE || state == GameState::EDIT_PROFILE ||
+           state == GameState::USERNAME_REQUIRED;
 }
 
 Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const PlayerProfile& player,
@@ -129,11 +150,12 @@ Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const Player
                      const TileAtlas& atlas, std::uint8_t ramp) {
     return {
         BackgroundLayer("profile-backdrop", 0, Backdrop(atlas, ramp)),
-        state == GameState::PROFILE ? Profile(player, figures, ownIcon, blinkOn, atlas, ramp)
-        : ui.naming                 ? NameScreen(ui.name, blinkOn, atlas, ramp)
-        : ui.askingReset            ? YesNoQuestion("profile-question", kResetIconWord, kResetFirstLine,
-                                                    kResetSecondLine, ui.answerYes, blinkOn, atlas, ramp)
-                                    : EditMenu(ui.editRow, player, blinkOn, atlas, ramp),
+        state == GameState::PROFILE ? Profile(ui, player, figures, ownIcon, blinkOn, atlas, ramp)
+        : ui.naming                 ? NameScreen(ui, blinkOn, atlas, ramp)
+        : state == GameState::USERNAME_REQUIRED ? Notice(atlas, ramp)
+        : ui.askingReset ? YesNoQuestion("profile-question", kResetIconWord, kResetFirstLine,
+                                         kResetSecondLine, ui.answerYes, blinkOn, atlas, ramp)
+                         : EditMenu(ui.editRow, player, blinkOn, atlas, ramp),
     };
 }
 

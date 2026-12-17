@@ -71,6 +71,7 @@ add_library(kirpich-lib STATIC
     systems/stats.cpp
     render/tile_atlas.cpp
     render/icon_sheet.cpp
+    render/icon_library.cpp
     render/face_pixels.cpp
     render/background.cpp
     render/components/arrow.cpp
@@ -90,10 +91,12 @@ add_library(kirpich-lib STATIC
     render/components/color_swatch.cpp
     render/components/level_selector.cpp
     render/components/yes_no_question.cpp
+    render/components/back_button.cpp
     render/components/text_field.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp
     render/components/role_face.cpp
+    render/components/notice_lines.cpp
     render/components/box_border.cpp
     render/components/player_card.cpp
     render/components/sliding_piece.cpp
@@ -113,6 +116,8 @@ add_library(kirpich-lib STATIC
     render/screens/icon_editor/screen.cpp
     render/screens/icon_editor/sidebar.cpp
     render/screens/icon_editor/tool_icon.cpp
+    render/screens/icon_library/icon_library.cpp
+    render/screens/icon_library/screen.cpp
     render/screens/link_notice/link_notice.cpp
     render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp
@@ -121,7 +126,6 @@ add_library(kirpich-lib STATIC
     render/screens/controls/screen.cpp
     render/screens/connect/connect.cpp
     render/screens/connect/menu_rows.cpp
-    render/screens/connect/notice_lines.cpp
     render/screens/connect/screen.cpp
     render/screens/connect/status_line.cpp
     render/screens/display_settings/screen.cpp
@@ -142,6 +146,7 @@ add_library(kirpich-lib STATIC
     render/screens/profile/screen.cpp
     render/screens/palette_settings/ramp_swatch.cpp
     render/screens/palette_settings/screen.cpp
+    render/screens/settings/reset_confirm.cpp
     render/settings_overlay.cpp
     render/stats_pages.cpp
     render/config_section.cpp

@@ -22,6 +22,7 @@
 #include "render/screens/icon_editor/icon_editor_state.h"
 #include "render/screens/palette_settings/layout.h"  // kLockedValue
 #include "render/screens/profile/layout.h"  // the screen, the glyph, centeredX, the heading line
+#include "systems/back_button.h"  // the back arrow's place, which is the menu button's
 
 namespace kirpich::render::icon_editor {
 
@@ -39,9 +40,9 @@ inline constexpr int              kHeadingY  = 4;
 inline constexpr int              kHeadingX  = centeredX(kHeading);
 inline constexpr int              kAsteriskX = kHeadingX + static_cast<int>(kHeading.size()) * kGlyph;
 
-// The buttons on the heading's line, a glyph a side: the menu's at the left edge, and the two arrows over the
-// middle of the sidebar's column, kArrowGap apart.
-inline constexpr int kMenuButtonX = 4;
+// The buttons on the heading's line, a glyph a side: the menu's where the open menu's back arrow stands, so the
+// spot that opens the menu closes it, and the two arrows over the middle of the sidebar's column, kArrowGap apart.
+inline constexpr int kMenuButtonX = systems::kBackButtonX;
 inline constexpr int kArrowGap    = 4;
 inline constexpr int kUndoArrowX  = 134;
 inline constexpr int kRedoArrowX  = kUndoArrowX + kGlyph + kArrowGap;
@@ -127,7 +128,7 @@ inline constexpr int kGridIconGap = 4;
 // The heading's button under a viewport pixel, or nothing. Each is easier to hit than it is big: the menu's has the
 // corner left of the heading, and the arrows halve the column over the sidebar's first item.
 [[nodiscard]] constexpr std::optional<kirpich::HeaderButton> headerButtonAt(int x, int y) noexcept {
-    if (x >= 0 && x < kMenuButtonX + 2 * kGlyph && y >= 0 && y < kCanvasY) {
+    if (systems::backButtonAt(x, y)) {
         return kirpich::HeaderButton::MENU;
     }
     if (x >= kSidebarX && x < kScreenWidth && y >= 0 && !itemAt(x, y)) {
@@ -276,7 +277,9 @@ inline constexpr std::int32_t kContentZ = 10;
 static_assert(kHeadingY + kGlyph <= kCanvasY, "the heading runs into the canvas");
 static_assert(kAsteriskX + kGlyph <= kScreenWidth, "the asterisk runs off the screen");
 static_assert(kCanvasY + kCanvasSide <= kScreenHeight, "the canvas runs off the screen");
-static_assert(kMenuButtonX + 2 * kGlyph <= kHeadingX, "the menu button runs into the heading");
+static_assert(systems::kBackButtonWidth <= kHeadingX, "the menu button runs into the heading");
+static_assert(systems::kBackButtonY == kHeadingY, "the menu button is off the heading's line");
+static_assert(systems::kBackButtonHeight <= kCanvasY, "the menu button's corner reaches the canvas");
 static_assert(kAsteriskX + kGlyph <= kUndoArrowX, "the asterisk runs into the undo arrow");
 static_assert(kRedoArrowX + kGlyph <= kScreenWidth, "the redo arrow runs off the screen");
 static_assert(2 * (kUndoArrowX - kSidebarX) + 2 * kGlyph + kArrowGap == kSidebarWidth,

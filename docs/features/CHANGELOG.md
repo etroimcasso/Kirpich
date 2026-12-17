@@ -10,6 +10,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
+- **Player profile** 🟡 → 🟡 — two-player play needs a username, and two-player Start asks a player who has set none for one. **User Icon** on the Edit Profile menu is a heading over **Icon Editor**, **Icon Library** and **Reset Icon**, and the menu takes the mouse. The icon library is a grid of icons to choose from, Mario's face and Luigi's to start, and asks before it replaces an icon that was drawn. The Profile screen takes the mouse, and it, the library and the username's screen have the icon editor's back arrow for it.
+- **Settings screen** ✅ → ✅ — **Exit Game** and the four resets ask through the same dialog as every other question, so they take the mouse.
+- **Title / config / menu screens** ✅ → ✅ — the title screen takes the mouse: the cursor follows it onto an item, and a click starts that item.
+- **Connecting** ✅ → ✅ — a player with no username sees a notice before the connection menu, writes one, and goes on to the menu. Every connect screen takes the mouse, text fields included, and has the back arrow for it.
 - **Player profile** 🟡 → 🟡 — two copies that connect tell each other who their players are, and each shows the other's card: the icon, the name and the all-time score. A player with no username has a question mark and the name **Player**; one with no icon has Mario's face or Luigi's, by the side they will play.
 - **Connecting** ✅ → ✅ — the host's alert names the joiner, **____ wants to join**, or reads **A player wants to join** for one with no username. The alert and the joiner's two screens carry the other player's card under their words.
 - **Player profile** 🟡 → 🟡 — **User Icon** opens an icon editor: a 16 × 16 canvas drawn on with the pad or the mouse, in four shades, with a pencil, an eyedropper, a fill, a palette to see it in and a pixel grid, and a Start menu to undo and redo up to 256 steps, save, revert or exit. A page of its controls opens the first time and from the menu after that. **Reset Icon**, under **Tools** on the Edit Profile menu, goes back to Mario's face. The Profile screen shows the saved icon.

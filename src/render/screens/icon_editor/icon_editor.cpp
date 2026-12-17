@@ -14,6 +14,7 @@
 #include "data/sfx.h"                           // SquareSfxId
 #include "render/screens/icon_editor/layout.h"  // cellAt, itemAt
 #include "retropp/input.h"                      // actionId
+#include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"            // keyRepeatFire
 #include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
@@ -198,7 +199,7 @@ void closeMenu(GameContext& game) {
 }
 
 void leave(GameContext& game) {
-    game.profileScreen.editRow = EditProfileRow::USER_ICON;
+    game.profileScreen.editRow = EditProfileRow::ICON_EDITOR;
     game.flow.gameState        = GameState::EDIT_PROFILE;
     cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
@@ -529,8 +530,7 @@ void menuFrame(GameContext& game, const IconEditorWiring& wiring) {
             takeMenuRow(game, wiring);
             return;
         }
-        if (mouse.rightClicked || (mouse.clicked && layout::headerButtonAt(mouse.cursor.x, mouse.cursor.y) ==
-                                                        HeaderButton::MENU)) {
+        if (mouseGoesBack(mouse)) {
             closeMenu(game);
             return;
         }
@@ -580,7 +580,7 @@ void openIconEditor(GameContext& game, const IconEditorWiring& wiring) {
     if (wiring.profile != nullptr && !wiring.profile->iconHelpSeen) {
         ui.help = IconHelp::FIRST_TIME;
     }
-    ui.mouseHere = game.joypad.pointer.onScreen && game.joypad.pointer.cursor != retropp::Vec2i{};
+    ui.mouseHere = mouseHereOnOpening(game.joypad.pointer);
 
     game.flow.keyRepeatTimer = 0;
     game.flow.gameState      = GameState::ICON_EDITOR;
@@ -633,8 +633,7 @@ void applyIconTool(ProfileIcon& icon, IconTool tool, CanvasCell at, std::uint8_t
 
 void iconEditor(GameContext& game, const IconEditorWiring& wiring) {
     blinkScreenCursor(game);
-    const PointerState& mouse = game.joypad.pointer;
-    game.iconEditor.mouseHere = mouse.onScreen && (game.iconEditor.mouseHere || mouse.moved);
+    game.iconEditor.mouseHere = mouseHereNow(game.iconEditor.mouseHere, game.joypad.pointer);
     if (game.iconEditor.help != IconHelp::NONE) {
         helpFrame(game, wiring);
     } else if (game.iconEditor.question != IconEditorQuestion::NONE) {

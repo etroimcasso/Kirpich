@@ -1,11 +1,13 @@
-// The yes/no question every guarded action asks through - behavioral tests over its input
-// (src/systems/yes_no_question.h). Its picture is tested with the screens that ask.
+// The two-answer question every dialog asks through, and the yes/no one - behavioral tests over its input
+// (src/systems/yes_no_question.h) and where its answers stand. The rest of its picture is tested with the screens
+// that ask.
 
 #include <gtest/gtest.h>
 
 #include <initializer_list>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include <kirpich/action.h>
@@ -86,6 +88,33 @@ TEST(YesNoQuestion, NoPressKeepsAsking) {
     EXPECT_TRUE(yes);
 }
 
+// Where both answers act, going back is told apart from the left one; the yes/no question reads the two alike.
+TEST(YesNoQuestion, GoingBackIsNeitherAnswer) {
+    using sys::TwoChoiceResult;
+    const auto ask = [](std::initializer_list<Action> as, sys::PointerState mouse, bool on) {
+        sys::GameContext game;
+        for (const Action a : as) game.joypad.pressed.set(retropp::actionId(a), true);
+        game.joypad.pointer = mouse;
+        bool       right    = on;
+        const auto result   = sys::twoChoiceFrame(game, right);
+        bool       yes      = on;
+        EXPECT_EQ(sys::yesNoQuestionFrame(game, yes),
+                  result == TwoChoiceResult::ASKING  ? QuestionResult::ASKING
+                  : result == TwoChoiceResult::RIGHT ? QuestionResult::YES
+                                                     : QuestionResult::NO);
+        return result;
+    };
+    for (const bool on : {false, true}) {
+        EXPECT_EQ(ask({Action::Confirm}, {}, on), on ? TwoChoiceResult::RIGHT : TwoChoiceResult::LEFT);
+        EXPECT_EQ(ask({Action::Back}, {}, on), TwoChoiceResult::BACK);
+        EXPECT_EQ(ask({}, {.cursor = {50, 90}, .onScreen = true, .clicked = true}, on), TwoChoiceResult::LEFT);
+        EXPECT_EQ(ask({}, {.cursor = {110, 90}, .onScreen = true, .clicked = true}, on), TwoChoiceResult::RIGHT);
+        EXPECT_EQ(ask({}, {.cursor = {110, 90}, .onScreen = true, .rightClicked = true}, on),
+                  TwoChoiceResult::BACK);
+        EXPECT_EQ(ask({}, {}, on), TwoChoiceResult::ASKING);
+    }
+}
+
 // Moving onto an answer puts the cursor on it and a click gives it; the right button is B. A still mouse leaves the
 // cursor to the pad, and one off the answers does nothing.
 TEST(YesNoQuestion, TheMouseAnswers) {
@@ -115,17 +144,21 @@ TEST(YesNoQuestion, TheMouseAnswers) {
     EXPECT_TRUE(yes);
 }
 
-// What the mouse is read against is where the picture puts the answers: every pixel of each word answers as it.
+// What the mouse is read against is where the picture puts the answers: every pixel of each word answers as it, for
+// short answers and for the longest pair the game asks with.
 TEST(YesNoQuestion, EachDrawnAnswerIsItsOwnUnderTheMouse) {
-    const auto layer = kirpich::render::YesNoQuestion("q", "", "", "", false, false, {}, 0);
-    int        seen  = 0;
-    for (const retropp::Sprite& glyph : std::get<retropp::SpriteContent>(layer.content).sprites) {
-        for (const int corner : {0, 7}) {
-            const auto answer = sys::questionAnswerAt(glyph.x + corner, glyph.y + corner);
-            ASSERT_TRUE(answer.has_value()) << glyph.x << "," << glyph.y;
-            EXPECT_EQ(*answer, glyph.x >= 80);
+    for (const auto& [left, right] : {std::pair<std::string_view, std::string_view>{"no", "yes"},
+                                      std::pair<std::string_view, std::string_view>{"title", "desktop"}}) {
+        const auto  layer = kirpich::render::TwoChoiceQuestion("q", "", "", "", left, right, false, false, {}, 0);
+        std::size_t seen  = 0;
+        for (const retropp::Sprite& glyph : std::get<retropp::SpriteContent>(layer.content).sprites) {
+            for (const int corner : {0, 7}) {
+                const auto answer = sys::questionAnswerAt(glyph.x + corner, glyph.y + corner);
+                ASSERT_TRUE(answer.has_value()) << glyph.x << "," << glyph.y;
+                EXPECT_EQ(*answer, seen >= left.size());
+            }
+            ++seen;
         }
-        ++seen;
+        EXPECT_EQ(seen, left.size() + right.size());
     }
-    EXPECT_EQ(seen, 5) << "n o y e s";
 }

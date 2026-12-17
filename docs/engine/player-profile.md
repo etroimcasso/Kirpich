@@ -1,6 +1,6 @@
 # The player profile
 
-The name a player goes by, the icon they draw, the three figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link, the connection menu's `user` group, the Profile screen, the edit profile menu, the name screen and the icon editor, their pictures, and the player card.
+The name a player goes by, the icon they draw or choose, the three figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link, the connection menu's `user` group, the Profile screen, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, and the player card.
 
 ## Where it lives
 
@@ -11,20 +11,24 @@ The name a player goes by, the icon they draw, the three figures read from their
 | `src/systems/link_transport.h` / `.cpp` | `ProfileFrame`, `profileFrame` and `linkedProfileOf`, the profile on the wire, and when it crosses ([two-player.md](two-player.md#the-pairing)). |
 | `src/state/link_state.h` | `LinkState::opponentProfile` and `opponentIconPending`, the other player's. |
 | `src/render/screens/profile/profile_state.h` | `ProfileScreenState`, what the screens are showing, and `EditProfileRow`. A member of `GameContext`, `profileScreen`. |
-| `src/render/screens/profile/profile.h` / `.cpp` | The screens' logic: `openProfile`, `profileNaming`, the two handlers, `ProfileWiring`, `installProfileScreens`. |
+| `src/render/screens/profile/profile.h` / `.cpp` | The screens' logic: `openProfile`, `openUsernameRequired`, `profileNaming`, the three handlers, `ProfileWiring`, `installProfileScreens`. |
 | `src/render/screens/profile/screen.h` / `.cpp` | `ProfileScreen`, the layers, and `profileScreenShown`. |
 | `src/render/components/player_card.h` / `.cpp` | `PlayerCard`, who the other player is, and `PlayerCardLayout`. |
 | `src/render/components/box_border.h` / `.cpp` | `BoxBorder`, the outline the card stands in. |
-| `src/render/components/role_face.h` / `.cpp` | `RoleFace`, the picture of a player who has set a username and drawn no icon. |
+| `src/render/components/role_face.h` / `.cpp` | `RoleFace`, the picture of a player who has set a username and has no icon of their own. |
 | `src/render/components/question_mark.h` / `.cpp` | `QuestionMark`, the picture of a player who has set no username. |
 | `src/render/components/profile_icon.h` / `.cpp` | `ProfileIcon`, a player's icon at its own size. |
+| `src/render/components/notice_lines.h` / `.cpp` | `NoticeLines`, the centered lines the notice is written in ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/render/icon_sheet.h` / `.cpp` | `IconSheet` and `uploadIcon`, an icon as an uploaded sheet. |
+| `src/render/icon_library.h` / `.cpp` | `IconLibrary`, `libraryIcons` and `loadIconLibrary`, the icons a player can take and their sheets. |
 | `src/render/screens/profile/layout.h` | Every word and position, in viewport pixels, with the checks that keep them apart. |
 | `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, heading-button, sidebar, tool-icon and controls-page components. |
-| `src/render/face_pixels.h` / `.cpp` | `faceFromSheet` and `marioFacePixels`, the face the editor opens on for a player with no icon. |
+| `src/render/screens/icon_library/` | The icon library's screen: its state (`icon_library_state.h`), its logic (`icon_library.{h,cpp}`), its layout and its screen function. |
+| `src/render/face_pixels.h` / `.cpp` | `gameplaySheet`, the extracted art decoded; `faceFromSheet`, a face out of it; and `marioFacePixels`, the face the editor opens on for a player with no icon. |
 | `src/render/screens/connect/` | The connection menu, whose `user` group opens the profile ([two-player.md](two-player.md#connecting)). |
-| `src/main.cpp` | The load at startup, the icon's upload, the two wirings and their saves, and the screens' frames. |
-| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_profile_icon.cpp` | The tests. |
+| `src/systems/title_screens.h` / `.cpp` | Two-player Start, and `UsernameSetQuery`, which it asks first ([menu-screens.md](menu-screens.md#title-and-copyright-screens)). |
+| `src/main.cpp` | The load at startup, the icon's upload, the library's load, the three wirings and their saves, the title screen's query, and the screens' frames. |
+| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_title_screens.cpp` | The tests. |
 
 ## The profile
 
@@ -50,7 +54,7 @@ ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>&) noexc
 
 struct PlayerProfile {                               // defaulted ==
     std::optional<Username> name{};                  // nothing: the player has not set one
-    bool        iconEdited = false;                  // the player has saved an icon
+    bool        iconEdited = false;                  // the player has an icon of their own, drawn or from the library
     ProfileIcon icon       = blankProfileIcon();
     bool        iconHelpSeen = false;                // the player has closed the icon editor's controls page
 };
@@ -81,7 +85,7 @@ kirpich::loadProfile(saves, profile);   // false when there is nothing saved yet
 
 | Bytes | Hold |
 |---|---|
-| 0 | two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been closed. The other bits are written clear and not read |
+| 0 | two flags: bit 0, `iconEdited`; bit 1, the icon editor's controls page has been closed. The other bits are written clear and not read |
 | 1–8 | the username, a character a byte; eight spaces when it is not set |
 | 9–72 | the icon as `packIcon` packs it: two bits a pixel and four pixels a byte, row by row from the top left; a byte's first pixel is in its low two bits |
 
@@ -132,7 +136,7 @@ Everything a screen shows of a player crosses, and `iconHelpSeen`, which is the 
 
 The other player's is `LinkState::opponentProfile`. It is empty until their profile arrives and is kept for as long as the two are linked, through a match, a dropped-link notice raised by the other copy's reset, and a reset of this one. The link transport clears it once nobody is on the other end.
 
-An icon has to be a sheet before it can be drawn. A profile that arrives with a drawn one sets `LinkState::opponentIconPending`, and the host uploads it on that tick and clears the flag:
+An icon has to be a sheet before it can be drawn. A profile that arrives with one sets `LinkState::opponentIconPending`, and the host uploads it on that tick and clears the flag:
 
 ```cpp
 if (game.link.opponentIconPending) {
@@ -161,26 +165,30 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 
 | State | Screen | Presses |
 |---|---|---|
-| `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu; B returns to the connection menu, on `profile` |
-| `EDIT_PROFILE` | the `edit profile` heading over `username`, `user icon` and `exit`, then `tools` over `reset icon` | Up and Down walk the rows, stopping at either end; A or Start on `username` raises the name screen, on `user icon` opens the icon editor, on `exit` returns to the profile, and on `reset icon` asks and then [resets it](#resetting-the-icon); B returns to the profile from any row |
-| `EDIT_PROFILE`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
+| `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
+| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), and on `exit` returns to the profile; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and its right button returns to the profile |
+| `USERNAME_REQUIRED` | the notice that a username is required | A or Start raises the name screen; B, or the mouse's right button, returns to the title screen ([below](#a-username-is-required)) |
+| `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
+| `ICON_LIBRARY` | a grid of icons, brackets around one | [below](#the-icon-library) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
 
-`edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move cues TINK, a change of screen cues the screen change, and an end stop says nothing.
+`edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move on the pad cues TINK and one by the mouse nothing, a change of screen cues the screen change, and an end stop says nothing. To the mouse a row is the screen's whole width, and the menu's heading is no row (`editProfileAt` and `editRowAt`, in `layout.h`). The Profile screen and the name screen have the shared back arrow at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
 
 ```cpp
 struct ProfileWiring {
     PlayerProfile*                            profile = nullptr;
-    std::function<void(const PlayerProfile&)> save;       // handed the profile after every change to the username
-    std::function<void(GameContext&)>         openIconEditor;   // what `user icon` opens
+    std::function<void(const PlayerProfile&)> save;              // handed the profile after every change these screens make
+    std::function<void(GameContext&)>         openIconEditor;    // what `icon editor` opens
+    std::function<void(GameContext&)>         openIconLibrary;   // what `icon library` opens
 };
 
 void openProfile(GameContext&);                           // the screens' state reset, the cursor shown, PROFILE
+void openUsernameRequired(GameContext&);                  // the same with the cue, USERNAME_REQUIRED
 bool profileNaming(const GameContext&) noexcept;          // the name screen is up
 void installProfileScreens(GameStateDispatcher&, ProfileWiring);
 ```
 
-`openProfile` cues nothing, because the menu row that calls it already has. The screens write no background map and no object buffer, and need no initializing state. The host installs them over its own profile and store:
+`openProfile` cues nothing, because the menu row that calls it already has; `openUsernameRequired` raises the screen-change cue itself. The screens write no background map and no object buffer, and need no initializing state. The host installs them over its own profile and store:
 
 ```cpp
 kirpich::systems::installProfileScreens(
@@ -191,18 +199,40 @@ kirpich::systems::installProfileScreens(
                         [iconEditorWiring](kirpich::systems::GameContext& g) {
                             kirpich::systems::openIconEditor(g, iconEditorWiring);
                         },
+                    .openIconLibrary =
+                        [iconLibraryWiring](kirpich::systems::GameContext& g) {
+                            kirpich::systems::openIconLibrary(g, iconLibraryWiring);
+                        },
                 });
 ```
 
-An unset member of the wiring reads as nothing having happened: with no `profile` the name screen opens empty and finishing it changes nothing, and with no `openIconEditor` the `user icon` row does nothing.
+An unset member of the wiring reads as nothing having happened: with no `profile` the name screen opens empty and finishing it changes nothing, and with no `openIconEditor` or `openIconLibrary` that row does nothing.
+
+### A username is required
+
+Two-player play needs a username, and an icon is optional. Two-player Start with nobody linked asks `UsernameSetQuery` before it opens the connection menu, and while the answer is no it opens this notice instead. The host answers it from the profile:
+
+```cpp
+using UsernameSetQuery = std::function<bool()>;           // src/systems/title_screens.h
+
+kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::startDemo,
+                                             [&settings] { return settings.showStats; },
+                                             [&profile] { return profile.name.has_value(); });
+```
+
+Start is the one place that asks. One-player play never does, and neither does two-player Start with another copy already linked. A build that binds no query opens the menu.
+
+The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A finished username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Backing out, or finishing with every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players.
+
+A username can be cleared again from the edit profile menu. The next two-player Start then asks for one.
 
 ### Resetting the icon
 
-`reset icon` puts the icon back to undrawn: `iconEdited` false and every pixel the lightest shade, saved through `save`. The profile shows Mario's face again and the icon editor opens on it. It asks first, through the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), and with no icon to reset the row is dimmed and is an end stop; `iconCanReset` answers both. The username, and that the controls page has been seen, stay as they are.
+`reset icon`, the last row under `user icon`, puts the icon back to undrawn: `iconEdited` false and every pixel the lightest shade, saved through `save`. The profile shows Mario's face again and the icon editor opens on it. An icon from the library is reset as a drawn one is. It asks first, through the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), and with no icon to reset the row is dimmed and is an end stop; `iconCanReset` answers both. The username, and that the controls page has been seen, stay as they are.
 
 ### The name screen
 
-The name screen is a mode of `EDIT_PROFILE`, `ProfileScreenState::naming`. Its one control is a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)) — the field and the wheel a saved rotation is named with ([settings.md](settings.md#naming-a-save)). It opens holding the username, the pick on the first place. Each empty place shows an underscore, so all eight places show before anything is written.
+The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. Its one control is a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)) — the field and the wheel a saved rotation is named with ([settings.md](settings.md#naming-a-save)). It opens holding the username, the pick on the first place. Each empty place shows an underscore, so all eight places show before anything is written.
 
 | Press | Does |
 |---|---|
@@ -212,15 +242,75 @@ The name screen is a mode of `EDIT_PROFILE`, `ProfileScreenState::naming`. Its o
 | B | moves back; on the first place, backs out |
 | typing | lands at the place and moves on. The eighth character does not finish the name |
 | Backspace | clears; in an empty field, backs out |
-| Escape | backs out from any place |
+| Escape, a click on the back arrow, or the mouse's right button | backs out from any place |
 
-Finishing makes the eight places the username — or leaves none set, where every place is a space — calls `save`, and returns to the menu with TINK. Backing out changes nothing and returns with the screen-change cue. Either way the cursor is still on `username`.
+Finishing makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Backing out changes nothing. Where each goes is the state's:
 
-`profileNaming` is true while the name screen is up in `EDIT_PROFILE`. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
+| | From `EDIT_PROFILE` | From `USERNAME_REQUIRED` |
+|---|---|---|
+| a username finished | the menu, with TINK | the connection menu, with the screen-change cue |
+| eight spaces finished | the menu, with TINK | the notice, with the screen-change cue |
+| backed out | the menu, with the screen-change cue | the notice, with the screen-change cue |
+
+On the menu the cursor is still on `username`.
+
+`profileNaming` is true while the name screen is up in either state. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
+
+### The icon library
+
+`icon library` opens a grid of icons to take in place of drawing one: four rows of six slots, filled a row at a time from the left. It holds Mario's face and Luigi's. The cursor is the corner brackets, and it opens on the profile's icon when that is one of the library's, and on the first otherwise.
+
+| Press | Does |
+|---|---|
+| Left, Right | move along the row, stopping at its ends and at the last icon |
+| Up, Down | move to the same place in the row above or below, when an icon is there |
+| A, Start, or the mouse's left button on an icon | takes the icon |
+| B, the mouse's right button, or its left on the back arrow | returns to the edit profile menu with the profile as it was |
+
+Moving the mouse onto an icon puts the cursor there. A slot reaches half the gap past its icon on every side (`slotAt`), so there is no dead space between two of them. The back arrow stands at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)). A move on the pad cues TINK, and the mouse cues nothing until it takes an icon or leaves.
+
+Taking an icon makes it the profile's, sets `iconEdited`, calls `save`, and returns to the menu with the cursor on `icon library`. From there it is the player's as a drawn one is: the Profile screen shows it, the card carries it, the icon editor opens on it and `reset icon` takes it back.
+
+**It asks before it replaces a drawing.** An icon of the player's own that `libraryHolds` does not find was drawn in the editor and would be lost, so the shared yes/no question comes first ([declarative-screens.md](declarative-screens.md#a-question)). An icon that came from the library can be taken from it again, so it is replaced at once. One changed in the editor since counts as drawn.
+
+```cpp
+struct IconLibraryWiring {                                // src/render/screens/icon_library/icon_library.h
+    PlayerProfile*                            profile = nullptr;
+    std::function<void(const PlayerProfile&)> save;       // handed the profile after a pick
+    std::span<const ProfileIcon>              icons;      // in the order shown
+};
+void openIconLibrary(GameContext&, const IconLibraryWiring&);   // the cursor placed, ICON_LIBRARY, the cue
+bool libraryHolds(std::span<const ProfileIcon> icons, const ProfileIcon&) noexcept;   // pixel for pixel
+void installIconLibrary(GameStateDispatcher&, IconLibraryWiring);
+
+struct IconLibrary {                                      // src/render/icon_library.h
+    std::vector<ProfileIcon> icons;
+    std::vector<IconSheet>   sheets;                      // each icon uploaded, in the same order
+};
+std::vector<ProfileIcon> libraryIcons(const retropp::LoadedImage& sheet);   // empty when a face is not on it
+IconLibrary              loadIconLibrary(retropp::Renderer&);
+```
+
+The host loads the library once, at startup, and hands the screen its icons. The wiring reads them through a span, so the library has to outlive the dispatcher. Its `save` is the icon editor's, because a pick changes the icon the Profile screen draws:
+
+```cpp
+const kirpich::render::IconLibrary library = kirpich::render::loadIconLibrary(renderer);
+
+const kirpich::systems::IconLibraryWiring iconLibraryWiring{
+    .profile = &profile,
+    .save    = saveProfileAndIcon,
+    .icons   = library.icons,
+};
+kirpich::systems::installIconLibrary(dispatcher, iconLibraryWiring);
+```
+
+With no `profile` a pick does nothing, and with no `icons` the grid is empty and only B acts.
+
+The pictures come from the gameplay sheet extracted from the player's cartridge, so none is in a source file. `loadIconLibrary` reads it through `gameplaySheet`, which answers nothing and logs a warning when the file will not read; the library is then empty.
 
 ### The icon editor
 
-`user icon` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eyedropper, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player who has saved none.
+`icon editor` opens a 16 × 16 canvas, eight screen pixels to one of the icon's, with a sidebar of five items beside it: the pencil, the eyedropper, the fill, the palette the canvas is shown under, and the pixel grid. The canvas starts as the player's icon, or as Mario's face for a player with none of their own.
 
 | Press | On the canvas | On the sidebar |
 |---|---|---|
@@ -256,11 +346,11 @@ The grid rules a line between each pixel of the canvas and the next. It is no pa
 
 A stroke keeps the focus until the button comes up, so one that runs over the sidebar does not stop. The mouse cues nothing but the menu opening.
 
-The menu button is drawn only while the mouse is over the picture (`IconEditorState::mouseHere`). A mouse that has never moved is reported at the corner, (0, 0), and does not count until it does. The arrows are always drawn, dim with no step that way, so they tell a player on the pad what the shoulders would do.
+The menu button is drawn only while the mouse is over the picture (`IconEditorState::mouseHere`), as a back arrow is. The arrows are always drawn, dim with no step that way, so they tell a player on the pad what the shoulders would do.
 
-**A stroke begins only with a press on the canvas.** The A that chose `user icon` and a drag that starts off the canvas are already down when the cursor gets there, and draw nothing.
+**A stroke begins only with a press on the canvas.** The A that chose `icon editor` and a drag that starts off the canvas are already down when the cursor gets there, and draw nothing.
 
-**Start opens a menu in the canvas's place**, and the editor is left from it. It has three headings, `edit`, `file` and `help`, and opens on the row it was left on. Up and Down walk the rows, A or Start takes one, and B or Escape returns to the canvas. The mouse puts the cursor on the row it moves onto, its left button takes the row under it, and a back arrow standing where the menu button was closes the menu, as the right button does. The arrow is drawn only while the mouse is here (`BackButton`):
+**Start opens a menu in the canvas's place**, and the editor is left from it. It has three headings, `edit`, `file` and `help`, and opens on the row it was left on. Up and Down walk the rows, A or Start takes one, and B or Escape returns to the canvas. The mouse puts the cursor on the row it moves onto, its left button takes the row under it, and the shared back arrow ([declarative-screens.md](declarative-screens.md#a-back-arrow)), standing where the menu button was, closes the menu, as the right button does:
 
 | Row | Does |
 |---|---|
@@ -268,7 +358,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 | `redo` | puts back the last step undone, and returns to the canvas |
 | `save` | makes the canvas the player's icon, sets `iconEdited`, and calls the wiring's `save`. The menu stays up |
 | `revert` | asks, then puts back the icon last saved, or what the editor opened on. The menu stays up |
-| `exit` | returns to the edit profile menu, on `user icon`, asking first while the canvas is not saved |
+| `exit` | returns to the edit profile menu, on `icon editor`, asking first while the canvas is not saved |
 | `controls` | shows the controls page; A, B, Start, Escape or either mouse button returns to the menu |
 
 **The controls page** lists what every button does, the shoulders by the names printed on the player's controller. The editor opens on it until the player has closed it once: that first time only A, or the mouse's left button, closes it, onto the canvas, and `iconHelpSeen` is set and the profile saved. `IconEditorState::help` says whether it is up and how it got there, which decides what closes it.
@@ -296,13 +386,16 @@ void applyIconTool(ProfileIcon&, IconTool, CanvasCell at, std::uint8_t& shade); 
 void installIconEditor(GameStateDispatcher&, IconEditorWiring);
 ```
 
-The host's `save` writes the document and uploads the icon again once there is one, so the Profile screen shows what was just drawn:
+The host's `save` writes the document and uploads the icon again once there is one, so the Profile screen shows what was just drawn. The icon library saves through the same one:
 
 ```cpp
-.save = [&](const kirpich::PlayerProfile& p) {
+const auto saveProfileAndIcon = [&](const kirpich::PlayerProfile& p) {
     kirpich::saveProfile(p, saves);
     if (p.iconEdited) kirpich::render::uploadIcon(renderer, ownIcon, p.icon);
-},
+};
+
+// in the editor's wiring
+.save          = saveProfileAndIcon,
 .unpaintedIcon = kirpich::render::marioFacePixels,
 .applyPreview  = [&](const kirpich::render::ShadeRamp& s) {
     kirpich::render::updatePreviewPalette(renderer, tiles, s);
@@ -315,7 +408,7 @@ An unset member reads as nothing there: with no `profile`, `save` does nothing; 
 
 While the DMG look draws its tint the palette is held, as the Palette screen's is ([dmg-mode.md](dmg-mode.md#the-palette-lock)): the canvas opens in the handheld's green, nothing steps it, its icon is dim, and `dmg` stands where its number does, in ink because the green's light shade barely shows against it. `IconEditorState::paletteHeld` is read from `paletteLocked` when the editor opens.
 
-`marioFacePixels` reads the face out of the gameplay sheet extracted from the player's cartridge, decoding the file on each call. It answers nothing, and logs a warning, when the file will not read. `faceFromSheet(sheet, objects)` is the part that works on a decoded image.
+`marioFacePixels` reads the face out of the gameplay sheet extracted from the player's cartridge. It is `gameplaySheet()`, which decodes the file on each call and answers nothing, with a warning logged, when the file will not read, and then `faceFromSheet(sheet, objects)`, which works on any decoded image.
 
 ## The pictures
 
@@ -323,7 +416,10 @@ While the DMG look draws its tint the palette is held, as the Palette screen's i
 Layers  ProfileScreen(const ProfileScreenState& ui, GameState state, const PlayerProfile& player,
                       const ProfileFigures& figures, const IconSheet& ownIcon, bool blinkOn,
                       const TileAtlas& atlas, std::uint8_t ramp);
-bool    profileScreenShown(GameState) noexcept;      // PROFILE and EDIT_PROFILE
+bool    profileScreenShown(GameState) noexcept;      // PROFILE, EDIT_PROFILE and USERNAME_REQUIRED
+Layers  IconLibraryScreen(const IconLibraryState& ui, const IconLibrary& library, bool blinkOn,
+                          const TileAtlas& atlas, std::uint8_t ramp);
+bool    iconLibraryShown(GameState) noexcept;        // ICON_LIBRARY
 Layers  IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp,
                          retropp::ControllerType padFamily);   // whose shoulders the controls page names
 bool    iconEditorShown(GameState) noexcept;         // ICON_EDITOR
@@ -336,13 +432,17 @@ Sprites RoleFace(std::string_view keyStem, SerialRole role, int x, int y,
                  const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
-The profile screens are two layers: the backdrop (`profile-backdrop`, depth 0) and the content (`profile`, depth `kProfileContentZ`, 10), which is the Profile screen, the menu or the name screen by `state` and `ui.naming`. The host draws it whenever `profileScreenShown` holds.
+The profile screens are two layers: the backdrop (`profile-backdrop`, depth 0) and the content (`profile`, depth `kProfileContentZ`, 10), which is the Profile screen, the menu, the notice or the name screen by `state` and `ui.naming`. The host draws it whenever `profileScreenShown` holds.
 
-On the Profile screen a label starts at `kLabelX` (16) and its value ends at `kValueEndX` (152) on the same line, the statistics pages' shape. The rows the cursor stands on, `edit profile` and the menu's three, start at `kRowX` (24), a space clear of the cursor as the connect screens' rows are. `all-time`, centered, with the title screen's underline a pixel clear of the letters (`GlyphUnderline`, [declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), stands over the three figures and names what they cover. The score and the count are decimal, and the play time reads as the statistics pages' durations do (`formatDuration`): `5m 03s`, or `1h 02m` from an hour up. A player who has set no username reads `player` there.
+On the Profile screen a label starts at `kLabelX` (16) and its value ends at `kValueEndX` (152) on the same line, the statistics pages' shape. The rows the cursor stands on, `edit profile` and the menu's, start at `kRowX` (24), a space clear of the cursor as the connect screens' rows are; the three under `user icon` are indented `kGroupIndent` (16) from their heading, and the cursor with them. `all-time`, centered, with the title screen's underline a pixel clear of the letters (`GlyphUnderline`, [declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), stands over the three figures and names what they cover. The score and the count are decimal, and the play time reads as the statistics pages' durations do (`formatDuration`): `5m 03s`, or `1h 02m` from an hour up. A player who has set no username reads `player` there.
 
-The picture at the top is one of three. A player with no username has a question mark, whatever icon they have; one with a username and a saved icon has the icon; one with a username alone has Mario's face.
+The picture at the top is one of three. A player with no username has a question mark, whatever icon they have; one with a username and an icon of their own has the icon; one with a username alone has Mario's face.
 
-`ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when an icon is saved, and again at each save.
+The notice has no heading and no cursor. Its two sentences (`kRequiredPassages`) are `NoticeLines` wrapped to `kNoticeWidth` (18) characters, a glyph's margin at each side, `kRequiredLineStep` (12) from line to line, and the presses stand under them, centered.
+
+The icon library is two layers, the backdrop (`icon-library-backdrop`) and the content (`icon-library`, `kLibraryContentZ`, 10): its heading, the back arrow while the mouse is here, a `ProfileIcon` in each slot that holds one, keyed `library-icon-<slot>`, and `SelectionCorners` around the cursor's slot in the layer's regions, blinking with the shared cursor. The question (`icon-library-question`) takes the content's place.
+
+`ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when they have one, and again each time the editor or the library saves.
 
 `RoleFace` is the face two-player play puts in a player's box, Mario's for `MASTER` and Luigi's for `SLAVE`, placed from the same objects (`kMarioFaceObjects`, `kLuigiFaceObjects`): two tiles of the gameplay sheet, each beside its mirror image, through the first object palette. The Profile screen draws Mario's.
 
@@ -375,8 +475,8 @@ Regions BoxBorder(std::string_view keyStem, float x, float y, float w, float h,
 
 | The player has | Picture | Name |
 |---|---|---|
-| no username, whatever icon they have drawn | `QuestionMark`, keyed `<keyStem>-unnamed` | `player` |
-| a username and a drawn icon | `ProfileIcon` from `sheet`, keyed `<keyStem>-icon` | the username |
+| no username, whatever icon they have | `QuestionMark`, keyed `<keyStem>-unnamed` | `player` |
+| a username and an icon of their own | `ProfileIcon` from `sheet`, keyed `<keyStem>-icon` | the username |
 | a username alone | `RoleFace` for `role`, keyed `<keyStem>-face` | the username |
 
 The card is sprites alone. A screen places it with a layout of its own and puts a `BoxBorder` around it in the layer's regions:
@@ -398,7 +498,9 @@ SpriteLayer("connect", kConnectContentZ,
 - **What is on the canvas is not the icon until `save`.** It is the screen's own state, so the reset chord and opening the editor again both discard it.
 - **The canvas's palette is not the Palette setting.** It starts as the player's and is never written back.
 - **Looking at the face does not make it an icon.** A canvas nobody has drawn on equals what the editor opened on, so `save` has nothing to do and `iconEdited` stays false.
-- **`naming` means nothing outside `EDIT_PROFILE`.** Ask `profileNaming`, which checks the state too.
+- **`naming` means nothing outside `EDIT_PROFILE` and `USERNAME_REQUIRED`.** Ask `profileNaming`, which checks the state too.
+- **A library icon is the player's own once taken.** `iconEdited` does not say whether an icon was drawn or chosen; `libraryHolds` does, by its pixels.
+- **The library can be empty.** With no gameplay sheet to read there is nothing to offer, and the screen has no icons and no brackets.
 - **The document is a fixed length.** A change to its shape needs a new `kProfileSchemaVersion` and a migration from the one before, as the settings' does ([settings.md](settings.md#the-save-document)).
 
 ## Where to change things
@@ -411,8 +513,12 @@ SpriteLayer("connect", kConnectContentZ,
 | How long a username is | `kUsernameLength` in `src/state/player_profile.h`, which the document's length, the wire's frame, the name screen and the layouts' checks follow; raise the schema version and `kLinkWireVersion` with it |
 | The characters a name takes | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares, and `nameCharOf` in `src/state/player_profile.cpp`, which reads a stored one |
 | Which figures a profile shows, or where they come from | `profileFigures` in `src/systems/profile_figures.cpp`, and their rows in `src/render/screens/profile/screen.cpp` |
-| The words and positions | `src/render/screens/profile/layout.h`; the menu's are in `src/render/screens/connect/layout.h` |
-| The rows and what each press does | the dispatch tables in `src/render/screens/profile/profile.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |
+| The words and positions, the notice's among them | `src/render/screens/profile/layout.h`; the connection menu's are in `src/render/screens/connect/layout.h` |
+| The rows and what each press does | `EditProfileRow` in `src/render/screens/profile/profile_state.h`, and the dispatch tables in `src/render/screens/profile/profile.cpp`, `src/render/screens/icon_library/icon_library.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |
+| When a username is asked for | the two-player branch of `handleTitleInput` in `src/systems/title_screens.cpp`, and the query in `src/main.cpp` |
+| Where a finished name goes | `leaveNaming` in `src/render/screens/profile/profile.cpp` |
+| Which icons the library holds | `libraryIcons` in `src/render/icon_library.cpp` |
+| How many it can hold, and where they stand | `kLibraryColumns`, `kLibraryRows` and the constants after them in `src/render/screens/icon_library/layout.h`, which the mouse is read through too |
 | What a tool does, or which tools there are | `applyIconTool` and `IconTool`; a new tool is also a `SidebarItem`, in the same order, with its art |
 | Where the canvas and the sidebar stand, or how big a pixel of the icon is | `src/render/screens/icon_editor/layout.h`, which the mouse is read through too |
 | What the controls page says | `kHelpRows` in the editor's `layout.h`, which checks that each row fits |
@@ -426,7 +532,7 @@ SpriteLayer("connect", kConnectContentZ,
 
 ```
 cmake --build build
-ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.'
+ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.'
 ```
 
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the profile as it is sent, and the figures against the statistics and the achievements; `test_player_card.cpp` covers the card, its border and the two faces, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group and the screens with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` does the same for the editor, the mouse included, and `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the face read from a sheet it builds.
+The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the profile as it is sent, and the figures against the statistics and the achievements; `test_player_card.cpp` covers the card, its border and the two faces, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.

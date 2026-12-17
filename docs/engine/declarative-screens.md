@@ -77,6 +77,9 @@ Sprites SelectedGlyphs(std::string_view text, int x, int y, int pitch,
                        const TileAtlas& atlas, std::uint8_t ramp,
                        std::optional<GlyphUnderline> underline = std::nullopt);
 std::vector<std::string_view> wrapText(std::string_view text, std::size_t width);
+Sprites NoticeLines(std::span<const std::string_view> passages, int y, int step, int width,
+                    int dots, const TileAtlas& atlas, std::uint8_t ramp);
+int     noticeLineCount(std::span<const std::string_view> passages, int width);
 Cells   Backdrop(const TileAtlas& atlas, std::uint8_t ramp);
 Sprites QuestionMark(std::string_view keyStem, int x, int y,
                      const TileAtlas& atlas, std::uint8_t ramp);
@@ -105,9 +108,13 @@ Regions ColorSwatch(std::string_view keyStem, const std::array<retropp::Rgba8, 4
                     int x, int y, int square);
 Sprites LevelSelector(std::string_view keyStem, std::uint8_t level, int x, int y,
                       const TileAtlas& atlas, std::uint8_t ramp);
+Sprites BackButton(bool mouseHere, const TileAtlas& atlas, std::uint8_t ramp);
 DrawLayer YesNoQuestion(std::string_view key, std::string_view title, std::string_view firstLine,
                         std::string_view secondLine, bool yes, bool blinkOn,
                         const TileAtlas& atlas, std::uint8_t ramp);
+DrawLayer TwoChoiceQuestion(std::string_view key, std::string_view title, std::string_view firstLine,
+                            std::string_view secondLine, std::string_view left, std::string_view right,
+                            bool onRight, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 Sprites TextField(std::string_view key, const kirpich::systems::TextField& field,
                   const TextFieldLayout& layout, TextFieldLook look, bool blinkOn,
                   const TileAtlas& atlas, std::uint8_t ramp);
@@ -147,7 +154,9 @@ Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5
 
 `ColorSwatch` is a palette's four colors as four opaque `ColorFill` squares of `square` pixels, abutting from (x, y), named `<keyStem>-<i>`; it goes in a layer's `regions`. `LevelSelector` is a 0-9 level picker: the word `level`, its number, and an arrow on each side of the number where a step that way exists.
 
-`YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`. What its buttons do is shared too ([A question](#a-question)).
+`YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`. `TwoChoiceQuestion` is the same with answers of the caller's own, `onRight` saying which the cursor is on; the second line of either may be empty. What their buttons and the mouse do is shared too ([A question](#a-question)).
+
+`BackButton` is the arrow a mouse clicks to go back: one sprite, `back-button`, at the top left of the screen, and nothing while `mouseHere` is false. Its place, when it is there and what a click on it is are shared too ([A back arrow](#a-back-arrow)).
 
 `TextField` is the picture of a text field, `systems::TextField` ([input.md](input.md#a-text-field)), whichever screen holds it: its places a glyph apart from the layout's (x, y), `placesPerLine` to a line, each line `lineGap` below the last. A place nothing is written in draws `emptyPlace`, or nothing where the layout leaves it out.
 
@@ -159,13 +168,20 @@ struct TextFieldLayout {
     std::string_view emptyPlace = " ";
 };
 enum class TextFieldLook : std::uint8_t { PLAIN, FOCUSED, DIMMED };
+
+constexpr std::optional<int> textFieldPlaceAt(const TextFieldLayout&, int limit, int x, int y) noexcept;
+constexpr int textFieldArrowAt(const TextFieldLayout&, int place, int x, int y) noexcept;   // 1 up, -1 down, 0 neither
 ```
+
+The last two say what of a field the mouse is over, for a screen whose fields take a click: `pickTextFieldPlace` then puts the pick on a place and `turnTextField` turns it ([input.md](input.md#a-text-field)). A place is its line's whole gap high, so there is no dead space between two lines.
 
 A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or under a title on a screen to itself, as the rotation editor's name and the profile's username do. The address, the passwords and the username show an underscore in each empty place (`kTextFieldUnderscore`); the rotation's name shows nothing there.
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
-`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has drawn theirs: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload. `RoleFace` stands for one who has a username and no icon: Mario's face for the master, Luigi's for the slave, as four sprites named as the question mark's are. `PlayerCard` puts whichever of the three applies beside the player's name and all-time score, where its `PlayerCardLayout` says ([player-profile.md](player-profile.md#the-player-card)).
+`NoticeLines` is a notice's words: each passage starts a line of its own, wraps to at most `width` characters and is centered across the screen a line at a time, the first line at `y` and each `step` below the last. `dots` periods follow the last line, which is centered without them, so the words stay put while a wait's dots grow; 0 draws none. `noticeLineCount` is how many lines the passages take, for a layout to check. The host's approval screen, the joiner's waiting and confirm screens ([two-player.md](two-player.md#the-pictures)) and the notice that a username is required ([player-profile.md](player-profile.md#a-username-is-required)) draw through it.
+
+`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has their own, drawn or taken from the library: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload. `RoleFace` stands for one who has a username and no icon of their own: Mario's face for the master, Luigi's for the slave, as four sprites named as the question mark's are. `PlayerCard` puts whichever of the three applies beside the player's name and all-time score, where its `PlayerCardLayout` says ([player-profile.md](player-profile.md#the-player-card)).
 
 `Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is tiles rather than sprites.
 
@@ -220,7 +236,7 @@ A screen that reaches something outside the game — the settings on disk, the n
 
 ### A question
 
-An action that cannot be taken back asks first, and every screen asks the same way: the picture is `YesNoQuestion`, and the input is three calls beside it (`src/systems/yes_no_question.h`).
+An action that cannot be taken back asks first, and every screen asks the same way: the picture is `YesNoQuestion`, and the input is three calls beside it (`src/systems/yes_no_question.h`). Every two-answer dialog in the game goes through here, so one change to its presses or its mouse is a change to all of them.
 
 ```cpp
 enum class QuestionResult : std::uint8_t { ASKING, YES, NO };
@@ -239,7 +255,40 @@ ui.question = Question::NONE;
 closeYesNoQuestion(game, ui.answerYes);
 ```
 
-Left is `no` and Right is `yes`, with TINK when the cursor moves; A and Start answer with where it is; B is `no`. The mouse answers too: moving it onto an answer puts the cursor there, the left button gives it, and the right button is `no`. `questionAnswerAt` says which answer is under a pixel: the two halve the screen's width on their line. Act before closing, so the closing cue is the one heard. The palette editor, the rotation editor, the edit profile menu, the icon editor and the Controls screen ask through it. The settings screen's own confirm writes the background map and names its own answers ([settings.md](settings.md)).
+Left is `no` and Right is `yes`, with TINK when the cursor moves; A and Start answer with where it is; B is `no`. The mouse answers too: moving it onto an answer puts the cursor there, the left button gives it, and the right button is `no`. `questionAnswerAt` says which answer is under a pixel: the two halve the screen's width on their line. Act before closing, so the closing cue is the one heard. The palette editor, the rotation editor, the edit profile menu, the icon editor, the icon library and the Controls screen ask through it. 
+
+A dialog whose answers are both actions asks `twoChoiceFrame` instead, and draws `TwoChoiceQuestion`. Going back is then neither answer:
+
+```cpp
+enum class TwoChoiceResult : std::uint8_t { ASKING, LEFT, RIGHT, BACK };
+TwoChoiceResult twoChoiceFrame(GameContext&, bool& right);     // yesNoQuestionFrame is this, with LEFT and BACK both a no
+```
+
+The settings screen's confirm is the one that does: from a paused round its answers are `title` and `desktop`, and B returns to the settings screen ([settings.md](settings.md)).
+
+### A back arrow
+
+A screen that takes the mouse can give it what B does: an arrow at the top left, drawn while the mouse is over the picture. The picture is `BackButton`, and the input is beside it (`src/systems/back_button.h`).
+
+```cpp
+inline constexpr int kBackButtonX = 4, kBackButtonY = 4;                    // the same spot on every screen
+constexpr bool backButtonAt(int x, int y) noexcept;                         // the corner it has: 20 x 16 pixels
+constexpr bool mouseHereOnOpening(const PointerState&) noexcept;            // as a screen opens
+constexpr bool mouseHereNow(bool wasHere, const PointerState&) noexcept;    // every frame after
+constexpr bool backButtonClicked(const PointerState&) noexcept;             // the left button, on the arrow
+constexpr bool mouseGoesBack(const PointerState&) noexcept;                 // that, or the right button anywhere
+```
+
+The screen keeps one field for it, and hands the component that field:
+
+```cpp
+ui.mouseHere = mouseHereNow(ui.mouseHere, game.joypad.pointer);
+if (mouseGoesBack(game.joypad.pointer)) leave(game);
+
+BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
+```
+
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the username's name screen, the icon library and the icon editor's Start menu have one.
 
 ## Reaching the frame
 
@@ -272,7 +321,7 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The profile screens do the same in `src/render/screens/profile/`: two states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the player card on the connect screens' notices and the pictures on it, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu and status-line components. The profile screens do the same in `src/render/screens/profile/`: three states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function, and the icon library has `src/render/screens/icon_library/`, whose grid is its screen function's own. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the lines the connect screens' notices and the profile screens' are written in, the player card on the connect screens' notices and the pictures on it, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.

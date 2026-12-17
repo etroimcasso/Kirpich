@@ -26,12 +26,6 @@ retropp::Sprite Button(const char* key, int x, std::uint16_t cell, bool ink, boo
 
 }  // namespace
 
-Sprites BackButton(const kirpich::IconEditorState& ui, const TileAtlas& atlas, std::uint8_t ramp) {
-    return ui.mouseHere ? Sprites{Button("icon-button-back", kMenuButtonX, kBackArrowCell, /*ink=*/true,
-                                         /*mirrored=*/false, atlas, ramp)}
-                        : Sprites{};
-}
-
 Sprites HeaderButtons(const kirpich::IconEditorState& ui, const TileAtlas& atlas, std::uint8_t ramp) {
     Sprites out;
     if (ui.mouseHere) {

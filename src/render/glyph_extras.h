@@ -36,7 +36,7 @@
 //           between each pixel of the canvas and the next (render/screens/icon_editor/canvas.h);
 //   cell 36 the icon editor's menu button,
 //   cell 37 its undo arrow, which is its redo arrow mirrored, and
-//   cell 38 the back arrow its menu has in the menu button's place (render/screens/icon_editor/header_buttons.h).
+//   cell 38 the back arrow at the top left of a screen (render/components/back_button.h).
 //
 // Index 1 is a hole in the sheet itself (kGlyphExtraHoles), not only in the palettes a glyph is drawn
 // through, so a cell can be drawn through any palette and show nothing but its ink.

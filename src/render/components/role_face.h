@@ -1,9 +1,10 @@
 #pragma once
 
 // The face two-player play puts in a player's box, 16 x 16, by their role: Mario's for the master, Luigi's
-// for the slave. It stands for a player who has set a username and drawn no icon: the Profile screen shows
-// Mario's, and a player card (render/components/player_card.h) the face of the role that player takes. The
-// icon editor opens on Mario's too, as pixels (render/face_pixels.h).
+// for the slave. It stands for a player who has set a username and has no icon of their own: the Profile
+// screen shows Mario's, and a player card (render/components/player_card.h) the face of the role that player
+// takes. The icon editor opens on Mario's too, and the icon library offers both, as pixels
+// (render/face_pixels.h).
 //
 // Each is four objects (kMarioFaceObjects, kLuigiFaceObjects, src/data/misc.h): two tiles of the gameplay
 // sheet, each beside its mirror image. They draw through the first object palette, whose lightest shade is

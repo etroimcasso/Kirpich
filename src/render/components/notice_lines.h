@@ -1,7 +1,8 @@
 #pragma once
 
-// A notice's lines, as sprites: words centered on the screen, a line under another. The approval screen
-// and the joiner's waiting and confirm screens are each one of these under a heading.
+// A notice's lines, as sprites: words centered across the screen, a line under another. The host's approval
+// screen, the joiner's waiting and confirm screens (render/screens/connect/screen.h) and the notice that a
+// username is required (render/screens/profile/screen.h) each draw theirs through it.
 //
 // A passage is what reads as one thing - a sentence, an address, a port - and starts a line of its own,
 // so an address never runs into the word before it. Each wraps on word boundaries to at most `width`

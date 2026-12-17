@@ -13,6 +13,17 @@
 // an earlier match left of the link - a listener still waiting, a dial whose host has gone - so every
 // row starts from a closed one.
 //
+// Every screen takes the mouse. Moving it onto a row the cursor can stand on puts the cursor there, cueing nothing,
+// and its left button does what A does on that row; on `mode` and on `ghost` it gives the row its other value. The
+// back arrow at the top left (systems/back_button.h), and the right button anywhere, leave the screen as B does:
+// from the menu to the title screen. On a notice that asks, the left button on either half of the presses' line
+// gives that half's answer, and going back is a no.
+//
+// A text field the cursor is on keeps it until a click, so a nudge of the mouse does not send what is being typed
+// to another field. A click in a field puts the pick on the place under it, or on the first after the text
+// (pickTextFieldPlace), and a click on one of the picked place's arrows turns it. Going back with the mouse leaves
+// the screen whatever the field holds.
+//
 //   direct  The joiner types the host's address as `host:port` and, for a host that wants one, the
 //           password; `connect` dials. Start dials from any row.
 //   search  The joiner listens for a host's announce on the local network. An open host is dialed as

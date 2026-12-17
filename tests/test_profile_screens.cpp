@@ -1,6 +1,6 @@
 // The profile screens - behavioral tests over their logic (src/render/screens/profile/profile.h), their
-// pictures (src/render/screens/profile/screen.h) and the connection menu's `user` group, which opens
-// them (src/render/screens/connect/).
+// pictures (src/render/screens/profile/screen.h), the notice that a username is required, which is one of
+// them, and the connection menu's `user` group, which opens the rest (src/render/screens/connect/).
 //
 // Device-free. The logic reaches the player's profile only through its wiring, so every case drives the
 // handlers with a profile of its own and a save that records what it was handed. The pictures are pure
@@ -25,12 +25,14 @@
 
 #include "data/sfx.h"
 #include "render/components/glyphs.h"
+#include "render/components/notice_lines.h"
 #include "render/components/question_mark.h"
 #include "render/components/role_face.h"
 #include "render/components/yes_no_question.h"
 #include "render/glyph_extras.h"
 #include "render/screens/connect/connect.h"
 #include "render/screens/connect/menu_rows.h"
+#include "render/screens/profile/layout.h"
 #include "render/screens/profile/profile.h"
 #include "render/screens/profile/screen.h"
 #include "render/tile_atlas.h"
@@ -83,9 +85,11 @@ retropp::ActionSet actionSet(std::initializer_list<Action> as) {
     return s;
 }
 
-// One frame of whichever screen is up, with `as` newly pressed (and held) and `typed` typed.
+// One frame of whichever screen is up, with `as` newly pressed (and held), `typed` typed and the mouse as
+// given, which is off the picture unless it is.
 void frame(GameContext& game, const ProfileWiring& w, std::initializer_list<Action> as = {},
-           std::string_view typed = {}) {
+           std::string_view typed = {}, sys::PointerState mouse = {}) {
+    game.joypad.pointer = mouse;
     game.joypad.pressed = actionSet(as);
     game.joypad.held    = actionSet(as);
     game.joypad.typed   = {};
@@ -95,6 +99,7 @@ void frame(GameContext& game, const ProfileWiring& w, std::initializer_list<Acti
         case GameState::CONNECT_MENU: sys::connectMenu(game, {}); return;
         case GameState::PROFILE:      sys::profileScreen(game, w); return;
         case GameState::EDIT_PROFILE: sys::editProfile(game, w); return;
+        case GameState::USERNAME_REQUIRED: sys::usernameRequired(game, w); return;
         default: FAIL() << "not a screen of this test: " << static_cast<int>(game.flow.gameState);
     }
 }
@@ -116,6 +121,19 @@ GameContext atEditProfile(EditProfileRow row = EditProfileRow::USERNAME) {
     GameContext game = atProfile();
     frame(game, {}, {Action::Confirm});
     game.profileScreen.editRow = row;
+    return game;
+}
+
+GameContext atNotice() {
+    GameContext game;
+    sys::openUsernameRequired(game);
+    return game;
+}
+
+// The name screen over the notice.
+GameContext atRequiredName(const ProfileWiring& w) {
+    GameContext game = atNotice();
+    frame(game, w, {Action::Confirm});
     return game;
 }
 
@@ -276,17 +294,20 @@ TEST(ProfileScreens, TheEditMenuWalksItsRowsAndStops) {
     frame(game, {}, {Action::MenuUp});
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USERNAME);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "an end stop says nothing";
-    for (const EditProfileRow row :
-         {EditProfileRow::USER_ICON, EditProfileRow::EXIT, EditProfileRow::RESET_ICON}) {
+    for (const EditProfileRow row : {EditProfileRow::ICON_EDITOR, EditProfileRow::ICON_LIBRARY,
+                                     EditProfileRow::RESET_ICON, EditProfileRow::EXIT}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.profileScreen.editRow, row);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     }
     frame(game, {}, {Action::MenuDown});
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::RESET_ICON);
-    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    frame(game, {}, {Action::MenuUp});
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    for (const EditProfileRow row : {EditProfileRow::RESET_ICON, EditProfileRow::ICON_LIBRARY,
+                                     EditProfileRow::ICON_EDITOR, EditProfileRow::USERNAME}) {
+        frame(game, {}, {Action::MenuUp});
+        EXPECT_EQ(game.profileScreen.editRow, row);
+    }
 }
 
 TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
@@ -296,16 +317,16 @@ TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
     EXPECT_EQ(exit.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 
     for (const EditProfileRow row :
-         {EditProfileRow::USERNAME, EditProfileRow::USER_ICON, EditProfileRow::EXIT,
-          EditProfileRow::RESET_ICON}) {
+         {EditProfileRow::USERNAME, EditProfileRow::ICON_EDITOR, EditProfileRow::ICON_LIBRARY,
+          EditProfileRow::RESET_ICON, EditProfileRow::EXIT}) {
         GameContext back = atEditProfile(row);
         frame(back, {}, {Action::Back});
         EXPECT_EQ(back.flow.gameState, GameState::PROFILE) << static_cast<int>(row);
     }
 }
 
-// `user icon` hands the frame to whatever the host opens, and does nothing on a host that opens nothing.
-TEST(ProfileScreens, UserIconOpensTheEditor) {
+// `icon editor` hands the frame to whatever the host opens, and does nothing on a host that opens nothing.
+TEST(ProfileScreens, IconEditorOpensTheEditor) {
     for (const Action press : {Action::Confirm, Action::Start}) {
         Player        player;
         ProfileWiring w     = player.wiring();
@@ -314,17 +335,39 @@ TEST(ProfileScreens, UserIconOpensTheEditor) {
             ++opens;
             g.flow.gameState = GameState::ICON_EDITOR;
         };
-        GameContext game = atEditProfile(EditProfileRow::USER_ICON);
+        GameContext game = atEditProfile(EditProfileRow::ICON_EDITOR);
         frame(game, w, {press});
         EXPECT_EQ(opens, 1);
         EXPECT_EQ(game.flow.gameState, GameState::ICON_EDITOR);
     }
 
     Player      player;
-    GameContext game = atEditProfile(EditProfileRow::USER_ICON);
+    GameContext game = atEditProfile(EditProfileRow::ICON_EDITOR);
     frame(game, player.wiring(), {Action::Confirm});
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
     EXPECT_FALSE(game.profileScreen.naming);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_TRUE(player.saved.empty());
+}
+
+// `icon library` does the same with the library, and neither row opens the other's screen.
+TEST(ProfileScreens, IconLibraryOpensTheLibrary) {
+    for (const Action press : {Action::Confirm, Action::Start}) {
+        Player        player;
+        ProfileWiring w       = player.wiring();
+        int           editors = 0;
+        w.openIconEditor      = [&editors](GameContext&) { ++editors; };
+        w.openIconLibrary     = [](GameContext& g) { g.flow.gameState = GameState::ICON_LIBRARY; };
+        GameContext game      = atEditProfile(EditProfileRow::ICON_LIBRARY);
+        frame(game, w, {press});
+        EXPECT_EQ(game.flow.gameState, GameState::ICON_LIBRARY);
+        EXPECT_EQ(editors, 0);
+    }
+
+    Player      player;
+    GameContext game = atEditProfile(EditProfileRow::ICON_LIBRARY);
+    frame(game, player.wiring(), {Action::Confirm});
+    EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     EXPECT_TRUE(player.saved.empty());
 }
@@ -361,6 +404,76 @@ TEST(ProfileScreens, ResetIconAsksAndTakesTheIconBack) {
     frame(game, w, {Action::Confirm});
     EXPECT_FALSE(game.profileScreen.askingReset) << "with no icon there is nothing to reset";
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+}
+
+// The mouse at (80, `y`), moved there this tick.
+sys::PointerState mouseAt(int y) { return {.cursor = {80, y}, .onScreen = true, .moved = true}; }
+
+TEST(ProfileScreens, TheEditMenuFollowsTheMouse) {
+    GameContext game = atEditProfile();
+    struct Line {
+        int            y;
+        EditProfileRow row;
+    };
+    for (const Line& at : {Line{91, EditProfileRow::EXIT}, Line{30, EditProfileRow::USERNAME},
+                           Line{41, EditProfileRow::USERNAME}, Line{54, EditProfileRow::ICON_EDITOR},
+                           Line{66, EditProfileRow::ICON_LIBRARY}, Line{89, EditProfileRow::RESET_ICON},
+                           Line{90, EditProfileRow::EXIT}, Line{101, EditProfileRow::EXIT}}) {
+        game.screens.cursorVisible = false;
+        frame(game, {}, {}, {}, mouseAt(at.y));
+        EXPECT_EQ(game.profileScreen.editRow, at.row) << at.y;
+        EXPECT_TRUE(game.screens.cursorVisible) << "shown where it has gone";
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "the mouse cues nothing";
+    }
+    for (const int y : {29, 42, 53, 102}) {
+        frame(game, {}, {}, {}, mouseAt(y));
+        EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT) << "no row is at " << y;
+    }
+
+    sys::PointerState still = mouseAt(32);
+    still.moved             = false;
+    frame(game, {}, {}, {}, still);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT) << "a mouse lying still leaves the cursor be";
+    frame(game, {}, {Action::MenuUp}, {}, still);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::RESET_ICON) << "to the pad";
+}
+
+TEST(ProfileScreens, TheEditMenuTakesAClick) {
+    Player        player;
+    ProfileWiring w    = player.wiring();
+    int           libraries = 0;
+    w.openIconLibrary       = [&libraries](GameContext&) { ++libraries; };
+    const auto click        = [](int y) {
+        sys::PointerState mouse = mouseAt(y);
+        mouse.moved             = false;
+        mouse.clicked           = true;
+        return mouse;
+    };
+
+    GameContext game = atEditProfile(EditProfileRow::EXIT);
+    frame(game, w, {}, {}, click(68));
+    EXPECT_EQ(libraries, 1);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::ICON_LIBRARY) << "the row under it, not the cursor's";
+    frame(game, w, {}, {}, click(44));
+    EXPECT_EQ(libraries, 1) << "the heading is no row";
+    frame(game, w, {}, {}, click(80));
+    EXPECT_FALSE(game.profileScreen.askingReset) << "dimmed, with no icon to reset";
+    player.profile.iconEdited = true;
+    frame(game, w, {}, {}, click(80));
+    EXPECT_TRUE(game.profileScreen.askingReset);
+
+    game = atEditProfile();
+    frame(game, w, {}, {}, click(32));
+    EXPECT_TRUE(game.profileScreen.naming);
+
+    game = atEditProfile();
+    frame(game, w, {}, {}, click(92));
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+
+    game = atEditProfile(EditProfileRow::ICON_LIBRARY);
+    frame(game, w, {}, {}, {.cursor = {80, 130}, .onScreen = true, .rightClicked = true});
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 }
 
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
@@ -430,6 +543,87 @@ TEST(ProfileScreens, BackingOutOfTheNameChangesNothing) {
     }
 }
 
+// `edit profile` takes a click anywhere along its row, the back arrow and the right button go back, and a click
+// anywhere else does nothing.
+TEST(ProfileScreens, TheProfileTakesTheMouse) {
+    const auto at = [](int x, int y, bool right = false) {
+        return sys::PointerState{
+            .cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right};
+    };
+    for (const int y : {122, 128, 133}) {
+        GameContext game = atProfile();
+        frame(game, {}, {}, {}, at(150, y));
+        EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << y;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+    for (const sys::PointerState& back : {at(8, 8), at(80, 60, true)}) {
+        GameContext game = atProfile();
+        frame(game, {}, {}, {}, back);
+        EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
+        EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+    for (const int y : {60, 121, 134}) {
+        GameContext game = atProfile();
+        frame(game, {}, {}, {}, at(80, y));
+        EXPECT_EQ(game.flow.gameState, GameState::PROFILE) << y;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+}
+
+// The arrow is there from the mouse's first move, through the menu and back, until the mouse leaves.
+TEST(ProfileScreens, TheProfilesBackArrowIsTheMouses) {
+    const auto  arrow = [](const GameContext& game) {
+        return named(contentOf(game.profileScreen, game.flow.gameState), "back-button").has_value();
+    };
+    GameContext game = atProfile();
+    EXPECT_FALSE(arrow(game));
+    frame(game, {}, {}, {}, mouseAt(60));
+    EXPECT_TRUE(arrow(game));
+    sys::PointerState still = mouseAt(60);
+    still.moved             = false;
+    frame(game, {}, {Action::Confirm}, {}, still);
+    frame(game, {}, {Action::Back}, {}, still);
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_TRUE(arrow(game));
+    frame(game, {});
+    EXPECT_FALSE(arrow(game)) << "gone from the window";
+
+    GameContext opened;
+    opened.joypad.pointer = still;
+    sys::openProfile(opened);
+    EXPECT_TRUE(arrow(opened)) << "already in the window";
+}
+
+// The shared back arrow backs out as Escape does, to whichever screen raised the name, and so does the right button.
+TEST(ProfileScreens, TheMouseBacksOutOfTheNameScreen) {
+    const sys::PointerState arrow{.cursor = {8, 8}, .onScreen = true, .clicked = true};
+    const sys::PointerState right{.cursor = {80, 64}, .onScreen = true, .rightClicked = true};
+    for (const auto& [required, click] : {std::pair{false, arrow}, std::pair{true, arrow},
+                                          std::pair{false, right}, std::pair{true, right}}) {
+        Player      player;
+        const auto  w    = player.wiring();
+        GameContext game = required ? atRequiredName(w) : atNameScreen(w);
+        EXPECT_FALSE(game.profileScreen.mouseHere);
+        frame(game, w, {}, "abc", mouseAt(64));
+        EXPECT_TRUE(game.profileScreen.mouseHere);
+        EXPECT_TRUE(game.profileScreen.naming) << "the mouse does nothing else there";
+        frame(game, w, {}, {}, click);
+        EXPECT_FALSE(game.profileScreen.naming);
+        EXPECT_EQ(game.flow.gameState,
+                  required ? GameState::USERNAME_REQUIRED : GameState::EDIT_PROFILE);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        EXPECT_EQ(player.profile, PlayerProfile{});
+        EXPECT_TRUE(player.saved.empty());
+    }
+
+    GameContext clicked = atEditProfile();
+    sys::PointerState row = mouseAt(32);
+    row.clicked           = true;
+    frame(clicked, {}, {}, {}, row);
+    EXPECT_TRUE(clicked.profileScreen.mouseHere) << "there at once, for the click that opened it";
+}
+
 TEST(ProfileScreens, ANameOfSpacesLeavesNoUsernameSet) {
     Player player;
     player.profile.name = nameOf("mario");
@@ -461,11 +655,113 @@ TEST(ProfileScreens, TheNameScreenAloneTypes) {
     game.flow.gameState = GameState::PROFILE;
     EXPECT_FALSE(sys::profileNaming(game)) << "the mode belongs to the menu's state";
     EXPECT_FALSE(sys::textFieldFocused(game));
+
+    game = atNotice();
+    EXPECT_FALSE(sys::profileNaming(game)) << "the notice has no field of its own";
+    game = atRequiredName({});
+    EXPECT_TRUE(sys::profileNaming(game));
+    EXPECT_TRUE(sys::textFieldFocused(game));
+}
+
+// ── The notice that a username is required ──────────────────────────────────────────────────────
+
+TEST(ProfileScreens, TheNoticeOpensAfresh) {
+    GameContext game           = atEditProfile(EditProfileRow::EXIT);
+    game.profileScreen.naming  = true;
+    game.screens.cursorVisible = false;
+    game.audioCues             = sys::AudioCues{};
+    sys::openUsernameRequired(game);
+    EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
+    EXPECT_EQ(game.profileScreen, ProfileScreenState{});
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
+}
+
+TEST(ProfileScreens, BackFromTheNoticeReturnsToTheTitle) {
+    Player      player;
+    GameContext game = atNotice();
+    frame(game, player.wiring(), {Action::Back});
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(player.saved.empty());
+
+    for (const Action press : {Action::MenuUp, Action::MenuDown, Action::MenuLeft, Action::MenuRight,
+                               Action::Select}) {
+        GameContext still = atNotice();
+        frame(still, player.wiring(), {press});
+        EXPECT_EQ(still.flow.gameState, GameState::USERNAME_REQUIRED);
+        EXPECT_EQ(still.profileScreen, ProfileScreenState{});
+        EXPECT_EQ(still.audioCues.square, SquareSfxId::NONE);
+    }
+}
+
+TEST(ProfileScreens, TheRightButtonLeavesTheNotice) {
+    GameContext game = atNotice();
+    frame(game, {}, {}, {}, {.cursor = {80, 64}, .onScreen = true, .rightClicked = true});
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+TEST(ProfileScreens, TheNoticeGoesOnToTheNameScreen) {
+    for (const Action press : {Action::Confirm, Action::Start}) {
+        Player      player;
+        GameContext game = atNotice();
+        frame(game, player.wiring(), {press});
+        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED) << "a mode of the notice's state";
+        EXPECT_TRUE(game.profileScreen.naming);
+        EXPECT_EQ(sys::textFieldValue(game.profileScreen.name), "");
+        EXPECT_EQ(game.profileScreen.name.limit, 8u);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+}
+
+// The menu two-player Start was asking for, opened as Start opens it.
+TEST(ProfileScreens, ARequiredNameOpensTheConnectionMenu) {
+    Player      player;
+    const auto  w        = player.wiring();
+    GameContext game     = atRequiredName(w);
+    game.connect.menuRow = ConnectMenuRow::PROFILE;
+    frame(game, w, {}, "mario");
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(player.profile.name, nameOf("mario"));
+    ASSERT_EQ(player.saved.size(), 1u);
+    EXPECT_EQ(player.saved[0], player.profile);
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::DIRECT);
+    EXPECT_FALSE(game.profileScreen.naming);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+TEST(ProfileScreens, ARequiredNameOfSpacesReturnsToTheNotice) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atRequiredName(w);
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(player.profile.name, std::nullopt);
+    EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
+    EXPECT_FALSE(game.profileScreen.naming);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+TEST(ProfileScreens, BackingOutOfARequiredNameReturnsToTheNotice) {
+    for (const Action way : {Action::Back, Action::LeaveField}) {
+        Player      player;
+        const auto  w    = player.wiring();
+        GameContext game = atRequiredName(w);
+        frame(game, w, {Action::MenuUp});  // something is written, and is not kept
+        frame(game, w, {way});
+        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
+        EXPECT_FALSE(game.profileScreen.naming);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        EXPECT_EQ(player.profile, PlayerProfile{});
+        EXPECT_TRUE(player.saved.empty());
+    }
 }
 
 // ── The installer ───────────────────────────────────────────────────────────────────────────────
 
-TEST(ProfileScreens, TheInstallerFillsBothSlots) {
+TEST(ProfileScreens, TheInstallerFillsItsSlots) {
     Player                   player;
     sys::GameStateDispatcher dispatcher;
     sys::installProfileScreens(dispatcher, player.wiring());
@@ -480,15 +776,21 @@ TEST(ProfileScreens, TheInstallerFillsBothSlots) {
     dispatcher.tick(game, actionSet({Action::Start}));
     EXPECT_EQ(player.profile.name, nameOf("ab"));
     EXPECT_EQ(player.saved.size(), 1u);
+
+    GameContext notice = atNotice();
+    dispatcher.tick(notice, {});
+    dispatcher.tick(notice, actionSet({Action::Confirm}));
+    EXPECT_TRUE(notice.profileScreen.naming);
 }
 
 // ── The pictures ────────────────────────────────────────────────────────────────────────────────
 
-TEST(ProfileScreens, OnlyTheTwoStatesDrawThroughIt) {
+TEST(ProfileScreens, OnlyItsThreeStatesDrawThroughIt) {
     for (std::size_t i = 0; i < sys::kGameStateCount; ++i) {
         const auto state = static_cast<GameState>(i);
         EXPECT_EQ(kirpich::render::profileScreenShown(state),
-                  state == GameState::PROFILE || state == GameState::EDIT_PROFILE)
+                  state == GameState::PROFILE || state == GameState::EDIT_PROFILE ||
+                      state == GameState::USERNAME_REQUIRED)
             << "state " << i;
     }
 }
@@ -618,34 +920,41 @@ TEST(ProfileScreens, TheProfilesCursorBlinksBeforeEditProfile) {
     EXPECT_FALSE(drawn(contentOf({}, GameState::PROFILE, {}, {}, false), cursor));
 }
 
+// The three rows about the icon stand indented under their heading, with the cursor indented as they are.
 TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
     struct Row {
         EditProfileRow   row;
         std::string_view word;
-        int              y;
+        int              x, y;
     };
-    for (const Row& at : {Row{EditProfileRow::USERNAME, "username", 32},
-                          Row{EditProfileRow::USER_ICON, "user icon", 44},
-                          Row{EditProfileRow::EXIT, "exit", 56}}) {
-        const auto content = contentOf({.editRow = at.row}, GameState::EDIT_PROFILE);
+    const PlayerProfile player{.iconEdited = true};
+    for (const Row& at : {Row{EditProfileRow::USERNAME, "username", 24, 32},
+                          Row{EditProfileRow::ICON_EDITOR, "icon editor", 40, 56},
+                          Row{EditProfileRow::ICON_LIBRARY, "icon library", 40, 68},
+                          Row{EditProfileRow::RESET_ICON, "reset icon", 40, 80},
+                          Row{EditProfileRow::EXIT, "exit", 24, 92}}) {
+        const auto content = contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, player);
+        const auto cursor  = Glyphs("-", at.x - 16, at.y, 8, kAtlas, kRamp);
         EXPECT_TRUE(drawn(content, Glyphs("edit profile", 32, 16, 8, kAtlas, kRamp)));
-        EXPECT_TRUE(drawn(content, Glyphs(at.word, 24, at.y, 8, kAtlas, kRamp))) << at.word;
-        EXPECT_TRUE(drawn(content, Glyphs("-", 8, at.y, 8, kAtlas, kRamp))) << at.word;
-        EXPECT_FALSE(drawn(contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, {}, {}, false),
-                           Glyphs("-", 8, at.y, 8, kAtlas, kRamp)))
+        EXPECT_TRUE(drawn(content, Glyphs("user icon", 24, 44, 8, kAtlas, kRamp))) << "the heading";
+        EXPECT_TRUE(drawn(content, Glyphs(at.word, at.x, at.y, 8, kAtlas, kRamp))) << at.word;
+        EXPECT_TRUE(drawn(content, cursor)) << at.word;
+        EXPECT_FALSE(drawn(contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, player, {}, false), cursor))
             << at.word;
+        for (const retropp::Sprite& glyph : content) {
+            EXPECT_LE(glyph.y, 92) << "nothing stands under `exit`";
+        }
     }
 }
 
-// `tools` stands under the three rows with `reset icon` indented beneath it, dimmed until there is an icon.
-TEST(ProfileScreens, TheEditMenuDrawsItsTools) {
+// `reset icon` is dimmed until there is an icon, and its question takes the menu's place.
+TEST(ProfileScreens, TheEditMenuDimsResetIcon) {
     const ProfileScreenState onReset{.editRow = EditProfileRow::RESET_ICON};
     auto                     content = contentOf(onReset, GameState::EDIT_PROFILE);
-    EXPECT_TRUE(drawn(content, Glyphs("tools", 24, 76, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("reset icon", 40, 88, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 88, 8, kAtlas, kRamp))) << "the cursor, indented with the row";
+    EXPECT_TRUE(drawn(content, DimGlyphs("reset icon", 40, 80, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 80, 8, kAtlas, kRamp))) << "the cursor still stands there";
     content = contentOf(onReset, GameState::EDIT_PROFILE, {.iconEdited = true});
-    EXPECT_TRUE(drawn(content, Glyphs("reset icon", 40, 88, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("reset icon", 40, 80, 8, kAtlas, kRamp)));
 
     const auto asking   = contentOf({.askingReset = true}, GameState::EDIT_PROFILE, {.iconEdited = true});
     const auto question = std::get<retropp::SpriteContent>(
@@ -672,5 +981,39 @@ TEST(ProfileScreens, TheNameScreenDrawsTheField) {
     EXPECT_EQ(up->x, 72) << "over the fourth place";
     EXPECT_EQ(up->y, 56);
     EXPECT_TRUE(named(content, "profile-field-username-down").has_value());
-    EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 56, 8, kAtlas, kRamp))) << "the menu is gone";
+    EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 92, 8, kAtlas, kRamp))) << "the menu is gone";
+
+    EXPECT_FALSE(named(content, "back-button").has_value()) << "no mouse";
+    ui.mouseHere = true;
+    for (const GameState state : {GameState::EDIT_PROFILE, GameState::USERNAME_REQUIRED}) {
+        EXPECT_TRUE(named(contentOf(ui, state), "back-button").has_value());
+    }
+    ui.mouseHere = false;
+
+    const auto overNotice = contentOf(ui, GameState::USERNAME_REQUIRED);
+    EXPECT_TRUE(drawn(overNotice, {content.begin(), content.end()})) << "the same screen over the notice";
+    EXPECT_EQ(overNotice.size(), content.size());
+}
+
+// The notice's two sentences, each wrapped on its words and centered a line at a time, over its presses.
+TEST(ProfileScreens, TheNoticeDrawsItsLinesAndPresses) {
+    const auto content = contentOf({}, GameState::USERNAME_REQUIRED);
+    struct Line {
+        std::string_view text;
+        int              x, y;
+    };
+    std::size_t glyphs = 0;
+    for (const Line& at : {Line{"a username is", 28, 28}, Line{"required for", 32, 40},
+                           Line{"online play.", 32, 52}, Line{"an optional icon", 16, 64},
+                           Line{"can be selected or", 8, 76}, Line{"created in the", 24, 88},
+                           Line{"profile editor", 24, 100}, Line{"a continue  b back", 8, 132}}) {
+        const auto line = Glyphs(at.text, at.x, at.y, 8, kAtlas, kRamp);
+        EXPECT_TRUE(drawn(content, line)) << at.text;
+        glyphs += line.size();
+    }
+    EXPECT_EQ(content.size(), glyphs) << "and nothing else: no heading and no cursor";
+
+    namespace layout = kirpich::render::profile;
+    EXPECT_EQ(kirpich::render::noticeLineCount(layout::kRequiredPassages, layout::kNoticeWidth),
+              layout::kRequiredMaxLines);
 }

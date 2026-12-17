@@ -28,9 +28,9 @@
 
 #include "data/sfx.h"
 #include "render/components/glyphs.h"
+#include "render/components/notice_lines.h"
 #include "render/glyph_extras.h"
 #include "render/screens/connect/connect.h"
-#include "render/screens/connect/notice_lines.h"
 #include "render/screens/connect/screen.h"
 #include "render/screens/connect/status_line.h"
 #include "render/tile_atlas.h"
@@ -137,7 +137,8 @@ void run(GameContext& game, const ConnectWiring& w) {
 
 // One frame with `as` newly pressed (and held), and `typed` typed.
 void frame(GameContext& game, const ConnectWiring& w, std::initializer_list<Action> as = {},
-           std::string_view typed = {}) {
+           std::string_view typed = {}, sys::PointerState mouse = {}) {
+    game.joypad.pointer = mouse;
     game.joypad.pressed = actionSet(as);
     game.joypad.held    = actionSet(as);
     game.joypad.typed   = {};
@@ -264,6 +265,80 @@ TEST(ConnectScreens, OpeningTheMenuResetsTheScreens) {
     EXPECT_EQ(game.connect, kirpich::ConnectState{});
     EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
+}
+
+// The mouse puts the cursor on the rows the pad can stand on and opens them, and goes back by the arrow or the right
+// button.
+TEST(ConnectScreens, TheMenuTakesTheMouse) {
+    Probe      probe;
+    const auto w    = probe.wiring();
+    const auto over = [](int y) {
+        return sys::PointerState{.cursor = {80, y}, .onScreen = true, .moved = true};
+    };
+    const auto click = [](int x, int y, bool right = false) {
+        return sys::PointerState{
+            .cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right};
+    };
+    struct Line {
+        int            y;
+        ConnectMenuRow row;
+        GameState      opens;
+    };
+    const std::array lines{Line{16, ConnectMenuRow::DIRECT, GameState::CONNECT_DIRECT},
+                           Line{37, ConnectMenuRow::SEARCH, GameState::CONNECT_SEARCH},
+                           Line{70, ConnectMenuRow::HOST_GAME, GameState::HOST_SETUP},
+                           Line{120, ConnectMenuRow::PROFILE, GameState::PROFILE}};
+    for (const Line& at : lines) {
+        GameContext game           = atMenu();
+        game.connect.menuRow       = ConnectMenuRow::HOST_GAME;
+        game.screens.cursorVisible = false;
+        frame(game, w, {}, {}, over(at.y));
+        EXPECT_EQ(game.connect.menuRow, at.row) << at.y;
+        EXPECT_TRUE(game.screens.cursorVisible);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+        frame(game, w, {}, {}, click(150, at.y));
+        EXPECT_EQ(game.flow.gameState, at.opens) << at.y;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+
+    // A heading, a dimmed row, and the space past the last group.
+    for (const int y : {8, 42, 60, 82, 92, 110, 133, 143}) {
+        GameContext game = atMenu();
+        frame(game, w, {}, {}, over(y));
+        frame(game, w, {}, {}, click(80, y));
+        EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::DIRECT) << y;
+        EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU) << y;
+    }
+
+    for (const sys::PointerState& back : {click(8, 8), click(80, 60, true)}) {
+        GameContext game = atMenu();
+        frame(game, w, {}, {}, back);
+        EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+}
+
+TEST(ConnectScreens, TheMenusBackArrowIsTheMouses) {
+    const auto arrow = [](const GameContext& game) {
+        return named(contentOf(kirpich::render::ConnectScreen(game.connect, game.flow.gameState, {}, {},
+                                                              std::nullopt, {}, true, kAtlas, kRamp)),
+                     "back-button")
+            .has_value();
+    };
+    GameContext game = atMenu();
+    EXPECT_FALSE(arrow(game));
+    const sys::PointerState here{.cursor = {80, 60}, .onScreen = true, .moved = true};
+    frame(game, {}, {}, {}, here);
+    EXPECT_TRUE(arrow(game));
+    frame(game, {});
+    EXPECT_FALSE(arrow(game)) << "gone from the window";
+
+    game.joypad.pointer = here;
+    sys::openConnectMenu(game);
+    EXPECT_TRUE(arrow(game)) << "already in the window";
+    frame(game, {}, {Action::Confirm}, {}, here);
+    ASSERT_EQ(game.flow.gameState, GameState::CONNECT_DIRECT);
+    EXPECT_TRUE(arrow(game)) << "and on the screen it opens";
 }
 
 // The cursor walks direct, search, game and profile, with the menu move on each move and nothing at the
@@ -1870,4 +1945,220 @@ TEST(ConnectScreens, TheBarGlyph) {
     ASSERT_EQ(run.size(), 1u);
     EXPECT_EQ(run[0].atlas, kAtlas.glyphExtras);
     EXPECT_EQ(run[0].tile, kirpich::render::kBarCell);
+}
+
+// ── The mouse past the menu ─────────────────────────────────────────────────────────────────────
+
+namespace {
+
+sys::PointerState moveTo(int x, int y) { return {.cursor = {x, y}, .onScreen = true, .moved = true}; }
+sys::PointerState clickAt(int x, int y) { return {.cursor = {x, y}, .onScreen = true, .clicked = true}; }
+constexpr sys::PointerState kRightClick{.cursor = {80, 70}, .onScreen = true, .rightClicked = true};
+
+}  // namespace
+
+// The arrow and the right button both do what B does to leave: from every screen, wherever the cursor is, and out of
+// a field with something written in it.
+TEST(ConnectScreens, TheMouseGoesBackFromEveryScreen) {
+    for (const sys::PointerState& back : {clickAt(8, 8), kRightClick}) {
+        Probe      probe;
+        const auto w = probe.wiring();
+
+        GameContext direct = atDirect(w);
+        frame(direct, w, {}, "10.0.0.2:4000");
+        const int cancels = probe.cancels;
+        frame(direct, w, {}, {}, back);
+        EXPECT_EQ(direct.flow.gameState, GameState::CONNECT_MENU);
+        EXPECT_EQ(direct.connect.menuRow, ConnectMenuRow::DIRECT);
+        EXPECT_EQ(direct.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        EXPECT_EQ(probe.cancels, cancels + 1);
+        EXPECT_TRUE(probe.dials.empty());
+
+        GameContext search = atSearch(w);
+        frame(search, w, {}, {}, back);
+        EXPECT_EQ(search.flow.gameState, GameState::CONNECT_MENU);
+        EXPECT_EQ(search.connect.menuRow, ConnectMenuRow::SEARCH);
+        EXPECT_EQ(probe.searchesStopped, 1);
+
+        GameContext setup = atHostSetup(w);
+        frame(setup, w, {}, {}, back);
+        EXPECT_EQ(setup.flow.gameState, GameState::CONNECT_MENU);
+        EXPECT_EQ(setup.connect.menuRow, ConnectMenuRow::HOST_GAME);
+
+        GameContext options = atGameOptions(w);
+        frame(options, w, {}, {}, back);
+        EXPECT_EQ(options.flow.gameState, GameState::HOST_SETUP);
+        EXPECT_EQ(options.connect.hostRow, HostSetupRow::OPTIONS);
+
+        GameContext waiting = atWaiting(w);
+        const int   stopped = probe.stoppedHosting;
+        frame(waiting, w, {}, {}, back);
+        EXPECT_EQ(waiting.flow.gameState, GameState::HOST_SETUP);
+        EXPECT_EQ(probe.stoppedHosting, stopped + 1);
+
+        GameContext approval = atApproval(w);
+        frame(approval, w, {}, {}, back);
+        EXPECT_EQ(approval.flow.gameState, GameState::HOST_WAITING);
+        EXPECT_EQ(probe.declined, 1);
+        EXPECT_EQ(probe.approved, 0);
+
+        GameContext joining = atJoinWaiting(w);
+        frame(joining, w, {}, {}, back);
+        EXPECT_EQ(joining.flow.gameState, GameState::CONNECT_DIRECT);
+
+        GameContext confirm = atJoinWaiting(w);
+        accept(confirm, w);
+        ASSERT_EQ(confirm.flow.gameState, GameState::JOIN_CONFIRM);
+        frame(confirm, w, {}, {}, back);
+        EXPECT_EQ(confirm.flow.gameState, GameState::CONNECT_DIRECT);
+        EXPECT_EQ(probe.confirmed, 0);
+    }
+}
+
+// A field keeps the cursor until a click: the mouse moving off it changes nothing. A click anywhere on a row goes
+// there, and on `connect` it dials.
+TEST(ConnectScreens, TheDirectScreensRowsTakeAClick) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atDirect(w);
+    frame(game, w, {}, "10.0.0.2:4000", moveTo(80, 112));
+    EXPECT_EQ(game.connect.directRow, ConnectDirectRow::ADDRESS);
+    EXPECT_EQ(sys::textFieldValue(game.connect.address), "10.0.0.2:4000");
+
+    frame(game, w, {}, "key", clickAt(100, 98));
+    EXPECT_EQ(game.connect.directRow, ConnectDirectRow::PASSWORD) << "the label is the row's too";
+    EXPECT_EQ(sys::textFieldValue(game.connect.password), "key") << "what is typed with the click lands there";
+
+    game.connect.directRow = ConnectDirectRow::CONNECT;
+    frame(game, w, {}, {}, moveTo(80, 40));
+    EXPECT_EQ(game.connect.directRow, ConnectDirectRow::ADDRESS) << "off a row that is no field it follows";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+
+    frame(game, w, {}, {}, clickAt(80, 130));
+    ASSERT_EQ(probe.dials.size(), 1u);
+    EXPECT_EQ(probe.dials[0].host, "10.0.0.2");
+    EXPECT_EQ(probe.dials[0].password, "key");
+    EXPECT_EQ(game.flow.gameState, GameState::JOIN_WAITING);
+}
+
+// A click puts the pick on the place under it, or at the end of what is written, and the picked place's arrows turn it.
+TEST(ConnectScreens, AClickPicksAPlaceAndTurnsIt) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atDirect(w);
+    frame(game, w, {}, "abcdefghijklmnopqrst");  // twenty, onto the second line
+    frame(game, w, {}, {}, clickAt(16 + 2 * 8 + 3, 50));
+    EXPECT_EQ(game.connect.address.place, 2);
+    frame(game, w, {}, {}, clickAt(16 + 8 + 3, 66));
+    EXPECT_EQ(game.connect.address.place, 17) << "the second line";
+    frame(game, w, {}, {}, clickAt(16 + 8 + 3, 82));
+    EXPECT_EQ(game.connect.address.place, 20) << "past the text, its end";
+
+    game.connect.address.place = 2;
+    frame(game, w, {}, {}, clickAt(16 + 2 * 8 + 3, 42));
+    EXPECT_EQ(game.connect.address.text[2], 'd') << "the arrow over it";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {}, {}, clickAt(16 + 2 * 8 + 3, 58));
+    EXPECT_EQ(game.connect.address.text[2], 'c') << "the arrow under it";
+    EXPECT_EQ(game.connect.address.place, 2);
+
+    // The password's arrows are not there until the cursor is.
+    frame(game, w, {}, {}, clickAt(16 + 3, 106));
+    EXPECT_EQ(game.connect.directRow, ConnectDirectRow::PASSWORD);
+    EXPECT_EQ(sys::textFieldValue(game.connect.password), "");
+}
+
+TEST(ConnectScreens, TheSearchScreensRowsTakeAClick) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atSearch(w);
+    frame(game, w, {}, {}, clickAt(80, 130));
+    EXPECT_TRUE(probe.dials.empty()) << "no rows until a host that wants a password is found";
+    EXPECT_EQ(game.flow.gameState, GameState::CONNECT_SEARCH);
+
+    probe.heardAnswer = found("10.0.0.9", 4000, true);
+    frame(game, w);
+    frame(game, w, {}, "key", clickAt(60, 112));
+    EXPECT_EQ(game.connect.searchRow, ConnectSearchRow::PASSWORD);
+    frame(game, w, {}, {}, clickAt(60, 130));
+    ASSERT_EQ(probe.dials.size(), 1u);
+    EXPECT_EQ(probe.dials[0].password, "key");
+}
+
+TEST(ConnectScreens, TheHostsRowsTakeAClick) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostSetup(w);
+    frame(game, w, {}, {}, clickAt(60, 66));
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PASSWORD) << "the cursor stands on it, as the pad's does";
+    EXPECT_FALSE(sys::connectFieldFocused(game)) << "dimmed while the mode is open";
+    frame(game, w, {}, {}, moveTo(80, 92));
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+
+    frame(game, w, {}, {}, clickAt(120, 36));
+    EXPECT_TRUE(game.connect.hostKeyed);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::MODE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {}, "key", clickAt(60, 66));
+    EXPECT_EQ(sys::textFieldValue(game.connect.password), "key");
+    frame(game, w, {}, {}, clickAt(120, 36));
+    EXPECT_FALSE(game.connect.hostKeyed) << "its other value again";
+    frame(game, w, {}, {}, clickAt(120, 36));
+
+    frame(game, w, {}, {}, clickAt(60, 92));
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    frame(game, w, {}, {}, clickAt(60, 36));
+    EXPECT_TRUE(game.connect.rules.ghost);
+    frame(game, w, {}, {}, clickAt(60, 60));
+    EXPECT_TRUE(game.connect.rules.ghost) << "no row is there";
+    frame(game, w, {}, {}, clickAt(60, 36));
+    EXPECT_FALSE(game.connect.rules.ghost);
+    frame(game, w, {Action::Back});
+
+    frame(game, w, {}, {}, clickAt(60, 108));
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    EXPECT_EQ(probe.hosted, 1);
+    EXPECT_EQ(probe.hostPassword, "key");
+}
+
+// Each half of the presses' line gives its answer, and a click above it none.
+TEST(ConnectScreens, TheNoticesAnswersTakeAClick) {
+    for (const bool yes : {true, false}) {
+        Probe             probe;
+        const auto        w      = probe.wiring();
+        const auto        answer = clickAt(yes ? 40 : 120, 136);
+        GameContext       host   = atApproval(w);
+        frame(host, w, {}, {}, clickAt(40, 100));
+        EXPECT_EQ(host.flow.gameState, GameState::HOST_APPROVAL) << "the card";
+        frame(host, w, {}, {}, answer);
+        EXPECT_EQ(host.flow.gameState, GameState::HOST_WAITING);
+        EXPECT_EQ(probe.approved, yes ? 1 : 0);
+        EXPECT_EQ(probe.declined, yes ? 0 : 1);
+
+        GameContext joiner = atJoinWaiting(w);
+        accept(joiner, w);
+        frame(joiner, w, {}, {}, answer);
+        EXPECT_EQ(probe.confirmed, yes ? 1 : 0);
+        EXPECT_EQ(joiner.connect.joinConfirmed, yes);
+        EXPECT_EQ(joiner.flow.gameState, yes ? GameState::JOIN_CONFIRM : GameState::CONNECT_DIRECT);
+        if (yes) {
+            frame(joiner, w, {}, {}, kRightClick);
+            EXPECT_EQ(joiner.flow.gameState, GameState::JOIN_CONFIRM) << "there is no going back from a yes";
+        }
+    }
+}
+
+// The arrow is on every screen while the mouse is here, until this copy has accepted the game.
+TEST(ConnectScreens, EveryScreenDrawsTheBackArrow) {
+    const auto arrow = [](const kirpich::ConnectState& ui, GameState state) {
+        return named(contentOf(kirpich::render::ConnectScreen(ui, state, {}, {}, std::nullopt, {}, true, kAtlas,
+                                                              kRamp)),
+                     "back-button")
+            .has_value();
+    };
+    for (int s = static_cast<int>(GameState::CONNECT_MENU); s <= static_cast<int>(GameState::JOIN_CONFIRM); ++s) {
+        EXPECT_TRUE(arrow({.mouseHere = true}, static_cast<GameState>(s))) << s;
+        EXPECT_FALSE(arrow({}, static_cast<GameState>(s))) << s;
+    }
+    EXPECT_FALSE(arrow({.mouseHere = true, .joinConfirmed = true}, GameState::JOIN_CONFIRM));
 }

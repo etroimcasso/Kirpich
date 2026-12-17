@@ -161,7 +161,7 @@ struct ProfileFrame {
 
 // This copy's own profile as it is sent to the other: called when a HELLO goes out and when a joiner is
 // held, so the figures are the ones that stand at the pairing. Unset, a default LinkedProfile is sent - no
-// username, no drawn icon, every figure zero.
+// username, no icon, every figure zero.
 using OwnProfile = std::function<LinkedProfile()>;
 
 // The thirteen messages and their wire formats, one row each. A FIELD's struct is FieldFrame

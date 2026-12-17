@@ -1,13 +1,14 @@
 #pragma once
 
-// A question that guards an action that cannot be taken back, as the layer it takes the screen with.
+// A question with two answers, as the layer it takes the screen with, and the yes/no one that guards an action that
+// cannot be taken back.
 //
 // It stands where every confirm in the settings family stands (systems/settings_screen.h): the title
-// on the heading row, the question on its two lines, and "no" and "yes" on the answer line, centered
+// on the heading row, the question on its two lines, and the two answers on the answer line, centered
 // as a pair by confirmChoiceColumns, with a hyphen cursor kConfirmCursorGap cells before the answer
-// `yes` names - drawn only while `blinkOn`. Every part is centered across the screen. The words are
-// the caller's; the layout is the family's. What the buttons do to the answer is yesNoQuestionFrame
-// (systems/yes_no_question.h).
+// the cursor is on - drawn only while `blinkOn`. Every part is centered across the screen. The words are
+// the caller's, and the second line may be empty; the layout is the family's. What the buttons and the mouse do to
+// the answer is twoChoiceFrame and yesNoQuestionFrame (systems/yes_no_question.h).
 
 #include <cstdint>
 #include <string_view>
@@ -18,7 +19,7 @@
 
 namespace kirpich::render {
 
-// The two answers, in the order they stand.
+// The yes/no question's two answers, in the order they stand.
 inline constexpr std::string_view kQuestionNo  = "no";
 inline constexpr std::string_view kQuestionYes = "yes";
 
@@ -26,8 +27,14 @@ inline constexpr std::string_view kQuestionYes = "yes";
 inline constexpr std::int32_t kQuestionZ = 10;
 
 // The sprite layer named `key`, at kQuestionZ, through the object palettes of `ramp`: `title` on the
-// heading row, `firstLine` and `secondLine` on the question lines, the two answers, and the cursor on
-// the one `yes` names while `blinkOn`.
+// heading row, `firstLine` and `secondLine` on the question lines, the answers `left` and `right`, and the cursor
+// on the right one while `onRight`, else on the left, while `blinkOn`.
+[[nodiscard]] retropp::DrawLayer TwoChoiceQuestion(std::string_view key, std::string_view title,
+                                                   std::string_view firstLine, std::string_view secondLine,
+                                                   std::string_view left, std::string_view right, bool onRight,
+                                                   bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The same with the answers "no" and "yes", the cursor on the one `yes` names.
 [[nodiscard]] retropp::DrawLayer YesNoQuestion(std::string_view key, std::string_view title,
                                                std::string_view firstLine,
                                                std::string_view secondLine, bool yes, bool blinkOn,

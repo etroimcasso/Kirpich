@@ -68,6 +68,7 @@
 #include "render/face_pixels.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/icon_library.h"
 #include "render/icon_sheet.h"
 #include "render/opponent_field.h"
 #include "render/picture.h"
@@ -82,6 +83,8 @@
 #include "render/screens/dmg_screen/screen.h"
 #include "render/screens/icon_editor/icon_editor.h"
 #include "render/screens/icon_editor/screen.h"
+#include "render/screens/icon_library/icon_library.h"
+#include "render/screens/icon_library/screen.h"
 #include "render/screens/palette_editor/palette_editor.h"
 #include "render/screens/palette_editor/screen.h"
 #include "render/screens/palette_rotation/rotation_screen.h"
@@ -91,6 +94,7 @@
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
+#include "render/screens/settings/reset_confirm.h"
 #include "render/settings_overlay.h"
 #include "render/sprites.h"
 #include "render/stats_pages.h"
@@ -380,15 +384,19 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::render::updateCustomPalette(renderer, tiles, palettes.working);
 
     // The player's own icon as a sheet, kept equal to the one in their profile: uploaded here when they have
-    // saved one, and again whenever the icon editor saves.
+    // one of their own, and again whenever the icon editor or the icon library saves one.
     kirpich::render::IconSheet ownIcon;
     if (profile.iconEdited) {
         kirpich::render::uploadIcon(renderer, ownIcon, profile.icon);
     }
 
-    // The other player's, uploaded when their profile arrives with a drawn icon. It is read only through a
+    // The other player's, uploaded when their profile arrives with an icon of their own. It is read only through a
     // profile that has one (LinkState::opponentProfile), so it is left in place when they go.
     kirpich::render::IconSheet opponentIcon;
+
+    // The icons a player can take without drawing one, read from their own extracted art. It outlives the
+    // dispatcher, whose icon library handler reads the icons, and the loop that draws them.
+    const kirpich::render::IconLibrary library = kirpich::render::loadIconLibrary(renderer);
 
     // The DMG look, when the player has asked for it: one post-process stage over the composited frame,
     // registered once. Which of its parts the frame carries is read from the settings at each submission
@@ -507,8 +515,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // Its bottom row holds a second item once the player has asked for the statistics. Asked per
     // frame, so switching them off in the settings screen and coming back leaves the title screen
     // the one item the cartridge's own layout has room for.
+    //
+    // Two-player Start asks whether the player has set a username, and shows the notice that one is
+    // required while they have not.
     kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::startDemo,
-                                                 [&settings] { return settings.showStats; });
+                                                 [&settings] { return settings.showStats; },
+                                                 [&profile] { return profile.name.has_value(); });
 
     // Each difficulty screen refreshes its own game type's table on the way in and on every move,
     // which is also where a just-finished round's score is compared against it and inserted.
@@ -713,18 +725,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
-    // The icon editor, opened from the edit profile menu. Its `save` writes the profile's document and makes
-    // the drawn icon, once there is one, the sheet the profile shows. The palette it shows the canvas under
-    // starts as the player's and is the atlas's canvas palette alone, so stepping it changes no setting.
+    // What the two screens that change the icon save with: the profile's document is written, and the icon,
+    // once there is one, becomes the sheet the profile shows.
+    const auto saveProfileAndIcon = [&saves, &renderer, &ownIcon](const kirpich::PlayerProfile& current) {
+        kirpich::saveProfile(current, saves);
+        if (current.iconEdited) {
+            kirpich::render::uploadIcon(renderer, ownIcon, current.icon);
+        }
+    };
+
+    // The icon editor, opened from the edit profile menu. The palette it shows the canvas under starts as the
+    // player's and is the atlas's canvas palette alone, so stepping it changes no setting.
     const kirpich::systems::IconEditorWiring iconEditorWiring{
-        .profile = &profile,
-        .save =
-            [&saves, &renderer, &ownIcon](const kirpich::PlayerProfile& current) {
-                kirpich::saveProfile(current, saves);
-                if (current.iconEdited) {
-                    kirpich::render::uploadIcon(renderer, ownIcon, current.icon);
-                }
-            },
+        .profile       = &profile,
+        .save          = saveProfileAndIcon,
         .unpaintedIcon = kirpich::render::marioFacePixels,
         .settings      = &settings,
         .palettes      = &palettes,
@@ -735,9 +749,18 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installIconEditor(dispatcher, iconEditorWiring);
 
-    // The profile screens, opened by the connection menu's `profile` row. They edit the player's profile
-    // and write its document on every change. The reset chord leaves the profile alone, as it leaves the
-    // settings: neither is part of the game state.
+    // The icon library, opened from the same menu.
+    const kirpich::systems::IconLibraryWiring iconLibraryWiring{
+        .profile = &profile,
+        .save    = saveProfileAndIcon,
+        .icons   = library.icons,
+    };
+    kirpich::systems::installIconLibrary(dispatcher, iconLibraryWiring);
+
+    // The profile screens, opened by the connection menu's `profile` row, and the notice two-player Start
+    // opens while the player has no username. They edit the player's profile and write its document on every
+    // change. The reset chord leaves the profile alone, as it leaves the settings: neither is part of the
+    // game state.
     kirpich::systems::installProfileScreens(
         dispatcher, kirpich::systems::ProfileWiring{
                         .profile = &profile,
@@ -748,6 +771,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
                         .openIconEditor =
                             [iconEditorWiring](kirpich::systems::GameContext& g) {
                                 kirpich::systems::openIconEditor(g, iconEditorWiring);
+                            },
+                        .openIconLibrary =
+                            [iconLibraryWiring](kirpich::systems::GameContext& g) {
+                                kirpich::systems::openIconLibrary(g, iconLibraryWiring);
                             },
                     });
 
@@ -1077,11 +1104,27 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
-        // The icon editor, which they open.
+        // The icon editor and the icon library, which they open.
         if (kirpich::render::iconEditorShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::IconEditorScreen(
                 game.iconEditor, game.screens.cursorVisible, tiles, paletteIndex, padFamilyInHand());
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::iconLibraryShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::IconLibraryScreen(
+                game.iconLibrary, library, game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The question the settings screen asks before a row erases something or ends the game.
+        if (kirpich::render::resetConfirmShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ResetConfirm(game.screens, game.screens.cursorVisible, tiles,
+                                                          paletteIndex);
             submit(screen);
             return;
         }

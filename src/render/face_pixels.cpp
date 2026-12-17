@@ -52,15 +52,18 @@ std::optional<kirpich::ProfileIcon> faceFromSheet(const retropp::LoadedImage&   
     return icon;
 }
 
-std::optional<kirpich::ProfileIcon> marioFacePixels() {
+std::optional<retropp::LoadedImage> gameplaySheet() {
     try {
-        return faceFromSheet(
-            retropp::loadPng(retropp::assetRoot() / "assets/gfx/default/configandgameplay.png"),
-            kMarioFaceObjects);
+        return retropp::loadPng(retropp::assetRoot() / "assets/gfx/default/configandgameplay.png");
     } catch (const std::exception& error) {
-        spdlog::warn("Could not read the face the icon editor opens on: {}", error.what());
+        spdlog::warn("Could not read the sheet the faces are on: {}", error.what());
         return std::nullopt;
     }
+}
+
+std::optional<kirpich::ProfileIcon> marioFacePixels() {
+    const std::optional<retropp::LoadedImage> sheet = gameplaySheet();
+    return sheet ? faceFromSheet(*sheet, kMarioFaceObjects) : std::nullopt;
 }
 
 }  // namespace kirpich::render

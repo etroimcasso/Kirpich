@@ -64,8 +64,10 @@ struct PointerState {
 // systems/text_field.h).
 //
 // `pointer` is the mouse, written by the dispatcher on every tick the host hands it one; with none it reads
-// as a mouse off the picture. The icon editor (render/screens/icon_editor/icon_editor.h) and the yes/no question
-// (systems/yes_no_question.h) read it.
+// as a mouse off the picture. The title screen (systems/title_screens.h), the connection menu
+// (render/screens/connect/connect.h), the profile, its edit menu and the name screen
+// (render/screens/profile/profile.h), the icon editor (render/screens/icon_editor/icon_editor.h), the icon library
+// (render/screens/icon_library/icon_library.h) and the yes/no question (systems/yes_no_question.h) read it.
 struct JoypadState {
     retropp::ActionSet              held;
     retropp::ActionSet              pressed;

@@ -12,12 +12,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "render/components/player_card.h"  // PlayerCardLayout, kScoreWord
 #include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/connect/connect_state.h"
 #include "state/player_profile.h"  // kProfileIconSide, kUsernameLength
+#include "systems/back_button.h"   // the back arrow's place
 
 namespace kirpich::render::connect {
 
@@ -170,6 +172,20 @@ inline constexpr int kMenuCursorX     = kMenuRowX - 2 * kGlyph;
     return kConnectHeadingY;
 }
 
+// The row under a pixel of the screen, the dimmed ones among them, or nothing. A row is the screen's whole width
+// and its pitch high, so two rows in a group have nothing between them. A heading's line is no row's.
+[[nodiscard]] constexpr std::optional<kirpich::ConnectMenuRow> menuRowAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    for (int i = 0; i <= static_cast<int>(kirpich::ConnectMenuRow::SETTINGS); ++i) {
+        const auto row = static_cast<kirpich::ConnectMenuRow>(i);
+        const int  top = menuRowY(row) - (kMenuRowPitch - kGlyph) / 2;
+        if (y >= top && y < top + kMenuRowPitch) return row;
+    }
+    return std::nullopt;
+}
+
 // ── The other eight screens ─────────────────────────────────────────────────────────────────────
 
 // Each screen's heading, centered on the heading line.
@@ -219,6 +235,25 @@ inline constexpr int kConnectRowY    = 128;
 inline constexpr int kStatusBottomY = 136;
 inline constexpr int kStatusTopY    = 32;
 
+// A row as the mouse finds it is the screen's whole width, and reaches from its label down over its field: the
+// direct screen's three, and the password row and `connect` of the search screen, which stand where they do there.
+[[nodiscard]] constexpr std::optional<kirpich::ConnectDirectRow> directRowAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth || y < kAddressLabelY || y >= kStatusBottomY) {
+        return std::nullopt;
+    }
+    return y < kPasswordLabelY ? kirpich::ConnectDirectRow::ADDRESS
+           : y < kConnectRowY  ? kirpich::ConnectDirectRow::PASSWORD
+                               : kirpich::ConnectDirectRow::CONNECT;
+}
+[[nodiscard]] constexpr std::optional<kirpich::ConnectSearchRow> searchRowAt(int x, int y) noexcept {
+    const std::optional<kirpich::ConnectDirectRow> row = directRowAt(x, y);
+    if (!row || *row == kirpich::ConnectDirectRow::ADDRESS) {
+        return std::nullopt;
+    }
+    return *row == kirpich::ConnectDirectRow::PASSWORD ? kirpich::ConnectSearchRow::PASSWORD
+                                                       : kirpich::ConnectSearchRow::CONNECT;
+}
+
 // The search screen: the found host's address, its port and its rules under the status line; the
 // password rows stand where the direct screen's do.
 inline constexpr int kFoundHostY  = 48;
@@ -236,9 +271,32 @@ inline constexpr int kHostPasswordFieldY = 64;
 inline constexpr int kOptionsRowY        = 88;
 inline constexpr int kStartHostingY      = 104;
 
+// How far above and below its glyphs a one-line row of the host's screens reaches for the mouse.
+inline constexpr int kRowMargin = 4;
+
+// The host's setup rows as the mouse finds them, each the screen's whole width. The password's reaches down over its
+// field, the rest are one line.
+[[nodiscard]] constexpr std::optional<kirpich::HostSetupRow> hostSetupRowAt(int x, int y) noexcept {
+    const auto line = [y](int rowY) { return y >= rowY - kRowMargin && y < rowY + kGlyph + kRowMargin; };
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    if (line(kModeRowY)) return kirpich::HostSetupRow::MODE;
+    if (y >= kHostPasswordLabelY && y < kHostPasswordFieldY + 2 * kGlyph) return kirpich::HostSetupRow::PASSWORD;
+    if (line(kOptionsRowY)) return kirpich::HostSetupRow::OPTIONS;
+    if (line(kStartHostingY)) return kirpich::HostSetupRow::START;
+    return std::nullopt;
+}
+
 // The game options screen: its one row stands on the mode row's line, its value and arrows where the
 // mode's are, so the two host screens' selectors line up.
 inline constexpr int kGhostRowY = kModeRowY;
+
+[[nodiscard]] constexpr std::optional<kirpich::GameOptionsRow> gameOptionsRowAt(int x, int y) noexcept {
+    const bool over = x >= 0 && x < kScreenWidth && y >= kGhostRowY - kRowMargin &&
+                      y < kGhostRowY + kGlyph + kRowMargin;
+    return over ? std::optional{kirpich::GameOptionsRow::GHOST} : std::nullopt;
+}
 
 // The waiting screen: the address label and the address, the port, and the password label and the
 // password while the host wants one.
@@ -260,6 +318,16 @@ inline constexpr int         kNoticeLineStep     = 8;
 inline constexpr int         kNoticeMaxLines     = 7;
 inline constexpr std::size_t kNoticeAddressLimit = 32;
 inline constexpr int         kNoticePressesY     = 132;
+
+// The answer under a pixel of the presses' line, true for accept, or nothing off it. The two halve the screen's
+// width, as they stand on it.
+[[nodiscard]] constexpr std::optional<bool> noticeAnswerAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth || y < kNoticePressesY - kRowMargin ||
+        y >= kNoticePressesY + kGlyph + kRowMargin) {
+        return std::nullopt;
+    }
+    return x < kScreenWidth / 2;
+}
 
 // The card: a box with a border kCardBorder thick, the picture kCardPad inside it, and the two rows beside
 // the picture, as tall together as it is.
@@ -297,6 +365,10 @@ static_assert(kAddressLines == 3, "the address takes three lines");
 static_assert(kirpich::kPasswordLimit <= kFieldPlacesPerLine, "a password is one line");
 static_assert(kMenuCursorX >= 0, "the menu's cursor runs off the screen");
 static_assert(kMenuCursorX + kGlyph <= kMenuRowX, "the menu's cursor runs into its row");
+static_assert(systems::kBackButtonWidth <= kHeadingX &&
+                  !menuRowAt(systems::kBackButtonX, systems::kBackButtonHeight - 1),
+              "the back arrow's corner reaches the menu");
+static_assert(systems::kBackButtonHeight <= kScreenHeadingY, "the back arrow's corner reaches the headings");
 static_assert(kMenuRowPitch > kGlyph, "the menu's rows run into each other");
 static_assert(kMenuRowX + static_cast<int>(kTournamentWord.size()) * kGlyph <= kScreenWidth,
               "the menu's longest row runs off the screen");
@@ -355,6 +427,9 @@ static_assert(kNoticeTextY + (kNoticeMaxLines - 1) * kNoticeLineStep + kGlyph <=
 static_assert(kNoticeAddressLimit <= 2 * static_cast<std::size_t>(kNoticeWidth),
               "a notice's address takes more than two lines");
 static_assert(kCardY + kCardHeight <= kNoticePressesY, "the card runs into the presses");
+static_assert(noticeAnswerAt(centeredX(kAcceptDenyWords) + 7 * kGlyph, kNoticePressesY) == true &&
+                  noticeAnswerAt(centeredX(kAcceptDenyWords) + 10 * kGlyph, kNoticePressesY) == false,
+              "the presses' halves do not part the two words");
 static_assert(kCardX + kCardWidth <= kScreenWidth, "the card runs off the screen");
 static_assert(kCardIconY + kirpich::kProfileIconSide <= kCardY + kCardHeight - kCardBorder,
               "the card's picture runs into its border");

@@ -418,6 +418,156 @@ TEST(TitleScreens, TitleCursorVectors) {
     }
 }
 
+// ── TwoPlayerStartAsksForAUsername ──────────────────────────────────────────────────────────────────
+// With nobody linked, two-player Start opens the connection menu for a player with a username and the notice
+// that one is required for a player without.
+TEST(TitleScreens, TwoPlayerStartAsksForAUsername) {
+    for (const bool named : {false, true}) {
+        for (const Action start : {Action::Start, Action::Confirm}) {
+            GameContext game;
+            game.flow.gameState            = GameState::TITLE_SCREEN;
+            game.flow.timer1               = 5;
+            game.multiplayer.isMultiplayer = true;
+            press(game, {start});
+            kirpich::systems::titleScreen(game, {}, {}, [named] { return named; });
+            EXPECT_EQ(game.flow.gameState,
+                      named ? GameState::CONNECT_MENU : GameState::USERNAME_REQUIRED);
+            EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+            EXPECT_TRUE(game.multiplayer.isMultiplayer);
+            EXPECT_EQ(game.multiplayer.role, GameContext{}.multiplayer.role) << "nothing is clocked";
+        }
+    }
+}
+
+// One-player Start, and two-player Start with another copy linked, never ask.
+TEST(TitleScreens, OnlyTheWayToTheConnectionMenuAsksForAUsername) {
+    const auto neverAsked = [] {
+        ADD_FAILURE() << "the username was asked for";
+        return false;
+    };
+    GameContext alone;
+    alone.flow.gameState = GameState::TITLE_SCREEN;
+    alone.flow.timer1    = 5;
+    press(alone, {Action::Start});
+    kirpich::systems::titleScreen(alone, {}, {}, neverAsked);
+    EXPECT_EQ(alone.flow.gameState, GameState::INIT_TYPE_SELECTION);
+
+    GameContext linked;
+    linked.flow.gameState            = GameState::TITLE_SCREEN;
+    linked.flow.timer1               = 5;
+    linked.multiplayer.isMultiplayer = true;
+    linked.link.linked               = true;
+    press(linked, {Action::Start});
+    kirpich::systems::titleScreen(linked, {}, {}, neverAsked);
+    EXPECT_EQ(linked.flow.gameState, GameState::TITLE_SCREEN) << "the handshake is clocked instead";
+}
+
+// ── The mouse ───────────────────────────────────────────────────────────────────────────────────────
+// The cursor follows the mouse onto an item, and a click there is Start on it.
+namespace {
+
+GameContext titleWithMouse(retropp::Vec2i at, bool clicked) {
+    GameContext game;
+    game.flow.gameState = GameState::TITLE_SCREEN;
+    game.flow.timer1    = 5;
+    game.joypad.pointer = {.cursor = at, .onScreen = true, .moved = true, .clicked = clicked};
+    return game;
+}
+
+}  // namespace
+
+TEST(TitleScreens, TheMouseFindsTheItemItIsOver) {
+    using kirpich::systems::TitleItem;
+    using kirpich::systems::titleItemAt;
+    for (const bool two : {false, true}) {
+        EXPECT_EQ(titleItemAt(0, 112, two), TitleItem::ONE_PLAYER);
+        EXPECT_EQ(titleItemAt(79, 121, two), TitleItem::ONE_PLAYER);
+        EXPECT_EQ(titleItemAt(80, 112, two), TitleItem::TWO_PLAYER);
+        EXPECT_EQ(titleItemAt(0, 122, two), TitleItem::SETTINGS);
+        EXPECT_EQ(titleItemAt(159, 133, two), two ? TitleItem::STATS : TitleItem::SETTINGS);
+        for (const retropp::Vec2i off : {retropp::Vec2i{40, 111}, {40, 134}, {-1, 115}, {160, 115}}) {
+            EXPECT_FALSE(titleItemAt(off.x, off.y, two).has_value()) << off.x << "," << off.y;
+        }
+    }
+}
+
+TEST(TitleScreens, TheCursorFollowsTheMouse) {
+    const auto stats = [] { return true; };
+    GameContext game = titleWithMouse({120, 116}, false);
+    kirpich::systems::titleScreen(game, {}, stats);
+    EXPECT_TRUE(game.multiplayer.isMultiplayer);
+    EXPECT_EQ(game.engine.oam[0].x, kCursorX2P) << "the selector is there the same frame";
+    EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    game.joypad.pointer.cursor = {30, 126};
+    kirpich::systems::titleScreen(game, {}, stats);
+    EXPECT_TRUE(game.screens.titleSettingsSelected);
+    EXPECT_FALSE(game.screens.titleStatsColumn);
+    EXPECT_TRUE(game.multiplayer.isMultiplayer) << "the player count is left where it was";
+    game.joypad.pointer.cursor = {120, 126};
+    kirpich::systems::titleScreen(game, {}, stats);
+    EXPECT_TRUE(game.screens.titleStatsColumn);
+
+    game.joypad.pointer.cursor = {30, 50};
+    kirpich::systems::titleScreen(game, {}, stats);
+    EXPECT_TRUE(game.screens.titleStatsColumn) << "over the picture nothing moves";
+    game.joypad.pointer = {.cursor = {30, 116}, .onScreen = true};
+    kirpich::systems::titleScreen(game, {}, stats);
+    EXPECT_TRUE(game.screens.titleSettingsSelected) << "a mouse lying still leaves the cursor to the pad";
+    press(game, {Action::MenuUp});
+    kirpich::systems::titleScreen(game, {}, stats);
+    EXPECT_FALSE(game.screens.titleSettingsSelected);
+}
+
+TEST(TitleScreens, AClickStartsTheItemUnderIt) {
+    const auto yes = [] { return true; };
+    const auto no  = [] { return false; };
+    GameContext one = titleWithMouse({30, 116}, true);
+    one.multiplayer.isMultiplayer = true;  // the cursor was on the other item
+    kirpich::systems::titleScreen(one, {}, yes, yes);
+    EXPECT_EQ(one.flow.gameState, GameState::INIT_TYPE_SELECTION);
+
+    GameContext two = titleWithMouse({120, 116}, true);
+    kirpich::systems::titleScreen(two, {}, yes, yes);
+    EXPECT_EQ(two.flow.gameState, GameState::CONNECT_MENU);
+    GameContext unnamed = titleWithMouse({120, 116}, true);
+    kirpich::systems::titleScreen(unnamed, {}, yes, no);
+    EXPECT_EQ(unnamed.flow.gameState, GameState::USERNAME_REQUIRED);
+
+    // The bottom row opens what a Start pressed there opens.
+    for (const bool statsShown : {false, true}) {
+        for (const int x : {30, 120}) {
+            const auto  shown   = [statsShown] { return statsShown; };
+            GameContext clicked = titleWithMouse({x, 126}, true);
+            kirpich::systems::titleScreen(clicked, {}, shown);
+            GameContext pressed;
+            pressed.flow.gameState                = GameState::TITLE_SCREEN;
+            pressed.flow.timer1                   = 5;
+            pressed.screens.titleSettingsSelected = true;
+            pressed.screens.titleStatsColumn      = statsShown && x == 120;
+            press(pressed, {Action::Start});
+            kirpich::systems::titleScreen(pressed, {}, shown);
+            EXPECT_EQ(clicked.flow.gameState, pressed.flow.gameState) << x;
+            EXPECT_NE(clicked.flow.gameState, GameState::TITLE_SCREEN) << x;
+        }
+    }
+
+    GameContext held = titleWithMouse({30, 116}, true);
+    held.joypad.held = actionSet({Action::SoftDrop, Action::MenuDown});
+    kirpich::systems::titleScreen(held, {}, yes, yes);
+    EXPECT_EQ(held.flow.gameState, GameState::INIT_TYPE_SELECTION);
+    EXPECT_EQ(held.flow.heartMode, 0) << "a click with Down held is not the cartridge's held-Down Start";
+
+    GameContext nowhere = titleWithMouse({30, 50}, true);
+    kirpich::systems::titleScreen(nowhere, {}, yes, yes);
+    EXPECT_EQ(nowhere.flow.gameState, GameState::TITLE_SCREEN);
+    GameContext right          = titleWithMouse({30, 116}, false);
+    right.joypad.pointer.rightClicked = true;
+    kirpich::systems::titleScreen(right, {}, yes, yes);
+    EXPECT_EQ(right.flow.gameState, GameState::TITLE_SCREEN) << "there is no screen to go back to";
+}
+
 // ── Test 6: TitleHeartModeToggleVectors ─────────────────────────────────────────────────────────────
 // Select turns heart mode on and off. It is the port's own way in: Down is bound to the cursor as well
 // as to soft drop, so the cartridge's held-Down latch at Start (tetris.asm:698-706) can no longer be

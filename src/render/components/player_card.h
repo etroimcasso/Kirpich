@@ -34,7 +34,7 @@ struct PlayerCardLayout {
 
 // The card of `profile`, laid out by `at`. The picture is a question mark (QuestionMark, keyed
 // `<keyStem>-unnamed`) for a player with no username, whatever icon they have; then their icon (ProfileIcon,
-// `<keyStem>-icon`), read from `sheet`, for one who has drawn it; and otherwise the face of `role`
+// `<keyStem>-icon`), read from `sheet`, for one who has their own; and otherwise the face of `role`
 // (RoleFace, `<keyStem>-face`). A player with no username is named `player` (kUnnamedPlayer).
 [[nodiscard]] Sprites PlayerCard(std::string_view keyStem, const kirpich::LinkedProfile& profile,
                                  kirpich::SerialRole role, const IconSheet& sheet,

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -9,8 +10,10 @@
 #include <kirpich/game_state.h>
 
 #include "data/sfx.h"                           // SquareSfxId
-#include "render/screens/connect/connect.h"     // returnToConnectMenu
+#include "render/screens/connect/connect.h"     // openConnectMenu, returnToConnectMenu
+#include "render/screens/profile/layout.h"       // editProfileAt, editRowAt
 #include "retropp/input.h"                      // actionId
+#include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"            // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/text_field.h"
@@ -26,6 +29,17 @@ bool pressed(const GameContext& game, Action action) {
 
 void cue(GameContext& game, SquareSfxId sound) { game.audioCues.square = sound; }
 
+// Whether the mouse is here as one of these screens opens.
+void findMouse(GameContext& game) {
+    game.profileScreen.mouseHere = mouseHereOnOpening(game.joypad.pointer);
+}
+
+// And what each does every frame: it keeps that up to date, and blinks the cursor.
+void beginFrame(GameContext& game) {
+    blinkScreenCursor(game);
+    game.profileScreen.mouseHere = mouseHereNow(game.profileScreen.mouseHere, game.joypad.pointer);
+}
+
 // What every change of picture does: the cursor shown and the blink armed, so the new one opens with
 // its cursor on.
 void showCursor(GameContext& game) {
@@ -36,6 +50,7 @@ void showCursor(GameContext& game) {
 void moveTo(GameContext& game, GameState state) {
     cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
+    findMouse(game);
     game.flow.gameState = state;
 }
 
@@ -48,6 +63,24 @@ void openEditMenu(GameContext& game, const ProfileWiring&) {
 
 void leaveProfile(GameContext& game, const ProfileWiring&) {
     returnToConnectMenu(game, ConnectMenuRow::PROFILE);
+}
+
+// The mouse on the profile. Returns whether one of its buttons was the frame's: the left one on `edit profile` or
+// on the back arrow, or the right one anywhere.
+bool profilePointerFrame(GameContext& game, const ProfileWiring& wiring) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen) {
+        return false;
+    }
+    if (mouse.clicked && render::profile::editProfileAt(mouse.cursor.x, mouse.cursor.y)) {
+        openEditMenu(game, wiring);
+        return true;
+    }
+    if (mouseGoesBack(mouse)) {
+        leaveProfile(game, wiring);
+        return true;
+    }
+    return false;
 }
 
 // ── The edit profile menu ─────────────────────────────────────────────────────────────────────────
@@ -65,10 +98,11 @@ void walkRows(GameContext& game, int delta) {
 
 void leaveEditMenu(GameContext& game, const ProfileWiring&) { moveTo(game, GameState::PROFILE); }
 
-// The name screen, holding the player's username, the pick on its first place.
+// Raise the name screen, holding the player's username, the pick on its first place.
 void openNaming(GameContext& game, const ProfileWiring& wiring) {
     ProfileScreenState& ui = game.profileScreen;
     ui.naming              = true;
+    findMouse(game);
     openTextField(ui.name, kUsernameLength, kNameWheel, TextFieldEntry::IN_ORDER);
     if (wiring.profile != nullptr && wiring.profile->name) {
         std::copy(wiring.profile->name->begin(), wiring.profile->name->end(), ui.name.text.begin());
@@ -84,11 +118,11 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
         case EditProfileRow::USERNAME:
             openNaming(game, wiring);
             return;
-        case EditProfileRow::USER_ICON:
+        case EditProfileRow::ICON_EDITOR:
             if (wiring.openIconEditor) wiring.openIconEditor(game);
             return;
-        case EditProfileRow::EXIT:
-            leaveEditMenu(game, wiring);
+        case EditProfileRow::ICON_LIBRARY:
+            if (wiring.openIconLibrary) wiring.openIconLibrary(game);
             return;
         case EditProfileRow::RESET_ICON:
             if (wiring.profile != nullptr && iconCanReset(*wiring.profile)) {
@@ -96,7 +130,33 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
                 openYesNoQuestion(game, game.profileScreen.answerYes);
             }
             return;
+        case EditProfileRow::EXIT:
+            leaveEditMenu(game, wiring);
+            return;
     }
+}
+
+// The mouse on the menu. Moving it onto a row puts the cursor there, shown at once. Returns whether one of its
+// buttons was the frame's: the left one on a row, or the right one anywhere.
+bool editPointerFrame(GameContext& game, const ProfileWiring& wiring) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen) {
+        return false;
+    }
+    const std::optional<EditProfileRow> row = render::profile::editRowAt(mouse.cursor.x, mouse.cursor.y);
+    if (row && (mouse.moved || mouse.clicked)) {
+        game.profileScreen.editRow = *row;
+        showCursor(game);
+    }
+    if (mouse.clicked && row) {
+        chooseRow(game, wiring);
+        return true;
+    }
+    if (mouse.rightClicked) {
+        leaveEditMenu(game, wiring);
+        return true;
+    }
+    return false;
 }
 
 // The question's frame: "yes" takes the icon back to undrawn and saves the profile, and "no" and B leave it. An
@@ -118,38 +178,60 @@ void resetFrame(GameContext& game, const ProfileWiring& wiring) {
 
 // ── The name screen ───────────────────────────────────────────────────────────────────────────────
 
-// Back to the menu, its cursor still on `username`.
-void closeNaming(GameContext& game, SquareSfxId sound) {
-    game.profileScreen.naming = false;
-    cue(game, sound);
-    showCursor(game);
+// The username the field spells, or nothing when its eight places are spaces.
+std::optional<Username> writtenName(const GameContext& game) {
+    Username written{};
+    std::copy_n(game.profileScreen.name.text.begin(), kUsernameLength, written.begin());
+    return usernameFrom(written);
 }
 
 // What is written becomes the username - or none, where nothing is - and the profile is saved.
-void finishName(GameContext& game, const ProfileWiring& wiring) {
+void saveName(const GameContext& game, const ProfileWiring& wiring) {
     if (wiring.profile != nullptr) {
-        const TextField& field = game.profileScreen.name;
-        Username         written{};
-        std::copy_n(field.text.begin(), kUsernameLength, written.begin());
-        wiring.profile->name = usernameFrom(written);
+        wiring.profile->name = writtenName(game);
         if (wiring.save) wiring.save(*wiring.profile);
     }
-    closeNaming(game, SquareSfxId::TINK);
 }
 
-// The name screen's frame is its field's. The username is its one field, so there is no next one.
+// Where the name screen goes when it closes. Over the menu it uncovers it, the cursor still on `username`,
+// and finishing the name is a tick rather than a change of screen. Over the notice a finished username goes
+// on to the connection menu two-player Start was asking for, and anything else uncovers the notice.
+void leaveNaming(GameContext& game, bool finished) {
+    const bool overNotice     = game.flow.gameState == GameState::USERNAME_REQUIRED;
+    game.profileScreen.naming = false;
+    cue(game, finished && !overNotice ? SquareSfxId::TINK : SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+    if (overNotice && finished && writtenName(game)) {
+        openConnectMenu(game);
+    }
+}
+
+// The name screen's frame: the mouse's way back, and then its field's. The username is its one field, so there is no
+// next one.
 void namingFrame(GameContext& game, const ProfileWiring& wiring) {
+    if (mouseGoesBack(game.joypad.pointer)) {
+        leaveNaming(game, false);
+        return;
+    }
     switch (textFieldFrame(game, game.profileScreen.name)) {
         case TextFieldResult::FINISHED:
-            finishName(game, wiring);
+            saveName(game, wiring);
+            leaveNaming(game, true);
             return;
         case TextFieldResult::BACKED_OUT:
-            closeNaming(game, SquareSfxId::CHANGE_SCREEN);
+            leaveNaming(game, false);
             return;
         case TextFieldResult::EDITING:
         case TextFieldResult::NEXT_FIELD:
             return;
     }
+}
+
+// ── The notice ────────────────────────────────────────────────────────────────────────────────────
+
+void returnToTitle(GameContext& game, const ProfileWiring&) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.flow.gameState = GameState::INIT_TITLE_SCREEN;
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────
@@ -173,6 +255,12 @@ constexpr std::array kEditBinds{
     Bind{Action::Back, leaveEditMenu},
 };
 
+constexpr std::array kRequiredBinds{
+    Bind{Action::Confirm, openNaming},
+    Bind{Action::Start, openNaming},
+    Bind{Action::Back, returnToTitle},
+};
+
 // The first press the table answers is the frame's.
 void dispatch(GameContext& game, const ProfileWiring& wiring, std::span<const Bind> binds) {
     for (const Bind& bind : binds) {
@@ -190,33 +278,56 @@ bool iconCanReset(const PlayerProfile& profile) noexcept { return profile.iconEd
 void openProfile(GameContext& game) {
     game.profileScreen.reset();
     showCursor(game);
+    findMouse(game);
     game.flow.gameState = GameState::PROFILE;
 }
 
+void openUsernameRequired(GameContext& game) {
+    game.profileScreen.reset();
+    moveTo(game, GameState::USERNAME_REQUIRED);
+}
+
 bool profileNaming(const GameContext& game) noexcept {
-    return game.flow.gameState == GameState::EDIT_PROFILE && game.profileScreen.naming;
+    const GameState state = game.flow.gameState;
+    return (state == GameState::EDIT_PROFILE || state == GameState::USERNAME_REQUIRED) &&
+           game.profileScreen.naming;
 }
 
 void profileScreen(GameContext& game, const ProfileWiring& wiring) {
-    blinkScreenCursor(game);
-    dispatch(game, wiring, kProfileBinds);
+    beginFrame(game);
+    if (!profilePointerFrame(game, wiring)) {
+        dispatch(game, wiring, kProfileBinds);
+    }
 }
 
 void editProfile(GameContext& game, const ProfileWiring& wiring) {
-    blinkScreenCursor(game);
+    beginFrame(game);
     if (game.profileScreen.naming) {
         namingFrame(game, wiring);
     } else if (game.profileScreen.askingReset) {
         resetFrame(game, wiring);
-    } else {
+    } else if (!editPointerFrame(game, wiring)) {
         dispatch(game, wiring, kEditBinds);
+    }
+}
+
+void usernameRequired(GameContext& game, const ProfileWiring& wiring) {
+    beginFrame(game);
+    const PointerState& mouse = game.joypad.pointer;
+    if (game.profileScreen.naming) {
+        namingFrame(game, wiring);
+    } else if (mouse.onScreen && mouse.rightClicked) {
+        returnToTitle(game, wiring);
+    } else {
+        dispatch(game, wiring, kRequiredBinds);
     }
 }
 
 void installProfileScreens(GameStateDispatcher& dispatcher, ProfileWiring wiring) {
     dispatcher.setHandler(GameState::PROFILE, [wiring](GameContext& g) { profileScreen(g, wiring); });
-    dispatcher.setHandler(GameState::EDIT_PROFILE, [wiring = std::move(wiring)](GameContext& g) {
-        editProfile(g, wiring);
+    dispatcher.setHandler(GameState::EDIT_PROFILE, [wiring](GameContext& g) { editProfile(g, wiring); });
+    dispatcher.setHandler(GameState::USERNAME_REQUIRED, [wiring = std::move(wiring)](GameContext& g) {
+        usernameRequired(g, wiring);
     });
 }
 

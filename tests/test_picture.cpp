@@ -96,7 +96,8 @@ TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
              {GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::HOST_WAITING,
               GameState::GAME_OPTIONS, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
               GameState::JOIN_CONFIRM, GameState::PROFILE, GameState::EDIT_PROFILE,
-              GameState::ICON_EDITOR, GameState::NORMAL_GAMEPLAY}) {
+              GameState::ICON_EDITOR, GameState::ICON_LIBRARY, GameState::USERNAME_REQUIRED,
+              GameState::NORMAL_GAMEPLAY}) {
             EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
                 << static_cast<int>(state);
         }

@@ -24,11 +24,11 @@ void changePicture(GameContext& game, bool& yes) {
     game.audioCues.square      = SquareSfxId::CHANGE_SCREEN;
 }
 
-void pick(GameContext& game, bool& yes, bool answer) {
-    if (yes == answer) {
+void pick(GameContext& game, bool& right, bool answer) {
+    if (right == answer) {
         return;
     }
-    yes                   = answer;
+    right                 = answer;
     game.audioCues.square = SquareSfxId::TINK;
 }
 
@@ -36,28 +36,39 @@ void pick(GameContext& game, bool& yes, bool answer) {
 
 void openYesNoQuestion(GameContext& game, bool& yes) { changePicture(game, yes); }
 
-QuestionResult yesNoQuestionFrame(GameContext& game, bool& yes) {
+TwoChoiceResult twoChoiceFrame(GameContext& game, bool& right) {
+    const auto given = [&right] { return right ? TwoChoiceResult::RIGHT : TwoChoiceResult::LEFT; };
     if (pressed(game, Action::MenuLeft)) {
-        pick(game, yes, false);
+        pick(game, right, false);
     } else if (pressed(game, Action::MenuRight)) {
-        pick(game, yes, true);
+        pick(game, right, true);
     } else if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
-        return yes ? QuestionResult::YES : QuestionResult::NO;
+        return given();
     } else if (pressed(game, Action::Back)) {
-        return QuestionResult::NO;
+        return TwoChoiceResult::BACK;
     } else if (const PointerState& mouse = game.joypad.pointer; mouse.onScreen) {
         if (mouse.rightClicked) {
-            return QuestionResult::NO;
+            return TwoChoiceResult::BACK;
         }
         const std::optional<bool> answer = questionAnswerAt(mouse.cursor.x, mouse.cursor.y);
         if (answer && (mouse.moved || mouse.clicked)) {
-            yes = *answer;
+            right = *answer;
         }
         if (answer && mouse.clicked) {
-            return yes ? QuestionResult::YES : QuestionResult::NO;
+            return given();
         }
     }
-    return QuestionResult::ASKING;
+    return TwoChoiceResult::ASKING;
+}
+
+QuestionResult yesNoQuestionFrame(GameContext& game, bool& yes) {
+    switch (twoChoiceFrame(game, yes)) {
+        case TwoChoiceResult::ASKING: return QuestionResult::ASKING;
+        case TwoChoiceResult::RIGHT:  return QuestionResult::YES;
+        case TwoChoiceResult::LEFT:
+        case TwoChoiceResult::BACK:   break;
+    }
+    return QuestionResult::NO;
 }
 
 void closeYesNoQuestion(GameContext& game, bool& yes) { changePicture(game, yes); }

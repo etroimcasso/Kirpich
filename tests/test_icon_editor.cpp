@@ -275,7 +275,7 @@ TEST(IconEditor, APressWhileMovingIsNotLost) {
     EXPECT_EQ(game.iconEditor.canvas[at(0, 0)], 3);
 }
 
-// The A that chose `user icon` is still down on the editor's first frames, and draws nothing.
+// The A that chose `icon editor` is still down on the editor's first frames, and draws nothing.
 TEST(IconEditor, AnAHeldFromBeforeDrawsNothing) {
     GameContext game = opened({});
     frame(game, {}, {Action::MenuRight}, {Action::Confirm});
@@ -1032,7 +1032,7 @@ TEST(IconEditor, ExitLeavesAtOnceWithNothingUnsaved) {
     GameContext game = atMenu(w, IconMenuRow::EXIT, false);
     frame(game, w, {Action::Confirm});
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USER_ICON);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::ICON_EDITOR);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     EXPECT_TRUE(player.saved.empty());
     EXPECT_FALSE(player.profile.iconEdited);
@@ -1053,7 +1053,7 @@ TEST(IconEditor, ExitAsksFirstWhileTheCanvasIsNotSaved) {
     frame(game, w, {Action::MenuRight});
     frame(game, w, {Action::Start});
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USER_ICON);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::ICON_EDITOR);
     EXPECT_TRUE(player.saved.empty());
     EXPECT_EQ(player.profile, PlayerProfile{.iconHelpSeen = true}) << "the drawing is discarded";
 }
@@ -1541,7 +1541,7 @@ TEST(IconEditor, TheHeadingDrawsItsButtons) {
         return std::nullopt;
     };
     EXPECT_FALSE(button({}, "icon-button-menu").has_value());
-    EXPECT_FALSE(button({.mouseHere = true}, "icon-button-back").has_value());
+    EXPECT_FALSE(button({.mouseHere = true}, "back-button").has_value());
     const auto menu = button({.mouseHere = true}, "icon-button-menu");
     ASSERT_TRUE(menu.has_value());
     EXPECT_EQ(menu->x, 4);
@@ -1574,7 +1574,7 @@ TEST(IconEditor, TheMenuHasABackArrowWhereItsButtonWas) {
     const auto editor = spritesOf(screenOf({.mouseHere = true})[2]);
     const auto menu   = spritesOf(screenOf({.mouseHere = true, .menuOpen = true})[1]);
     const auto opens  = keyed(editor, "icon-button-menu");
-    const auto back   = keyed(menu, "icon-button-back");
+    const auto back   = keyed(menu, "back-button");
     ASSERT_NE(opens, editor.end());
     ASSERT_NE(back, menu.end());
     EXPECT_EQ(back->x, opens->x);
@@ -1583,5 +1583,5 @@ TEST(IconEditor, TheMenuHasABackArrowWhereItsButtonWas) {
     EXPECT_EQ(keyed(menu, "icon-button-menu"), menu.end());
 
     const auto noMouse = spritesOf(screenOf({.menuOpen = true})[1]);
-    EXPECT_EQ(keyed(noMouse, "icon-button-back"), noMouse.end());
+    EXPECT_EQ(keyed(noMouse, "back-button"), noMouse.end());
 }

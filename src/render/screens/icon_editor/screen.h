@@ -13,7 +13,7 @@
 //   the menu    The same heading on the edit profile menu's line (`icon-editor-menu`), over `edit`, with
 //               `undo` and `redo` under it, `file`, with `save`, `revert` and `exit`, and `help`, with
 //               `controls`, the cursor before the row it is on, and the
-//               back arrow (BackButton) while the mouse is here. A row with nothing to do is dimmed
+//               shared back arrow (BackButton) while the mouse is here. A row with nothing to do is dimmed
 //               (iconMenuRowCanAct).
 //   the help    The controls page (HelpPage, `icon-editor-help`).
 //   a question  The shared YesNoQuestion (`icon-editor-question`), titled with the row that raised it: `your

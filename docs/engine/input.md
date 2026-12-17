@@ -205,7 +205,7 @@ if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
 dispatcher.tick(game, held, in.textEntered(), mouse);   // pointerInScreen(pointerState(in), …)
 ```
 
-`textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`) and `profileNaming` (`src/render/screens/profile/profile.h`). A screen that gains a field adds its own there.
+`textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`) and `profileNaming` (`src/render/screens/profile/profile.h`), which covers the name screen over the edit profile menu and over the notice that a username is required. A screen that gains a field adds its own there.
 
 `GameStateDispatcher::tick` copies the text into `JoypadState::typed` after the sample, its first `kTypedPerTick` bytes, so a handler reads it with the buttons. It is UTF-8 in the order it was typed, each Backspace as `'\b'` in its place; a held key's repeats arrive as repeated characters. It is empty on a tick with nothing typed, on every tick the host did not declare, and on every demo tick.
 
@@ -232,6 +232,7 @@ void ignoreHeldBackspace(TextField&);                       // until it is let g
 
 void turnTextField(TextField&, int delta);                  // what textFieldFrame is made of
 bool moveTextFieldPlace(TextField&, int delta);
+void pickTextFieldPlace(TextField&, int place);             // as a click does: past the text, the first place after it
 bool typeIntoTextField(TextField&, std::string_view typed); // true when a '\b' backs out
 ```
 
@@ -291,7 +292,9 @@ The engine gives the cursor in viewport pixels, whatever size the window is and 
 
 `clicked` and `rightClicked` are the engine's own edges, where `pressed` is derived here: the mouse has no counterpart in the original game whose timing would have to be kept. The system's arrow stays visible.
 
-Two things read it: the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), and the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
+A screen that takes the mouse can show it a back arrow, and the rule for whether the mouse is here at all comes with it ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
+
+Six things read it: the title screen ([menu-screens.md](menu-screens.md#title-and-copyright-screens)), the connect screens ([two-player.md](two-player.md#the-mouse)), the profile, its edit menu and the name screen ([player-profile.md](player-profile.md#the-screens)), the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), the icon library ([player-profile.md](player-profile.md#the-icon-library)), and the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
 
 ## Changing behavior
 

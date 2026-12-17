@@ -1,7 +1,7 @@
 #pragma once
 
-// The player's profile: the name they go by and the icon they draw. The two calls at the bottom keep it
-// across launches, and LinkedProfile is the same profile as another copy of the game receives it.
+// The player's profile: the name they go by and the icon they draw or choose. The two calls at the bottom
+// keep it across launches, and LinkedProfile is the same profile as another copy of the game receives it.
 //
 // Like the settings and the custom palettes, the profile belongs to the player rather than to the
 // machine's state image: it survives the reset chord and outlives a launch, so it lives outside
@@ -86,8 +86,8 @@ struct PlayerProfile {
     // names them, and says who they are some other way when it is empty.
     std::optional<Username> name{};
 
-    // Whether the player has drawn the icon. Until then something else stands for it, and `icon` holds
-    // nothing to show.
+    // Whether the player has an icon of their own, drawn in the icon editor or taken from the icon library.
+    // Until then something else stands for it, and `icon` holds nothing to show.
     bool        iconEdited = false;
     ProfileIcon icon       = blankProfileIcon();
 
@@ -129,8 +129,8 @@ struct LinkedProfile {
 //
 // 73 bytes:
 //
-//   0      two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been
-//          closed. The rest are written clear and not read
+//   0      two flags: bit 0, iconEdited; bit 1, the icon editor's controls page has been closed. The rest
+//          are written clear and not read
 //   1-8    the username, a character a byte; eight spaces when the player has not set one
 //   9-72   the icon, as packIcon packs it
 //

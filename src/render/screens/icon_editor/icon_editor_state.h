@@ -127,8 +127,8 @@ struct IconEditorState {
     // joined up from.
     std::optional<retropp::Vec2i> pointer{};
 
-    // The mouse is over the picture, so the button only it can use is drawn. A mouse that has never moved is
-    // reported at the corner (0, 0), and does not count until it does.
+    // The mouse is over the picture, so the buttons only it can use are drawn (mouseHereNow,
+    // systems/back_button.h).
     bool mouseHere = false;
 
     // The Start menu is up in the canvas's place, the row its cursor is on, which it keeps while it is down, the

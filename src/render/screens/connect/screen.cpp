@@ -7,16 +7,17 @@
 #include <utility>
 
 #include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/background_layer.h"
 #include "render/components/backdrop.h"
 #include "render/components/box_border.h"
 #include "render/components/glyphs.h"
+#include "render/components/notice_lines.h"
 #include "render/components/player_card.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
-#include "render/screens/connect/notice_lines.h"
 #include "render/screens/connect/status_line.h"
 #include "systems/text_field.h"
 
@@ -275,6 +276,9 @@ Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::Gam
                      const IconSheet& otherIcon, bool blinkOn, const TileAtlas& atlas,
                      std::uint8_t ramp) {
     Picture p(atlas, ramp);
+    // Once this copy has accepted the game there is nothing to go back from: only the host's answer moves it on.
+    const bool canGoBack = state != GameState::JOIN_CONFIRM || !ui.joinConfirmed;
+    p.add(BackButton(ui.mouseHere && canGoBack, atlas, ramp));
     switch (state) {
         case GameState::CONNECT_MENU:
             p.add(MenuRows(ui.menuRow, blinkOn, atlas, ramp));

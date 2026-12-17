@@ -4,8 +4,8 @@
 // Start menu that takes steps back and saves it. It draws nothing and names no drawing type - the picture is a function of the
 // screen's state, built by IconEditorScreen (screen.h beside this file).
 //
-// It opens from the edit profile menu's `user icon` and returns there. The canvas starts as the player's
-// icon, or as Mario's face when they have saved none. Nothing drawn reaches the profile until it is saved.
+// It opens from the edit profile menu's `icon editor` and returns there. The canvas starts as the player's
+// icon, or as Mario's face when they have none of their own. Nothing drawn reaches the profile until it is saved.
 //
 // The canvas has the focus first:
 //
@@ -48,9 +48,9 @@
 // The heading's line has three buttons for it: the menu at the left, drawn only while the mouse is over the picture,
 // and over the sidebar an arrow that undoes a step and one that redoes it.
 //
-// On the menu the mouse puts the cursor on the row it moves onto and its left button takes the row under it; a back
-// arrow in the menu button's place, and the right button anywhere, close it. On the controls page the left button is A and the
-// right is B.
+// On the menu the mouse puts the cursor on the row it moves onto and its left button takes the row under it; the
+// shared back arrow (systems/back_button.h) in the menu button's place, and the right button anywhere, close it. On
+// the controls page the left button is A and the right is B.
 //
 // A stroke begins only with a press on the canvas. A button or the mouse already down when the cursor reaches
 // the canvas draws nothing until it is pressed there.

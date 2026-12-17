@@ -123,8 +123,10 @@ enum class GameState : uint8_t {
     JOIN_WAITING            = 0x6A,  // The joiner has dialed and waits for the host's answer
     JOIN_CONFIRM            = 0x6B,  // The host has accepted; the joiner sees the host and its rules, and accepts or denies
     PROFILE                 = 0x6C,  // The player's profile: the icon, the username, the three figures, and edit profile
-    EDIT_PROFILE            = 0x6D,  // Username, user icon, exit; the username's name screen is a mode of this state
+    EDIT_PROFILE            = 0x6D,  // Username; icon editor, icon library and reset icon; exit. The username's name screen is a mode of this state
     ICON_EDITOR             = 0x6E,  // The pixel editor that draws the profile's icon
+    ICON_LIBRARY            = 0x6F,  // A grid of icons to take as the profile's, in place of drawing one
+    USERNAME_REQUIRED       = 0x70,  // The notice two-player Start shows while no username is set; its name screen is a mode of this state
 };
 
 }  // namespace kirpich

@@ -166,6 +166,20 @@ TEST(TextField, ThePickStopsAtBothEnds) {
     EXPECT_EQ(field.place, 2);
 }
 
+TEST(TextField, AClickPicksAPlaceUpToTheEndOfTheText) {
+    TextField field = opened(6);
+    kirpich::systems::pickTextFieldPlace(field, 4);
+    EXPECT_EQ(field.place, 0) << "nothing is written";
+    typeIntoTextField(field, "abc");
+    for (const auto& [asked, picked] : {std::pair{1, 1}, std::pair{3, 3}, std::pair{5, 3}, std::pair{-1, 0}}) {
+        kirpich::systems::pickTextFieldPlace(field, asked);
+        EXPECT_EQ(field.place, picked) << asked;
+    }
+    typeIntoTextField(field, "abcdef");
+    kirpich::systems::pickTextFieldPlace(field, 5);
+    EXPECT_EQ(field.place, 5) << "a full field has no place past its text";
+}
+
 TEST(TextField, TypedTextLandsAtThePickAndMovesItOn) {
     TextField field = opened(16);
     typeIntoTextField(field, "10.0.0.2:4");

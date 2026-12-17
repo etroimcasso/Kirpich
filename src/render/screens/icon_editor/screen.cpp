@@ -3,6 +3,7 @@
 #include <string_view>
 #include <utility>
 
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
@@ -72,7 +73,7 @@ retropp::DrawLayer Menu(const IconEditorState& ui, bool blinkOn, const TileAtlas
         {
             Heading(kMenuHeadingY, atlas, ramp),
             Asterisk(ui, kMenuHeadingY, atlas, ramp),
-            BackButton(ui, atlas, ramp),
+            BackButton(ui.mouseHere, atlas, ramp),
             Glyphs(kEditWord, kMenuGroupX, kEditGroupY, kGlyph, atlas, ramp),
             MenuRow(kUndoWord, IconMenuRow::UNDO, ui, atlas, ramp),
             MenuRow(kRedoWord, IconMenuRow::REDO, ui, atlas, ramp),

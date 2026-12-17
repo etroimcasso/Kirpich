@@ -129,6 +129,10 @@ void turnTextField(TextField& field, int delta);
 // past either leaves the pick where it is. Returns whether the pick moved.
 bool moveTextFieldPlace(TextField& field, int delta);
 
+// Put the pick on `place`, as a click there does. Past the end of what is written it goes to the first place after
+// the text instead, so what is typed next goes on from it, and it never leaves the field.
+void pickTextFieldPlace(TextField& field, int place);
+
 // Write what the keyboard typed, in order (retropp::InputState::textEntered: UTF-8, each Backspace as
 // '\b'). A letter is written in lowercase - the font draws capitals, host names are case-insensitive,
 // and a password is compared lowercase on both copies. A character outside the field's wheel is

@@ -13,7 +13,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 | The palette a frame draws through, and the rotation set's reconcile | `src/systems/frame_palette.h` / `.cpp` |
 | The palette walk the Palette screen steps | `src/systems/palette_walk.h` / `.cpp` |
 | The rotation walk the rotation screen steps | `src/systems/rotation_walk.h` / `.cpp` |
-| The settings screen and its confirm | `src/systems/settings_screen.h` / `.cpp` |
+| The settings screen and its confirm | `src/systems/settings_screen.h` / `.cpp`; the confirm's picture, `src/render/screens/settings/reset_confirm.h` / `.cpp` |
 | The Display and Palette screens' logic | `src/systems/display_settings_screen.h`, `src/systems/palette_settings_screen.h` (and `.cpp`) |
 | The Display and Palette screens' components | `src/render/screens/display_settings/`, `src/render/screens/palette_settings/`, and the shared `src/render/components/option_row.h`, `scroller_arrows.h`, `piece_shape.h` |
 | The Controls screen | `src/systems/controls_screen.h` / `.cpp`, `src/state/controls_screen_state.h`, `src/render/screens/controls/` |
@@ -400,6 +400,8 @@ Every seam defaults to inert. `apply` and `save` fire on each change. The three 
 
 `leaveRound` runs before the reset, while the round's state is still there to read. The host ends the round's recording in it and, in a two-player game, closes the link ([two-player.md](two-player.md#quitting-to-the-title-screen)). The confirm stays on screen after `exit`, until the run ends.
 
+The confirm is the shared two-answer question ([declarative-screens.md](declarative-screens.md#a-question)), so its buttons and its mouse are every other dialog's: `resetConfirmScreen` asks `twoChoiceFrame` and acts on the answer. It writes nothing into the background map. `resetConfirmContent(ui)` is its words, and `ResetConfirm` (`src/render/screens/settings/reset_confirm.h`) its picture, a backdrop and the question, which the host draws while `resetConfirmShown` holds.
+
 `openSettings(GameContext&)` is how the screen is entered — it records the current state as the one to return to, sets `ScreenUiState::settingsOpen`, and enters `GameState::INIT_SETTINGS`. The title screen and the pause handler both call it.
 
 `closeSettings(GameContext&)` takes the screen down with no press, whichever screen is up — the settings screen or any it has opened: it puts the caller's screen back, clears `settingsOpen` and returns to the recorded state. B on the settings screen comes through it, a two-player round calls it when the other copy ends the pause, and `peerLeft` calls it when the other copy leaves. Changes already made are kept, because each was written out as it was made. Call it only while `settingsOpen` is set.
@@ -443,7 +445,7 @@ No row carries a value of its own. The first page's rows are `display`, `palette
 **To add a row:** add an enumerator in the position it should be walked and give it a label in `labelFor`. If it starts a page, or a page would hold more than four rows, add or move an entry in `kSettingsFirstRowOfPage` and a title in `pageTitle`. Then handle it as exactly one kind:
 
 - **A screen opener** — a case in the opener switch in `settingsScreen`, plus a right-only `reachOf` so the arrow points at the screen it leads to. Right, Confirm and Start all open it. A row that can have nothing to act on also gets a case in `settingsRowLocked`, and the label, the arrow and the press all follow from it. A value the player edits lives on the screen the row opens, the way fullscreen and the window size live on the Display screen.
-- **An action** — a row in `confirmFor`, which maps a row to the `ConfirmAction` it raises, and a question for that action in `confirmContentFor`. Nothing else: the confirm screen itself is general, and the branch that acts on `yes` is the only other place an action is named.
+- **An action** — a row in `confirmFor`, which maps a row to the `ConfirmAction` it raises, and a question for that action in `confirmContentFor`. Nothing else: the confirm itself is the shared question, and the branch that acts on the answer in `resetConfirmScreen` is the only other place an action is named.
 
 The page a row lands on, and the arrow that advertises the page beyond it, both follow from the enumerator's position and the page table.
 
