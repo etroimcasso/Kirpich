@@ -184,6 +184,11 @@ void LinkTransport::reopen() {
     refused_.clear();
 }
 
+void LinkTransport::hangUp(GameContext& game) {
+    reopen();
+    game.link.linked = false;
+}
+
 void LinkTransport::sendHello(std::string_view password) {
     HelloFrame hello;
     hello.password.fill(' ');

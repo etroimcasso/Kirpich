@@ -401,7 +401,8 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
     MultiplayerState& multiplayer = game.multiplayer;
 
     if (isMaster(game)) {
-        if (pressed(game, Action::Start)) {
+        // A starts the round as Start does, as it confirms the music on the screen before.
+        if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
             multiplayer.tx                = kSerialStartGame;
             multiplayer.transferCompleted = 0;
             multiplayer.sendPending       = kSendRequestOne;

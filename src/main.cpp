@@ -493,19 +493,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // The dispatcher's own reset goes with it: the original's startup clears the held-buttons byte, so
     // the frame after a reset derives its presses against nothing and every button still down reads as
     // freshly pressed. That is also what makes a chord held down keep resetting until it is released.
+    //
+    // A reset parts two copies, whatever screen it comes from: the link is hung up, so the other copy
+    // sees the connection fall and shows its notice, and two-player Start on either leads to the
+    // connection menu again. A search, a listener and a dial go with it.
     const auto reset = [&game, &dispatcher, &transport, &discovery, closePlay] {
-        // The other copy hears that this one is leaving before anything is reset: the reset empties the
-        // queue a message would otherwise wait in, and the link between two copies that are playing
-        // itself stays open through it. On a connect screen nothing has started, and the other copy may
-        // be waiting on this one's answer, so the link is hung up with the screen; so are a search, a
-        // listener and a dial nothing was accepted on.
         discovery.stop();
-        if (transport.accepted() && !kirpich::render::connectScreenShown(game.flow.gameState)) {
-            transport.announceLeaving();
-        } else {
-            transport.reopen();
-            game.link.linked = false;
-        }
+        transport.hangUp(game);
         // The statistics themselves survive the reset, as the top scores do.
         closePlay();
         kirpich::systems::softReset(game);

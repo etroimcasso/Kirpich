@@ -483,28 +483,31 @@ TEST(TwoPlayerSetup, EachSideMovesItsOwnCursorAndTheOtherSeesIt) {
     EXPECT_EQ(p.master.spriteRenderer.slots[1].y, kirpich::kLuigiStartHeightCursorCoordinates[3].y);
 }
 
-// GameState_17 Start and .startGameplay on a first round (tetris.asm:1097-1127).
+// GameState_17 Start and .startGameplay on a first round (tetris.asm:1097-1127). A starts the round as
+// Start does, as it confirms the music on the screen before.
 TEST(TwoPlayerSetup, StartCarriesTheStartCodeAndBothSidesEnterTheRound) {
-    Pair p = linkedPair();
-    sys::initTwoPlayerDifficulty(p.master, wiring());
-    sys::initTwoPlayerDifficulty(p.slave, wiring());
-    const auto select = [](GameContext& g) {
-        if (g.flow.gameState == GameState::SELECT_2P_HEIGHT) sys::selectTwoPlayerHeight(g, wiring());
-    };
-    step(p, select, select);  // the difficulty init's own send
+    for (const Action act : {Action::Start, Action::Confirm}) {
+        Pair p = linkedPair();
+        sys::initTwoPlayerDifficulty(p.master, wiring());
+        sys::initTwoPlayerDifficulty(p.slave, wiring());
+        const auto select = [](GameContext& g) {
+            if (g.flow.gameState == GameState::SELECT_2P_HEIGHT) sys::selectTwoPlayerHeight(g, wiring());
+        };
+        step(p, select, select);  // the difficulty init's own send
 
-    press(p.master, {Action::Start});
-    sys::selectTwoPlayerHeight(p.master, wiring());
-    EXPECT_EQ(p.master.multiplayer.tx, kirpich::kSerialStartGame);
-    release(p.master);
-    for (int i = 0; i < 4; ++i) step(p, select, select);
+        press(p.master, {act});
+        sys::selectTwoPlayerHeight(p.master, wiring());
+        EXPECT_EQ(p.master.multiplayer.tx, kirpich::kSerialStartGame) << static_cast<int>(act);
+        release(p.master);
+        for (int i = 0; i < 4; ++i) step(p, select, select);
 
-    EXPECT_EQ(p.master.flow.gameState, GameState::INIT_2P_GAME);
-    EXPECT_EQ(p.slave.flow.gameState, GameState::INIT_2P_GAME);
-    for (std::size_t row = 0; row < kirpich::kPlayingFieldRows; ++row) {
-        const bool filled = row >= kirpich::vm::kMultiplayerGarbageTopRow;
-        EXPECT_EQ(p.master.field.fieldCell(row, 0), filled ? kirpich::kGarbageBlockTileBase : kSpace) << row;
-        EXPECT_EQ(p.slave.field.fieldCell(row, 0), kSpace) << row;
+        EXPECT_EQ(p.master.flow.gameState, GameState::INIT_2P_GAME) << static_cast<int>(act);
+        EXPECT_EQ(p.slave.flow.gameState, GameState::INIT_2P_GAME) << static_cast<int>(act);
+        for (std::size_t row = 0; row < kirpich::kPlayingFieldRows; ++row) {
+            const bool filled = row >= kirpich::vm::kMultiplayerGarbageTopRow;
+            EXPECT_EQ(p.master.field.fieldCell(row, 0), filled ? kirpich::kGarbageBlockTileBase : kSpace) << row;
+            EXPECT_EQ(p.slave.field.fieldCell(row, 0), kSpace) << row;
+        }
     }
 }
 

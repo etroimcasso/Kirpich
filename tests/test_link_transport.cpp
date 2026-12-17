@@ -1,7 +1,7 @@
 // The link transport over the engine's real link, on its in-process pair: the handshake's two bytes
 // crossing, the bulk transfer's two messages, the round's rules, a field crossing whole and the pause
-// crossing from either end, a reset's announcement read as the peer leaving, a peer that goes away read
-// as gone, and the pairing - the host's verdict, the joiner held until the host accepts or
+// crossing from either end, a LEFT read as the peer leaving, a peer that goes away read as gone, a hang-up
+// parting both copies, and the pairing - the host's verdict, the joiner held until the host accepts or
 // denies it, an open host and a host that wants a password, the two players' profiles crossing before the
 // host answers and going with their player, the host's rules reaching the joiner, the
 // joiner's own yes reaching the host, and reopening.
@@ -138,8 +138,8 @@ TEST(LinkTransport, TheBoardAndTheListCrossWhole) {
     EXPECT_TRUE(drainUntil(slave, to, [&to] { return !to.link.linked; }));
 }
 
-// The round's rules and a reset's announcement each cross as one message: the slave takes the master's
-// heart rule and the game's rules, and the announcement reaches the other side as the peer leaving.
+// The round's rules and a LEFT each cross as one message: the slave takes the master's heart rule and the
+// game's rules, and the LEFT reaches the other side as the peer leaving, over a connection that stays up.
 TEST(LinkTransport, TheRulesAndTheLeavingCross) {
     LinkTransport master;
     LinkTransport slave;
@@ -171,7 +171,7 @@ TEST(LinkTransport, TheRulesAndTheLeavingCross) {
     master.announceLeaving();
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
     EXPECT_EQ(to.stats.linkDrops, 1u);
-    EXPECT_TRUE(to.link.linked) << "the link itself stays open through a reset";
+    EXPECT_TRUE(to.link.linked) << "a LEFT leaves the connection open";
 }
 
 // A field crosses whole on every tick its sender's round is on screen, with nothing queued, and the other
@@ -251,6 +251,37 @@ TEST(LinkTransport, AClosedPeerIsReadAsLeavingOnce) {
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
     for (int i = 0; i < 5; ++i) slave.drain(to);
     EXPECT_EQ(to.stats.linkDrops, 1u);
+}
+
+// A reset hangs up: the copy that resets reads unlinked at once and accepts nobody, and the other copy sees
+// the connection fall, leaves its round for the notice, and reads unlinked too. Neither is linked after, so
+// two-player Start on either leads to the connection menu.
+TEST(LinkTransport, HangingUpPartsBothCopies) {
+    LinkTransport master;
+    LinkTransport slave;
+    ASSERT_EQ(master.openInProcess("link transport hang up", true), retropp::net::Status::Ok);
+    ASSERT_EQ(slave.openInProcess("link transport hang up", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    from.multiplayer.role = SerialRole::MASTER;
+    to.multiplayer.role   = SerialRole::SLAVE;
+    from.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    to.flow.gameState     = GameState::TWO_PLAYER_GAME;
+    ASSERT_TRUE(drainUntil(master, from, [&from] { return from.link.linked; }));
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.link.linked; }));
+
+    master.hangUp(from);
+    EXPECT_FALSE(from.link.linked) << "unlinked at once, before any drain";
+    EXPECT_FALSE(master.accepted());
+
+    ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.gameState == GameState::LINK_DROPPED; }));
+    EXPECT_FALSE(to.link.linked) << "the connection fell, not a LEFT over an open one";
+    EXPECT_FALSE(slave.accepted());
+    EXPECT_EQ(to.stats.linkDrops, 1u);
+
+    for (int i = 0; i < 5; ++i) master.drain(from);
+    EXPECT_FALSE(from.link.linked) << "the copy that hung up stays unlinked";
 }
 
 // ── The pairing ─────────────────────────────────────────────────────────────────────────────────

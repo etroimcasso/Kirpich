@@ -86,7 +86,7 @@ void startHandshake(GameContext& game);
 inline constexpr std::uint8_t kHandshakeWaitTicks = 60;  // about a second
 ```
 
-It stages the MASTER code (`$29`) and, with a peer linked, sends it as a CLOCK and starts the wait. Two places call it: two-player Start on a title screen linked to another copy — the two are back at their titles after a match or a notice — and the host's waiting screen, the tick it holds the joiner's acceptance ([Connecting](#connecting)). Two-player Start with nobody linked opens the connection menu instead, or the notice that a username is required for a player with none, and a copy that is already the master goes straight to the music screen.
+It stages the MASTER code (`$29`) and, with a peer linked, sends it as a CLOCK and starts the wait. Two places call it: two-player Start on a title screen while another copy is linked, and the host's waiting screen, the tick it holds the joiner's acceptance ([Connecting](#connecting)). Two-player Start with nobody linked opens the connection menu instead, or the notice that a username is required for a player with none, and a copy that is already the master goes straight to the music screen. Every way from a game back to the title screen — quitting to it, the reset chord, the other copy going — leaves nobody linked, so there two-player Start opens the connection menu.
 
 In the `HANDSHAKE` phase the interrupt elects the role, at the title screen and on the nine connect screens: the copy that receives `$29` becomes the slave, and the copy that receives `$55` becomes the master. Any other byte leaves the role alone. A copy on its way to the title screen ignores the byte, and so does a copy showing the dropped-link notice. A copy anywhere else goes to the title screen, because a byte arriving away from it means the other copy has gone back to its own.
 
@@ -360,6 +360,7 @@ public:
     void decline();                                        // refuse it
     void confirm();                                        // tell the host this copy accepts the game
     void reopen();                                         // give everything up
+    void hangUp(GameContext& game);                        // reopen, and read unlinked at once
     void drain(GameContext& game);
     void send(GameContext& game);
     void announceLeaving();
@@ -385,7 +386,7 @@ kirpich::systems::LinkTransport transport{
 
 `send` sends `LinkState::outgoing` in order to the accepted peer, then the garbage block if `sendBoard` is set, the piece list if `sendList` is and the round's rules if `sendRules` is, and clears all four. Then it sends whether this copy holds the round paused, if `sendPause` is set, and this copy's field, on a tick `fieldCrossesThisTick` holds. With nothing accepted, or a peer whose outgoing bytes are full, nothing is sent; a field dropped that way is replaced by the next tick's, and a pause is sent again. A message missing from the map is a programming error and asserts.
 
-`announceLeaving` sends a LEFT at once, outside the tick's queue, when a peer is accepted and connected. The host's reset calls it before it resets, except on a connect screen, where it reopens instead (see [A dropped link](#a-dropped-link)).
+`hangUp(game)` reopens and sets `LinkState::linked` false at once rather than at the next `drain`; the host's reset closure calls it before every reset, whatever the screen (see [A dropped link](#a-dropped-link)). `announceLeaving` sends a LEFT at once, outside the tick's queue, when a peer is accepted and connected, and leaves the connection up; the other copy reads it as this one gone. Nothing in the game sends one: its ways out of play hang up.
 
 `dialed()` is true on the joiner, and on the in-process end opened as the dialer, and decides the tie-break above. The in-process pair is how the tests run the real link with no network. `paired` true treats the far end as accepted and the game as agreed to, and no profile crosses; false runs the pairing as a dialed peer does, with `approve` the test's to call:
 
@@ -451,7 +452,7 @@ An unset `now` records every round at a length of zero; an unset `currentMusic` 
 | `INIT_2P_MUSIC_SELECTION` | `initTwoPlayerMusicSelection` | The config screen's music box, the game-type cursor hidden. Protocol at `ACKNOWLEDGE`, register and transmit byte zeroed, the received-garbage pipeline and the wipe cleared, the sound driver reinitialized. |
 | `SELECT_2P_MUSIC` | `selectTwoPlayerMusic` | The master moves the music cursor; the slave's follows. The master sends its music byte on each completed transfer, then `kSerialMusicChosen` once A or Start is pressed. The slave answers `kSerialMusicAck` every time. Both leave for the height screen on the confirm. |
 | `INIT_2P_DIFFICULTY` | `initTwoPlayerDifficulty` | The master draws three pieces it throws away and the round's 256. Both show the difficulty backdrop, empty the field, request a send and build the attack row of ten bricks. A first round goes on to the two players' [names](#the-names-and-the-icons) on the plates and in the title, the music, a face for each side with no icon of its own, both height cursors and a cleared tally. |
-| `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's Start sends `kSerialStartGame`, and the transfer that carries it starts the round on both, the master laying its starting garbage on the way. |
+| `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's A or Start sends `kSerialStartGame`, and the transfer that carries it starts the round on both, the master laying its starting garbage on the way. |
 | `INIT_2P_GAME` | `initTwoPlayerRound` | The round's screen in both maps, the PAUSE label in the second, thirty lines, level 1, this side's face unless the player has an icon of their own, its starting height, Type B. The master sets the round's heart rule and asks for the round's rules to be sent; both take the gravity from the heart rule. Protocol at `RECEIVE`. |
 | `INIT_2P_GAME_2` | `twoPlayerBulkTransfer` | The bulk transfer, below. The screen does not change. |
 | `PREPARE_GARBAGE` | `prepareTwoPlayerRound` | The field is revealed row by row. At the reveal's fifth step: the height gauge's eighteen objects, parked off screen, and the attack row's hole. When the reveal ends: the round-start barrier, then the protocol at `EXCHANGE`, the piece sprites, the music, and `TWO_PLAYER_GAME`. |
@@ -622,6 +623,8 @@ The settings screen's `exit game` row offers `title` from a paused round, on eit
 
 Quitting a one-player round leaves a link between two copies open.
 
+The reset chord parts two copies the same way, from any screen and from either copy: the host's reset closure calls `LinkTransport::hangUp` before it resets, the other copy sees the connection fall and shows the notice, and two-player Start opens the connection menu on both.
+
 ## The opponent's field
 
 Beside the round, each copy shows the other's: their field in its frame, their piece falling in it, their wipe, their line-clear flash and their game-over curtain. It is a picture and nothing more. A round plays the same whether or not a field arrives, and the gauge beside the player's own field is still the cartridge's.
@@ -734,7 +737,7 @@ struct GameRules {       // src/state/game_rules.h
 | `Announce::rules`, `FoundHost::rules` | what a searching copy reads of a host | the host's announce |
 | `GameFlowState::twoPlayerRules` | the rules of the game being played | the host when it starts hosting, the joiner from the WELCOME, which its confirm screen shows, and the slave again from the RULES at each round's start |
 
-A reset keeps `twoPlayerRules`, and the other player's profile, while another copy is linked (`softReset`, [boot.md](boot.md)), because the link stays open and either copy can start the next match over it. With nobody linked, a reset returns it to every rule off.
+A reset hangs up before it resets, so it returns `twoPlayerRules` to every rule off and forgets the other player's profile (`softReset`, [boot.md](boot.md)). The next game's rules are set again by whoever hosts it.
 
 **The shadow.** With `ghost` on, the falling piece casts its shadow on both copies, whatever either player's own ghost setting says; with it off, neither does. `ghostPieceOn` reads the rule in `TWO_PLAYER_GAME` and the player's setting everywhere else. The shadow stands aside while the pause is shown, and the opponent's field is drawn without one. The settings screen's `ghost` row is dimmed and locked while the screen is over a two-player round, because the setting decides nothing there ([settings.md](settings.md#the-drawn-parts)).
 
@@ -753,7 +756,7 @@ The table persists in the `stats-2p` save document. The statistics screen shows 
 
 ## A dropped link
 
-The other copy can leave a game both have agreed to in two ways, and both arrive through `LinkTransport::drain`. The connection falls when the other copy closes, quits the round to its title screen, or the network between them fails. A reset does not drop the connection — the link outlives the game state — so the host's reset closure calls `announceLeaving()` before it resets, and the other copy receives a LEFT. A reset on a connect screen does drop it, because no game has started. Either way the transport calls `peerLeft`:
+The other copy can leave a game both have agreed to in two ways, and both arrive through `LinkTransport::drain`. The connection falls when the other copy closes, quits the round to its title screen, does the reset chord (the host's reset closure calls `hangUp` before every reset), or the network between them fails. A LEFT arrives when the other copy calls `announceLeaving`, over a connection that stays up. Either way the transport calls `peerLeft`:
 
 ```cpp
 struct LinkNoticeWiring {
@@ -768,7 +771,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 | No role elected, or the title or copyright screens | Counts the drop and returns the protocol to boot. Nothing is shown, and the title screen's cursor stays where it was. |
 | Anywhere else — the setup screens, a round, the result screens | Counts the drop, closes the round and abandons the match (each does nothing when none is open), closes a settings screen open over the round, returns the protocol to boot, clears the pause, stops the music, and goes to `LINK_DROPPED`. |
 
-Returning the protocol to boot clears `MultiplayerState` and the cable's protocol fields — `staged`, the handshake wait, the bulk step, the three message flags and the queued bytes — and keeps `LinkState::linked`, `serialEnabled`, `opponentProfile` and `opponentIconPending`, which describe the cable and who is on it rather than the conversation. After a LEFT the connection stays up, so the two copies can start another match from their title screens, by the same rules. After the connection falls nothing is accepted, and two-player Start leads to the connection menu again; a host still listening answers a joiner that dials in as busy until its player hosts again.
+Returning the protocol to boot clears `MultiplayerState` and the cable's protocol fields — `staged`, the handshake wait, the bulk step, the three message flags and the queued bytes — and keeps `LinkState::linked`, `serialEnabled`, `opponentProfile` and `opponentIconPending`, which describe the cable and who is on it rather than the conversation. After a LEFT the connection stays up. After the connection falls nothing is accepted, and two-player Start leads to the connection menu again; a host still listening answers a joiner that dials in as busy until its player hosts again.
 
 `LINK_DROPPED` is the notice: a warning icon and CONNECTION DROPPED on the plain backdrop. Confirm or Start goes to `INIT_TITLE_SCREEN` (`linkNotice`, installed by `installLinkNotice`); every other press does nothing. A handshake byte arriving while it is up changes nothing.
 
@@ -846,6 +849,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | Where the link meets the frame | the calls around `dispatcher.tick` in `src/main.cpp` |
 | What happens when the other copy leaves | `peerLeft` in `src/systems/link_notice.cpp` |
 | What quitting to the title screen closes | `leaveRound` in `src/main.cpp`'s settings wiring |
+| What the reset chord does to the link | the reset closure in `src/main.cpp`, which calls `LinkTransport::hangUp` |
 | Who may pause and unpause | the two-player branch of `handleStartSelect` in `src/systems/gameplay.cpp` |
 | Which copy keeps the pause when both press Start at once, and what the end of a pause does to an open settings screen | `twoPlayerPauseBeat` in `src/systems/two_player_round.cpp` |
 | The notice's words or their places | `LinkNotice` in `src/render/screens/link_notice/link_notice.cpp`, and `layout.h` beside it |
