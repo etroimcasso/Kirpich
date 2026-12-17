@@ -14,15 +14,18 @@
 // row starts from a closed one.
 //
 // Every screen takes the mouse. Moving it onto a row the cursor can stand on puts the cursor there, cueing nothing,
-// and its left button does what A does on that row; on `mode` and on `ghost` it gives the row its other value. The
-// back arrow at the top left (systems/back_button.h), and the right button anywhere, leave the screen as B does:
-// from the menu to the title screen. On a notice that asks, the left button on either half of the presses' line
+// and its left button does what A does on that row - on a field's row it enters the field; on `mode` and on `ghost`
+// it gives the row its other value. The back arrow at the top left (systems/back_button.h) leaves the screen as B
+// does, from the menu to the title screen, whatever is entered. The right button anywhere goes back one step, as B
+// does: out of an entered field, the cursor kept on its row, and with nothing entered off the screen as the arrow
+// does. On a notice that asks, the left button on either half of the presses' line
 // gives that half's answer, and going back is a no.
 //
-// A text field the cursor is on keeps it until a click, so a nudge of the mouse does not send what is being typed
-// to another field. A click in a field puts the pick on the place under it, or on the first after the text
-// (pickTextFieldPlace), and a click on one of the picked place's arrows turns it. Going back with the mouse leaves
-// the screen whatever the field holds.
+// A field that has been entered keeps the cursor until a click, so a nudge of the mouse does not send what is being
+// typed to another field. A click in a field enters it and puts the pick on the place under it, or on the first
+// after the text (pickTextFieldPlace), and a click on one of the picked place's arrows, once the field is entered,
+// turns it. A click on any other row leaves the field. Going back with the mouse leaves the screen whatever the
+// field holds.
 //
 //   direct  The joiner types the host's address as `host:port` and, for a host that wants one, the
 //           password; `connect` dials. Start dials from any row.
@@ -66,14 +69,15 @@
 //
 // B returns from every other screen to the one that opened it.
 //
-// A text field's row - the address, a password, the host's port - gives its frame to the field
-// (textFieldFrame, systems/text_field.h; the fields are TextFieldEntry::FREE). Finishing is the screen's
-// own Start: it dials, or starts hosting. NextField - Tab, or a controller's Select - moves the cursor to
-// the next row, wrapping from the last to the first; on every other row Up and Down walk the rows, and
-// NextField does too. Backing out goes to the row above - from the host's port to its password, and from
-// the direct screen's password to the address, each with its pick at the first place, where a Backspace
-// still held does nothing; from the host's password to `mode` - and from a screen's first row, the
-// address or the search screen's password, to the menu.
+// A text field - the address, a password, the host's port - is a row the cursor walks past like any other
+// until it is entered: A on its row, or a click in it (ConnectState::fieldEntered). An entered field takes
+// the frame (textFieldFrame, systems/text_field.h; the fields are TextFieldEntry::FREE) and the keyboard.
+// Finishing is the screen's own Start: it dials, or starts hosting. NextField - Tab, or a controller's
+// Select - leaves the field and moves the cursor to the next row, wrapping from the last to the first; on a
+// row with nothing entered Up and Down walk the rows, and NextField does too. The field's ways out - Escape,
+// B on the first place, Backspace in an empty field - leave the field with the cursor kept on its row, and a
+// Backspace still held does nothing in it until it is let go; B on the row then leaves the screen. Changing
+// screens leaves the field too.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -180,11 +184,11 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
     return true;
 }
 
-// Whether a connect screen's text field has the cursor in the state `game` is in: the address or
-// password row of the direct screen, the password row of the search screen while a host that wants one
-// is found, the password row of the host's setup while it wants one, and the setup's port row whatever
-// the mode. It is the connect screens'
-// part of textFieldFocused (systems/text_input.h), which the host asks.
+// Whether a connect screen's text field has been entered in the state `game` is in, and so takes the
+// keyboard: the field on the cursor's row - the direct screen's address or password, the search screen's
+// password while a host that wants one is found, the host's setup's password while it wants one, or its
+// port - with ConnectState::fieldEntered set. It is the connect screens' part of textFieldFocused
+// (systems/text_input.h), which the host asks.
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 
 // One frame of each screen. Each blinks the shared cursor, counts ConnectState::tick, offers the SLAVE

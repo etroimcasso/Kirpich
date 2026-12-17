@@ -130,6 +130,11 @@ struct ConnectState {
     // picks it.
     systems::TextField port{};
 
+    // The field on the cursor's row has been entered - by A or a click - and takes the pad and the keyboard.
+    // The cursor stands on a field's row without entering it; Up and Down walk past it then. Leaving the field
+    // by any of its ways out, moving to the next row and changing screens all clear it.
+    bool fieldEntered = false;
+
     // The setup screen's mode: open (false) or password (true).
     bool hostKeyed = false;
 
