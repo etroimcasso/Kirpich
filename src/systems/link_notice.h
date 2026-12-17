@@ -41,7 +41,8 @@ struct LinkNoticeWiring {
 //
 // Returning the protocol to boot clears MultiplayerState and the cable's protocol fields - what is
 // staged, the handshake wait, the bulk transfer, the three message flags and the queued bytes - and
-// keeps LinkState::linked and serialEnabled, which describe the cable rather than the conversation.
+// keeps LinkState::linked, serialEnabled and the other player's profile (opponentProfile and
+// opponentIconPending), which describe the cable and who is on it rather than the conversation.
 // A settings screen open over the round is closed first, so what it borrowed from the round goes back.
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 

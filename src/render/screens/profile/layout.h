@@ -4,9 +4,9 @@
 //
 // Every position here is a pixel. The Profile screen is a heading, the icon centered under it, rows with
 // a label at the left and a value ending at the right, and `edit profile`; the edit profile menu is a
-// heading over three rows and, under a heading of its own, a fourth; the name screen is a title over the username's places. The checks at the
-// bottom keep them inside the screen and clear of each other. Shared by the screen function and by the
-// tests that read it back.
+// heading over three rows and, under a heading of its own, a fourth; the name screen is a title over the
+// username's places. The checks at the bottom keep them inside the screen and clear of each other. Shared
+// by the screen function and by the tests that read it back.
 //
 // The words are lowercase in the source, as every string the font draws: the font draws capitals.
 
@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "render/components/glyphs.h"              // PixelOffset, kUnderlineDrop
+#include "render/components/player_card.h"         // kScoreWord
 #include "render/components/text_field.h"          // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/profile/profile_state.h"  // EditProfileRow
 #include "state/player_profile.h"                  // kProfileIconSide, kUsernameLength
@@ -59,8 +60,8 @@ inline constexpr int kValueEndX = 152;
     return kValueEndX - static_cast<int>(text.size()) * kGlyph;
 }
 
-// The username, the words the three figures stand under, centered and underlined, the figures, and the one row the
-// cursor stands on.
+// The username, the words the three figures stand under, centered and underlined, the figures, and the one
+// row the cursor stands on.
 inline constexpr int kUsernameRowY     = 52;
 inline constexpr int kGroupLineY       = 68;
 inline constexpr int kScoreRowY        = 80;
@@ -73,15 +74,15 @@ inline constexpr PixelOffset kAllTimeLineOffset{.y = 1};
 
 inline constexpr std::string_view kUsernameLabel     = "username";
 inline constexpr std::string_view kAllTimeWord       = "all-time";
-inline constexpr std::string_view kScoreLabel        = "score";
+inline constexpr std::string_view kScoreLabel        = kScoreWord;
 inline constexpr std::string_view kAchievementsLabel = "achievements";
 inline constexpr std::string_view kPlayTimeLabel     = "play time";
 inline constexpr std::string_view kEditProfileWord   = "edit profile";
 
 // ── The edit profile menu ───────────────────────────────────────────────────────────────────────
 
-// Three rows at kRowX, kEditRowPitch apart, and under them the heading `tools` in the same column over a row of its
-// own, indented with the cursor as the connection menu's rows are under their headings.
+// Three rows at kRowX, kEditRowPitch apart, and under them the heading `tools` in the same column over a
+// row of its own, indented with the cursor as the connection menu's rows are under their headings.
 inline constexpr int kEditRowFirstY = 32;
 inline constexpr int kEditRowPitch  = 12;
 inline constexpr int kToolsHeadingY = 76;

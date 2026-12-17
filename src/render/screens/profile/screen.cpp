@@ -8,11 +8,11 @@
 #include "render/components/glyphs.h"
 #include "render/components/profile_icon.h"
 #include "render/components/question_mark.h"
+#include "render/components/role_face.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/components/yes_no_question.h"
 #include "render/screens/profile/layout.h"
-#include "render/screens/profile/mario_face.h"
 #include "render/screens/profile/profile.h"  // iconCanReset
 #include "systems/stats.h"  // formatDuration
 
@@ -26,7 +26,7 @@ using kirpich::EditProfileRow;
 using kirpich::GameState;
 using kirpich::PlayerProfile;
 using kirpich::ProfileScreenState;
-using kirpich::systems::ProfileFigures;
+using kirpich::ProfileFigures;
 
 Sprites Heading(std::string_view text, const TileAtlas& atlas, std::uint8_t ramp) {
     return Glyphs(text, centeredX(text), kHeadingY, kGlyph, atlas, ramp);
@@ -57,7 +57,8 @@ Sprites Icon(const PlayerProfile& player, const IconSheet& ownIcon, const TileAt
         return QuestionMark("profile-unnamed", kIconX, kIconY, atlas, ramp);
     }
     return player.iconEdited ? ProfileIcon("profile-icon", kIconX, kIconY, ownIcon, atlas, ramp)
-                             : MarioFace(kIconX, kIconY, atlas, ramp);
+                             : RoleFace("profile-face", kirpich::SerialRole::MASTER, kIconX, kIconY,
+                                        atlas, ramp);
 }
 
 std::string_view nameText(const PlayerProfile& player) {

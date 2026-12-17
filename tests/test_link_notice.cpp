@@ -105,6 +105,20 @@ TEST(LinkNotice, LeavingMidMatchRaisesTheNotice) {
     EXPECT_EQ(game.stats.linkDrops, 1u);
 }
 
+// The other copy's reset leaves the link open, so who is on the other end of it is kept with it.
+TEST(LinkNotice, LeavingKeepsWhoIsOnTheLink) {
+    GameContext game = midRound();
+    game.link.linked              = true;
+    game.link.opponentProfile     = standInProfile("luigi", 64);
+    game.link.opponentIconPending = true;
+    sys::peerLeft(game);
+
+    EXPECT_TRUE(game.link.linked);
+    EXPECT_EQ(game.link.opponentProfile, standInProfile("luigi", 64));
+    EXPECT_TRUE(game.link.opponentIconPending);
+    EXPECT_FALSE(game.link.sendRules) << "the conversation is not kept";
+}
+
 // On the title screen nothing is shown: the protocol goes back to boot quietly and the cursor stays.
 TEST(LinkNotice, LeavingAtTheTitleIsQuiet) {
     GameContext game;

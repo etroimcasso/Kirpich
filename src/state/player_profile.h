@@ -1,14 +1,16 @@
 #pragma once
 
 // The player's profile: the name they go by and the icon they draw. The two calls at the bottom keep it
-// across launches.
+// across launches, and LinkedProfile is the same profile as another copy of the game receives it.
 //
 // Like the settings and the custom palettes, the profile belongs to the player rather than to the
 // machine's state image: it survives the reset chord and outlives a launch, so it lives outside
 // GameContext. It persists in its own save document beside the settings and under the same identity.
 //
-// The three figures a profile shows - the score, the achievements and the time played - are not here.
-// They are read from the records when a screen asks (profileFigures, systems/profile_figures.h).
+// The three figures a profile shows - the score, the achievements and the time played - are no part of
+// PlayerProfile. They are read from the records when a screen asks (profileFigures,
+// systems/profile_figures.h). On a LinkedProfile they are a snapshot: what the records held when the two
+// copies paired.
 //
 // The icon holds shades rather than colors, so it is drawn in the palette of whoever is looking at it.
 // A shade is numbered as the tile sheets number theirs: 0 the darkest, 3 the lightest.
@@ -52,6 +54,12 @@ using Username = std::array<char, kUsernameLength>;
 // points into `name` and is valid while it is unchanged.
 [[nodiscard]] std::string_view usernameText(const Username& name) noexcept;
 
+// The username eight stored bytes spell, or nothing when they spell none. An uppercase letter reads as its
+// lowercase, and any byte that is not a lowercase letter, a digit, a period, a hyphen or a space reads as a
+// space, so a damaged name costs its characters and nothing else.
+[[nodiscard]] std::optional<Username> usernameFromBytes(
+    std::span<const std::uint8_t, kUsernameLength> bytes) noexcept;
+
 // What stands in a username's place for a player who has not set one.
 inline constexpr std::string_view kUnnamedPlayer = "player";
 
@@ -65,6 +73,14 @@ using ProfileIcon = std::array<std::uint8_t, kProfileIconPixels>;
     return icon;
 }
 
+// How many bytes a packed icon takes.
+inline constexpr std::size_t kProfileIconBytes = kProfileIconPixels / 4;
+
+// The icon packed as the save document and the link both carry it, and read back: two bits a pixel and
+// four pixels a byte, row by row from the top left, a byte's first pixel in its low two bits.
+[[nodiscard]] std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon& icon) noexcept;
+[[nodiscard]] ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>& packed) noexcept;
+
 struct PlayerProfile {
     // The player's username, or nothing: they have not set one. What shows a player asks this before it
     // names them, and says who they are some other way when it is empty.
@@ -75,28 +91,51 @@ struct PlayerProfile {
     bool        iconEdited = false;
     ProfileIcon icon       = blankProfileIcon();
 
-    // Whether the player has closed the icon editor's controls page, which the editor opens on until they have.
+    // Whether the player has closed the icon editor's controls page, which the editor opens on until they
+    // have.
     bool iconHelpSeen = false;
 
     friend constexpr bool operator==(const PlayerProfile&, const PlayerProfile&) = default;
 };
+
+// The three figures a profile shows: the whole game's score, how many achievements are earned, and the time
+// played in rounds, in whole seconds with pauses left out - not the time the program has been open.
+struct ProfileFigures {
+    std::uint32_t score        = 0;
+    std::size_t   achievements = 0;
+    std::uint32_t playSeconds  = 0;
+
+    friend constexpr bool operator==(const ProfileFigures&, const ProfileFigures&) = default;
+};
+
+// A player's profile as another copy of the game receives it over the link: who they are and what they
+// show, with the figures as they stood when the two copies paired. The icon editor's own flag
+// (PlayerProfile::iconHelpSeen) is the player's and does not cross.
+struct LinkedProfile {
+    std::optional<Username> name{};
+    bool                    iconEdited = false;
+    ProfileIcon             icon       = blankProfileIcon();
+    ProfileFigures          figures{};
+
+    friend constexpr bool operator==(const LinkedProfile&, const LinkedProfile&) = default;
+};
+
+// `profile` as it is sent to another copy, carrying `figures`.
+[[nodiscard]] LinkedProfile linkedProfile(const PlayerProfile&  profile,
+                                          const ProfileFigures& figures) noexcept;
 
 // The save document: schema version and image size. The name is spelled as a literal at the call sites,
 // as the other documents' are.
 //
 // 73 bytes:
 //
-//   0      two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been closed.
-//          The rest are written clear and not read
+//   0      two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been
+//          closed. The rest are written clear and not read
 //   1-8    the username, a character a byte; eight spaces when the player has not set one
-//   9-72   the icon, two bits a pixel and four pixels a byte, row by row from the top left; a byte's
-//          first pixel is in its low two bits
+//   9-72   the icon, as packIcon packs it
 //
-// On the way in an uppercase letter of the username reads as its lowercase, and any other byte that is
-// not a lowercase letter, a digit, a period, a hyphen or a space reads as a space, so a damaged name
-// costs its characters and nothing else. Eight spaces read as no username.
+// The username is read back through usernameFromBytes, so eight spaces read as no username.
 inline constexpr std::uint32_t kProfileSchemaVersion = 1;
-inline constexpr std::size_t   kProfileIconBytes     = kProfileIconPixels / 4;
 inline constexpr std::size_t   kProfileImageBytes    = 1 + kUsernameLength + kProfileIconBytes;
 
 [[nodiscard]] std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile& profile);

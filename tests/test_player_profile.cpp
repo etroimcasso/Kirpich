@@ -1,5 +1,5 @@
-// The player's profile: the record and the document it persists in (src/state/player_profile.h), and the
-// three figures read for it (src/systems/profile_figures.h).
+// The player's profile: the record, the document it persists in and the form another copy receives it in
+// (src/state/player_profile.h), and the three figures read for it (src/systems/profile_figures.h).
 //
 // Device-free except the store cases, which run through a hermetic SaveStore rooted at a temporary
 // directory. The profile is the port's own, so every asserted value comes from the surfaces' stated
@@ -37,8 +37,8 @@ using kirpich::kProfileImageBytes;
 using kirpich::kUsernameLength;
 using kirpich::PlayerProfile;
 using kirpich::Username;
+using kirpich::ProfileFigures;
 using kirpich::systems::profileFigures;
-using kirpich::systems::ProfileFigures;
 
 Username nameOf(std::string_view text) {
     Username name;
@@ -208,6 +208,51 @@ TEST(PlayerProfile, ACorruptDocumentLeavesTheDefaultsAndTheFile) {
     EXPECT_FALSE(kirpich::loadProfile(store, loaded));
     EXPECT_EQ(loaded, PlayerProfile{});
     EXPECT_TRUE(std::filesystem::exists(file));
+}
+
+// ── The packed icon, the name's bytes, and the profile as it is sent ────────────────────────────
+
+// Four pixels a byte, the first in the low two bits.
+TEST(PlayerProfile, AnIconPacksFourPixelsToAByteLowBitsFirst) {
+    kirpich::ProfileIcon icon{};
+    icon[0]   = 1;
+    icon[1]   = 2;
+    icon[3]   = 3;
+    icon[16]  = 2;
+    icon[255] = 1;
+    std::array<std::uint8_t, 64> packed{};
+    packed[0]  = 0b11'00'10'01;
+    packed[4]  = 0b00'00'00'10;
+    packed[63] = 0b01'00'00'00;
+    EXPECT_EQ(kirpich::packIcon(icon), packed);
+    EXPECT_EQ(kirpich::unpackIcon(packed), icon);
+    EXPECT_EQ(kirpich::unpackIcon(kirpich::packIcon(seeded().icon)), seeded().icon);
+}
+
+TEST(PlayerProfile, AUsernameReadFromBytesIsOneTheGameCanDraw) {
+    const auto read = [](std::string_view text) {
+        std::array<std::uint8_t, kUsernameLength> bytes{};
+        std::copy(text.begin(), text.end(), bytes.begin());
+        return kirpich::usernameFromBytes(bytes);
+    };
+    EXPECT_EQ(read("Mario.64"), nameOf("mario.64"));
+    EXPECT_EQ(read("a!b\xFF""c   "), nameOf("a b c"));
+    EXPECT_EQ(read("        "), std::nullopt);
+    EXPECT_EQ(read(""), std::nullopt) << "eight zeros";
+}
+
+TEST(PlayerProfile, TheSentProfileIsThePlayersWithTheFiguresGiven) {
+    PlayerProfile mine = seeded();
+    const ProfileFigures figures{.score = 9, .achievements = 8, .playSeconds = 7};
+    const kirpich::LinkedProfile sent = kirpich::linkedProfile(mine, figures);
+    EXPECT_EQ(sent.name, mine.name);
+    EXPECT_TRUE(sent.iconEdited);
+    EXPECT_EQ(sent.icon, mine.icon);
+    EXPECT_EQ(sent.figures, figures);
+
+    mine.iconHelpSeen = !mine.iconHelpSeen;
+    EXPECT_EQ(kirpich::linkedProfile(mine, figures), sent) << "the editor's flag is the player's own";
+    EXPECT_EQ(kirpich::linkedProfile({}, {}), kirpich::LinkedProfile{});
 }
 
 // ── The figures ─────────────────────────────────────────────────────────────────────────────────

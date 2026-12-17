@@ -9,7 +9,7 @@ A player has a profile: a name they go by, an icon they draw, and a few figures 
 
 The request: *"so we'll need in the profile a Username, the icon, and then stats pulled from their stats, with the primary one being "All-time score" and "Total Achievements" to start"*, and then *"maybe total playtime should be another one there, ALL TIME PLAY TIME"*.
 
-The profile, its screens, its document and the icon editor are built. The profile crossing to the other player, and the names and icons on the two-player screens, are the rest of the feature.
+The profile, its screens, its document and the icon editor are built, and two copies that connect show each other their players' cards. The names and icons on the two-player screens are the rest of the feature.
 
 The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
@@ -17,7 +17,7 @@ The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
 ### A third group on the connection menu
 
-*"The 2P page will gain a third header for (User) with the items Profile and Settings"*. The menu two-player Start opens has **Connect**, **Host** and **User**, each a heading over two rows. **Settings** waits dimmed until it has something behind it: *"keep a space for the settings option, but don't display it at the moment. So I guess that means place a dimmed, disabled Settings item under Profile"*. That is the rule **Room** already follows ([`connecting.md`](connecting.md#the-menu-three-groups-and-rows-for-later)), and the cursor steps over both.
+*"The 2P page will gain a third header for (User) with the items Profile and Settings"*. The menu two-player Start opens has **Connect**, **Host** and **User**, each a heading over its rows. **Settings** waits dimmed until it has something behind it: *"keep a space for the settings option, but don't display it at the moment. So I guess that means place a dimmed, disabled Settings item under Profile"*. That is the rule every unfinished row on the menu follows ([`connecting.md`](connecting.md#the-menu-three-groups-and-rows-for-later)), and the cursor steps over them all.
 
 ### The Profile screen shows, and one row edits
 
@@ -103,16 +103,33 @@ The first tools were a pencil, an eraser and a fill. *"since there are only 4 sh
 
 A first version gave the toolbar the focus on a click and gave it back on a click, and the cursor did not follow the mouse in between: *"if I click in the toolbar, i have to click back in the editor for the cursor to follow"*. The focus goes where the mouse moves instead. The right button turns the shade, except over the palette, where the left button steps it on and the right steps it back. Escape opens the menu, and a controller's shoulders undo and redo: *"L1 = Undo, R1 = Redo"*.
 
+### A card says who the other player is
+
+While two players connect, each sees the other's card: their icon, their name and their all-time score. It is on the host's alert, on the joiner's screen while it waits for the host's answer, and on the joiner's confirm screen. A player with no username has the question mark and the name **PLAYER**, and their score all the same. A named player who has drawn no icon has the face of the role they are about to take: Mario's for the host, who clocks the first press, and Luigi's for the joiner.
+
+The card was to carry all three figures. The room between the heading and the two presses is a hundred pixels, a card of four rows takes sixty of them, and the confirm screen's words run to seven lines, so the two did not fit together. *"what if we restrict the player card to name, icon and total score only, so it's just two rows? I want it so the notice and the card basically take up half the usable space each"*. The card keeps one place on all three screens, so it does not move as the joiner goes from one to the next; the words above it close up to eight pixels a line; and an address longer than two lines is cut there. The other two figures cross the link with the rest, for the screens that will show them.
+
+### The profiles cross before anyone has answered
+
+The joiner's profile goes out right behind its request to join, and the host's comes back as soon as the host has let the joiner in to wait. Sending the host's along with its yes would have been one message fewer, and would have left the joiner's waiting screen with nobody on it. Nothing in a profile is private — a name the player chose, a picture they drew, three figures — so a host may hold one it goes on to refuse.
+
+It is a message of its own, the same one in both directions, rather than fields added to the request and to the yes.
+
+The figures are the ones that stood when the two copies paired, and a match does not change them. What each copy knows of the other lasts as long as the link, through a match and through a reset of either copy, since a reset leaves two linked copies linked.
+
 ## Implementation details
 
 | What | Where |
 |---|---|
 | The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 1, 73 bytes, the controls page's flag among them |
-| The figures | `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
+| The figures | `ProfileFigures` (`src/state/player_profile.h`); `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
 | The menu's `user` group | `ConnectMenuRow::PROFILE` and `SETTINGS`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
 | The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`) and `ICON_EDITOR` (`$6E`) in `include/kirpich/game_state.h` |
 | The screens' logic | `src/render/screens/profile/profile.{h,cpp}` — `openProfile`, the two handlers, `ProfileWiring`; their state, `ProfileScreenState`, is a member of `GameContext` |
-| The pictures | `src/render/screens/profile/screen.{h,cpp}`, `mario_face.{h,cpp}`, and `layout.h`, which holds every word and position |
+| The pictures | `src/render/screens/profile/screen.{h,cpp}`, and `layout.h`, which holds every word and position; the faces, `RoleFace` (`src/render/components/role_face.{h,cpp}`) |
+| The profile as the other copy has it | `LinkedProfile` and `linkedProfile` (`src/state/player_profile.{h,cpp}`); `LinkState::opponentProfile` and `opponentIconPending` (`src/state/link_state.h`), kept through a reset by `softReset` (`src/systems/boot.cpp`) |
+| Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 86 bytes; wire version 6 |
+| The card | `PlayerCard` (`src/render/components/player_card.{h,cpp}`) in a `BoxBorder` (`box_border.{h,cpp}`), placed by `kCardLayout` (`src/render/screens/connect/layout.h`) |
 | The icon editor | `src/render/screens/icon_editor/` — `IconEditorState` (a member of `GameContext`), `IconEditorWiring`, `openIconEditor`, the tools in `applyIconTool`, and its canvas, sidebar and tool icons |
 | The icon's picture | `ProfileIcon` (`src/render/components/profile_icon.{h,cpp}`) over an `IconSheet` (`src/render/icon_sheet.{h,cpp}`) |
 | The canvas's tiles and colors | `TileAtlas::solid` (`src/render/solid_cells.h`), `TileAtlas::preview` and `updatePreviewPalette` (`src/render/tile_atlas.{h,cpp}`) |
@@ -121,11 +138,10 @@ A first version gave the toolbar the focus on a click and gave it back on a clic
 | The question | `src/systems/yes_no_question.{h,cpp}`, with its picture in `src/render/components/yes_no_question.{h,cpp}` |
 | The name's wheel | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares |
 | Typed text | `profileNaming`, joined by `textFieldFocused` (`src/systems/text_input.h`) |
-| The host | `src/main.cpp` — the load, the icon's upload, the two wirings and their saves, the screens' frames |
-| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp` |
+| The host | `src/main.cpp` — the load, the icon's upload and the other player's, the profile the link sends, the two wirings and their saves, the screens' frames |
+| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
 
 ## Open questions / future work
 
-- **The profile on the link.** Each player sees the other's card — the icon, the name and the figures — while they connect: *"_____ wants to join"*. A joiner with no username is *"A player (IP address) wants to join"*, with the question mark, the name **Player** and their figures on the card. The address waits on the engine naming a copy that dials in.
 - **The names and icons on the two-player screens.** The username in place of MARIO and LUIGI, and the icon in place of the face.
 - **What Settings holds** under **User**.

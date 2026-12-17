@@ -3,7 +3,8 @@
 // Mario's face as an icon's pixels: what the icon editor's canvas holds when the player has drawn no icon.
 //
 // The face is the cartridge's art, so its pixels are in no source file. They are read out of the gameplay
-// sheet extracted from the player's own cartridge, the one the game draws the face from.
+// sheet extracted from the player's own cartridge, the one the game draws the face from (RoleFace,
+// render/components/role_face.h).
 
 #include <array>
 #include <optional>

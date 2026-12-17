@@ -93,6 +93,9 @@ add_library(kirpich-lib STATIC
     render/components/text_field.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp
+    render/components/role_face.cpp
+    render/components/box_border.cpp
+    render/components/player_card.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
     render/two_player_pause.cpp
@@ -135,7 +138,6 @@ add_library(kirpich-lib STATIC
     render/screens/rotation_editor/level_cell_swatches.cpp
     render/screens/rotation_editor/rotation_editor.cpp
     render/screens/rotation_editor/screen.cpp
-    render/screens/profile/mario_face.cpp
     render/screens/profile/profile.cpp
     render/screens/profile/screen.cpp
     render/screens/palette_settings/ramp_swatch.cpp

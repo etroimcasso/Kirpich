@@ -150,9 +150,10 @@ struct ConnectState {
     // screen that dialed. The host's announce, the dial's spacing and the waits' dots run on it.
     std::uint32_t tick = 0;
 
-    // A joiner whose hello passed is waiting for the host's answer: set by the transport at the hello,
-    // and cleared when the host answers or the joiner goes. Its name is the address it connected from,
-    // empty while the engine names no accepted peer.
+    // A joiner whose hello passed is waiting for the host's answer: set by the transport once the joiner's
+    // profile has arrived behind its hello (LinkState::opponentProfile), and cleared when the host answers
+    // or the joiner goes. joinerName is the address it connected from, empty while the engine names no
+    // accepted peer.
     bool          joinerKnocking = false;
     AddressPlaces joinerName{};
 

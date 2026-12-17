@@ -33,8 +33,9 @@ void clearFirstBackgroundMap(DisplayState& display);
 | the statistics, whole, their session timing and an open two-player match included | `GameContext::stats` |
 | the unlocked achievements | `AchievementState::unlocked` |
 | the rules of a two-player game, while another copy is linked | `GameFlowState::twoPlayerRules` |
+| the other player's profile, while another copy is linked | `LinkState::opponentProfile`, `opponentIconPending` |
 
-Everything else returns to boot, the four score-entry bytes that live alongside the tables in `HighScoreState` included. The rules are carried only while `LinkState::linked` is true: the link between two copies that are playing stays open through a reset, and either copy can start the next match over it ([two-player.md](two-player.md#the-rules)).
+Everything else returns to boot, the four score-entry bytes that live alongside the tables in `HighScoreState` included. The rules and the profile are carried only while `LinkState::linked` is true: the link between two copies that are playing stays open through a reset, and either copy can start the next match over it ([two-player.md](two-player.md#the-rules)). The profile crosses only as two copies pair, so nothing would send it again.
 
 `bootGame` is `coldBoot` followed by a read of the player's saved top scores, statistics and achievements. It exists so that ordering lives in one place: the boot clears the tables, so the loads have to follow it.
 

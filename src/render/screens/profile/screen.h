@@ -6,13 +6,14 @@
 // in.
 //
 //   PROFILE       The `profile` heading; under it the player's icon (ProfileIcon), Mario's face
-//                 (MarioFace) while they have saved none, or a question mark (QuestionMark) while they
+//                 (RoleFace) while they have saved none, or a question mark (QuestionMark) while they
 //                 have set no username, whatever icon they have; `username` and the player's name, or
 //                 `player` while they have none; `all-time`, centered and underlined, over `score`,
 //                 `achievements` and `play time`; and `edit profile` with the cursor before it.
-//   EDIT_PROFILE  The `edit profile` heading over `username`, `user icon` and `exit`, then the heading `tools`
-//                 over `reset icon`, dimmed while there is no icon to reset, with the cursor before the row it
-//                 is on. While it asks to reset the icon, the shared YesNoQuestion (`profile-question`) instead. While the name screen is up, the `username` title over the
+//   EDIT_PROFILE  The `edit profile` heading over `username`, `user icon` and `exit`, then the heading
+//                 `tools` over `reset icon`, dimmed while there is no icon to reset, with the cursor
+//                 before the row it is on. While it asks to reset the icon, the shared YesNoQuestion
+//                 (`profile-question`) instead. While the name screen is up, the `username` title over the
 //                 name's eight places instead, an underscore in each empty one, the picked place
 //                 blinking with an arrow over and under it (TextField,
 //                 render/components/text_field.h).
@@ -31,7 +32,6 @@
 #include "render/tile_atlas.h"
 #include "render/types.h"
 #include "state/player_profile.h"
-#include "systems/profile_figures.h"
 
 namespace kirpich::render {
 
@@ -39,11 +39,11 @@ namespace kirpich::render {
 [[nodiscard]] bool profileScreenShown(kirpich::GameState state) noexcept;
 
 // The screen for `state` and the screens' state `ui`. `player` is the player's profile and `figures`
-// their three figures (profileFigures); `ownIcon` is their icon's uploaded sheet, which the host keeps equal
-// to the profile's; `blinkOn` is the shared cursor's blink.
+// their three figures (profileFigures); `ownIcon` is their icon's uploaded sheet, which the host keeps
+// equal to the profile's; `blinkOn` is the shared cursor's blink.
 [[nodiscard]] Layers ProfileScreen(const kirpich::ProfileScreenState& ui, kirpich::GameState state,
                                    const kirpich::PlayerProfile&           player,
-                                   const kirpich::systems::ProfileFigures& figures,
+                                   const kirpich::ProfileFigures& figures,
                                    const IconSheet& ownIcon, bool blinkOn,
                                    const TileAtlas& atlas, std::uint8_t ramp);
 

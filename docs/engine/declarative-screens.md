@@ -82,6 +82,13 @@ Sprites QuestionMark(std::string_view keyStem, int x, int y,
                      const TileAtlas& atlas, std::uint8_t ramp);
 Sprites ProfileIcon(std::string_view key, int x, int y, const IconSheet& sheet,
                     const TileAtlas& atlas, std::uint8_t ramp);
+Sprites RoleFace(std::string_view keyStem, kirpich::SerialRole role, int x, int y,
+                 const TileAtlas& atlas, std::uint8_t ramp);
+Sprites PlayerCard(std::string_view keyStem, const kirpich::LinkedProfile& profile,
+                   kirpich::SerialRole role, const IconSheet& sheet, const PlayerCardLayout& at,
+                   const TileAtlas& atlas, std::uint8_t ramp);
+Regions BoxBorder(std::string_view keyStem, float x, float y, float w, float h,
+                  float thickness, retropp::Rgba8 color);
 Regions SelectionCorners(std::string_view key, float x, float y, float w, float h,
                          retropp::Rgba8 colour);
 Sprites Arrow(std::string key, int x, int y, ArrowDirection direction, std::int32_t z,
@@ -158,9 +165,11 @@ A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
-`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has drawn theirs: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload.
+`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has drawn theirs: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload. `RoleFace` stands for one who has a username and no icon: Mario's face for the master, Luigi's for the slave, as four sprites named as the question mark's are. `PlayerCard` puts whichever of the three applies beside the player's name and all-time score, where its `PlayerCardLayout` says ([player-profile.md](player-profile.md#the-player-card)).
 
 `Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is tiles rather than sprites.
+
+`BoxBorder` is a rectangle's outline: four filled bars `thickness` pixels wide inside the box, named `<keyStem>-top`, `-bottom`, `-left` and `-right`. Like `ColorSwatch` and `SelectionCorners` it is regions, so it goes in a layer's `regions` and needs no tile.
 
 `SelectionCorners` is four corner brackets marking out a box: two bars to a corner, eight regions in all, each a rectangle filled through a `ColorFill`. It marks what is selected without touching it, so what is inside the box keeps its own colors. `kSelectorThickness` and `kSelectorArm` set how heavy the brackets are and how far they run from each corner.
 
@@ -263,7 +272,7 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The profile screens do the same in `src/render/screens/profile/`: two states, one state struct, one logic module, one layout and one screen function, with the face they draw beside them. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu, status-line and notice components. The profile screens do the same in `src/render/screens/profile/`: two states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function. The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the player card on the connect screens' notices and the pictures on it, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.

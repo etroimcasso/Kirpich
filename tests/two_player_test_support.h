@@ -4,9 +4,12 @@
 // presses, stand-in byte sources, and a cable that hands each side's queued bytes and whole messages to
 // the other in the order the link transport sends them, this tick's field last. Device-free - no link is opened.
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <string_view>
 
 #include <kirpich/action.h>
 #include <kirpich/serial_role.h>
@@ -14,6 +17,7 @@
 #include "data/garbage.h"
 #include "retropp/input.h"
 #include "state/link_state.h"
+#include "state/player_profile.h"
 #include "systems/game_context.h"
 #include "systems/link_transport.h"
 #include "systems/opponent_field.h"
@@ -48,6 +52,19 @@ inline std::function<std::uint8_t()> standInDraw() {
 // the forced gap at its right-hand end.
 inline std::function<std::uint8_t()> standInFold() {
     return [] { return kirpich::kGarbageBlockTileBase; };
+}
+
+// Another player's profile: `name`, an icon they have drawn whose pixels run 0, 1, 2, 3 and round again,
+// and `score`.
+inline kirpich::LinkedProfile standInProfile(std::string_view name, std::uint32_t score) {
+    kirpich::Username username;
+    username.fill(' ');
+    std::copy(name.begin(), name.end(), username.begin());
+    kirpich::LinkedProfile profile{.name = username, .iconEdited = true, .figures = {.score = score}};
+    for (std::size_t i = 0; i < profile.icon.size(); ++i) {
+        profile.icon[i] = static_cast<std::uint8_t>(i % 4);
+    }
+    return profile;
 }
 
 inline kirpich::systems::TwoPlayerWiring wiring() {

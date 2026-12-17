@@ -52,7 +52,9 @@ void coldBoot(GameContext& game);
 //
 // The two-player game's rules (GameFlowState::twoPlayerRules) are carried while another copy is linked,
 // since the link stays open through a reset and the next match over it is still the host's game. With
-// nobody linked they return to off.
+// nobody linked they return to off. The other player's profile (LinkState::opponentProfile and
+// opponentIconPending) is carried with them: the two copies exchange profiles only as they pair, so
+// nothing would send it again.
 void softReset(GameContext& game);
 
 // Start a session: a cold boot, then the player's saved top scores and statistics read back over the

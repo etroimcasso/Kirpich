@@ -2,7 +2,8 @@
 // crossing, the bulk transfer's two messages, the round's rules, a field crossing whole and the pause
 // crossing from either end, a reset's announcement read as the peer leaving, a peer that goes away read
 // as gone, and the pairing - the host's verdict, the joiner held until the host accepts or
-// denies it, an open host and a host that wants a password, the host's rules reaching the joiner, the
+// denies it, an open host and a host that wants a password, the two players' profiles crossing before the
+// host answers and going with their player, the host's rules reaching the joiner, the
 // joiner's own yes reaching the host, and reopening.
 //
 // The link moves bytes on a thread of its own, so each wait is bounded by a deadline, the way the
@@ -11,9 +12,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -28,6 +31,7 @@
 #include "systems/opponent_field.h"
 #include "systems/serial_link.h"
 #include "systems/text_field.h"
+#include "two_player_test_support.h"  // standInProfile
 
 namespace {
 
@@ -367,13 +371,111 @@ TEST(LinkTransport, TheWelcomeCarriesTheHostsRules) {
 }
 
 // The two messages that carry the rules are two bytes of fields each, behind the engine's header, and the
-// joiner's yes is one.
+// joiner's yes is one. A profile is 83: eight of name, a flag, 64 of icon and ten of figures.
 TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
     EXPECT_EQ(decltype(retropp::net::wire(&sys::RulesFrame::heart, &sys::RulesFrame::ghost))::kSize, 2u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::WelcomeFrame::version, &sys::WelcomeFrame::ghost))::kSize,
               2u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::ConfirmFrame::accepted))::kSize, 1u);
-    EXPECT_EQ(sys::kLinkWireVersion, 5);
+    EXPECT_EQ(decltype(retropp::net::wire(&sys::ProfileFrame::name, &sys::ProfileFrame::iconEdited,
+                                          &sys::ProfileFrame::icon, &sys::ProfileFrame::score,
+                                          &sys::ProfileFrame::achievements,
+                                          &sys::ProfileFrame::playSeconds))::kSize,
+              83u);
+    EXPECT_EQ(sys::kLinkWireVersion, 6);
+}
+
+// Each copy has the other's whole profile while the host's player is still deciding: the joiner's is there
+// when the joiner is shown to ask, and the host's reaches the waiting joiner with nothing accepted.
+TEST(LinkTransport, TheProfilesCrossBeforeTheHostAnswers) {
+    kirpich::LinkedProfile hosts   = two_player_test::standInProfile("mario", 4'294'967'295);
+    kirpich::LinkedProfile joiners = two_player_test::standInProfile("luigi-64", 1'000);
+    joiners.figures.achievements   = 36;
+    joiners.figures.playSeconds    = 3'600'000;
+    hosts.iconEdited               = false;
+
+    LinkTransport host{{}, [&hosts] { return hosts; }};
+    LinkTransport joiner{{}, [&joiners] { return joiners; }};
+    GameContext   h = hostCopy(false, "");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing profiles", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing profiles", true, false), retropp::net::Status::Ok);
+
+    ASSERT_TRUE(drainUntil(host, h, [&] { return h.connect.joinerKnocking; }));
+    EXPECT_EQ(h.link.opponentProfile, joiners);
+    EXPECT_TRUE(h.link.opponentIconPending);
+
+    ASSERT_TRUE(drainUntil(joiner, j, [&] { return j.link.opponentProfile.has_value(); }));
+    EXPECT_EQ(j.link.opponentProfile, hosts);
+    EXPECT_FALSE(j.link.opponentIconPending) << "no icon was drawn, so there is none to upload";
+    EXPECT_FALSE(host.accepted());
+    EXPECT_FALSE(joiner.accepted());
+
+    ASSERT_TRUE(approveAndLink(host, h, joiner, j));
+    EXPECT_EQ(h.link.opponentProfile, joiners) << "kept for as long as the two are linked";
+    EXPECT_EQ(j.link.opponentProfile, hosts);
+}
+
+// A copy with no profile wired sends an empty one, which reads as a player with no username.
+TEST(LinkTransport, ACopyWithNoProfileSendsAnEmptyOne) {
+    LinkTransport host;
+    LinkTransport joiner;
+    GameContext   h = hostCopy(false, "");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing empty", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing empty", true, false), retropp::net::Status::Ok);
+    ASSERT_TRUE(drainUntil(host, h, [&] { return h.connect.joinerKnocking; }));
+    EXPECT_EQ(h.link.opponentProfile, kirpich::LinkedProfile{});
+    EXPECT_FALSE(h.link.opponentIconPending);
+}
+
+// The frame holds what the game can draw, whatever was put in it: a name of foreign bytes is none, and a
+// count past its field is the most the field holds.
+TEST(LinkTransport, AProfilesFrameReadsBackAsAProfile) {
+    kirpich::LinkedProfile profile = two_player_test::standInProfile("a.b-9", 12);
+    EXPECT_EQ(sys::linkedProfileOf(sys::profileFrame(profile)), profile);
+    EXPECT_EQ(sys::profileFrame({}).name, (std::array<char, 8>{' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}));
+
+    profile.figures.achievements = 70'000;
+    EXPECT_EQ(sys::profileFrame(profile).achievements, 65'535);
+
+    sys::ProfileFrame foreign;
+    foreign.name.fill('\x7F');
+    EXPECT_FALSE(sys::linkedProfileOf(foreign).name.has_value());
+}
+
+// Whichever way the other player goes - denied, gone while held, or hung up on - their profile goes by the
+// next drain, on both copies.
+TEST(LinkTransport, AProfileGoesWithItsPlayer) {
+    const auto other = [] { return two_player_test::standInProfile("guest", 5); };
+    for (const std::string_view way : {"denied", "left", "reopened", "dropped"}) {
+        const std::string pair = "pairing gone " + std::string{way};
+        LinkTransport     host{{}, other};
+        LinkTransport     joiner{{}, other};
+        GameContext       h = hostCopy(false, "");
+        GameContext       j = atTitle();
+        ASSERT_EQ(host.openInProcess(pair, false, false), retropp::net::Status::Ok);
+        ASSERT_EQ(joiner.openInProcess(pair, true, false), retropp::net::Status::Ok);
+        ASSERT_TRUE(drainBothUntil(host, h, joiner, j, [&] {
+            return h.connect.joinerKnocking && j.link.opponentProfile.has_value();
+        })) << way;
+
+        if (way == "denied") {
+            host.decline();
+        } else if (way == "left") {
+            joiner.reopen();
+        } else if (way == "reopened") {
+            host.reopen();
+        } else {
+            ASSERT_TRUE(approveAndLink(host, h, joiner, j));
+            joiner.reopen();
+        }
+        EXPECT_TRUE(drainBothUntil(host, h, joiner, j, [&] {
+            return !h.link.opponentProfile.has_value() && !j.link.opponentProfile.has_value();
+        })) << way;
+        EXPECT_FALSE(h.link.opponentIconPending) << way;
+        EXPECT_FALSE(j.link.opponentIconPending) << way;
+    }
 }
 
 // A host that wants a password refuses a joiner that presents the wrong one: the REFUSED reaches the

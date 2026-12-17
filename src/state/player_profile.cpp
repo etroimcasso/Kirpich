@@ -1,5 +1,6 @@
 #include "state/player_profile.h"
 
+#include <algorithm>
 #include <optional>
 
 #include <spdlog/spdlog.h>
@@ -50,6 +51,37 @@ std::string_view usernameText(const Username& name) noexcept {
     return last == std::string_view::npos ? std::string_view{} : all.substr(0, last + 1);
 }
 
+std::optional<Username> usernameFromBytes(
+    std::span<const std::uint8_t, kUsernameLength> bytes) noexcept {
+    Username written{};
+    std::transform(bytes.begin(), bytes.end(), written.begin(), nameCharOf);
+    return usernameFrom(written);
+}
+
+std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon& icon) noexcept {
+    std::array<std::uint8_t, kProfileIconBytes> packed{};
+    for (std::size_t i = 0; i < icon.size(); ++i) {
+        std::uint8_t& byte = packed[i / kPixelsPerByte];
+        byte = static_cast<std::uint8_t>(byte | ((icon[i] & kPixelMask) << shiftOf(i)));
+    }
+    return packed;
+}
+
+ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>& packed) noexcept {
+    ProfileIcon icon{};
+    for (std::size_t i = 0; i < icon.size(); ++i) {
+        icon[i] = static_cast<std::uint8_t>((packed[i / kPixelsPerByte] >> shiftOf(i)) & kPixelMask);
+    }
+    return icon;
+}
+
+LinkedProfile linkedProfile(const PlayerProfile& profile, const ProfileFigures& figures) noexcept {
+    return {.name       = profile.name,
+            .iconEdited = profile.iconEdited,
+            .icon       = profile.icon,
+            .figures    = figures};
+}
+
 std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile& profile) {
     std::array<std::uint8_t, kProfileImageBytes> image{};
     image[0] = static_cast<std::uint8_t>((profile.iconEdited ? kIconEditedFlag : 0) |
@@ -57,10 +89,7 @@ std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile& 
     for (std::size_t i = 0; i < kUsernameLength; ++i) {
         image[kNameOffset + i] = static_cast<std::uint8_t>(profile.name ? (*profile.name)[i] : ' ');
     }
-    for (std::size_t i = 0; i < kProfileIconPixels; ++i) {
-        std::uint8_t& packed = image[kIconOffset + i / kPixelsPerByte];
-        packed = static_cast<std::uint8_t>(packed | ((profile.icon[i] & kPixelMask) << shiftOf(i)));
-    }
+    std::ranges::copy(packIcon(profile.icon), image.begin() + kIconOffset);
     return image;
 }
 
@@ -70,15 +99,11 @@ bool decodeProfile(std::span<const std::uint8_t> image, PlayerProfile& profile) 
     PlayerProfile decoded;
     decoded.iconEdited   = (image[0] & kIconEditedFlag) != 0;
     decoded.iconHelpSeen = (image[0] & kIconHelpSeenFlag) != 0;
-    Username written{};
-    for (std::size_t i = 0; i < kUsernameLength; ++i) {
-        written[i] = nameCharOf(image[kNameOffset + i]);
-    }
-    decoded.name = usernameFrom(written);
-    for (std::size_t i = 0; i < kProfileIconPixels; ++i) {
-        decoded.icon[i] = static_cast<std::uint8_t>(
-            (image[kIconOffset + i / kPixelsPerByte] >> shiftOf(i)) & kPixelMask);
-    }
+    decoded.name         = usernameFromBytes(image.subspan<kNameOffset, kUsernameLength>());
+
+    std::array<std::uint8_t, kProfileIconBytes> packed{};
+    std::ranges::copy(image.subspan<kIconOffset, kProfileIconBytes>(), packed.begin());
+    decoded.icon = unpackIcon(packed);
 
     profile = decoded;
     return true;

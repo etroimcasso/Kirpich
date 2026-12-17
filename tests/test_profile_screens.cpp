@@ -26,11 +26,11 @@
 #include "data/sfx.h"
 #include "render/components/glyphs.h"
 #include "render/components/question_mark.h"
+#include "render/components/role_face.h"
 #include "render/components/yes_no_question.h"
 #include "render/glyph_extras.h"
 #include "render/screens/connect/connect.h"
 #include "render/screens/connect/menu_rows.h"
-#include "render/screens/profile/mario_face.h"
 #include "render/screens/profile/profile.h"
 #include "render/screens/profile/screen.h"
 #include "render/tile_atlas.h"
@@ -57,7 +57,7 @@ using kirpich::render::DimGlyphs;
 using kirpich::render::Glyphs;
 using kirpich::render::SelectedGlyphs;
 using sys::GameContext;
-using sys::ProfileFigures;
+using kirpich::ProfileFigures;
 using sys::ProfileWiring;
 
 Username nameOf(std::string_view text) {
@@ -496,7 +496,7 @@ TEST(ProfileScreens, OnlyTheTwoStatesDrawThroughIt) {
 // Two tiles of the gameplay sheet, $AE over $AF, each beside its mirror image, through the first object
 // palette.
 TEST(ProfileScreens, TheFaceIsTwoTilesAndTheirMirrors) {
-    const auto face = kirpich::render::MarioFace(50, 60, kAtlas, kRamp);
+    const auto face = kirpich::render::RoleFace("profile-face", kirpich::SerialRole::MASTER, 50, 60, kAtlas, kRamp);
     ASSERT_EQ(face.size(), 4u);
     struct Quarter {
         std::string_view key;
@@ -550,7 +550,8 @@ TEST(ProfileScreens, TheProfileDrawsTheNameAndTheFigures) {
     const auto           content = contentOf({}, GameState::PROFILE, player, figures);
 
     EXPECT_TRUE(drawn(content, Glyphs("profile", 52, 16, 8, kAtlas, kRamp))) << "the heading";
-    EXPECT_TRUE(drawn(content, kirpich::render::MarioFace(72, 28, kAtlas, kRamp))) << "the face";
+    EXPECT_TRUE(drawn(content, kirpich::render::RoleFace("profile-face", kirpich::SerialRole::MASTER,
+                                                          72, 28, kAtlas, kRamp))) << "the face";
     EXPECT_TRUE(drawn(content, Glyphs("username", 16, 52, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("eight888", 88, 52, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("all-time", 48, 68, 8, kAtlas, kRamp))) << "centered, in ink";

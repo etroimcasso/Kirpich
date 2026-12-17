@@ -132,4 +132,4 @@ A round is thirty lines at level 1, Type B. The danger music plays at a stack of
 ## Open questions / future work
 
 - **Two-player achievements.**
-- **Hosting a room, and a server.** Several players in a queue, the winner staying on, a player profile, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).
+- **Hosting a room, and a server.** Several players in a queue, the winner staying on, a screen showing the [profiles](player-profile.md) of who is there, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).

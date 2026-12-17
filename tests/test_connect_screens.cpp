@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -43,6 +44,7 @@
 #include "systems/serial_link.h"
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
 #include "systems/text_field.h"
+#include "two_player_test_support.h"  // standInProfile
 
 namespace {
 
@@ -1392,7 +1394,7 @@ TEST(ConnectScreens, AClockOnAnyConnectScreenElectsTheRole) {
 
 TEST(ConnectScreens, TheMenuDrawsTheUnfinishedRowsDimmed) {
     kirpich::ConnectState ui;
-    const auto layers = kirpich::render::ConnectScreen(ui, GameState::CONNECT_MENU, {}, {}, true, kAtlas, kRamp);
+    const auto layers = kirpich::render::ConnectScreen(ui, GameState::CONNECT_MENU, {}, {}, std::nullopt, {}, true, kAtlas, kRamp);
     ASSERT_EQ(layers.size(), 2u);
     const auto content = contentOf(layers);
     expectDrawn(content,
@@ -1413,7 +1415,7 @@ TEST(ConnectScreens, TheAddressFieldDrawsItsPlacesAndArrows) {
     sys::openTextField(ui.address, kirpich::kAddressLimit);
     sys::typeIntoTextField(ui.address, "abcdefghijklmnopqrstuv");  // 22: the pick on place 22
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
 
     expectDrawn(content, kirpich::render::SelectedGlyphs("a", 16, 48, 8, kAtlas, kRamp), "place 0");
     expectDrawn(content, kirpich::render::SelectedGlyphs("p", 136, 48, 8, kAtlas, kRamp), "place 15");
@@ -1435,7 +1437,7 @@ TEST(ConnectScreens, TheAddressFieldDrawsItsPlacesAndArrows) {
     // Another row on the cursor: the address draws plainly, with no arrows.
     ui.directRow = ConnectDirectRow::CONNECT;
     const auto plain = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(plain, kirpich::render::Glyphs("a", 16, 48, 8, kAtlas, kRamp), "place 0, unfocused");
     EXPECT_FALSE(named(plain, "connect-field-address-up").has_value());
 }
@@ -1468,7 +1470,7 @@ TEST(ConnectScreens, AnEmptyPlaceShowsAnUnderscore) {
     sys::typeIntoTextField(ui.address, "ab");
     ui.directRow       = ConnectDirectRow::CONNECT;
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("_", 32, 48, 8, kAtlas, kRamp), "place 2");
     expectDrawn(content, kirpich::render::Glyphs("_", 72, 80, 8, kAtlas, kRamp), "place 39");
     expectDrawn(content, kirpich::render::Glyphs("b", 24, 48, 8, kAtlas, kRamp), "place 1, written");
@@ -1477,7 +1479,7 @@ TEST(ConnectScreens, AnEmptyPlaceShowsAnUnderscore) {
     kirpich::ConnectState host;
     sys::openTextField(host.password, kirpich::kPasswordLimit);
     const auto locked = contentOf(
-        kirpich::render::ConnectScreen(host, GameState::HOST_SETUP, {}, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(host, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(locked, kirpich::render::DimGlyphs("_", 16, 64, 8, kAtlas, kRamp), "the locked field");
 }
 
@@ -1486,7 +1488,7 @@ TEST(ConnectScreens, TheStatusLineSaysWhatTheScreenIsDoing) {
     kirpich::ConnectState ui;
     ui.status          = ConnectStatus::REFUSED_PASSWORD;
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_DIRECT, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("wrong password", 24, 136, 8, kAtlas, kRamp),
                 "the status");
 }
@@ -1500,7 +1502,7 @@ TEST(ConnectScreens, TheWaitingScreenShowsWhereToDial) {
     sys::openTextField(ui.password, kirpich::kPasswordLimit);
     sys::typeIntoTextField(ui.password, "secret");
     const auto content = contentOf(kirpich::render::ConnectScreen(
-        ui, GameState::HOST_WAITING, {}, "192.168.1.42", true, kAtlas, kRamp));
+        ui, GameState::HOST_WAITING, {}, "192.168.1.42", std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("192.168.1.42", 24, 64, 8, kAtlas, kRamp), "the address");
     expectDrawn(content, kirpich::render::Glyphs("port 52011", 24, 80, 8, kAtlas, kRamp), "the port");
     expectDrawn(content, kirpich::render::Glyphs("secret", 24, 104, 8, kAtlas, kRamp), "the password");
@@ -1518,7 +1520,7 @@ TEST(ConnectScreens, TheHostSetupDrawsGameOptionsBeforeStartHosting) {
                         At{HostSetupRow::OPTIONS, 88}, At{HostSetupRow::START, 104}}) {
         ui.hostRow         = at.row;
         const auto content = contentOf(
-            kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, true, kAtlas, kRamp));
+            kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
         expectDrawn(content, kirpich::render::Glyphs("mode", 24, 32, 8, kAtlas, kRamp), "mode");
         expectDrawn(content, kirpich::render::Glyphs("game options", 24, 88, 8, kAtlas, kRamp),
                     "game options");
@@ -1535,7 +1537,7 @@ TEST(ConnectScreens, GameOptionsDrawsTheGhostRule) {
     for (const bool on : {false, true}) {
         kirpich::ConnectState ui;
         ui.rules.ghost     = on;
-        const auto layers  = kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, true,
+        const auto layers  = kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true,
                                                             kAtlas, kRamp);
         const auto content = contentOf(layers);
         expectDrawn(content, kirpich::render::Glyphs("game options", 32, 16, 8, kAtlas, kRamp),
@@ -1562,7 +1564,7 @@ TEST(ConnectScreens, TheSearchScreenShowsTheHostsRules) {
             sys::openTextField(ui.password, kirpich::kPasswordLimit);
             ui.found              = found("10.0.0.9", 4000, keyed);
             ui.found->rules.ghost = on;
-            const auto layers  = kirpich::render::ConnectScreen(ui, GameState::CONNECT_SEARCH, {}, {}, true,
+            const auto layers  = kirpich::render::ConnectScreen(ui, GameState::CONNECT_SEARCH, {}, {}, std::nullopt, {}, true,
                                                                 kAtlas, kRamp);
             const auto content = contentOf(layers);
             expectDrawn(content, kirpich::render::Glyphs("port 4000", 24, 56, 8, kAtlas, kRamp),
@@ -1581,7 +1583,7 @@ namespace {
 // The content's text, a line to a string, top to bottom, read back from where the glyphs stand: what a
 // player reads, with the gap between two words as a space.
 std::vector<std::string> readBack(std::span<const retropp::Sprite> content) {
-    constexpr std::string_view kCharacters = "abcdefghijklmnopqrstuvwxyz0123456789.-:|";
+    constexpr std::string_view kCharacters = "abcdefghijklmnopqrstuvwxyz0123456789.-:|()";
     std::map<int, std::map<int, char>> placed;
     for (const retropp::Sprite& s : content) {
         for (const char c : kCharacters) {
@@ -1606,12 +1608,54 @@ std::vector<std::string> readBack(std::span<const retropp::Sprite> content) {
     return lines;
 }
 
+// What a screen says with nobody's profile known: the words alone, with no card under them.
 std::vector<std::string> screenText(const kirpich::ConnectState& ui, GameState state,
                                     const kirpich::GameRules& rules = {}) {
-    return readBack(contentOf(kirpich::render::ConnectScreen(ui, state, rules, {}, true, kAtlas, kRamp)));
+    return readBack(contentOf(kirpich::render::ConnectScreen(ui, state, rules, {}, std::nullopt, {}, true, kAtlas, kRamp)));
 }
 
 using Text = std::vector<std::string>;
+using kirpich::LinkedProfile;
+using kirpich::render::Glyphs;
+
+constexpr std::array kNotices{GameState::HOST_APPROVAL, GameState::JOIN_WAITING, GameState::JOIN_CONFIRM};
+
+// The sheet that stands for the other player's uploaded icon.
+const kirpich::render::IconSheet kOtherIcon{.id = static_cast<retropp::AtlasId>(88), .uploaded = true};
+
+// A notice with the other player's profile known, or not.
+struct Notice {
+    std::vector<retropp::Sprite> content;
+    std::vector<retropp::Region> regions;
+};
+
+Notice notice(const kirpich::ConnectState& ui, GameState state, const std::optional<LinkedProfile>& other) {
+    const auto layers =
+        kirpich::render::ConnectScreen(ui, state, {}, {}, other, kOtherIcon, true, kAtlas, kRamp);
+    const auto content = contentOf(layers);
+    return {.content = {content.begin(), content.end()}, .regions = layers.back().regions};
+}
+
+// A filled bar, as where it stands and how big it is.
+struct Bar {
+    std::string key;
+    float       x, y, w, h;
+
+    friend bool operator==(const Bar&, const Bar&) = default;
+};
+
+std::vector<Bar> barsOf(const std::vector<retropp::Region>& regions) {
+    std::vector<Bar> bars;
+    for (const retropp::Region& r : regions) {
+        const auto& points = r.shape.points;
+        const auto [left, right] = std::minmax_element(
+            points.begin(), points.end(), [](const auto& a, const auto& b) { return a.x < b.x; });
+        const auto [top, bottom] = std::minmax_element(
+            points.begin(), points.end(), [](const auto& a, const auto& b) { return a.y < b.y; });
+        bars.push_back({r.key.value, left->x, top->y, right->x - left->x, bottom->y - top->y});
+    }
+    return bars;
+}
 
 }  // namespace
 
@@ -1626,14 +1670,97 @@ TEST(ConnectScreens, NoNoticeTakesTyping) {
     }
 }
 
-// The approval screen names the joiner by its address, or as a player while it has none.
+// The approval screen names the joiner by its username, whatever its address; a joiner with none is a
+// player, with its address in parentheses when that is known.
 TEST(ConnectScreens, TheApprovalScreenNamesTheJoiner) {
     kirpich::ConnectState ui;
-    EXPECT_EQ(screenText(ui, GameState::HOST_APPROVAL),
-              (Text{"host game", "a player", "wants to connect", "a accept  b deny"}));
+    const auto            asks = [&ui](const LinkedProfile& joiner) {
+        Text       lines = readBack(notice(ui, GameState::HOST_APPROVAL, joiner).content);
+        std::erase_if(lines, [](const std::string& line) {
+            return line.starts_with("score") || line == "player";
+        });
+        return lines;
+    };
+    LinkedProfile unnamed;
+    EXPECT_EQ(asks(unnamed), (Text{"host game", "a player", "wants to join", "a accept  b deny"}));
+
     ui.joinerName = kirpich::addressPlaces("192.168.1.77");
-    EXPECT_EQ(screenText(ui, GameState::HOST_APPROVAL),
-              (Text{"host game", "192.168.1.77", "wants to connect", "a accept  b deny"}));
+    EXPECT_EQ(asks(unnamed),
+              (Text{"host game", "a player", "(192.168.1.77)", "wants to join", "a accept  b deny"}));
+
+    const auto named = notice(ui, GameState::HOST_APPROVAL, two_player_test::standInProfile("luigi-64", 7));
+    expectDrawn(named.content, Glyphs("luigi-64", 48, 32, 8, kAtlas, kRamp), "the username");
+    expectDrawn(named.content, Glyphs("wants to join", 28, 40, 8, kAtlas, kRamp), "the words under it");
+    const Text lines = readBack(named.content);
+    EXPECT_TRUE(std::none_of(lines.begin(), lines.end(), [](const std::string& line) {
+        return line.find("192") != std::string::npos;
+    })) << "a named joiner's address is not shown";
+}
+
+// Nobody's card is drawn, and no border, until the other player's profile has arrived.
+TEST(ConnectScreens, ANoticeHasNoCardWithoutAProfile) {
+    const kirpich::ConnectState ui;
+    for (const GameState state : kNotices) {
+        const Notice shown = notice(ui, state, std::nullopt);
+        EXPECT_TRUE(shown.regions.empty()) << "state " << static_cast<int>(state);
+        for (const retropp::Sprite& s : shown.content) {
+            EXPECT_TRUE(s.y + 8 <= 92 || s.y >= 116) << s.key.value << " in the card's place";
+        }
+    }
+}
+
+// All three notices draw the same card in the lower half: the border at the box's edges in the darkest
+// shade, the name beside the picture, and under it the score, whose ten digits clear its label.
+TEST(ConnectScreens, EveryNoticeDrawsTheOtherPlayersCard) {
+    const kirpich::ConnectState ui;
+    const LinkedProfile other = two_player_test::standInProfile("eight888", 4'294'967'295);
+    for (const GameState state : kNotices) {
+        const Notice shown = notice(ui, state, other);
+        expectDrawn(shown.content, Glyphs("eight888", 28, 96, 8, kAtlas, kRamp), "the name");
+        expectDrawn(shown.content, Glyphs("score", 28, 104, 8, kAtlas, kRamp), "the label");
+        expectDrawn(shown.content, Glyphs("4294967295", 72, 104, 8, kAtlas, kRamp), "the score");
+        EXPECT_EQ(barsOf(shown.regions),
+                  (std::vector<Bar>{{"connect-card-top", 4, 92, 152, 1},
+                                    {"connect-card-bottom", 4, 115, 152, 1},
+                                    {"connect-card-left", 4, 93, 1, 22},
+                                    {"connect-card-right", 155, 93, 1, 22}}))
+            << "state " << static_cast<int>(state);
+        for (const retropp::Region& bar : shown.regions) {
+            ASSERT_EQ(bar.effects.size(), 1u);
+            EXPECT_EQ(bar.effects[0].fill, kirpich::render::shadesOf(kAtlas, kRamp)[0]);
+        }
+    }
+}
+
+// The card's picture: the drawn icon from the sheet given; the face of the role the other player takes for
+// a named player with none, Luigi's for the joiner and Mario's for the host; and the question mark for a
+// player with no username, whatever they drew.
+TEST(ConnectScreens, TheCardsPictureIsTheOtherPlayers) {
+    const kirpich::ConnectState ui;
+    const LinkedProfile         drawn = two_player_test::standInProfile("a", 0);
+    LinkedProfile               plain = drawn;
+    plain.iconEdited                  = false;
+    LinkedProfile unnamed             = drawn;
+    unnamed.name.reset();
+
+    for (const GameState state : kNotices) {
+        const bool host = state == GameState::HOST_APPROVAL;
+        const auto icon = named(notice(ui, state, drawn).content, "connect-card-icon");
+        ASSERT_TRUE(icon.has_value()) << "state " << static_cast<int>(state);
+        EXPECT_EQ(icon->atlas, kOtherIcon.id);
+        EXPECT_EQ(icon->x, 8);
+        EXPECT_EQ(icon->y, 96);
+
+        const auto face = named(notice(ui, state, plain).content, "connect-card-face-tl");
+        ASSERT_TRUE(face.has_value()) << "state " << static_cast<int>(state);
+        EXPECT_EQ(face->tile, (host ? 0xC0 : 0xAE) - 0x30) << (host ? "the joiner is" : "the host is");
+        EXPECT_EQ(face->x, 8);
+
+        const auto content = notice(ui, state, unnamed).content;
+        EXPECT_TRUE(named(content, "connect-card-unnamed-tl").has_value());
+        EXPECT_FALSE(named(content, "connect-card-icon").has_value());
+        expectDrawn(content, Glyphs("player", 28, 96, 8, kAtlas, kRamp), "the name that stands for none");
+    }
 }
 
 // The joiner's waiting screen names the host under the heading of the screen it dialed from, and its dots
@@ -1649,8 +1776,8 @@ TEST(ConnectScreens, TheJoinersWaitShowsTheHostAndItsDots) {
                         "port 52011" + std::string{dots}}))
             << "tick " << tick;
         const auto layers =
-            kirpich::render::ConnectScreen(ui, GameState::JOIN_WAITING, {}, {}, true, kAtlas, kRamp);
-        expectDrawn(contentOf(layers), kirpich::render::Glyphs("port 52011", 40, 80, 8, kAtlas, kRamp),
+            kirpich::render::ConnectScreen(ui, GameState::JOIN_WAITING, {}, {}, std::nullopt, {}, true, kAtlas, kRamp);
+        expectDrawn(contentOf(layers), kirpich::render::Glyphs("port 52011", 40, 64, 8, kAtlas, kRamp),
                     "the port");
     };
     at(0, ".");
@@ -1677,21 +1804,25 @@ TEST(ConnectScreens, TheConfirmScreenShowsTheHostAndItsRules) {
                     "a accept  b deny"}));
 }
 
-// The longest host an address holds still leaves every line above the presses and inside the margins.
+// The longest host an address holds is cut to two lines, so every line of the confirm screen stands above
+// the card and inside the margins.
 TEST(ConnectScreens, TheLongestHostFitsTheConfirmScreen) {
     kirpich::ConnectState ui;
     ui.joinedHost = kirpich::addressPlaces("0000:0000:0000:0000:0000:ffff:192.168.100.200x");
     ui.joinedPort = 65535;
     const auto layers = kirpich::render::ConnectScreen(ui, GameState::JOIN_CONFIRM, {.ghost = true}, {},
-                                                       true, kAtlas, kRamp);
+                                                       std::nullopt, {}, true, kAtlas, kRamp);
     int        lowest = 0;
     for (const retropp::Sprite& s : contentOf(layers)) {
         EXPECT_GE(s.x, 16) << s.key.value;
         EXPECT_LE(s.x + 8, 144) << s.key.value;
         if (s.y != 132) lowest = std::max(lowest, s.y);
     }
-    EXPECT_EQ(lowest, 32 + 7 * 12) << "eight lines";
-    EXPECT_LE(lowest + 8, 132);
+    EXPECT_EQ(lowest, 32 + 6 * 8) << "seven lines";
+    EXPECT_LE(lowest + 8, 92);
+    EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = true}),
+              (Text{"direct", "host", "0000:0000:0000:0", "000:0000:ffff:19", "port 65535", "connected",
+                    "game rules:", "ghost", "a accept  b deny"}));
 }
 
 // A passage wraps on words and starts a line of its own, and a word longer than a line is cut to fit.

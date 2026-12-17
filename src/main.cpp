@@ -386,6 +386,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
         kirpich::render::uploadIcon(renderer, ownIcon, profile.icon);
     }
 
+    // The other player's, uploaded when their profile arrives with a drawn icon. It is read only through a
+    // profile that has one (LinkState::opponentProfile), so it is left in place when they go.
+    kirpich::render::IconSheet opponentIcon;
+
     // The DMG look, when the player has asked for it: one post-process stage over the composited frame,
     // registered once. Which of its parts the frame carries is read from the settings at each submission
     // (dmgModeEffect), the way the ghost piece is - the effect is content the frame declares, not state
@@ -450,8 +454,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // The connect screens open it - listening as the host, or dialing as the joiner - and pair the two
     // copies before anything else crosses. It outlives the game state, so a soft reset leaves two
     // linked copies linked at their title screens. When the other copy leaves, it closes an abandoned
-    // round against the same clock every round is timed by.
-    kirpich::systems::LinkTransport transport{kirpich::systems::LinkNoticeWiring{.now = nowNanos}};
+    // round against the same clock every round is timed by. Each copy tells the other who its player is as
+    // the two pair, with the figures as the records hold them then.
+    kirpich::systems::LinkTransport transport{
+        kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game] {
+            return kirpich::linkedProfile(
+                profile, kirpich::systems::profileFigures(game.stats, game.achievements));
+        }};
 
     // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
     kirpich::systems::LinkDiscovery discovery;
@@ -705,8 +714,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
     // The icon editor, opened from the edit profile menu. Its `save` writes the profile's document and makes
-    // the drawn icon, once there is one, the sheet the profile shows. The palette it shows the canvas under starts as the
-    // player's and is the atlas's canvas palette alone, so stepping it changes no setting.
+    // the drawn icon, once there is one, the sheet the profile shows. The palette it shows the canvas under
+    // starts as the player's and is the atlas's canvas palette alone, so stepping it changes no setting.
     const kirpich::systems::IconEditorWiring iconEditorWiring{
         .profile = &profile,
         .save =
@@ -920,6 +929,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
             platform.textInput();
         }
         transport.drain(game);
+
+        // A profile that has just arrived brings its icon, which becomes a sheet here: once, on the tick it
+        // arrives, before anything can draw it.
+        if (game.link.opponentIconPending) {
+            if (const auto& other = game.link.opponentProfile; other && other->iconEdited) {
+                kirpich::render::uploadIcon(renderer, opponentIcon, other->icon);
+            }
+            game.link.opponentIconPending = false;
+        }
+
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
         dispatcher.tick(game, held, in.textEntered(),
                         kirpich::render::pointerInScreen(
@@ -986,8 +1005,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         renderer.renderFrame(frame);
     };
 
-    // The kind of controller whose printed names a screen shows: the first one connected, when there are several,
-    // and an Xbox pad when there is none.
+    // The kind of controller whose printed names a screen shows: the first one connected, when there are
+    // several, and an Xbox pad when there is none.
     const auto padFamilyInHand = [&platform] {
         const std::vector<retropp::GamepadInfo> pads = platform.connectedGamepads();
         return pads.empty() ? retropp::ControllerType::Standard : pads.front().family;
@@ -1031,7 +1050,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         // So are the connect screens. The waiting screen shows this machine's address, asked once a
-        // frame and only while it is up.
+        // frame and only while it is up, and the notices show the other player's card.
         if (kirpich::render::connectScreenShown(game.flow.gameState)) {
             std::string ownAddress;
             if (game.flow.gameState == kirpich::GameState::HOST_WAITING) {
@@ -1040,7 +1059,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ConnectScreen(
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
-                game.screens.cursorVisible, tiles, paletteIndex);
+                game.link.opponentProfile, opponentIcon, game.screens.cursorVisible, tiles,
+                paletteIndex);
             submit(screen);
             return;
         }

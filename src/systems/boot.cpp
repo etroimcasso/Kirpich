@@ -1,5 +1,7 @@
 #include "systems/boot.h"
 
+#include <optional>
+
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 #include <kirpich/game_type.h>
@@ -96,7 +98,12 @@ void softReset(GameContext& game) {
     // The two-player game's rules are the host's for as long as the two copies are linked, and a link
     // outlasts a reset. Either copy can start the next match, and the one that does sends its rules to
     // the other, so a joiner that reset and started first would otherwise turn the host's off.
-    const GameRules rules = game.link.linked ? game.flow.twoPlayerRules : GameRules{};
+    const bool      linked = game.link.linked;
+    const GameRules rules  = linked ? game.flow.twoPlayerRules : GameRules{};
+
+    // So is the other player's profile. It crosses once, as two copies pair, and a reset does not part them.
+    const auto opponentProfile = linked ? game.link.opponentProfile : std::nullopt;
+    const bool opponentIcon    = linked && game.link.opponentIconPending;
 
     coldBoot(game);
 
@@ -109,6 +116,9 @@ void softReset(GameContext& game) {
     game.stats                 = stats;
     game.achievements.unlocked = achievements;
     game.flow.twoPlayerRules   = rules;
+
+    game.link.opponentProfile     = opponentProfile;
+    game.link.opponentIconPending = opponentIcon;
 }
 
 void bootGame(GameContext& game, retropp::SaveStore& saves) {

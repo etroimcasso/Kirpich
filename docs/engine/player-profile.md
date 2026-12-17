@@ -1,17 +1,21 @@
 # The player profile
 
-The name a player goes by, the icon they draw, the three figures read from their records, and the screens that show and edit them. This page covers the profile and its save document, the figures, the connection menu's `user` group, the Profile screen, the edit profile menu, the name screen and the icon editor, and their pictures.
+The name a player goes by, the icon they draw, the three figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link, the connection menu's `user` group, the Profile screen, the edit profile menu, the name screen and the icon editor, their pictures, and the player card.
 
 ## Where it lives
 
 | File | Holds |
 |---|---|
-| `src/state/player_profile.h` / `.cpp` | `PlayerProfile`, `Username`, `ProfileIcon`, and the profile's save document. |
-| `src/systems/profile_figures.h` / `.cpp` | `ProfileFigures` and `profileFigures`, the three figures. |
+| `src/state/player_profile.h` / `.cpp` | `PlayerProfile`, `Username`, `ProfileIcon`, `ProfileFigures`, the profile's save document, and `LinkedProfile`, the profile as another copy receives it. |
+| `src/systems/profile_figures.h` / `.cpp` | `profileFigures`, which reads the three figures from the records. |
+| `src/systems/link_transport.h` / `.cpp` | `ProfileFrame`, `profileFrame` and `linkedProfileOf`, the profile on the wire, and when it crosses ([two-player.md](two-player.md#the-pairing)). |
+| `src/state/link_state.h` | `LinkState::opponentProfile` and `opponentIconPending`, the other player's. |
 | `src/render/screens/profile/profile_state.h` | `ProfileScreenState`, what the screens are showing, and `EditProfileRow`. A member of `GameContext`, `profileScreen`. |
 | `src/render/screens/profile/profile.h` / `.cpp` | The screens' logic: `openProfile`, `profileNaming`, the two handlers, `ProfileWiring`, `installProfileScreens`. |
 | `src/render/screens/profile/screen.h` / `.cpp` | `ProfileScreen`, the layers, and `profileScreenShown`. |
-| `src/render/screens/profile/mario_face.h` / `.cpp` | `MarioFace`, the picture of a player who has set a username and drawn no icon. |
+| `src/render/components/player_card.h` / `.cpp` | `PlayerCard`, who the other player is, and `PlayerCardLayout`. |
+| `src/render/components/box_border.h` / `.cpp` | `BoxBorder`, the outline the card stands in. |
+| `src/render/components/role_face.h` / `.cpp` | `RoleFace`, the picture of a player who has set a username and drawn no icon. |
 | `src/render/components/question_mark.h` / `.cpp` | `QuestionMark`, the picture of a player who has set no username. |
 | `src/render/components/profile_icon.h` / `.cpp` | `ProfileIcon`, a player's icon at its own size. |
 | `src/render/icon_sheet.h` / `.cpp` | `IconSheet` and `uploadIcon`, an icon as an uploaded sheet. |
@@ -37,7 +41,12 @@ using ProfileIcon = std::array<std::uint8_t, kProfileIconPixels>;   // a shade a
 constexpr std::optional<Username> usernameFrom(const Username& written) noexcept;   // nothing when all spaces
 std::string_view      usernameText(const Username&) noexcept;   // up to the last character that is not a space
 constexpr ProfileIcon blankProfileIcon() noexcept;   // every pixel 3, the lightest shade
+std::optional<Username> usernameFromBytes(std::span<const std::uint8_t, kUsernameLength>) noexcept;
 inline constexpr std::string_view kUnnamedPlayer = "player";    // stands for a username that is not set
+
+inline constexpr std::size_t kProfileIconBytes = 64;            // a packed icon
+std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon&) noexcept;
+ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>&) noexcept;
 
 struct PlayerProfile {                               // defaulted ==
     std::optional<Username> name{};                  // nothing: the player has not set one
@@ -74,7 +83,7 @@ kirpich::loadProfile(saves, profile);   // false when there is nothing saved yet
 |---|---|
 | 0 | two flags: bit 0, the icon has been drawn; bit 1, the icon editor's controls page has been closed. The other bits are written clear and not read |
 | 1–8 | the username, a character a byte; eight spaces when it is not set |
-| 9–72 | the icon, two bits a pixel and four pixels a byte, row by row from the top left; a byte's first pixel is in its low two bits |
+| 9–72 | the icon as `packIcon` packs it: two bits a pixel and four pixels a byte, row by row from the top left; a byte's first pixel is in its low two bits |
 
 ```cpp
 std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile&);
@@ -83,21 +92,18 @@ bool saveProfile(const PlayerProfile&, retropp::SaveStore&);               // th
 bool loadProfile(retropp::SaveStore&, PlayerProfile&);
 ```
 
-On the way in an uppercase letter of the username reads as its lowercase, and any other byte outside the name's characters reads as a space, so a damaged name costs its characters and nothing else. Eight spaces read as no username. `loadProfile` sets the store's version to 1 immediately before its read ([settings.md](settings.md#one-version-and-one-migration-chain-per-store-not-per-document)) and returns `false` for an absent document (leaving the defaults), a corrupt one and a wrong length (each logged, the defaults kept, the file left in place).
+The username is read through `usernameFromBytes`: an uppercase letter reads as its lowercase, and any other byte outside the name's characters as a space, so a damaged name costs its characters and nothing else. Eight spaces read as no username. `loadProfile` sets the store's version to 1 immediately before its read ([settings.md](settings.md#one-version-and-one-migration-chain-per-store-not-per-document)) and returns `false` for an absent document (leaving the defaults), a corrupt one and a wrong length (each logged, the defaults kept, the file left in place).
 
 ## The figures
 
 ```cpp
-namespace kirpich::systems {
-
-struct ProfileFigures {          // defaulted ==
+struct ProfileFigures {          // src/state/player_profile.h; defaulted ==
     std::uint32_t score        = 0;
     std::size_t   achievements = 0;
     std::uint32_t playSeconds  = 0;
 };
-ProfileFigures profileFigures(const StatsState&, const AchievementState&);
 
-}
+ProfileFigures systems::profileFigures(const StatsState&, const AchievementState&);   // src/systems/profile_figures.h
 ```
 
 | Figure | Read from |
@@ -106,7 +112,38 @@ ProfileFigures profileFigures(const StatsState&, const AchievementState&);
 | `achievements` | `achievementsUnlocked(achievements)` ([achievements.md](achievements.md)) |
 | `playSeconds` | `lifetimeTotals(stats, {}).seconds`: the time played in rounds, pauses left out. It is not the time the program has been open, which is `StatsState::applicationSeconds` |
 
-These are the figures the All Time statistics pages show with both of their filter rows on `all`. None of them is stored: the host calls `profileFigures` for each frame the screens are up.
+These are the figures the All Time statistics pages show with both of their filter rows on `all`. None of them is stored: the host calls `profileFigures` for each frame the screens are up, and once each time the profile is sent.
+
+## Across the link
+
+Two copies that pair tell each other who their players are. `LinkedProfile` is the profile as the other copy receives it:
+
+```cpp
+struct LinkedProfile {                               // src/state/player_profile.h; defaulted ==
+    std::optional<Username> name{};                  // nothing: the player has not set one
+    bool                    iconEdited = false;
+    ProfileIcon             icon       = blankProfileIcon();
+    ProfileFigures          figures{};               // as they stood when the two paired
+};
+LinkedProfile linkedProfile(const PlayerProfile&, const ProfileFigures&) noexcept;
+```
+
+Everything a screen shows of a player crosses, and `iconHelpSeen`, which is the player's own, does not. A username that is not set crosses as one that is not set. It travels as a PROFILE message ([two-player.md](two-player.md#the-messages-and-the-transport)), once each way as the two copies pair: the joiner's behind its hello, the host's the moment it holds the joiner.
+
+The other player's is `LinkState::opponentProfile`. It is empty until their profile arrives and is kept for as long as the two are linked, through a match, a dropped-link notice raised by the other copy's reset, and a reset of this one. The link transport clears it once nobody is on the other end.
+
+An icon has to be a sheet before it can be drawn. A profile that arrives with a drawn one sets `LinkState::opponentIconPending`, and the host uploads it on that tick and clears the flag:
+
+```cpp
+if (game.link.opponentIconPending) {
+    if (const auto& other = game.link.opponentProfile; other && other->iconEdited) {
+        kirpich::render::uploadIcon(renderer, opponentIcon, other->icon);
+    }
+    game.link.opponentIconPending = false;
+}
+```
+
+The sheet stays uploaded when they go, and the next player's icon replaces it. Read it only through a profile whose `iconEdited` is set.
 
 ## The `user` group
 
@@ -284,7 +321,7 @@ While the DMG look draws its tint the palette is held, as the Palette screen's i
 
 ```cpp
 Layers  ProfileScreen(const ProfileScreenState& ui, GameState state, const PlayerProfile& player,
-                      const systems::ProfileFigures& figures, const IconSheet& ownIcon, bool blinkOn,
+                      const ProfileFigures& figures, const IconSheet& ownIcon, bool blinkOn,
                       const TileAtlas& atlas, std::uint8_t ramp);
 bool    profileScreenShown(GameState) noexcept;      // PROFILE and EDIT_PROFILE
 Layers  IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp,
@@ -295,7 +332,8 @@ struct  IconSheet { retropp::AtlasId id{}; bool uploaded = false; };
 void    uploadIcon(retropp::Renderer&, IconSheet&, const ProfileIcon&);   // replaces and releases the last one
 Sprites ProfileIcon(std::string_view key, int x, int y, const IconSheet& sheet,
                     const TileAtlas& atlas, std::uint8_t ramp);
-Sprites MarioFace(int x, int y, const TileAtlas& atlas, std::uint8_t ramp);
+Sprites RoleFace(std::string_view keyStem, SerialRole role, int x, int y,
+                 const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
 The profile screens are two layers: the backdrop (`profile-backdrop`, depth 0) and the content (`profile`, depth `kProfileContentZ`, 10), which is the Profile screen, the menu or the name screen by `state` and `ui.naming`. The host draws it whenever `profileScreenShown` holds.
@@ -306,7 +344,7 @@ The picture at the top is one of three. A player with no username has a question
 
 `ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when an icon is saved, and again at each save.
 
-`MarioFace` is the face two-player play puts in the master's box, placed from the same objects (`kMarioFaceObjects`): two tiles of the gameplay sheet, each beside its mirror image, through the first object palette.
+`RoleFace` is the face two-player play puts in a player's box, Mario's for `MASTER` and Luigi's for `SLAVE`, placed from the same objects (`kMarioFaceObjects`, `kLuigiFaceObjects`): two tiles of the gameplay sheet, each beside its mirror image, through the first object palette. The Profile screen draws Mario's.
 
 `QuestionMark(keyStem, x, y, atlas, ramp)` is a 16 × 16 picture at the same size, four quarters in the extras sheet (`kQuestionArt`, `src/render/glyph_extras.h`), in the ramp's darkest shade. It is a shared component, so any screen that shows a player can use it.
 
@@ -318,10 +356,45 @@ One cursor blinks at a time, where the buttons act. The canvas's is two rings in
 
 The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the controls page (`icon-editor-help`) each take the canvas's place and draw over the backdrop alone.
 
+### The player card
+
+`PlayerCard` is who the other player is, as the connect screens' three notices show them ([two-player.md](two-player.md#the-pictures)): their picture, and two rows beside it, the name and the all-time score.
+
+```cpp
+struct PlayerCardLayout {              // viewport pixels
+    int iconX, iconY;                  // the picture's top-left corner
+    int textX, nameY, scoreY;          // where both rows start, and their lines
+    int valueEndX;                     // where the score's last digit ends
+};
+Sprites PlayerCard(std::string_view keyStem, const LinkedProfile& profile, SerialRole role,
+                   const IconSheet& sheet, const PlayerCardLayout& at,
+                   const TileAtlas& atlas, std::uint8_t ramp);
+Regions BoxBorder(std::string_view keyStem, float x, float y, float w, float h,
+                  float thickness, retropp::Rgba8 color);
+```
+
+| The player has | Picture | Name |
+|---|---|---|
+| no username, whatever icon they have drawn | `QuestionMark`, keyed `<keyStem>-unnamed` | `player` |
+| a username and a drawn icon | `ProfileIcon` from `sheet`, keyed `<keyStem>-icon` | the username |
+| a username alone | `RoleFace` for `role`, keyed `<keyStem>-face` | the username |
+
+The card is sprites alone. A screen places it with a layout of its own and puts a `BoxBorder` around it in the layer's regions:
+
+```cpp
+SpriteLayer("connect", kConnectContentZ,
+            {PlayerCard("connect-card", *other, SerialRole::MASTER, otherIcon, kCardLayout, atlas, ramp)},
+            LayerOptions{.regions = BoxBorder("connect-card", kCardX, kCardY, kCardWidth, kCardHeight,
+                                              kCardBorder, shadesOf(atlas, ramp)[0])});
+```
+
+`score` is one word in both places that write it: the Profile screen's row reads the card's `kScoreWord`. A ten-digit score, the longest there is, clears the label in the connect screens' layout, which checks it.
+
 ## Gotchas
 
 - **Ask whether there is a name before reading it.** `PlayerProfile::name` is an optional, and `usernameText` takes the username inside it. A stored or written name goes through `usernameFrom`, so a name of spaces never counts as one.
 - **The figures belong to the records.** Erasing the statistics or the achievements from the settings screen changes what the profile shows, and nothing in the profile's document does.
+- **The figures on a card are the pairing's.** They are sent once, so a match that raises the other player's score does not move them until the two pair again.
 - **What is on the canvas is not the icon until `save`.** It is the screen's own state, so the reset chord and opening the editor again both discard it.
 - **The canvas's palette is not the Palette setting.** It starts as the player's and is never written back.
 - **Looking at the face does not make it an icon.** A canvas nobody has drawn on equals what the editor opened on, so `save` has nothing to do and `iconEdited` stays false.
@@ -333,7 +406,9 @@ The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the contr
 | To change | Edit |
 |---|---|
 | What a profile holds | `PlayerProfile`, `encodeProfile` / `decodeProfile` and the schema version in `src/state/player_profile.{h,cpp}` |
-| How long a username is | `kUsernameLength` in `src/state/player_profile.h`, which the document's length, the name screen and the layout's checks follow; raise the schema version with it |
+| What crosses to the other player | `LinkedProfile` and `linkedProfile` in the same files, and `ProfileFrame` in `src/systems/link_transport.{h,cpp}` with `kLinkWireVersion`, raised |
+| What a player card shows | `PlayerCard` in `src/render/components/player_card.cpp`; where it stands, `kCardLayout` in `src/render/screens/connect/layout.h` |
+| How long a username is | `kUsernameLength` in `src/state/player_profile.h`, which the document's length, the wire's frame, the name screen and the layouts' checks follow; raise the schema version and `kLinkWireVersion` with it |
 | The characters a name takes | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares, and `nameCharOf` in `src/state/player_profile.cpp`, which reads a stored one |
 | Which figures a profile shows, or where they come from | `profileFigures` in `src/systems/profile_figures.cpp`, and their rows in `src/render/screens/profile/screen.cpp` |
 | The words and positions | `src/render/screens/profile/layout.h`; the menu's are in `src/render/screens/connect/layout.h` |
@@ -351,7 +426,7 @@ The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the contr
 
 ```
 cmake --build build
-ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.'
+ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.'
 ```
 
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte and the figures against the statistics and the achievements; `test_profile_screens.cpp` drives the menu's `user` group and the screens with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` does the same for the editor, the mouse included, and `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the face read from a sheet it builds.
+The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the profile as it is sent, and the figures against the statistics and the achievements; `test_player_card.cpp` covers the card, its border and the two faces, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group and the screens with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` does the same for the editor, the mouse included, and `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the face read from a sheet it builds.

@@ -10,6 +10,8 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
+- **Player profile** 🟡 → 🟡 — two copies that connect tell each other who their players are, and each shows the other's card: the icon, the name and the all-time score. A player with no username has a question mark and the name **Player**; one with no icon has Mario's face or Luigi's, by the side they will play.
+- **Connecting** ✅ → ✅ — the host's alert names the joiner, **____ wants to join**, or reads **A player wants to join** for one with no username. The alert and the joiner's two screens carry the other player's card under their words.
 - **Player profile** 🟡 → 🟡 — **User Icon** opens an icon editor: a 16 × 16 canvas drawn on with the pad or the mouse, in four shades, with a pencil, an eyedropper, a fill, a palette to see it in and a pixel grid, and a Start menu to undo and redo up to 256 steps, save, revert or exit. A page of its controls opens the first time and from the menu after that. **Reset Icon**, under **Tools** on the Edit Profile menu, goes back to Mario's face. The Profile screen shows the saved icon.
 - **Title / config / menu screens** ✅ → ✅ — the lines under the title screen's `settings` and `stats` stand a pixel clear of the letters, as the player options' do.
 - **Player profile** ⬜ → 🟡 — a player has a username, written on the pad or the keyboard and kept across launches, and a Profile screen showing it with their all-time score, achievements and play time.

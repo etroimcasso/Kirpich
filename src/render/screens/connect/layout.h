@@ -4,16 +4,20 @@
 //
 // Every position here is a pixel. Each screen is a heading, rows of labels with the cursor before the
 // row it is on, text fields drawn a place to a glyph, and a status line; or, where one copy answers the
-// other, a heading over a notice's centered lines. The checks at the bottom keep the words inside the
-// screen and clear of each other. Shared by the screen function and by the tests that read it back.
+// other, a heading over a notice's centered lines, and the other player's card under them. The checks at
+// the bottom keep the words inside the screen and clear of each other. Shared by the screen function and by
+// the tests that read it back.
 //
 // The words are lowercase in the source, as every string the font draws: the font draws capitals.
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
+#include "render/components/player_card.h"  // PlayerCardLayout, kScoreWord
 #include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/connect/connect_state.h"
+#include "state/player_profile.h"  // kProfileIconSide, kUsernameLength
 
 namespace kirpich::render::connect {
 
@@ -64,9 +68,10 @@ inline constexpr std::string_view kOnValue    = "on";
 // The port's label, before the number.
 inline constexpr std::string_view kPortLabel = "port";
 
-// The approval screen: the joiner's address, or this while it has none, over the words.
+// The approval screen: who is asking, over kWantsToJoin. A joiner with a username is named by it; one
+// without is kJoinerPlaceholder, followed by its address in parentheses when the address is known.
 inline constexpr std::string_view kJoinerPlaceholder = "a player";
-inline constexpr std::string_view kWantsToConnect    = "wants to connect";
+inline constexpr std::string_view kWantsToJoin       = "wants to join";
 
 // The joiner's waiting screen: these words over the host's address and port.
 inline constexpr std::string_view kAwaitingApproval = "awaiting approval from host";
@@ -244,14 +249,41 @@ inline constexpr int kOwnPasswordLabelY = 96;
 inline constexpr int kOwnPasswordY      = 104;
 
 // A notice, which the approval screen and the joiner's two screens are: centered lines of at most
-// kNoticeWidth characters, kNoticeLineStep apart from kNoticeTextY, and the two presses under them. The
-// confirm screen's is the longest: `host`, the address on up to three lines, the port, `connected`, and
+// kNoticeWidth characters, kNoticeLineStep apart from kNoticeTextY, the other player's card under them, and
+// the two presses at the bottom. The words and the card share the room between the heading and the presses,
+// about half each. An address on a notice is cut to its first kNoticeAddressLimit characters, two lines.
+// The confirm screen's words are the longest: `host`, the address on two lines, the port, `connected`, and
 // the rules on two.
-inline constexpr int kNoticeWidth    = kFieldPlacesPerLine;
-inline constexpr int kNoticeTextY    = 32;
-inline constexpr int kNoticeLineStep = 12;
-inline constexpr int kNoticeMaxLines = 8;
-inline constexpr int kNoticePressesY = 132;
+inline constexpr int         kNoticeWidth        = kFieldPlacesPerLine;
+inline constexpr int         kNoticeTextY        = 32;
+inline constexpr int         kNoticeLineStep     = 8;
+inline constexpr int         kNoticeMaxLines     = 7;
+inline constexpr std::size_t kNoticeAddressLimit = 32;
+inline constexpr int         kNoticePressesY     = 132;
+
+// The card: a box with a border kCardBorder thick, the picture kCardPad inside it, and the two rows beside
+// the picture, as tall together as it is.
+inline constexpr int kCardX         = 4;
+inline constexpr int kCardY         = 92;
+inline constexpr int kCardWidth     = 152;
+inline constexpr int kCardHeight    = 24;
+inline constexpr int kCardBorder    = 1;
+inline constexpr int kCardPad       = 3;
+inline constexpr int kCardIconX     = kCardX + kCardBorder + kCardPad;
+inline constexpr int kCardIconY     = kCardY + kCardBorder + kCardPad;
+inline constexpr int kCardTextX     = kCardIconX + kirpich::kProfileIconSide + 4;
+inline constexpr int kCardNameY     = kCardIconY;
+inline constexpr int kCardScoreY    = kCardNameY + kGlyph;
+inline constexpr int kCardValueEndX = kCardX + kCardWidth - kCardBorder - kCardPad;
+
+inline constexpr PlayerCardLayout kCardLayout{
+    .iconX     = kCardIconX,
+    .iconY     = kCardIconY,
+    .textX     = kCardTextX,
+    .nameY     = kCardNameY,
+    .scoreY    = kCardScoreY,
+    .valueEndX = kCardValueEndX,
+};
 
 // The content draws over the backdrop; the arrows stand above the glyphs inside it.
 inline constexpr std::int32_t kConnectContentZ = 10;
@@ -318,8 +350,18 @@ static_assert(kStartHostingY + kGlyph <= kStatusBottomY, "start hosting runs int
 static_assert(kStatusTopY + kGlyph <= kOwnAddressLabelY, "the status runs into the address label");
 static_assert(kOwnPasswordY + kGlyph <= kScreenHeight, "the host's password runs off the screen");
 static_assert(kScreenHeadingY + kGlyph <= kNoticeTextY, "the heading runs into a notice");
-static_assert(kNoticeTextY + (kNoticeMaxLines - 1) * kNoticeLineStep + kGlyph <= kNoticePressesY,
-              "a notice runs into its presses");
+static_assert(kNoticeTextY + (kNoticeMaxLines - 1) * kNoticeLineStep + kGlyph <= kCardY,
+              "a notice runs into the card");
+static_assert(kNoticeAddressLimit <= 2 * static_cast<std::size_t>(kNoticeWidth),
+              "a notice's address takes more than two lines");
+static_assert(kCardY + kCardHeight <= kNoticePressesY, "the card runs into the presses");
+static_assert(kCardX + kCardWidth <= kScreenWidth, "the card runs off the screen");
+static_assert(kCardIconY + kirpich::kProfileIconSide <= kCardY + kCardHeight - kCardBorder,
+              "the card's picture runs into its border");
+static_assert(kCardTextX + static_cast<int>(kirpich::kUsernameLength) * kGlyph <= kCardValueEndX,
+              "a full username runs out of the card");
+static_assert(kCardTextX + static_cast<int>(kScoreWord.size()) * kGlyph <= kCardValueEndX - 10 * kGlyph,
+              "the longest score, ten digits, runs into its label");
 static_assert(kNoticePressesY + kGlyph <= kScreenHeight, "a notice's presses run off the screen");
 static_assert(static_cast<int>(kAcceptDenyWords.size()) <= kNoticeWidth,
               "the presses run into the margins");
