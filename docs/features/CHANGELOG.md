@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-16
 
+- **Connecting** ✅ → ✅ — Host Game has a **Port** row under **Password**: a port typed there is the one the host listens on, and left blank the system picks one as before. A value that is no port reads **Bad Port**.
 - **Player profile** 🟡 → ✅ — a player's username takes the place of MARIO or LUIGI on the two-player height, victory and defeat screens, and their own icon the place of the face on the height screen, beside the field, on the stamps for each round won and on the jumping winner. A player with neither is MARIO or LUIGI as before.
 - **Victory / defeat screens** ✅ → ✅ — each plate and the winner's line carry the player's username; one longer than five letters takes two lines on a plate that grows to hold them. A player with an icon of their own has it on their stamps and for the winner's head.
 - **Multiplayer** ✅ → ✅ — the height screen names both players on their plates and in its title, which stacks the two names when they do not fit on one line, and the box beside the field shows the player's own icon.

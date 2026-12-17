@@ -244,6 +244,7 @@ void openHostSetup(GameContext& game) {
     ConnectState& ui = game.connect;
     ui.hostKeyed     = false;
     openTextField(ui.password, kPasswordLimit);
+    openTextField(ui.port, kPortLimit, kPortWheel);
     ui.rules   = {};
     ui.hostRow = HostSetupRow::MODE;
     ui.status  = ConnectStatus::IDLE;
@@ -440,10 +441,33 @@ bool searchPointerFrame(GameContext& game, const ConnectWiring& wiring) {
 
 // ── Host ──────────────────────────────────────────────────────────────────────────────────────────
 
+// The port the host's field asks for. Empty is 0, the operating system's pick, and so is a typed 0, which is what a
+// listen does with it. A run of digits up to 65535 is that port. Anything else - a space between digits, a number
+// past 65535 - is no port.
+std::optional<std::uint16_t> hostPortValue(const TextField& port) {
+    const std::string_view value = textFieldValue(port);
+    std::uint32_t          number = 0;
+    for (const char c : value) {
+        if (c < '0' || c > '9') {
+            return std::nullopt;
+        }
+        number = number * 10 + static_cast<std::uint32_t>(c - '0');
+    }
+    if (number > UINT16_MAX) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint16_t>(number);
+}
+
 void startHosting(GameContext& game, const ConnectWiring& wiring) {
     ConnectState& ui = game.connect;
+    const std::optional<std::uint16_t> port = hostPortValue(ui.port);
+    if (!port) {
+        ui.status = ConnectStatus::BAD_PORT;
+        return;
+    }
     const std::optional<HostStarted> started =
-        wiring.host ? wiring.host(textFieldValue(ui.password)) : std::nullopt;
+        wiring.host ? wiring.host(textFieldValue(ui.password), *port) : std::nullopt;
     if (!started) {
         ui.status = ConnectStatus::CANNOT_HOST;
         return;
@@ -468,8 +492,18 @@ void setHostKeyed(GameContext& game, bool keyed) {
     cue(game, SquareSfxId::TINK);
 }
 
+// Whether the setup screen's cursor is on a field: the password's row while the mode is password, and the port's row
+// whatever the mode.
 bool hostFieldFocused(const ConnectState& ui) {
-    return ui.hostRow == HostSetupRow::PASSWORD && ui.hostKeyed;
+    return ui.hostRow == HostSetupRow::PORT || (ui.hostRow == HostSetupRow::PASSWORD && ui.hostKeyed);
+}
+
+// The field the setup screen's cursor is on, or nothing.
+TextField* hostField(ConnectState& ui) {
+    if (!hostFieldFocused(ui)) {
+        return nullptr;
+    }
+    return ui.hostRow == HostSetupRow::PORT ? &ui.port : &ui.password;
 }
 
 // ── Game options ──────────────────────────────────────────────────────────────────────────────────
@@ -509,6 +543,9 @@ bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
             if (ui.hostKeyed) {
                 clickField(game, ui.password, layout::fieldAt(layout::kHostPasswordFieldY), was == ui.hostRow);
             }
+            return false;
+        case HostSetupRow::PORT:
+            clickField(game, ui.port, layout::portField(), was == ui.hostRow);
             return false;
         case HostSetupRow::OPTIONS:
             openGameOptions(game);
@@ -679,8 +716,8 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
     }
 
     ConnectState& ui = game.connect;
-    if (hostFieldFocused(ui)) {
-        switch (textFieldFrame(game, ui.password)) {
+    if (TextField* field = hostField(ui)) {
+        switch (textFieldFrame(game, *field)) {
             case TextFieldResult::EDITING:
                 return;
             case TextFieldResult::FINISHED:
@@ -690,6 +727,10 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
                 nextRow(game, ui.hostRow, kHostSetupRows);
                 return;
             case TextFieldResult::BACKED_OUT:
+                if (ui.hostRow == HostSetupRow::PORT) {
+                    ui.password.place = 0;
+                    ignoreHeldBackspace(ui.password);
+                }
                 walkRow(game, ui.hostRow, kHostSetupRows, -1);
                 return;
         }

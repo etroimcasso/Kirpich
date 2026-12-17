@@ -30,8 +30,12 @@
 //           soon as it is heard; a host that wants a password shows the password row and `connect`,
 //           and is dialed when the player presses.
 //   game    The host's setup: `mode` reads open or password, `password` is the host's password (dimmed
-//           while open), `game options` opens the game options screen, and `start hosting` opens the
-//           waiting screen. Start starts hosting from any row but `game options`, which it opens.
+//           while open), `port` is the port to listen on, `game options` opens the game options screen,
+//           and `start hosting` opens the waiting screen. Start starts hosting from any row but `game
+//           options`, which it opens. The port field is empty when the screen opens from the menu; empty
+//           or 0, the operating system picks the port, and a number up to 65535 is the port listened on.
+//           Anything else reads bad port and keeps the screen, and a port that cannot be taken reads
+//           cannot host here.
 //   profile The player's own profile, which is no part of connecting: its screens are in
 //           render/screens/profile/profile.h, and B on the first of them returns here.
 //
@@ -62,13 +66,14 @@
 //
 // B returns from every other screen to the one that opened it.
 //
-// A text field's row - the address, a password - gives its frame to the field (textFieldFrame,
-// systems/text_field.h; the fields are TextFieldEntry::FREE). Finishing is the screen's own Start: it
-// dials, or starts hosting. NextField - Tab, or a controller's Select - moves the cursor to the next row,
-// wrapping from the last to the first; on every other row Up and Down walk the rows, and NextField does
-// too. Backing out goes to the row above - from the host's password to `mode`, from the direct screen's
-// password to the address, its pick at the first place, where a Backspace still held does nothing - and
-// from a screen's first row, the address or the search screen's password, to the menu.
+// A text field's row - the address, a password, the host's port - gives its frame to the field
+// (textFieldFrame, systems/text_field.h; the fields are TextFieldEntry::FREE). Finishing is the screen's
+// own Start: it dials, or starts hosting. NextField - Tab, or a controller's Select - moves the cursor to
+// the next row, wrapping from the last to the first; on every other row Up and Down walk the rows, and
+// NextField does too. Backing out goes to the row above - from the host's port to its password, and from
+// the direct screen's password to the address, each with its pick at the first place, where a Backspace
+// still held does nothing; from the host's password to `mode` - and from a screen's first row, the
+// address or the search screen's password, to the menu.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -96,8 +101,9 @@ struct HostStarted {
 // reads as nothing having happened: host answers nothing, startSearch false, hear nothing, dial
 // Unreachable and ownAddress nothing; the others do nothing.
 struct ConnectWiring {
-    // Listen on a port the operating system picks, as the host. Nothing when no port could be taken.
-    std::function<std::optional<HostStarted>(std::string_view password)> host;
+    // Listen as the host on `port`, or on a port the operating system picks when `port` is 0, and take
+    // joiners that present `password`. Nothing when the port could not be taken.
+    std::function<std::optional<HostStarted>(std::string_view password, std::uint16_t port)> host;
 
     // Close the listener and hang up on any joiner. Called by the waiting screen's B, and as the menu
     // opens.
@@ -176,7 +182,8 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 
 // Whether a connect screen's text field has the cursor in the state `game` is in: the address or
 // password row of the direct screen, the password row of the search screen while a host that wants one
-// is found, and the password row of the host's setup while it wants one. It is the connect screens'
+// is found, the password row of the host's setup while it wants one, and the setup's port row whatever
+// the mode. It is the connect screens'
 // part of textFieldFocused (systems/text_input.h), which the host asks.
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 

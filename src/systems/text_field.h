@@ -5,8 +5,8 @@
 // A screen opens a field (openTextField) with its length, the characters its wheel turns through and
 // how A walks it; gives it the frame while the cursor is on it (textFieldFrame), which reads the
 // buttons and the typed text and answers what the screen should do next; and reads its value back
-// (textFieldValue). The connect screens' address and passwords, the rotation editor's name and the
-// profile's username are all this one field.
+// (textFieldValue). The connect screens' address, passwords and the host's port, the rotation editor's
+// name and the profile's username are all this one field.
 //
 // The pad turns the picked place through the wheel and moves the pick along the row. The keyboard
 // writes at the pick: each typed character lands in the picked place and moves the pick on, and a
@@ -45,6 +45,9 @@ inline constexpr std::string_view kTextFieldWheel = "abcdefghijklmnopqrstuvwxyz0
 // The wheel a name is written on - a rotation's and the player's username: the letters, the period, the
 // hyphen, the digits and the space, in the order Up turns them, which is the top-score entry's.
 inline constexpr std::string_view kNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
+
+// The wheel a port is written on: the digits and the space, in the order Up turns them.
+inline constexpr std::string_view kPortWheel = "0123456789 ";
 
 // How the pad walks a field, and what is an end of it.
 enum class TextFieldEntry : std::uint8_t {
