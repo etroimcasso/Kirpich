@@ -30,9 +30,19 @@ namespace kirpich {
 inline constexpr std::uint8_t kAddressLimit  = 40;
 inline constexpr std::uint8_t kPasswordLimit = 16;
 
-// The connection menu's rows, top to bottom: under `connect`, direct and search; under `host`, game
-// and room. HOST_ROOM is drawn dimmed and the cursor never stands on it.
-enum class ConnectMenuRow : std::uint8_t { DIRECT, SEARCH, HOST_GAME, HOST_ROOM };
+// The connection menu's rows, top to bottom: under `connect`, direct, search and tournament; under
+// `host`, game, room and tournament; under `user`, profile and settings. Both tournament rows, HOST_ROOM
+// and SETTINGS are drawn dimmed and the cursor never stands on them.
+enum class ConnectMenuRow : std::uint8_t {
+    DIRECT,
+    SEARCH,
+    JOIN_TOURNAMENT,
+    HOST_GAME,
+    HOST_ROOM,
+    HOST_TOURNAMENT,
+    PROFILE,
+    SETTINGS,
+};
 
 // The direct screen's rows: the address field, the password field, and `connect`.
 enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
@@ -100,6 +110,9 @@ struct FoundHost {
 }
 
 struct ConnectState {
+    // The mouse is over the picture, so the screens' back arrow is drawn (mouseHereNow, systems/back_button.h).
+    bool mouseHere = false;
+
     ConnectMenuRow   menuRow    = ConnectMenuRow::DIRECT;
     ConnectDirectRow directRow  = ConnectDirectRow::ADDRESS;
     ConnectSearchRow searchRow  = ConnectSearchRow::PASSWORD;
@@ -140,9 +153,10 @@ struct ConnectState {
     // screen that dialed. The host's announce, the dial's spacing and the waits' dots run on it.
     std::uint32_t tick = 0;
 
-    // A joiner whose hello passed is waiting for the host's answer: set by the transport at the hello,
-    // and cleared when the host answers or the joiner goes. Its name is the address it connected from,
-    // empty while the engine names no accepted peer.
+    // A joiner whose hello passed is waiting for the host's answer: set by the transport once the joiner's
+    // profile has arrived behind its hello (LinkState::opponentProfile), and cleared when the host answers
+    // or the joiner goes. joinerName is the address it connected from, empty while the engine names no
+    // accepted peer.
     bool          joinerKnocking = false;
     AddressPlaces joinerName{};
 

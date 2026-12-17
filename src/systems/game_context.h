@@ -20,8 +20,11 @@
 
 #include "render/screens/connect/connect_state.h"
 #include "render/screens/dmg_screen/dmg_screen_state.h"
+#include "render/screens/icon_editor/icon_editor_state.h"
+#include "render/screens/icon_library/icon_library_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
+#include "render/screens/profile/profile_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
 #include "state/achievement_notice_state.h"
 #include "state/achievement_state.h"
@@ -101,6 +104,24 @@ struct GameContext {
     // fields, the host's mode, what the screen is doing and the host a search found. The link itself is
     // the host's and lives outside the game state (see render/screens/connect/connect_state.h).
     ConnectState connect;
+
+    // The profile screens' own state - which row the edit profile menu's cursor is on, whether the name
+    // screen is up and what has been written on it, and whether the menu is asking to reset the icon. The
+    // profile itself is the player's and lives outside the game state (see
+    // render/screens/profile/profile_state.h).
+    ProfileScreenState profileScreen;
+
+    // The icon editor's own state - the canvas being drawn and what it held when last saved, where the
+    // cursor is and the shade it carries, the tool, which side has the focus, the palette the canvas is
+    // shown under, whether its pixel grid is drawn, the steps that can be undone and redone, and whether the
+    // Start menu, one of its questions or the controls page is up. The icon it edits is the player's and
+    // lives outside the game state (see render/screens/icon_editor/icon_editor_state.h).
+    IconEditorState iconEditor;
+
+    // The icon library's own state - which icon the cursor is on, and whether the screen is asking to
+    // replace one the player drew. The icons it offers are the host's and the one it replaces is the
+    // player's; both live outside the game state (see render/screens/icon_library/icon_library_state.h).
+    IconLibraryState iconLibrary;
 
     // The end-of-round notice's own state - what a finished round just earned and has still to show,
     // and where it was going when the notice took the frame (see state/achievement_notice_state.h).

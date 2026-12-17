@@ -1,5 +1,6 @@
 #include "systems/controls.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -21,6 +22,12 @@ constexpr std::array kSelectActions = {Action::Select};
 bool isLettered(retropp::PadButton pad) noexcept {
     return pad == retropp::PadButton::FaceLabelA || pad == retropp::PadButton::FaceLabelB ||
            pad == retropp::PadButton::FaceLabelX || pad == retropp::PadButton::FaceLabelY;
+}
+
+// Whether a Game Boy button is bound to `pad`.
+bool isBound(const Controls& controls, retropp::PadButton pad) noexcept {
+    return std::any_of(controls.buttons.begin(), controls.buttons.end(),
+                       [pad](const ButtonBinding& binding) { return binding.pad == pad; });
 }
 
 // Where a lettered button sits on a pad of `family`. A pad with no recognized family is laid out as
@@ -63,6 +70,10 @@ retropp::ActionMap actionMapFor(const Controls& controls) {
     map.bind(Action::NextField, kNextFieldKey);
     map.bind(Action::NextField, controls[GbButton::SELECT].pad);
     map.bind(Action::LeaveField, kCancelKey);
+    // A shoulder the player has made a Game Boy button is that button and nothing more, so one press never
+    // both undoes and does something else.
+    if (!isBound(controls, kUndoPad)) map.bind(Action::Undo, kUndoPad);
+    if (!isBound(controls, kRedoPad)) map.bind(Action::Redo, kRedoPad);
     return map;
 }
 

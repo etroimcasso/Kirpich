@@ -7,17 +7,27 @@
 
 After every two-player round each copy shows who took it: the winner jumping, the loser crying, and a stamp for every round each player has won so far. When a player reaches four wins the screen shows five stamps and their name WINS!, the loser sinks into the ground in a cloud of smoke, and after a short while a new match starts from the height screen. Below four, the master presses Start to play the next round.
 
-The screens are the game's own, drawn as it draws them; nothing on them is new. Two-player play as a whole is [`multiplayer.md`](multiplayer.md).
+The screens are the game's own, drawn as it draws them. What is new on them is the player's own: their [username](player-profile.md) in place of MARIO or LUIGI, and their icon, where they have one, in place of the face on each stamp and on the jumping winner. Two-player play as a whole is [`multiplayer.md`](multiplayer.md).
 
 ## Design decisions
 
 ### Your own name is at the bottom
 
-The two banners carry MARIO at the top and LUIGI at the bottom. The master — Mario — writes the two names the other way round, so on both copies the player's own name, and their own row of stamps, is at the bottom. The port keeps the swap, writing the same name bytes the game's win texts begin with rather than hand-typed tiles.
+The two banners carry MARIO at the top and LUIGI at the bottom. The master — Mario — writes the two names the other way round, so on both copies the player's own name, and their own row of stamps, is at the bottom. The port keeps that arrangement on both copies, writing the same name bytes the game's win texts begin with rather than hand-typed tiles.
 
-### Your stamps show your opponent's face
+A player with a username has it there instead. The screens' art has no font, only the letters their own words need, so the name is drawn over a blank plate in the game's small font rather than written in the banner's letters.
 
-Each side's stamps are drawn from the other character's face tiles: the master's own row is Luigi's face, the slave's is Mario's. Read as the tiles say — a stamp marks a round taken from the opponent — the port draws them that way.
+### A long name takes two lines
+
+A plate holds five letters and a username can have eight. *"when there's overflow, the first line is shifted updward into the dark space above the name and the second one appears where the current line without overflow appears"*. So the first five letters stand on a row above the rest. Leaving the plate as it was and the first line on the dark above it was tried first, and *"that dashed area needs to cover the other letters too"*: the plate grows a row, its dashed top edge moving up with it. The winner's line has room for a whole name, and is underlined to its own length.
+
+### Your stamps show your own face
+
+Each side's stamps are its own character's face: Mario's on the master's row, Luigi's on the slave's. A stamp marks a round its player won. A player with an icon of their own is stamped with that instead: *"the icon in those 4 squares there needs to be the user's"*.
+
+### The winner wears the player's icon
+
+*"if you could replace the *face* on the winning sprite with the user's icon as well, that'd be awesome"*. On the victory screen the big winner's head is the player's icon, when they have one, and jumps with the body. The head is sixteen pixels wide, the icon's own size, so it needs no scaling, and its foot meets the shoulders of either character. The defeat screen is left alone: its big character is the loser, and its small winner is drawn from behind.
 
 ### Four wins are shown as five
 
@@ -45,11 +55,13 @@ If both players topped out, or both finished their lines, in the same exchange, 
 | The round-end barrier, the two inits, the two screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
 | The banners | `kMultiplayerVictoryTopTilemap`, `kMultiplayerVictoryBottomTilemap` (`src/data/tilemaps.h`) |
 | The win texts, PUSH START | `kMarioWinsText`, `kLuigiWinsText`, `kPushStartObjects` (`src/data/misc.h`) |
+| The names' places, and which side is whose | `src/systems/two_player_names.{h,cpp}` |
+| A username on the screens, and an icon on the stamps and the winner | `ResultNames`, `ResultIcons`, `WinnerIcon` and `twoPlayerResultShown` (`src/render/two_player_names.{h,cpp}`) |
 | The characters | `marioVictorySprites()` and its three siblings (`src/data/scene_sprites.h`) |
-| Tests | `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp` |
+| Tests | `tests/test_two_player_victory.cpp`, `tests/test_two_player_names.cpp`, `tests/test_two_player_match.cpp` |
 
 A beat is 25 frames and a cry frame 15. The screen is drawn 40 frames after both players meet, and a won match's screen runs 29 beats. The victory screen's small loser sinks two pixels a frame and leaves a small cloud of smoke; the defeat screen's big loser sinks four and leaves a large one. The guide is [`../engine/two-player.md`](../engine/two-player.md) § The round's end and the match.
 
 ## Open questions / future work
 
-None for the screens themselves. They are seen only once two copies can connect.
+None.

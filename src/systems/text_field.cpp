@@ -164,6 +164,12 @@ void turnTextField(TextField& field, int delta) {
     field.text[field.place] = field.wheel[static_cast<std::size_t>(next)];
 }
 
+void pickTextFieldPlace(TextField& field, int place) {
+    const int end  = static_cast<int>(textFieldValue(field).size());
+    const int last = static_cast<int>(field.limit) - 1;
+    field.place    = static_cast<std::uint8_t>(std::clamp(place, 0, std::min(end, last)));
+}
+
 bool moveTextFieldPlace(TextField& field, int delta) {
     const int next = static_cast<int>(field.place) + delta;
     if (next < 0 || next >= static_cast<int>(field.limit)) {

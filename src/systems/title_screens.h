@@ -17,11 +17,14 @@
 // sprite slots into the display are the renderer's job; the handlers mutate the board, the sprite-object
 // slots, the object buffer, the audio cue mailbox, and the game-flow selections, timers, and state. The
 // demo launch is a seam the demo system fills (StartDemoHook below); the link cable's transfers are
-// systems/serial_link.h's, and two-player Start with nobody linked leads to the connect screens
-// (render/screens/connect/connect.h).
+// systems/serial_link.h's. Two-player Start with nobody linked leads to the connect screens
+// (render/screens/connect/connect.h), by way of the notice that a username is required
+// (render/screens/profile/profile.h) while the player has set none.
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string_view>
 
 #include "systems/game_context.h"
@@ -42,13 +45,37 @@ inline constexpr std::string_view kTitleStatsWord    = "stats";
 // The row is given a fixed span so that what follows it keeps its entries. An object the game writes
 // into the buffer itself is named for the entry it sits in (src/render/sprites.cpp), so an entry that
 // changes hands between two frames is one the renderer can match to the last object there and glide
-// between the two positions - which is what the copyright line did, a letter at a time, whenever the
-// statistics were switched on or off.
+// between the two positions. With the span fixed, switching the statistics on or off leaves the copyright
+// line where it stands.
 inline constexpr std::size_t kTitleFirstBottomObject = 1;
 inline constexpr std::size_t kTitleBottomRowObjects =
     2 * (kTitleSettingsWord.size() + kTitleStatsWord.size());
 inline constexpr std::size_t kTitleCopyrightFirstObject =
     kTitleFirstBottomObject + kTitleBottomRowObjects;
+
+// What the title screen's cursor can stand on: the two player counts, and the bottom row's items, of which
+// STATS is there only while that row holds two.
+enum class TitleItem : std::uint8_t { ONE_PLAYER, TWO_PLAYER, SETTINGS, STATS };
+
+// The two rows, in pixels of the Game Boy's screen, as the mouse finds them: the player counts from the top of
+// their words, and the bottom row from under the player counts' line to just over the copyright line.
+inline constexpr int kTitlePlayerRowTop  = 112;
+inline constexpr int kTitleBottomRowTop  = 122;
+inline constexpr int kTitleBottomRowEnd  = 134;
+
+// The item under a pixel of the screen, or nothing off the two rows. Two items on a row halve the screen's width
+// between them; the settings item has the whole of it while it is alone.
+[[nodiscard]] constexpr std::optional<TitleItem> titleItemAt(int x, int y, bool twoItems) noexcept {
+    constexpr int kWidth = 160;
+    if (x < 0 || x >= kWidth || y < kTitlePlayerRowTop || y >= kTitleBottomRowEnd) {
+        return std::nullopt;
+    }
+    const bool right = x >= kWidth / 2;
+    if (y < kTitleBottomRowTop) {
+        return right ? TitleItem::TWO_PLAYER : TitleItem::ONE_PLAYER;
+    }
+    return twoItems && right ? TitleItem::STATS : TitleItem::SETTINGS;
+}
 
 // Lay the title screen's own objects down for the setting as it now stands: the bottom row, the
 // copyright line under it, and the selector over it.
@@ -77,6 +104,14 @@ using StartDemoHook = std::function<void(GameContext&)>;
 // A build that binds nothing has the statistics off, which is the shipped default.
 using ShowStatsQuery = std::function<bool()>;
 
+// Whether the player has set a username (PlayerProfile::name, state/player_profile.h). Two-player Start
+// with nobody linked asks it before it opens the connection menu: while it answers false, the notice that a
+// username is required opens instead (openUsernameRequired, render/screens/profile/profile.h). One-player
+// play never asks.
+//
+// A build that binds nothing has no profile to ask about, and the menu opens.
+using UsernameSetQuery = std::function<bool()>;
+
 // ── State handlers ──────────────────────────────────────────────────────────────────────────────────
 
 // GameState_24 — init the copyright screen: clear the object buffer, seed the piece ring from the demo
@@ -104,13 +139,17 @@ void initTitleScreen(GameContext& game, const ShowStatsQuery& showStats = {});
 // one-player enters the config screen. In two-player, a copy already elected master goes to the music
 // screen; a copy linked to another clocks the handshake (startHandshake, systems/serial_link.h), and the
 // screen's poll goes to the music screen once a role is elected; a copy with nobody linked opens the
-// connection menu (openConnectMenu, render/screens/connect/connect.h).
+// connection menu (openConnectMenu, render/screens/connect/connect.h), or the notice that a username is
+// required while `usernameSet` answers false.
 //
 // Down and up move between the player-count row and the port's own bottom row. On a bottom row holding
 // two items, left and right move between them; each leaves the other's column where the player left it,
 // exactly as moving down and back up leaves the player count alone.
+//
+// The mouse puts the cursor on the item it moves onto (titleItemAt), cueing nothing, and its left button there does
+// what Start does on that item. Its right button does nothing: the title screen has no screen to go back to.
 void titleScreen(GameContext& game, const StartDemoHook& startDemo = {},
-                 const ShowStatsQuery& showStats = {});
+                 const ShowStatsQuery& showStats = {}, const UsernameSetQuery& usernameSet = {});
 
 // .launchMultiplayer (tetris.asm:686-687): leave for the two-player music screen, zeroing what leaving
 // the title screen zeroes - the frame timer, the three difficulty selections and the demo. The title
@@ -124,8 +163,9 @@ void launchMultiplayer(GameContext& game);
 //
 // The demo seam is bound here because the title-screen handler that fires it is wrapped in this call.
 // It defaults to empty, so a build that installs only these screens still runs — it simply idles at
-// the title instead of playing a demo. The statistics query defaults the same way, to off.
+// the title instead of playing a demo. The two queries default the same way: the statistics to off, and
+// the username to one that is never asked for.
 void installTitleScreenHandlers(GameStateDispatcher& dispatcher, StartDemoHook startDemo = {},
-                                ShowStatsQuery showStats = {});
+                                ShowStatsQuery showStats = {}, UsernameSetQuery usernameSet = {});
 
 }  // namespace kirpich::systems

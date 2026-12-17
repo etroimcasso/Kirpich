@@ -39,17 +39,21 @@ bool outsideTwoPlayerPlay(const GameContext& game) {
     }
 }
 
-// The protocol back to boot. The cable's own two facts - whether a peer is connected and whether the
-// serial interrupt is enabled - are about the cable, not the conversation, and are kept.
+// The protocol back to boot. Whether a peer is connected, whether the serial interrupt is enabled and who
+// is on the other end are about the cable, not the conversation, and are kept.
 void resetProtocol(GameContext& game) {
     game.multiplayer.reset();
 
     LinkState&  link          = game.link;
     const bool  linked        = link.linked;
     const bool  serialEnabled = link.serialEnabled;
+    const auto  profile       = link.opponentProfile;
+    const bool  iconPending   = link.opponentIconPending;
     link.reset();
-    link.linked        = linked;
-    link.serialEnabled = serialEnabled;
+    link.linked              = linked;
+    link.serialEnabled       = serialEnabled;
+    link.opponentProfile     = profile;
+    link.opponentIconPending = iconPending;
 }
 
 void toTitle(GameContext& game) { game.flow.gameState = GameState::INIT_TITLE_SCREEN; }

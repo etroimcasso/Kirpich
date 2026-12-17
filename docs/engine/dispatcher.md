@@ -28,7 +28,7 @@ struct GameContext {
     void reset();  // whole-image cold boot (each member to its own boot state)
 };
 
-inline constexpr std::size_t kGameStateCount = 0x6C;  // the cartridge's $00–$35 and the port's screens from $40
+inline constexpr std::size_t kGameStateCount = 0x6F;  // the cartridge's $00–$35 and the port's screens from $40
 
 class GameStateDispatcher {
 public:
@@ -37,7 +37,8 @@ public:
     GameStateDispatcher();                              // every slot a do-nothing handler; default hooks
     void setHandler(GameState state, Handler handler);  // install a state's handler
     void tick(GameContext& game, retropp::ActionSet held,
-              std::string_view typed = {});             // one frame
+              std::string_view typed = {},
+              PointerState pointer = {});               // one frame
     void reset();                                       // input mechanism to boot; table/hooks persist
 
     std::function<void()> audioTick;   // advance the sound driver (default: does nothing)
@@ -47,9 +48,9 @@ public:
 }
 ```
 
-`tick` runs five beats in order: sample the joypad into `game.joypad` — the typed text with it, its first `kTypedPerTick` bytes into `game.joypad.typed` — dispatch to the current state's handler, call `audioTick`, check the soft-reset chord, decrement the two frame timers. The dispatch index (`game.flow.gameState`) is read once, before the handler runs, so a handler that writes a new state transitions on the next tick. The chord — Start + Select + `RotateClockwise` + `RotateCounterClockwise` all held — calls `softReset` and ends the tick before the timers; extra held actions do not block it.
+`tick` runs five beats in order: sample the joypad into `game.joypad` — the typed text with it, its first `kTypedPerTick` bytes into `game.joypad.typed`, and the mouse into `game.joypad.pointer` — dispatch to the current state's handler, call `audioTick`, check the soft-reset chord, decrement the two frame timers. The dispatch index (`game.flow.gameState`) is read once, before the handler runs, so a handler that writes a new state transitions on the next tick. The chord — Start + Select + `RotateClockwise` + `RotateCounterClockwise` all held — calls `softReset` and ends the tick before the timers; extra held actions do not block it.
 
-**Using it.** Install the handlers a state needs, install the two hooks, then call `tick` each sim tick with the frame's held-action set, and the text typed since the last tick when a text field has the cursor ([`input.md`](input.md#typed-text)):
+**Using it.** Install the handlers a state needs, install the two hooks, then call `tick` each sim tick with the frame's held-action set, the text typed since the last tick ([`input.md`](input.md#typed-text)) and the mouse ([`input.md`](input.md#the-pointer)). The last two may be left out, which reads as nothing typed and a mouse off the picture:
 
 ```cpp
 kirpich::systems::GameStateDispatcher dispatcher;
@@ -59,8 +60,9 @@ dispatcher.setHandler(kirpich::GameState::TITLE_SCREEN, [](kirpich::systems::Gam
 dispatcher.audioTick = [] { /* tick the sound driver */ };
 dispatcher.softReset = [] { /* reset the machine */ };
 
-// once per sim tick, given the frame's held actions and the engine's InputState:
-dispatcher.tick(game, kirpich::systems::heldActions(inputState), inputState.textEntered());
+// once per sim tick, given the engine's InputState:
+dispatcher.tick(game, kirpich::systems::heldActions(inputState), inputState.textEntered(),
+                kirpich::systems::pointerState(inputState));   // on the Game Boy's picture; see input.md
 ```
 
 A slot with no handler installed holds one that logs the state at debug level and leaves `game` untouched, so a state with nothing installed sits in place rather than crashing.
@@ -70,7 +72,7 @@ A slot with no handler installed holds one that logs the state at debug level an
 ```cpp
 transport.drain(game);          // the pairing, then what arrived from the other copy since the last tick
 kirpich::systems::twoPlayerPauseBeat(game, nowNanos);  // the two copies' one pause, kept in step
-dispatcher.tick(game, held, in.textEntered());
+dispatcher.tick(game, held, in.textEntered(), mouse);   // pointerInScreen(pointerState(in), …)
 kirpich::systems::linkBeat(game);  // the master's once-a-frame send, and the handshake's wait
 transport.send(game);           // what this tick queued, to the other copy
 ```
@@ -85,7 +87,7 @@ Arrivals go in before the dispatch, so a transfer that completed during the last
 - **The soft reset and the audio tick** are the `softReset` and `audioTick` members — assign the real behavior to replace the defaults. `softReset` runs on a chord tick; `audioTick` runs every tick.
 - **What a handler can reach** is the members of `GameContext` in `src/systems/game_context.h`. A handler that needs an engine surface beyond the joypad snapshot (a renderer, the audio device, the virtual machine) receives it separately — the context is state only.
 - **A new bound action** is an enumerator in `include/kirpich/action.h`, added to the `heldActions` walk and to the `actionsFor` row of the button that should press it — see [`input.md`](input.md).
-- **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`.
+- **How much typed text a tick carries** is `kTypedPerTick`, and **what it knows of the mouse** is `PointerState`, both in `src/systems/input.h`.
 
 ## Build and test
 

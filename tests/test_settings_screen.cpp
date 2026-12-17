@@ -10,12 +10,17 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <string_view>
 #include <utility>
+#include <variant>
 
 #include <kirpich/action.h>
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "render/components/glyphs.h"
+#include "render/screens/settings/reset_confirm.h"
+#include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "state/demo_state.h"
 #include "state/display_state.h"
@@ -60,15 +65,13 @@ constexpr std::size_t kCursorCol = 1;
 constexpr std::size_t kScreenRows = 18;
 constexpr std::size_t kScreenCols = 20;
 
-// The confirm's layout.
-constexpr std::size_t kConfirmRow1 = 5;
-constexpr std::size_t kConfirmCol1 = 5;
-constexpr std::size_t kConfirmRow2 = 7;
-constexpr std::size_t kConfirmCol2 = 4;
-constexpr std::size_t kChoiceRow = 11;
-constexpr std::size_t kNoCol = 6;
-constexpr std::size_t kYesCol = 12;
-constexpr std::size_t kCursorGap = 2;
+// The confirm's lines and its answers' columns, in pixels.
+constexpr int kConfirmTitleY  = 16;
+constexpr int kConfirmFirstY  = 40;
+constexpr int kConfirmSecondY = 56;
+constexpr int kConfirmAnswerY = 88;
+constexpr int kNoX            = 48;
+constexpr int kYesX           = 96;
 
 // The interval the game's own selection screens blink their cursors on (tetris.asm:3597-3608).
 constexpr std::uint8_t kBlinkFrames = 16;
@@ -131,6 +134,22 @@ void openFrom(GameContext& game, const SettingsWiring& wiring, GameState from) {
     game.flow.gameState = from;
     kirpich::systems::openSettings(game);
     kirpich::systems::initSettingsScreen(game, wiring);
+}
+
+// Whether the confirm that is up draws `text` from (x, y).
+bool confirmShows(const GameContext& game, std::string_view text, int x, int y, bool blinkOn = true) {
+    const kirpich::render::TileAtlas atlas;
+    const auto layers  = kirpich::render::ResetConfirm(game.screens, blinkOn, atlas, 0);
+    const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
+    const auto wanted  = kirpich::render::Glyphs(text, x, y, 8, atlas, 0);
+    for (const retropp::Sprite& glyph : wanted) {
+        bool found = false;
+        for (const retropp::Sprite& s : sprites) {
+            found = found || (s.x == glyph.x && s.y == glyph.y && s.tile == glyph.tile);
+        }
+        if (!found) return false;
+    }
+    return !wanted.empty();
 }
 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────────
@@ -765,44 +784,42 @@ TEST(SettingsScreen, CursorBlinksOnTheFrameTimer) {
 
 // ── The confirm ───────────────────────────────────────────────────────────────────────────────────
 
-// (9) The confirm paints its two-line question, opens on "no", and moves between the two words.
-TEST(SettingsScreen, ConfirmPaintsAndOpensOnNo) {
+// (9) The confirm asks its two-line question, opens on "no", and moves between the two words. It writes nothing into
+// the map, which holds the settings screen under it.
+TEST(SettingsScreen, ConfirmAsksAndOpensOnNo) {
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
     openFrom(game, wiring, GameState::TITLE_SCREEN);
 
-    game.screens.confirmRight = true;  // a previous visit left it on yes
+    const BackgroundMap settings = game.display.map;
+    game.screens.confirmRight    = true;  // a previous visit left it on yes
     kirpich::systems::initResetConfirmScreen(game);
 
     EXPECT_FALSE(game.screens.confirmRight) << "the confirm must open on no every time";
     EXPECT_EQ(game.flow.gameState, GameState::RESET_CONFIRM);
     EXPECT_EQ(game.flow.timer1, kBlinkFrames);
 
-    using C = CharTile;
-    const BackgroundMap& map = game.display.map;
-    expectGlyphs(map, kConfirmRow1, kConfirmCol1,
-                 {C::LETTER_E, C::LETTER_R, C::LETTER_A, C::LETTER_S, C::LETTER_E, C::SPACE,
-                  C::LETTER_A, C::LETTER_L, C::LETTER_L});
-    expectGlyphs(map, kConfirmRow2, kConfirmCol2,
-                 {C::LETTER_H, C::LETTER_I, C::LETTER_G, C::LETTER_H, C::SPACE, C::LETTER_S,
-                  C::LETTER_C, C::LETTER_O, C::LETTER_R, C::LETTER_E, C::LETTER_S});
-    expectGlyphs(map, kChoiceRow, kNoCol, {C::LETTER_N, C::LETTER_O});
-    expectGlyphs(map, kChoiceRow, kYesCol, {C::LETTER_Y, C::LETTER_E, C::LETTER_S});
-    EXPECT_EQ(map[kChoiceRow][kNoCol - kCursorGap], kCursor);
-    EXPECT_EQ(map[kChoiceRow][kYesCol - kCursorGap], kSpace);
+    EXPECT_TRUE(confirmShows(game, "reset scores", 32, kConfirmTitleY));
+    EXPECT_TRUE(confirmShows(game, "erase all", 40, kConfirmFirstY));
+    EXPECT_TRUE(confirmShows(game, "high scores", 32, kConfirmSecondY));
+    EXPECT_TRUE(confirmShows(game, "no", kNoX, kConfirmAnswerY));
+    EXPECT_TRUE(confirmShows(game, "yes", kYesX, kConfirmAnswerY));
+    EXPECT_TRUE(confirmShows(game, "-", kNoX - 16, kConfirmAnswerY));
+    EXPECT_FALSE(confirmShows(game, "-", kYesX - 16, kConfirmAnswerY));
+    EXPECT_FALSE(confirmShows(game, "-", kNoX - 16, kConfirmAnswerY, false)) << "it blinks";
 
     // Right moves to yes and the cursor goes with it; left comes back.
     press(game, {Action::MenuRight});
     kirpich::systems::resetConfirmScreen(game, wiring);
     EXPECT_TRUE(game.screens.confirmRight);
-    EXPECT_EQ(map[kChoiceRow][kYesCol - kCursorGap], kCursor);
-    EXPECT_EQ(map[kChoiceRow][kNoCol - kCursorGap], kSpace);
+    EXPECT_TRUE(confirmShows(game, "-", kYesX - 16, kConfirmAnswerY));
+    EXPECT_FALSE(confirmShows(game, "-", kNoX - 16, kConfirmAnswerY));
 
     press(game, {Action::MenuLeft});
     kirpich::systems::resetConfirmScreen(game, wiring);
     EXPECT_FALSE(game.screens.confirmRight);
-    EXPECT_EQ(map[kChoiceRow][kNoCol - kCursorGap], kCursor);
+    EXPECT_EQ(game.display.map, settings);
 }
 
 // (10) Yes clears both tables and writes them out; no and Back leave every score alone. Every path
@@ -954,8 +971,6 @@ TEST(SettingsScreen, ErasingStatsKeepsTheClocksBankingPoint) {
 // from. Mid-round there are two places to go and both answers act; from the title screen there is only
 // one, so it asks the plain question and "no" is an answer again.
 TEST(SettingsScreen, ExitAsksWhereToGoOnlyWhenThereIsSomewhereToGo) {
-    using C = CharTile;
-
     const auto openExitConfirm = [](GameContext& game, const SettingsWiring& wiring) {
         game.screens.settingsRow = SettingsRow::EXIT_GAME;
         press(game, {Action::Confirm});
@@ -975,13 +990,10 @@ TEST(SettingsScreen, ExitAsksWhereToGoOnlyWhenThereIsSomewhereToGo) {
         openExitConfirm(game, wiring);
 
         EXPECT_EQ(game.screens.pendingConfirm, kirpich::ConfirmAction::EXIT_GAME);
-        expectGlyphs(game.display.map, kConfirmRow2, 5,
-                     {C::LETTER_A, C::LETTER_N, C::LETTER_D, C::SPACE, C::LETTER_G, C::LETTER_O});
-        expectGlyphs(game.display.map, 11, 3,
-                     {C::LETTER_T, C::LETTER_I, C::LETTER_T, C::LETTER_L, C::LETTER_E});
-        expectGlyphs(game.display.map, 11, 12,
-                     {C::LETTER_D, C::LETTER_E, C::LETTER_S, C::LETTER_K, C::LETTER_T, C::LETTER_O,
-                      C::LETTER_P});
+        EXPECT_TRUE(confirmShows(game, "leave the game", 24, kConfirmFirstY));
+        EXPECT_TRUE(confirmShows(game, "and go to", 40, kConfirmSecondY));
+        EXPECT_TRUE(confirmShows(game, "title", 24, kConfirmAnswerY));
+        EXPECT_TRUE(confirmShows(game, "desktop", 96, kConfirmAnswerY));
         EXPECT_FALSE(game.screens.confirmRight) << "it opens on the answer that does not end the run";
     }
 
@@ -995,18 +1007,10 @@ TEST(SettingsScreen, ExitAsksWhereToGoOnlyWhenThereIsSomewhereToGo) {
         openFrom(game, wiring, GameState::TITLE_SCREEN);
         openExitConfirm(game, wiring);
 
-        expectGlyphs(game.display.map, kConfirmRow1, 1,
-                     {C::LETTER_R, C::LETTER_E, C::LETTER_T, C::LETTER_U, C::LETTER_R, C::LETTER_N,
-                      C::SPACE, C::LETTER_T, C::LETTER_O, C::SPACE, C::LETTER_D, C::LETTER_E,
-                      C::LETTER_S, C::LETTER_K, C::LETTER_T, C::LETTER_O, C::LETTER_P});
-        expectGlyphs(game.display.map, 11, 6, {C::LETTER_N, C::LETTER_O});
-        expectGlyphs(game.display.map, 11, 12, {C::LETTER_Y, C::LETTER_E, C::LETTER_S});
-
-        // One line, so the second row is left blank rather than carrying anything.
-        for (std::size_t col = 0; col < 20; ++col) {
-            EXPECT_EQ(game.display.map[kConfirmRow2][col], static_cast<std::uint8_t>(C::SPACE))
-                << "second question row, column " << col;
-        }
+        EXPECT_TRUE(confirmShows(game, "return to desktop", 8, kConfirmFirstY));
+        EXPECT_TRUE(kirpich::systems::resetConfirmContent(game.screens).second.empty()) << "one line";
+        EXPECT_TRUE(confirmShows(game, "no", kNoX, kConfirmAnswerY));
+        EXPECT_TRUE(confirmShows(game, "yes", kYesX, kConfirmAnswerY));
     }
 
     // From the title screen, "no" refuses - there is no title to go to from the title.
@@ -1118,23 +1122,83 @@ TEST(SettingsScreen, ExitAsksWhereToGoOnlyWhenThereIsSomewhereToGo) {
     }
 }
 
-// (10c) The erase confirm keeps the answers it has always had, and the shared layout puts them in the
-// columns they have always been drawn in — the generalization must not have moved them.
-TEST(SettingsScreen, TheEraseConfirmKeepsItsNoAndYes) {
-    using C = CharTile;
+// (10c) The confirm is the shared question, so it takes the mouse as every other does: the cursor goes to the answer
+// the mouse is on, a click gives it, and the right button goes back.
+TEST(SettingsScreen, TheConfirmTakesTheMouse) {
+    const auto over = [](int x, bool clicked, bool right = false) {
+        return kirpich::systems::PointerState{.cursor       = {x, 90},
+                                              .onScreen     = true,
+                                              .moved        = !clicked && !right,
+                                              .clicked      = clicked,
+                                              .rightClicked = right};
+    };
+    struct Case {
+        GameState from;
+        int       x;
+        bool      right;
+        int       exits;
+        int       rounds;
+        GameState to;
+    };
+    for (const Case& c : {Case{GameState::TITLE_SCREEN, 50, false, 0, 0, GameState::SETTINGS},
+                          Case{GameState::TITLE_SCREEN, 100, false, 1, 0, GameState::RESET_CONFIRM},
+                          Case{GameState::TITLE_SCREEN, 100, true, 0, 0, GameState::SETTINGS},
+                          Case{GameState::NORMAL_GAMEPLAY, 40, false, 0, 1, GameState::INIT_TITLE_SCREEN},
+                          Case{GameState::NORMAL_GAMEPLAY, 120, false, 1, 0, GameState::RESET_CONFIRM},
+                          Case{GameState::NORMAL_GAMEPLAY, 40, true, 0, 0, GameState::SETTINGS}}) {
+        GameContext game;
+        Probe       probe;
+        int         exits = 0, rounds = 0;
+        auto        wired = probe.wiring();
+        wired.exit        = [&exits] { ++exits; };
+        wired.leaveRound  = [&rounds] { ++rounds; };
+        openFrom(game, wired, c.from);
+        game.screens.settingsRow = SettingsRow::EXIT_GAME;
+        press(game, {Action::Confirm});
+        kirpich::systems::settingsScreen(game, wired);
+        kirpich::systems::initResetConfirmScreen(game);
+
+        press(game, {});
+        game.joypad.pointer = over(120, false);
+        kirpich::systems::resetConfirmScreen(game, wired);
+        EXPECT_TRUE(game.screens.confirmRight);
+        EXPECT_EQ(game.flow.gameState, GameState::RESET_CONFIRM) << "moving answers nothing";
+
+        game.joypad.pointer = over(c.x, !c.right, c.right);
+        kirpich::systems::resetConfirmScreen(game, wired);
+        EXPECT_EQ(exits, c.exits) << c.x;
+        EXPECT_EQ(rounds, c.rounds) << c.x;
+        EXPECT_EQ(game.flow.gameState, c.to) << c.x;
+    }
 
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
-
     openFrom(game, wiring, GameState::TITLE_SCREEN);
-    game.screens.settingsRow = SettingsRow::RESET_SCORES;
+    game.highScores.typeA[0][0].score = 4242u;
+    kirpich::systems::initResetConfirmScreen(game);
+    press(game, {});
+    game.joypad.pointer = over(100, true);
+    kirpich::systems::resetConfirmScreen(game, wiring);
+    EXPECT_EQ(game.highScores.typeA[0][0].score, 0u);
+    EXPECT_EQ(probe.savedScores, 1);
+}
+
+// (10d) The question is up from its first frame, its cursor on the left answer whatever the last one was left on.
+TEST(SettingsScreen, TheConfirmIsDrawnFromItsFirstFrame) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    openFrom(game, wiring, GameState::TITLE_SCREEN);
+    game.screens.settingsRow  = SettingsRow::RESET_STATS;
+    game.screens.confirmRight = true;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
-    kirpich::systems::initResetConfirmScreen(game);
-
-    expectGlyphs(game.display.map, 11, 6, {C::LETTER_N, C::LETTER_O});
-    expectGlyphs(game.display.map, 11, 12, {C::LETTER_Y, C::LETTER_E, C::LETTER_S});
+    EXPECT_TRUE(kirpich::render::resetConfirmShown(game.flow.gameState));
+    EXPECT_TRUE(confirmShows(game, "reset stats", 32, kConfirmTitleY));
+    EXPECT_FALSE(game.screens.confirmRight);
+    EXPECT_TRUE(kirpich::render::resetConfirmShown(GameState::RESET_CONFIRM));
+    EXPECT_FALSE(kirpich::render::resetConfirmShown(GameState::SETTINGS));
 }
 
 // ── Leaving ───────────────────────────────────────────────────────────────────────────────────────

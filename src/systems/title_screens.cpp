@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -17,6 +18,7 @@
 #include "data/sfx.h"       // SquareSfxId
 #include "data/tilemaps.h"  // kCopyrightScreenTilemap, kTitleScreenTilemap
 #include "render/screens/connect/connect.h"  // openConnectMenu
+#include "render/screens/profile/profile.h"  // openUsernameRequired
 #include "retropp/input.h"  // actionId
 #include "state/display_state.h"
 #include "state/playing_field_state.h"
@@ -61,14 +63,14 @@ constexpr std::uint8_t kCursorX2P = 0x60;
 // because they are positioned per pixel while a background cell cannot be.
 //
 // Object coordinates are offset from the screen's by (8, 16). A word's letters ink screen rows
-// 122-127, its line lands on 128 directly beneath them, and the copyright keeps a whole cell to
-// itself at the bottom of the panel.
+// 124-129 and its line is row 131, so one blank row stands between them, as one does under the player
+// options. The copyright keeps a whole cell to itself below.
 constexpr std::uint8_t kObjectOriginX = 8;
 constexpr std::uint8_t kObjectOriginY = 16;
 
 constexpr std::size_t  kSettingsTextCol = 6;  // "settings" - eight cells, centered in twenty
 constexpr std::uint8_t kSettingsTextY   = 123 + kObjectOriginY;
-constexpr std::uint8_t kSettingsLineY   = 130 + kObjectOriginY;
+constexpr std::uint8_t kSettingsLineY   = 131 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorY = 123 + kObjectOriginY;
 constexpr std::uint8_t kSettingsCursorX = 0x30;  // one cell left of the word
 
@@ -108,6 +110,17 @@ static_assert(kTitleBottomRowObjects >= 2 * kSettingsWord.size(),
 // running it into the bottom of the screen.
 constexpr std::size_t  kCopyrightRow = 16;
 constexpr std::uint8_t kCopyrightY   = 135 + kObjectOriginY;
+
+static_assert(kSettingsLineY < kCopyrightY, "the bottom row's line runs into the copyright");
+
+// The rows as the mouse finds them hold the words and their lines, and nothing of the rows beside them.
+constexpr int kPlayerLineY = 120;  // the player options' line, the first pixel row of its cell
+static_assert(kTitlePlayerRowTop <= kTitleCursorY - kObjectOriginY && kPlayerLineY < kTitleBottomRowTop,
+              "the player counts run out of their row");
+static_assert(kTitleBottomRowTop <= kSettingsTextY - kObjectOriginY &&
+                  kSettingsLineY - kObjectOriginY < kTitleBottomRowEnd &&
+                  kTitleBottomRowEnd <= kCopyrightY - kObjectOriginY,
+              "the bottom row runs out of its row");
 
 // The object entries the bottom row and the copyright line occupy. Entry 0 stays the selector, as
 // the stored screen has it, and everything from here up is redrawn together each frame.
@@ -431,11 +444,83 @@ void initTitleScreen(GameContext& game, const ShowStatsQuery& showStats) {
 
 namespace {
 
-// One frame of the title screen's own input, across its two rows: up and down between them, Select
-// toggling heart mode, the bottom row's left/right and act, and the player-count row's left/right and
-// Start. It changes only state and may transition away; the selector that results is derived
+// Start, on the item the cursor is on.
+void chooseTitleItem(GameContext& game, bool twoItems, const UsernameSetQuery& usernameSet) {
+    if (game.screens.titleSettingsSelected) {
+        if (twoItems && game.screens.titleStatsColumn) {
+            openStatsMenu(game);
+        } else {
+            openSettings(game);
+        }
+        return;
+    }
+    if (game.multiplayer.isMultiplayer) {
+        // Two-player Start (:672-687). A copy that is already the master goes straight to the music
+        // screen. A copy linked to another - the two are back at their titles after a match or a
+        // notice - clocks the MASTER code to it, and the title screen's poll reads the answer on a
+        // later frame (systems/serial_link.h). With nobody linked, the connection menu opens, where
+        // the two copies find each other (render/screens/connect/connect.h) - or, for a player with no
+        // username, the notice that one is required, which goes on to that menu once they have set it.
+        if (game.multiplayer.role == SerialRole::MASTER) {
+            launchMultiplayer(game);
+        } else if (game.link.linked) {
+            startHandshake(game);
+        } else if (usernameSet && !usernameSet()) {
+            openUsernameRequired(game);
+        } else {
+            game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+            openConnectMenu(game);
+        }
+        return;
+    }
+
+    // One-player Start (:698-706) enters the config screen with the entry zeroing (.nextState, :688-696).
+    leaveTitleFor(game, GameState::INIT_TYPE_SELECTION);  // $08
+}
+
+// Put the cursor on `item`. The row it leaves keeps its own column, as moving between the rows on the pad does.
+void setTitleItem(GameContext& game, TitleItem item) {
+    switch (item) {
+        case TitleItem::ONE_PLAYER:
+        case TitleItem::TWO_PLAYER:
+            setTitleSettingsSelected(game, false);
+            setTitleCursor(game, item == TitleItem::TWO_PLAYER);
+            return;
+        case TitleItem::SETTINGS:
+        case TitleItem::STATS:
+            setTitleSettingsSelected(game, true);
+            setTitleStatsColumn(game, item == TitleItem::STATS);
+            return;
+    }
+}
+
+// The mouse: moving it onto an item puts the cursor there, and its left button chooses that item. Returns whether
+// the button was the frame's.
+bool titlePointerFrame(GameContext& game, bool twoItems, const UsernameSetQuery& usernameSet) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen || (!mouse.moved && !mouse.clicked)) {
+        return false;
+    }
+    const std::optional<TitleItem> item = titleItemAt(mouse.cursor.x, mouse.cursor.y, twoItems);
+    if (!item) {
+        return false;
+    }
+    setTitleItem(game, *item);
+    if (mouse.clicked) {
+        chooseTitleItem(game, twoItems, usernameSet);
+    }
+    return mouse.clicked;
+}
+
+// One frame of the title screen's own input: the mouse, and then the buttons across its two rows - up and
+// down between them, Select toggling heart mode, the bottom row's left/right and act, and the player-count
+// row's left/right and Start. It changes only state and may transition away; the selector that results is derived
 // afterward by placeTitleCursor, so nothing here touches the object buffer.
-void handleTitleInput(GameContext& game, bool twoItems) {
+void handleTitleInput(GameContext& game, bool twoItems, const UsernameSetQuery& usernameSet) {
+    if (titlePointerFrame(game, twoItems, usernameSet)) {
+        return;
+    }
+
     // Up and down move between the two rows, and the pair's own left/right laws apply only while the
     // cursor is on it.
     if (pressed(game, Action::MenuDown)) {
@@ -471,11 +556,7 @@ void handleTitleInput(GameContext& game, bool twoItems) {
             }
         }
         if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
-            if (twoItems && game.screens.titleStatsColumn) {
-                openStatsMenu(game);
-            } else {
-                openSettings(game);
-            }
+            chooseTitleItem(game, twoItems, usernameSet);
         }
         return;
     }
@@ -499,41 +580,24 @@ void handleTitleInput(GameContext& game, bool twoItems) {
     if (!pressed(game, Action::Start) && !pressed(game, Action::Confirm)) {
         return;
     }
-    if (game.multiplayer.isMultiplayer) {
-        // Two-player Start (:672-687). A copy that is already the master goes straight to the music
-        // screen. A copy linked to another - the two are back at their titles after a match or a
-        // notice - clocks the MASTER code to it, and the title screen's poll reads the answer on a
-        // later frame (systems/serial_link.h). With nobody linked, the connection menu opens, where
-        // the two copies find each other (render/screens/connect/connect.h).
-        if (game.multiplayer.role == SerialRole::MASTER) {
-            launchMultiplayer(game);
-        } else if (game.link.linked) {
-            startHandshake(game);
-        } else {
-            game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
-            openConnectMenu(game);
-        }
-        return;
-    }
 
-    // One-player Start (:698-706): latch heart mode if Down (SoftDrop) is held, then enter the config
-    // screen with the entry zeroing (.nextState, :688-696).
+    // One-player Start latches heart mode if Down (SoftDrop) is held (:698-706).
     //
     // The latch is unreachable and is kept as the cartridge's own line. Down is bound to MenuDown as
     // well as to SoftDrop, and the branch above takes it: a press moves the cursor to the bottom row
     // and returns, so a Start pressed afterwards never arrives here with Down held. The one path that
     // reaches it holds Down from before the screen appears, where no press edge ever fires. Select is
-    // the way heart mode is turned on (above).
-    if (held(game, Action::SoftDrop)) {
+    // the way heart mode is turned on (above). A click is not a Start, and never latches it.
+    if (!game.multiplayer.isMultiplayer && held(game, Action::SoftDrop)) {
         game.flow.heartMode = kHeartModeEnabled;  // Down held (:700-701)
     }
-    leaveTitleFor(game, GameState::INIT_TYPE_SELECTION);  // $08
+    chooseTitleItem(game, twoItems, usernameSet);
 }
 
 }  // namespace
 
 void titleScreen(GameContext& game, const StartDemoHook& startDemo,
-                 const ShowStatsQuery& showStats) {
+                 const ShowStatsQuery& showStats, const UsernameSetQuery& usernameSet) {
     // GameState_07 (tetris.asm:632-731). Three concerns each frame: the attract countdown, the deferred
     // serial poll, and the cursor / input.
 
@@ -579,7 +643,7 @@ void titleScreen(GameContext& game, const StartDemoHook& startDemo,
         // on a frame that stays, the selector is a pure function of the state the input just left, so
         // a Select that toggled heart mode moves the cursor to its nudged spot this same frame. The
         // engine keeps resubmitting the unchanged title frame until a press changes it.
-        handleTitleInput(game, twoItems);
+        handleTitleInput(game, twoItems, usernameSet);
     }
     if (game.flow.gameState == GameState::TITLE_SCREEN) {
         placeTitleCursor(game, twoItems);
@@ -587,7 +651,7 @@ void titleScreen(GameContext& game, const StartDemoHook& startDemo,
 }
 
 void installTitleScreenHandlers(GameStateDispatcher& dispatcher, StartDemoHook startDemo,
-                                ShowStatsQuery showStats) {
+                                ShowStatsQuery showStats, UsernameSetQuery usernameSet) {
     dispatcher.setHandler(GameState::INIT_COPYRIGHT, initCopyrightScreen);
     dispatcher.setHandler(GameState::COPYRIGHT_SCREEN, copyrightHold);
     dispatcher.setHandler(GameState::COPYRIGHT_SCREEN_SKIPPABLE, copyrightSkippable);
@@ -595,9 +659,9 @@ void installTitleScreenHandlers(GameStateDispatcher& dispatcher, StartDemoHook s
         initTitleScreen(g, showStats);
     });
     dispatcher.setHandler(GameState::TITLE_SCREEN,
-                          [startDemo = std::move(startDemo),
-                           showStats = std::move(showStats)](GameContext& g) {
-                              titleScreen(g, startDemo, showStats);
+                          [startDemo = std::move(startDemo), showStats = std::move(showStats),
+                           usernameSet = std::move(usernameSet)](GameContext& g) {
+                              titleScreen(g, startDemo, showStats, usernameSet);
                           });
 }
 

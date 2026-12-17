@@ -8,8 +8,8 @@
 A copy of Kirpich that keeps everything it writes in a folder beside itself, so it runs from a USB stick
 or any folder it was unpacked to and takes its saves with it. The player turns it on by placing an empty
 file named `portable.txt` beside the application. With the file there, the saves, the settings, the
-controls, the custom palettes and rotations, the statistics and achievements, the extracted assets and
-the log all go in a `Kirpich_data` folder beside the application instead of the per-user data directory.
+controls, the player profile, the custom palettes and rotations, the statistics and achievements, the
+extracted assets and the log all go in a `Kirpich_data` folder beside the application instead of the per-user data directory.
 
 ## Design decisions
 

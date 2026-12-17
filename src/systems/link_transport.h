@@ -1,9 +1,9 @@
 #pragma once
 
-// The cable, carried by the engine's link: the twelve messages two copies of the game exchange, and the
+// The cable, carried by the engine's link: the thirteen messages two copies of the game exchange, and the
 // adapter that moves them between a retropp::net::Link and the game's state.
 //
-// Four of the messages pair two copies before anything else crosses. A joiner that has dialed sends
+// Five of the messages pair two copies before anything else crosses. A joiner that has dialed sends
 // HELLO, carrying its password (spaces when none) and its wire version. The host answers REFUSED at once
 // when the version differs (kRefusedVersion), when it has a joiner already or is not on its waiting
 // screen (kRefusedBusy), or when the password is not its own (kRefusedPassword), and hangs up on it;
@@ -12,6 +12,10 @@
 // game (state/game_rules.h), and decline() refuses it (kRefusedDeclined). CONFIRM is the joiner's own
 // answer to the WELCOME: its player accepts the game. From there the two have agreed to play, and a copy
 // that goes has left a game; one that goes before it has not.
+//
+// PROFILE is the fifth, and crosses both ways before either player has answered: it says who is playing.
+// A joiner sends its own right behind its HELLO, and a host sends its own to a joiner the moment it holds
+// it, so each copy can show the other's player while it asks its own. Neither is sent again.
 //
 // Six are the two-player protocol's. Two make up a transfer (systems/serial_link.h): a CLOCK is the
 // byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent back as
@@ -27,8 +31,8 @@
 // round is on screen.
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// LEFT, REFUSED, CONFIRM or PAUSE is four bytes, a RULES or WELCOME five, a HELLO 20, a BOARD 103, a
-// FIELD 199 and a PIECE_LIST 259.
+// LEFT, REFUSED, CONFIRM or PAUSE is four bytes, a RULES or WELCOME five, a HELLO 20, a PROFILE 86, a
+// BOARD 103, a FIELD 199 and a PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving a game
 // both had agreed to reaches the game as peerLeft (systems/link_notice.h), called by drain when a LEFT
@@ -54,12 +58,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 #include "render/screens/connect/connect_state.h"  // kPasswordLimit
 #include "retropp/messages.h"
+#include "state/player_profile.h"  // LinkedProfile, kUsernameLength, kProfileIconBytes
 #include "systems/game_context.h"
 #include "systems/link_notice.h"  // LinkNoticeWiring
 
@@ -73,7 +79,7 @@ inline constexpr std::size_t kPieceListEntries = 256;
 // The game's messages, as the engine's link names them.
 enum class LinkMessage : std::uint8_t {
     CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED, FIELD, PAUSE,
-    CONFIRM,
+    CONFIRM, PROFILE,
 };
 
 // Why a copy is leaving the link. A reset is the one reason a copy announces.
@@ -81,7 +87,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 5;
+inline constexpr std::uint8_t kLinkWireVersion = 6;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -136,7 +142,29 @@ struct PauseFrame {
     std::uint8_t held = 0;  // 1 while this copy holds the round paused, LinkState::pausedHere
 };
 
-// The twelve messages and their wire formats, one row each. A FIELD's struct is FieldFrame
+// A player's profile as it crosses (LinkedProfile): the username, eight spaces when none is set; whether
+// the icon has been drawn; the icon as packIcon packs it; and the three figures.
+struct ProfileFrame {
+    std::array<char, kUsernameLength>           name{};
+    bool                                        iconEdited = false;
+    std::array<std::uint8_t, kProfileIconBytes> icon{};
+    std::uint32_t                               score        = 0;
+    std::uint16_t                               achievements = 0;
+    std::uint32_t                               playSeconds  = 0;
+};
+
+// A profile as its frame, and a frame that arrived as a profile. A count of achievements past what the
+// field holds is sent as the most it holds. A name is read through usernameFromBytes, so whatever arrives
+// is a username this copy can draw, or none.
+[[nodiscard]] ProfileFrame  profileFrame(const LinkedProfile& profile) noexcept;
+[[nodiscard]] LinkedProfile linkedProfileOf(const ProfileFrame& frame) noexcept;
+
+// This copy's own profile as it is sent to the other: called when a HELLO goes out and when a joiner is
+// held, so the figures are the ones that stand at the pairing. Unset, a default LinkedProfile is sent - no
+// username, no icon, every figure zero.
+using OwnProfile = std::function<LinkedProfile()>;
+
+// The thirteen messages and their wire formats, one row each. A FIELD's struct is FieldFrame
 // (state/link_state.h).
 [[nodiscard]] retropp::net::MessageMap linkMessages();
 
@@ -154,8 +182,8 @@ struct PauseFrame {
 class LinkTransport {
 public:
     // A link that speaks linkMessages(), with nothing open. `wiring` is handed to peerLeft when the
-    // other copy leaves.
-    explicit LinkTransport(LinkNoticeWiring wiring = {});
+    // other copy leaves, and `ownProfile` answers the profile this copy sends as it pairs.
+    explicit LinkTransport(LinkNoticeWiring wiring = {}, OwnProfile ownProfile = {});
 
     LinkTransport(const LinkTransport&)            = delete;
     LinkTransport& operator=(const LinkTransport&) = delete;
@@ -163,8 +191,9 @@ public:
     // Open one end of the engine's named in-process pair. `asDialer` says which copy this is for the
     // tie-break serial_link.h describes, and which side of the pairing it takes: give exactly one of
     // the two ends true. `paired` true treats the far end as accepted and the game as agreed to, as a
-    // cable plugged in is; false runs the pairing through drain as a dialed TCP peer does, the dialer sending a HELLO
-    // with `password` at once. Answers what the engine's open answered.
+    // cable plugged in is, and no profile crosses; false runs the pairing through drain as a dialed TCP
+    // peer does, the dialer sending a HELLO with `password`, and its profile, at once. Answers what the
+    // engine's open answered.
     [[nodiscard]] retropp::net::Status openInProcess(std::string_view pair, bool asDialer,
                                                      bool paired = true,
                                                      std::string_view password = {});
@@ -174,8 +203,8 @@ public:
     [[nodiscard]] std::optional<std::uint16_t> host();
 
     // Dial `hostName` at `port`, waiting at most kDialTimeout, and act as the joiner: on Ok the host is
-    // sent a HELLO carrying `password`, and drain reads its answer. Answers what the engine's open
-    // answered.
+    // sent a HELLO carrying `password` and this copy's profile, and drain reads its answer. Answers what
+    // the engine's open answered.
     [[nodiscard]] retropp::net::Status dial(std::string_view hostName, std::uint16_t port,
                                             std::string_view password);
 
@@ -197,13 +226,17 @@ public:
 
     // The pairing first. A host answers the HELLOs that arrived: one pairingRefusal refuses - against
     // ConnectState::hostKeyed, ConnectState::password and whether the host is busy - is sent REFUSED, and
-    // hung up on if it has not gone by kRefusedDrains; and the first it lets through is held, with
-    // ConnectState::joinerKnocking set and joinerName filled from where it connected, until approve or
-    // decline. The host is busy while it holds a joiner or has accepted one, and on every screen but its
-    // waiting screen. A held joiner that goes clears joinerKnocking. A joiner reads the host's WELCOME,
-    // and GameFlowState::twoPlayerRules takes its rules; or its REFUSED - ConnectState::status takes
-    // REFUSED_PASSWORD, REFUSED_VERSION, REFUSED_BUSY or DECLINED and the link is reopened; or finds the
-    // host gone without a word - NO_ANSWER, and the link is reopened.
+    // hung up on if it has not gone by kRefusedDrains; and the first it lets through is held until approve
+    // or decline, and sent this copy's PROFILE at once. Once the held joiner's own PROFILE has arrived the
+    // joiner is shown: LinkState::opponentProfile takes it, ConnectState::joinerKnocking is set and
+    // joinerName is filled from where it connected. The host is busy while it holds a joiner or has
+    // accepted one, and on every screen but its waiting screen. A held joiner that goes clears
+    // joinerKnocking. A joiner reads the host's PROFILE into LinkState::opponentProfile, and then the
+    // host's WELCOME, and GameFlowState::twoPlayerRules takes its rules; or its REFUSED -
+    // ConnectState::status takes REFUSED_PASSWORD, REFUSED_VERSION, REFUSED_BUSY or DECLINED and the link
+    // is reopened; or finds the host gone without a word - NO_ANSWER, and the link is reopened.
+    //
+    // With nobody held, dialed or accepted after that, LinkState::opponentProfile is cleared.
     //
     // Then LinkState::linked is set from whether the accepted peer is connected, the opponent's field
     // of a round that is over is forgotten (forgetOldOpponentField), and every message the accepted
@@ -257,12 +290,15 @@ private:
     void refuse(int peer, std::uint8_t reason);
     void dropRefused();
     void sendHello(std::string_view password);
+    void sendProfile(int peer);
+    void takeProfile(GameContext& game, const ProfileFrame& frame);
     void pairAsHost(GameContext& game);
     void pairAsJoiner(GameContext& game);
     void applyArrivals(GameContext& game);
 
     std::optional<retropp::net::Link> link_;
     LinkNoticeWiring                  wiring_;
+    OwnProfile                        ownProfile_;
     bool                              hosting_      = false;
     bool                              dialed_       = false;
     bool                              accepted_     = false;

@@ -110,6 +110,7 @@ The height screen two-player play shows is its own, not the Type B one: see [`tw
 - **The cursor positions** are the coordinate tables in `src/data/misc.h` (`kTypeALevelCursorCoordinates`, `kTypeBLevelCursorCoordinates`, `kTypeBStartHeightCursorCoordinates`, and `musicTypeSpriteCoordinate`); the cursor sprites are the scene lists in `src/data/scene_sprites.h`.
 - **The default button bindings** are `defaultActionMap` in `src/systems/input.cpp`; the menu actions themselves are in `include/kirpich/action.h`.
 - **The song mapping** ($1C–$1F → a music cue) is `switchMusic`.
+- **What Start or a click does on the title screen** is `chooseTitleItem` in `src/systems/title_screens.cpp`, and **where the mouse finds each item** is `titleItemAt` and the rows above it in the header.
 
 ## Title and copyright screens
 
@@ -122,17 +123,23 @@ namespace kirpich::systems {
 using StartDemoHook = std::function<void(GameContext&)>;
 // Whether the player has asked for the statistics item on the title screen's bottom row.
 using ShowStatsQuery = std::function<bool()>;
+// Whether the player has set a username. Two-player Start asks it before the connection menu opens.
+using UsernameSetQuery = std::function<bool()>;
 
 void initCopyrightScreen(GameContext& game);   // $24: seed the piece ring, arm the display timer
 void copyrightHold(GameContext& game);         // $25: hold, then advance
 void copyrightSkippable(GameContext& game);    // $35: any press or the timer advances to the title
 void initTitleScreen(GameContext& game, const ShowStatsQuery& showStats = {});  // $06
 void titleScreen(GameContext& game, const StartDemoHook& startDemo = {},
-                 const ShowStatsQuery& showStats = {});                          // $07
+                 const ShowStatsQuery& showStats = {},
+                 const UsernameSetQuery& usernameSet = {});                      // $07
 void launchMultiplayer(GameContext& game);     // leave for the two-player music screen
 
+enum class TitleItem : std::uint8_t { ONE_PLAYER, TWO_PLAYER, SETTINGS, STATS };
+constexpr std::optional<TitleItem> titleItemAt(int x, int y, bool twoItems) noexcept;   // what the mouse is over
+
 void installTitleScreenHandlers(GameStateDispatcher& dispatcher, StartDemoHook startDemo = {},
-                                ShowStatsQuery showStats = {});
+                                ShowStatsQuery showStats = {}, UsernameSetQuery usernameSet = {});
 
 }
 ```
@@ -141,20 +148,22 @@ Install both handler sets on the dispatcher and the flow runs from power-on:
 
 ```cpp
 kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::startDemo,
-                                             [&settings] { return settings.showStats; });
+                                             [&settings] { return settings.showStats; },
+                                             [&profile] { return profile.name.has_value(); });
 kirpich::systems::installMenuScreenHandlers(dispatcher);
 // each frame: dispatcher.tick(game, heldActions(inputState));
 ```
 
-The copyright screens show in sequence, then the title screen; one-player Start there enters the config screen. The installer binds the attract demo's launch and the statistics query; left out, the title screen idles at the end of its countdown and shows the settings item alone.
+The copyright screens show in sequence, then the title screen; one-player Start there enters the config screen. The installer binds the attract demo's launch and the two queries; left out, the title screen idles at the end of its countdown, shows the settings item alone, and opens the connection menu without asking for a username.
 
 ### Gotchas
 
+- **The title screen takes the mouse.** Moving it onto an item puts the cursor there, cueing nothing, and the left button does what Start does on that item. `titleItemAt` says what is under a pixel: two items on a row halve the screen's width, and `settings` has the whole of it while it is alone. A mouse lying still leaves the cursor to the pad, and the right button does nothing.
 - **The copyright screens are timed and skippable.** `initCopyrightScreen` arms a 250-frame timer; `copyrightHold` re-arms it and advances; `copyrightSkippable` advances on any newly-pressed input or the timer reaching zero. The timers count down through the dispatcher's per-frame decrement, the same as the cursor blink.
 - **The piece ring is seeded with the 48 demo entries, and no more.** The original over-copies past the demo list; the port copies the 48 real entries and leaves the rest of the ring untouched. The tail is never read.
 - **Select on the title screen turns heart mode on and off.** `toggleHeartMode` assigns `flow.heartMode` — a non-zero flag, read only as zero / non-zero — and cues the menu-move sound either way. It answers wherever the cursor is standing, including on the bottom row, and it does not move the player count or open the item under the cursor. The setting lives for the session: nothing writes it to disk and nothing clears it between rounds.
 - **The original's own way in is unreachable, and is kept.** `titleScreen`'s one-player Start still latches heart mode when Down is held (`tetris.asm:698-706`), but `Action::MenuDown` and `Action::SoftDrop` are the same physical Down and the cursor branch takes it first, so a press never reaches the latch. The heart beside a difficulty screen's heading is drawn by the render bridge — see [`rendering.md`](rendering.md).
-- **The title screen is one end of the link cable.** Every frame it puts the SLAVE code in the shift register for whoever clocks it. When a transfer has completed, the frame belongs to the serial poll and the input is not read: with a role elected, the copy goes to the two-player music screen, and with none, the cursor goes back to one player. Two-player Start goes straight to the music screen on a copy that is already the master. On a copy linked to another — the two back at their titles after a match or a notice — it starts the handshake (`startHandshake`). With nobody linked it opens the connection menu, where two copies find each other ([`two-player.md`](two-player.md#connecting)); B there comes back with the cursor still on two players. [`two-player.md`](two-player.md) covers the handshake. The demo launch is the `StartDemoHook` seam.
+- **The title screen is one end of the link cable.** Every frame it puts the SLAVE code in the shift register for whoever clocks it. When a transfer has completed, the frame belongs to the serial poll and the input is not read: with a role elected, the copy goes to the two-player music screen, and with none, the cursor goes back to one player. Two-player Start goes straight to the music screen on a copy that is already the master. On a copy linked to another — the two back at their titles after a match or a notice — it starts the handshake (`startHandshake`). With nobody linked it opens the connection menu, where two copies find each other ([`two-player.md`](two-player.md#connecting)); B there comes back with the cursor still on two players. While `UsernameSetQuery` answers no, the notice that a username is required opens in the menu's place and goes on to it once one is written ([`player-profile.md`](player-profile.md#a-username-is-required)). [`two-player.md`](two-player.md) covers the handshake. The demo launch is the `StartDemoHook` seam.
 - **The 1P/2P cursor is the multiplayer flag.** `titleScreen` moves `multiplayer.isMultiplayer` one way with Right (1P→2P) and the other with Left (2P→1P), and places OAM object 0 accordingly. Each direction is a one-way move: Right from 2P and Left from 1P write nothing at all, not even the cursor. The two together reach both counts, which is why Select is free for heart mode.
 
 ## Build and test

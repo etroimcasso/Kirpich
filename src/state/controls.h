@@ -87,6 +87,11 @@ inline constexpr SDL_Scancode kCancelKey = SDL_SCANCODE_ESCAPE;
 // move: by default that key is Backspace, which types while a field has the cursor.
 inline constexpr SDL_Scancode kNextFieldKey = SDL_SCANCODE_TAB;
 
+// The controller buttons that undo and redo in the icon editor (Action::Undo, Action::Redo). They are not among
+// the player's bindings: a player who binds one of them to a Game Boy button has it as that button alone.
+inline constexpr retropp::PadButton kUndoPad = retropp::PadButton::ShoulderL;
+inline constexpr retropp::PadButton kRedoPad = retropp::PadButton::ShoulderR;
+
 // The controls save document: schema version and image size. The name is spelled as a literal at the
 // call sites, as the other documents' are.
 //

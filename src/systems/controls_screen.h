@@ -18,7 +18,7 @@
 // the new bindings derive, and saves them.
 //
 // Input is a dispatch table mapping an action to what it does, so what a button does is data a reader
-// sees in one place.
+// sees in one place. The restore question's is the shared yesNoQuestionFrame (systems/yes_no_question.h).
 
 #include <functional>
 #include <optional>
@@ -68,7 +68,7 @@ void openControlsSettings(GameContext& game);
 //   bindings changes what a held key means, and the game reads an action that is held now but was not
 //   on the last frame as a press, so without this the key the player bound would act on the screen the
 //   moment they bound it - on the A row it would start waiting again.
-// - **Asking whether to restore:** blink the cursor, then run the question's table. Left and Right
+// - **Asking whether to restore:** blink the cursor, then run the question's frame. Left and Right
 //   move between "no" and "yes" with a menu-move cue, an edge saying nothing. A or Start answers: "yes"
 //   puts every binding back to the defaults, put into effect and saved, then holds input until it is let
 //   go (as above); "no" changes nothing. B is "no". Leaving the question cues the screen change.

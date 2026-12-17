@@ -10,8 +10,9 @@
 // pacing at the true Game Boy rate, so the port sets no rate of its own.
 //
 // The cartridge's screens are two layers: the displayed map as tiles, and the object buffer as sprites
-// over it. The port's own screens return their layers themselves (render/screens/). In two-player play the picture is wider (render/picture.h), and while the round is on screen a third
-// layer draws the opponent's field beside the player's.
+// over it. The port's own screens return their layers themselves (render/screens/). In two-player play
+// the picture is wider (render/picture.h), and while the round is on screen a third layer draws the
+// opponent's field beside the player's.
 //
 // The machine starts from the ported boot path (systems/boot.h), which is also what the four-button
 // reset chord runs. What that path does NOT do is write the original's display, interrupt, stack and
@@ -57,6 +58,7 @@
 #include <retropp/windowed_host.h>
 
 #include <kirpich/action.h>
+#include <kirpich/serial_role.h>
 
 #include "assets/asset_root.h"
 #include "assets/first_start.h"
@@ -64,8 +66,11 @@
 #include "render/components/tile_layer.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
+#include "render/face_pixels.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/icon_library.h"
+#include "render/icon_sheet.h"
 #include "render/opponent_field.h"
 #include "render/picture.h"
 #include "render/screens/achievements/notice.h"
@@ -77,17 +82,25 @@
 #include "render/screens/display_settings/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "render/screens/dmg_screen/screen.h"
+#include "render/screens/icon_editor/icon_editor.h"
+#include "render/screens/icon_editor/screen.h"
+#include "render/screens/icon_library/icon_library.h"
+#include "render/screens/icon_library/screen.h"
 #include "render/screens/palette_editor/palette_editor.h"
 #include "render/screens/palette_editor/screen.h"
 #include "render/screens/palette_rotation/rotation_screen.h"
 #include "render/screens/palette_rotation/screen.h"
+#include "render/screens/profile/profile.h"
+#include "render/screens/profile/screen.h"
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
+#include "render/screens/settings/reset_confirm.h"
 #include "render/settings_overlay.h"
 #include "render/sprites.h"
 #include "render/stats_pages.h"
 #include "render/tile_atlas.h"
+#include "render/two_player_names.h"
 #include "render/two_player_pause.h"
 #include "render/type_c_difficulty.h"
 #include "state/achievement_persistence.h"
@@ -95,6 +108,7 @@
 #include "state/custom_palettes.h"
 #include "state/high_score_persistence.h"
 #include "state/custom_rotations.h"
+#include "state/player_profile.h"
 #include "state/settings.h"
 #include "state/stats_persistence.h"
 #include "systems/achievement_notice.h"
@@ -120,6 +134,7 @@
 #include "systems/menu_screens.h"
 #include "systems/palette_settings_screen.h"
 #include "systems/picture.h"
+#include "systems/profile_figures.h"
 #include "systems/readouts.h"
 #include "systems/rising_floor.h"
 #include "systems/scoring.h"
@@ -130,6 +145,7 @@
 #include "systems/stats_screens.h"
 #include "systems/text_input.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_names.h"
 #include "systems/two_player_round.h"
 #include "systems/two_player_setup.h"
 #include "systems/two_player_victory.h"
@@ -266,6 +282,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // compiled in and need no loading.
     kirpich::CustomRotations rotations;
     kirpich::loadCustomRotations(saves, rotations);
+    // The player's own profile: the name they go by and the icon they draw.
+    kirpich::PlayerProfile profile;
+    kirpich::loadProfile(saves, profile);
 
     // How the picture fills the screen at launch, so the first frame is drawn the way the settings ask.
     const kirpich::render::DisplayFill startupFill = kirpich::render::displayFillFor(settings);
@@ -367,6 +386,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
     kirpich::render::TileAtlas tiles = kirpich::render::uploadTileAtlas(renderer);
     kirpich::render::updateCustomPalette(renderer, tiles, palettes.working);
 
+    // The player's own icon as a sheet, kept equal to the one in their profile: uploaded here when they have
+    // one of their own, and again whenever the icon editor or the icon library saves one.
+    kirpich::render::IconSheet ownIcon;
+    if (profile.iconEdited) {
+        kirpich::render::uploadIcon(renderer, ownIcon, profile.icon);
+    }
+
+    // The other player's, uploaded when their profile arrives with an icon of their own. It is read only through a
+    // profile that has one (LinkState::opponentProfile), so it is left in place when they go.
+    kirpich::render::IconSheet opponentIcon;
+
+    // The icons a player can take without drawing one, read from their own extracted art. It outlives the
+    // dispatcher, whose icon library handler reads the icons, and the loop that draws them.
+    const kirpich::render::IconLibrary library = kirpich::render::loadIconLibrary(renderer);
+
     // The DMG look, when the player has asked for it: one post-process stage over the composited frame,
     // registered once. Which of its parts the frame carries is read from the settings at each submission
     // (dmgModeEffect), the way the ghost piece is - the effect is content the frame declares, not state
@@ -431,8 +465,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // The connect screens open it - listening as the host, or dialing as the joiner - and pair the two
     // copies before anything else crosses. It outlives the game state, so a soft reset leaves two
     // linked copies linked at their title screens. When the other copy leaves, it closes an abandoned
-    // round against the same clock every round is timed by.
-    kirpich::systems::LinkTransport transport{kirpich::systems::LinkNoticeWiring{.now = nowNanos}};
+    // round against the same clock every round is timed by. Each copy tells the other who its player is as
+    // the two pair, with the figures as the records hold them then.
+    kirpich::systems::LinkTransport transport{
+        kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game] {
+            return kirpich::linkedProfile(
+                profile, kirpich::systems::profileFigures(game.stats, game.achievements));
+        }};
 
     // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
     kirpich::systems::LinkDiscovery discovery;
@@ -479,8 +518,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // Its bottom row holds a second item once the player has asked for the statistics. Asked per
     // frame, so switching them off in the settings screen and coming back leaves the title screen
     // the one item the cartridge's own layout has room for.
+    //
+    // Two-player Start asks whether the player has set a username, and shows the notice that one is
+    // required while they have not.
     kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::startDemo,
-                                                 [&settings] { return settings.showStats; });
+                                                 [&settings] { return settings.showStats; },
+                                                 [&profile] { return profile.name.has_value(); });
 
     // Each difficulty screen refreshes its own game type's table on the way in and on every move,
     // which is also where a just-finished round's score is compared against it and inserted.
@@ -685,6 +728,59 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
+    // What the two screens that change the icon save with: the profile's document is written, and the icon,
+    // once there is one, becomes the sheet the profile shows.
+    const auto saveProfileAndIcon = [&saves, &renderer, &ownIcon](const kirpich::PlayerProfile& current) {
+        kirpich::saveProfile(current, saves);
+        if (current.iconEdited) {
+            kirpich::render::uploadIcon(renderer, ownIcon, current.icon);
+        }
+    };
+
+    // The icon editor, opened from the edit profile menu. The palette it shows the canvas under starts as the
+    // player's and is the atlas's canvas palette alone, so stepping it changes no setting.
+    const kirpich::systems::IconEditorWiring iconEditorWiring{
+        .profile       = &profile,
+        .save          = saveProfileAndIcon,
+        .unpaintedIcon = kirpich::render::marioFacePixels,
+        .settings      = &settings,
+        .palettes      = &palettes,
+        .applyPreview =
+            [&renderer, &tiles](const kirpich::render::ShadeRamp& shades) {
+                kirpich::render::updatePreviewPalette(renderer, tiles, shades);
+            },
+    };
+    kirpich::systems::installIconEditor(dispatcher, iconEditorWiring);
+
+    // The icon library, opened from the same menu.
+    const kirpich::systems::IconLibraryWiring iconLibraryWiring{
+        .profile = &profile,
+        .save    = saveProfileAndIcon,
+        .icons   = library.icons,
+    };
+    kirpich::systems::installIconLibrary(dispatcher, iconLibraryWiring);
+
+    // The profile screens, opened by the connection menu's `profile` row, and the notice two-player Start
+    // opens while the player has no username. They edit the player's profile and write its document on every
+    // change. The reset chord leaves the profile alone, as it leaves the settings: neither is part of the
+    // game state.
+    kirpich::systems::installProfileScreens(
+        dispatcher, kirpich::systems::ProfileWiring{
+                        .profile = &profile,
+                        .save =
+                            [&saves](const kirpich::PlayerProfile& current) {
+                                kirpich::saveProfile(current, saves);
+                            },
+                        .openIconEditor =
+                            [iconEditorWiring](kirpich::systems::GameContext& g) {
+                                kirpich::systems::openIconEditor(g, iconEditorWiring);
+                            },
+                        .openIconLibrary =
+                            [iconLibraryWiring](kirpich::systems::GameContext& g) {
+                                kirpich::systems::openIconLibrary(g, iconLibraryWiring);
+                            },
+                    });
+
     kirpich::systems::SoundSystem sound;
     kirpich::systems::installSoundTick(dispatcher, sound, game);
 
@@ -720,17 +816,19 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // Two-player play, from the title screen through the round to the rematch. The master's piece list
     // and its starting garbage come from the same two byte sources a one-player round draws from, so
     // they stay on the one divider; the round is timed by the same clock, reads the driver for the
-    // danger music, and takes the same reset chord.
+    // danger music, and takes the same reset chord. The player's profile names and pictures their side on
+    // the height screen, in the round and on the result screens.
     const kirpich::systems::TwoPlayerWiring twoPlayerWiring{
         .draw         = drawPiece,
         .garbageFold  = [&garbageFold] { return garbageFold(); },
         .now          = nowNanos,
         .currentMusic = [&sound] { return sound.currentMusic(); },
         .softReset    = reset,
+        .profile      = &profile,
     };
     kirpich::systems::installTwoPlayerSetupHandlers(dispatcher, twoPlayerWiring);
     kirpich::systems::installTwoPlayerRoundHandler(dispatcher, twoPlayerWiring);
-    kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher);
+    kirpich::systems::installTwoPlayerVictoryHandlers(dispatcher, &profile);
 
     // Start the machine: the boot path, then the player's saved top scores read back over the tables
     // it just cleared. bootGame owns that order — reversed, a launch would wipe the scores it had just
@@ -854,6 +952,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         //
         // A tick that starts with the cursor on a text field declares text input, so what the player
         // types reaches the field with this tick's buttons; leaving the field turns it off the next tick.
+        // The mouse goes in with them, in the pixels of the screen that is up, and needs no asking for.
         //
         // A pause the other copy has just started or ended takes effect before the dispatch, and one it
         // has ended closes the settings screen this copy has over the round, so the dispatch finds the
@@ -862,8 +961,22 @@ int main(int /*argc*/, char* /*argv*/[]) {
             platform.textInput();
         }
         transport.drain(game);
+
+        // A profile that has just arrived brings its icon, which becomes a sheet here: once, on the tick it
+        // arrives, before anything can draw it.
+        if (game.link.opponentIconPending) {
+            if (const auto& other = game.link.opponentProfile; other && other->iconEdited) {
+                kirpich::render::uploadIcon(renderer, opponentIcon, other->icon);
+            }
+            game.link.opponentIconPending = false;
+        }
+
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
-        dispatcher.tick(game, held, in.textEntered());
+        dispatcher.tick(game, held, in.textEntered(),
+                        kirpich::render::pointerInScreen(
+                            kirpich::systems::pointerState(in),
+                            kirpich::render::screenOffsetX(
+                                renderer.viewport(), kirpich::systems::twoPlayerRoundOnScreen(game))));
         kirpich::systems::linkBeat(game);
         transport.send(game);
 
@@ -924,6 +1037,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
         renderer.renderFrame(frame);
     };
 
+    // The kind of controller whose printed names a screen shows: the first one connected, when there are
+    // several, and an Xbox pad when there is none.
+    const auto padFamilyInHand = [&platform] {
+        const std::vector<retropp::GamepadInfo> pads = platform.connectedGamepads();
+        return pads.empty() ? retropp::ControllerType::Standard : pads.front().family;
+    };
+
     loop.renderLoop([&] {
         // The palette this frame draws through: the level's, through the atlas's rotation set, while
         // a round is up and its palette follows the level; otherwise the player's own - the built-in
@@ -962,7 +1082,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         // So are the connect screens. The waiting screen shows this machine's address, asked once a
-        // frame and only while it is up.
+        // frame and only while it is up, and the notices show the other player's card.
         if (kirpich::render::connectScreenShown(game.flow.gameState)) {
             std::string ownAddress;
             if (game.flow.gameState == kirpich::GameState::HOST_WAITING) {
@@ -971,7 +1091,45 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ConnectScreen(
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
+                game.link.opponentProfile, opponentIcon, game.screens.cursorVisible, tiles,
+                paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // And the profile screens. The three figures are read from the records as the frame is built, so
+        // what is on the screen is what the statistics and the achievements hold.
+        if (kirpich::render::profileScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ProfileScreen(
+                game.profileScreen, game.flow.gameState, profile,
+                kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon,
                 game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The icon editor and the icon library, which they open.
+        if (kirpich::render::iconEditorShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::IconEditorScreen(
+                game.iconEditor, game.screens.cursorVisible, tiles, paletteIndex, padFamilyInHand());
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::iconLibraryShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::IconLibraryScreen(
+                game.iconLibrary, library, game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The question the settings screen asks before a row erases something or ends the game.
+        if (kirpich::render::resetConfirmShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ResetConfirm(game.screens, game.screens.cursorVisible, tiles,
+                                                          paletteIndex);
             submit(screen);
             return;
         }
@@ -1026,16 +1184,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 return;
             }
             case kirpich::GameState::CONTROLS_SETTINGS: {
-                // Controller buttons are named as they are printed on the pad the player has
-                // connected - the first one, when there are several - and as on an Xbox pad when there
-                // is none.
-                const std::vector<retropp::GamepadInfo> pads = platform.connectedGamepads();
-                const retropp::ControllerType padFamily =
-                    pads.empty() ? retropp::ControllerType::Standard : pads.front().family;
-
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::ControlsScreen(
-                    game.controlsScreen, controls, padFamily, game.screens.cursorVisible, tiles,
+                    game.controlsScreen, controls, padFamilyInHand(), game.screens.cursorVisible, tiles,
                     paletteIndex);
                 submit(screen);
                 return;
@@ -1142,6 +1293,39 @@ int main(int /*argc*/, char* /*argv*/[]) {
             sprites.insert(sprites.end(), shapes.begin(), shapes.end());
         }
 
+        // The two players on the cartridge's two-player screens: an icon where a player's face would be, the
+        // title's names when they do not fit on one line, and the usernames, the won rounds' icons and the
+        // winner's on a result screen, over what the handler left for them. Each reads the answer the handlers wrote the map from.
+        kirpich::render::Regions titlePlates;
+        {
+            const kirpich::systems::TwoPlayerSides sides =
+                kirpich::systems::twoPlayerSides(game, &profile);
+            const bool  ownIsMaster = game.multiplayer.role == kirpich::SerialRole::MASTER;
+            const auto& masterIcon  = ownIsMaster ? ownIcon : opponentIcon;
+            const auto& slaveIcon   = ownIsMaster ? opponentIcon : ownIcon;
+            const auto add = [&sprites](const kirpich::render::Sprites& more) {
+                sprites.insert(sprites.end(), more.begin(), more.end());
+            };
+            if (kirpich::render::twoPlayerHeightFacesShown(game)) {
+                add(kirpich::render::HeightScreenIcons(sides, masterIcon, slaveIcon, tiles, paletteIndex));
+            }
+            if (kirpich::render::twoPlayerHeightScreenShown(game)) {
+                add(kirpich::render::StackedTitleNames(sides, tiles, paletteIndex));
+                titlePlates = kirpich::render::StackedTitlePlates(sides, tiles, paletteIndex);
+            }
+            if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
+                add(kirpich::render::RoundIcon(ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
+                                               paletteIndex));
+            }
+            if (kirpich::render::twoPlayerResultShown(game)) {
+                add(kirpich::render::ResultNames(sides, game.multiplayer, tiles, paletteIndex));
+                add(kirpich::render::ResultIcons(sides, game.multiplayer, masterIcon, slaveIcon, tiles,
+                                                 paletteIndex));
+                add(kirpich::render::WinnerIcon(game, ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
+                                                paletteIndex));
+            }
+        }
+
         // The opponent's side of a two-player round: their falling piece among the sprites, and their
         // field on a layer of its own, in the width the two-player picture adds.
         if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
@@ -1175,6 +1359,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             background.regions =
                 kirpich::render::ghostPieceRegions(game, tiles, simTicks, paletteIndex);
         }
+        // The white under a stacked title's names, over the screen's pattern and under the letters.
+        background.regions.insert(background.regions.end(), titlePlates.begin(), titlePlates.end());
 
         frame.layers.push_back(std::move(background));
         frame.layers.push_back(kirpich::render::spriteLayer(sprites, kViewport));

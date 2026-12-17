@@ -2,11 +2,13 @@
 
 // The settings screen and the confirm that guards erasing the top scores.
 //
-// Two screens, four game states — an init that paints and a loop that reads input, for each. They
-// are free functions on GameContext, the same shape as the menu, title, and gameplay handlers, and
-// they own no state of their own: the cursor position and the caller's saved screen live on
-// GameContext (state/screen_ui_state.h), and the player's actual settings live outside it and reach
-// these functions through the wiring below.
+// Two screens, four game states — an init and a loop that reads input, for each. The settings screen paints
+// itself into the background map. The confirm is the shared two-answer question (systems/yes_no_question.h),
+// with a picture of its own in the settings screen's place (render/screens/settings/reset_confirm.h). Both are
+// free functions on GameContext, the same shape as the menu, title, and gameplay handlers, and they own no state
+// of their own: the cursor position and the caller's saved screen live on GameContext
+// (state/screen_ui_state.h), and the player's actual settings live outside it and reach these functions
+// through the wiring below.
 //
 // The screen is opened from two places — the title screen's third item, and A in a paused round —
 // and returns to whichever one it came from. Opening it saves the background map the display is
@@ -17,7 +19,7 @@
 // ($2F). Those mean the same picture under both tile regimes (src/render/tile_atlas.h), so one
 // layout reads correctly whether the screen was opened from the title screen or from a round. There
 // is no colon, no slash and no question mark in the font, which is why a page heading reads
-// "settings 1" and the confirm asks its question without one.
+// "settings 1" and every question is asked without one.
 
 #include <cstddef>
 #include <cstdint>
@@ -264,20 +266,35 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring);
 // asks for it where it draws a row's label itself.
 [[nodiscard]] std::string_view settingsRowLabel(SettingsRow row);
 
-// INIT_RESET_CONFIRM — paint the confirm over the same map, opening on its left answer: "no" for a row
+// What the confirm says: a heading, two lines of question, the second of which may be empty, and its two answers.
+struct ConfirmContent {
+    std::string_view title;
+    std::string_view first;
+    std::string_view second;
+    std::string_view leftChoice;
+    std::string_view rightChoice;
+};
+
+// The words of the confirm that is up, by the action it guards and, for the exit, where the settings screen was
+// opened from. The render layer draws them (ResetConfirm, render/screens/settings/reset_confirm.h); the confirm
+// writes nothing into the map.
+[[nodiscard]] ConfirmContent resetConfirmContent(const ScreenUiState& ui);
+
+// INIT_RESET_CONFIRM — open the confirm on its left answer: "no" for a row
 // that erases something and for the exit asked from the title screen, "title" for the exit asked from
 // a round. Enters RESET_CONFIRM.
 void initResetConfirmScreen(GameContext& game);
 
-// RESET_CONFIRM — one frame of the confirm: blink the cursor, move between the two answers, and act on
-// Confirm or Start.
+// RESET_CONFIRM — one frame of the confirm: blink the cursor, and act on the answer given. It is the shared
+// two-answer question, so the buttons and the mouse do here what they do on every other (twoChoiceFrame,
+// systems/yes_no_question.h).
 //
 // For a row that erases something, "yes" clears what the row names and writes it out, and both answers
 // return to the settings screen. For the exit, the right answer calls SettingsWiring::exit and the
 // confirm stays up until the run ends. The left one is "no" when the settings screen was opened from
 // the title screen, and returns to it; from a round it is "title", which calls
 // SettingsWiring::leaveRound, resets the machine (softReset, systems/boot.h) and goes to
-// INIT_TITLE_SCREEN. Back returns to the settings screen from every question.
+// INIT_TITLE_SCREEN. Going back returns to the settings screen from every question.
 void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@
 #include <kirpich/char_tile.h>
 
 #include "render/glyph_extras.h"
+#include "render/solid_cells.h"
 
 namespace kirpich::render {
 
@@ -173,8 +174,20 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
                             .uploadAtlas(extras.data(), kGlyphExtraSheetWidth,
                                          kGlyphExtraSheetHeight,
                                          retropp::AssetDimensions::GameBoy8x8,
-                                         retropp::ContentKind::Tileset)
+                                         retropp::ContentKind::Tileset,
+                                         retropp::ReadOrder::LeftRightThenDown, kGlyphExtraCount,
+                                         kGlyphExtraHoles)
                             .atlasId;
+
+    // The flat cells, from their index plane in source, with no index a hole.
+    const auto solid = solidCellSheet();
+    atlas.solid      = renderer
+                      .uploadAtlas(solid.data(), kSolidSheetWidth, kSolidSheetHeight,
+                                   retropp::AssetDimensions::GameBoy8x8,
+                                   retropp::ContentKind::Tileset,
+                                   retropp::ReadOrder::LeftRightThenDown, kSolidCellCount,
+                                   retropp::TransparentIndices::None)
+                      .atlasId;
 
     // One set of palettes per shade ramp, all uploaded here. A ramp only changes what the four shades
     // are, so each set is built the same way from its own four colours, and choosing a ramp later is
@@ -185,11 +198,13 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
 
     // The two live sets, arranged the same way from the palette a custom slot starts from. They are
     // the only sets whose colors change after this: updateCustomPalette and updateRotationPalette
-    // write over their nine handles each.
+    // write over their nine handles each. The canvas palette is the one palette that does.
     atlas.customShades   = freshCustomPalette();
     atlas.custom         = uploadRampPalettes(renderer, rampPaletteColors(atlas.customShades));
     atlas.rotationShades = freshCustomPalette();
     atlas.rotation       = uploadRampPalettes(renderer, rampPaletteColors(atlas.rotationShades));
+    atlas.previewShades  = freshCustomPalette();
+    atlas.preview        = renderer.uploadPalette(colors(rampPaletteColors(atlas.previewShades).content));
 
     return atlas;
 }
@@ -214,6 +229,11 @@ void updateCustomPalette(retropp::Renderer& renderer, TileAtlas& atlas, const Sh
 
 void updateRotationPalette(retropp::Renderer& renderer, TileAtlas& atlas, const ShadeRamp& shades) {
     updateLiveSet(renderer, atlas.rotation, atlas.rotationShades, shades);
+}
+
+void updatePreviewPalette(retropp::Renderer& renderer, TileAtlas& atlas, const ShadeRamp& shades) {
+    renderer.updatePalette(atlas.preview, colors(rampPaletteColors(shades).content));
+    atlas.previewShades = shades;
 }
 
 ResolvedTile resolveTile(std::uint8_t index, TileSheet sheet, const TileAtlas& atlas,

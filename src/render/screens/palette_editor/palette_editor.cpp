@@ -14,6 +14,7 @@
 #include "retropp/input.h"    // actionId
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"    // keyRepeatFire
+#include "systems/yes_no_question.h"
 
 namespace kirpich::systems {
 
@@ -104,11 +105,8 @@ void sideways(GameContext& game, const CustomPaletteWiring& wiring, int delta) {
 }
 
 void openQuestion(GameContext& game, PaletteEditorQuestion question) {
-    game.paletteEditor.question  = question;
-    game.paletteEditor.answerYes = false;
-    game.screens.cursorVisible   = true;
-    game.flow.timer1             = kScreenBlinkFrames;
-    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.paletteEditor.question = question;
+    openYesNoQuestion(game, game.paletteEditor.answerYes);
 }
 
 // The three writes the actions make, after any question is answered yes.
@@ -245,25 +243,17 @@ void cancelValue(GameContext& game, const CustomPaletteWiring& wiring) {
 
 // ── A question ────────────────────────────────────────────────────────────────────────────────────
 
-void pickAnswer(GameContext& game, bool yes) {
-    if (game.paletteEditor.answerYes == yes) {
+// The question's frame: the answer the cursor is on, and on "yes" the write it guards. B and "no" both
+// leave it with nothing changed.
+void questionFrame(GameContext& game, const SettingsWiring& settings,
+                   const CustomPaletteWiring& wiring) {
+    PaletteEditorState&  ui     = game.paletteEditor;
+    const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
+    if (result == QuestionResult::ASKING) {
         return;
     }
-    game.paletteEditor.answerYes = yes;
-    cue(game, SquareSfxId::TINK);
-}
-
-void closeQuestion(GameContext& game) {
-    game.paletteEditor.question  = PaletteEditorQuestion::NONE;
-    game.paletteEditor.answerYes = false;
-    game.screens.cursorVisible   = true;
-    game.flow.timer1             = kScreenBlinkFrames;
-    cue(game, SquareSfxId::CHANGE_SCREEN);
-}
-
-void answer(GameContext& game, const SettingsWiring& settings, const CustomPaletteWiring& wiring) {
-    if (game.paletteEditor.answerYes && wiring.palettes != nullptr) {
-        switch (game.paletteEditor.question) {
+    if (result == QuestionResult::YES && wiring.palettes != nullptr) {
+        switch (ui.question) {
             case PaletteEditorQuestion::LOAD_UNSAVED:
                 loadPreset(game, wiring);
                 break;
@@ -277,7 +267,8 @@ void answer(GameContext& game, const SettingsWiring& settings, const CustomPalet
                 break;
         }
     }
-    closeQuestion(game);
+    ui.question = PaletteEditorQuestion::NONE;
+    closeYesNoQuestion(game, ui.answerYes);
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────
@@ -325,28 +316,6 @@ constexpr std::array kEnteringBinds{
          [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring& w) {
              cancelValue(g, w);
          }},
-};
-
-// B and "no" both leave a question with nothing changed.
-constexpr std::array kQuestionBinds{
-    Bind{Action::MenuLeft,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) {
-             pickAnswer(g, false);
-         }},
-    Bind{Action::MenuRight,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) {
-             pickAnswer(g, true);
-         }},
-    Bind{Action::Confirm,
-         [](GameContext& g, const SettingsWiring& s, const CustomPaletteWiring& w) {
-             answer(g, s, w);
-         }},
-    Bind{Action::Start,
-         [](GameContext& g, const SettingsWiring& s, const CustomPaletteWiring& w) {
-             answer(g, s, w);
-         }},
-    Bind{Action::Back,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { closeQuestion(g); }},
 };
 
 void dispatch(GameContext& game, const SettingsWiring& settings, const CustomPaletteWiring& wiring,
@@ -435,7 +404,7 @@ void paletteEditor(GameContext& game, const SettingsWiring& settings,
         return;
     }
     if (game.paletteEditor.question != PaletteEditorQuestion::NONE) {
-        dispatch(game, settings, palettes, kQuestionBinds);
+        questionFrame(game, settings, palettes);
     } else if (game.paletteEditor.entering) {
         enteringFrame(game, settings, palettes);
     } else {

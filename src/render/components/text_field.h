@@ -13,9 +13,11 @@
 // (Glyphs), and DIMMED one that takes no press (DimGlyphs); neither has arrows.
 //
 // It draws what it is handed. What the buttons and the keyboard do to a field is textFieldFrame
-// (systems/text_field.h); the words around it are the screen's.
+// (systems/text_field.h); the words around it are the screen's. Its layout also says what of it the mouse is over:
+// one of its places, or one of the picked place's two arrows.
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "render/tile_atlas.h"
@@ -28,6 +30,10 @@ namespace kirpich::render {
 inline constexpr int kTextFieldGlyph     = 8;
 inline constexpr int kTextFieldArrowRise = 8;
 
+// What an empty place shows in a field whose length should show before anything is typed. Two side by
+// side stand apart.
+inline constexpr std::string_view kTextFieldUnderscore = "_";
+
 // Where a screen puts a field, in viewport pixels, and what its empty places show. A field of one line
 // leaves `lineGap` out; on more, a gap of two glyphs leaves room between the lines for the arrows.
 struct TextFieldLayout {
@@ -37,6 +43,32 @@ struct TextFieldLayout {
     int              lineGap       = 2 * kTextFieldGlyph;
     std::string_view emptyPlace    = " ";
 };
+
+// The place of a field of `limit` places under a pixel of the screen, or nothing off them. A place is a glyph wide
+// and its line's gap high, with half of what the gap leaves over above it and half below, so there is no dead space
+// between two lines.
+[[nodiscard]] constexpr std::optional<int> textFieldPlaceAt(const TextFieldLayout& layout, int limit, int x,
+                                                            int y) noexcept {
+    const int fromLeft = x - layout.x;
+    const int fromTop  = y - (layout.y - (layout.lineGap - kTextFieldGlyph) / 2);
+    if (fromLeft < 0 || fromTop < 0 || fromLeft >= layout.placesPerLine * kTextFieldGlyph) {
+        return std::nullopt;
+    }
+    const int place = fromTop / layout.lineGap * layout.placesPerLine + fromLeft / kTextFieldGlyph;
+    return place < limit ? std::optional{place} : std::nullopt;
+}
+
+// Which way the arrow under a pixel of the screen turns the picked `place`: 1 over the up arrow, -1 over the down
+// one, and 0 over neither. Only a FOCUSED field has them.
+[[nodiscard]] constexpr int textFieldArrowAt(const TextFieldLayout& layout, int place, int x, int y) noexcept {
+    const int left = layout.x + (place % layout.placesPerLine) * kTextFieldGlyph;
+    const int top  = layout.y + (place / layout.placesPerLine) * layout.lineGap;
+    if (x < left || x >= left + kTextFieldGlyph) {
+        return 0;
+    }
+    const auto over = [y](int arrowTop) { return y >= arrowTop && y < arrowTop + kTextFieldGlyph; };
+    return over(top - kTextFieldArrowRise) ? 1 : over(top + kTextFieldArrowRise) ? -1 : 0;
+}
 
 enum class TextFieldLook : std::uint8_t { PLAIN, FOCUSED, DIMMED };
 

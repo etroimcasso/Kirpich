@@ -24,6 +24,7 @@
 #include "systems/picture.h"       // settingsOverTwoPlayerRound
 #include "systems/screen.h"         // writeMapText
 #include "systems/title_screens.h"  // refreshTitleScreenObjects
+#include "systems/yes_no_question.h"  // twoChoiceFrame
 
 namespace kirpich::systems {
 
@@ -190,22 +191,6 @@ void drawSettingsCursor(BackgroundMap& map, const ScreenUiState& ui) {
     }
 }
 
-// What the confirm asks, for each of the two actions it guards. Two lines apiece, each centred, so
-// both read the same way - and neither needs a question mark, which the font does not carry.
-// What a confirm screen says: a heading, two lines of question, and the two answers it offers.
-//
-// The screen itself is general — it draws this, moves a cursor between the two answers, and reports
-// which one the player left it on. What an answer MEANS belongs to the caller: on one confirm the
-// left answer is a cancel, on another both answers act and B is the only way out. Anything that needs
-// confirming adds an enumerator, an entry here, and a branch on the answer; it needs no screen.
-struct ConfirmContent {
-    std::string_view title;
-    std::string_view first;
-    std::string_view second;
-    std::string_view leftChoice;
-    std::string_view rightChoice;
-};
-
 // What each reset costs. Three records, three documents, three rows - so each of these clears one
 // kind and writes one document, and the all-in row is the three of them run together rather than a
 // fourth thing that knows how to clear everything.
@@ -291,6 +276,9 @@ bool offersReturnToTitle(const ScreenUiState& ui) {
     return ui.settingsReturn != GameState::TITLE_SCREEN;
 }
 
+// What the confirm asks for each action it guards. What an answer means is resetConfirmScreen's: on an erase the left
+// one is a cancel, and on an exit from a round both act and going back is the only way out. An action that needs
+// confirming adds an enumerator, an entry here and a branch on the answer; it needs no screen.
 ConfirmContent confirmContentFor(ConfirmAction action, bool canReturnToTitle) {
     switch (action) {
         case ConfirmAction::ERASE_SCORES:
@@ -342,22 +330,6 @@ ConfirmContent confirmContentFor(ConfirmAction action, bool canReturnToTitle) {
                     .rightChoice = "yes"};
     }
     return {};
-}
-
-// Where the two answers sit (settings_screen.h).
-ConfirmChoiceColumns choiceColumns(const ConfirmContent& content) {
-    return confirmChoiceColumns(content.leftChoice.size(), content.rightChoice.size());
-}
-
-void drawConfirmCursor(BackgroundMap& map, const ScreenUiState& ui) {
-    const ConfirmChoiceColumns cols =
-        choiceColumns(confirmContentFor(ui.pendingConfirm, offersReturnToTitle(ui)));
-    map[kConfirmChoiceRow][cols.left - kConfirmCursorGap]  = kSpace;
-    map[kConfirmChoiceRow][cols.right - kConfirmCursorGap] = kSpace;
-    if (ui.cursorVisible) {
-        const std::size_t col = ui.confirmRight ? cols.right : cols.left;
-        map[kConfirmChoiceRow][col - kConfirmCursorGap] = kCursorGlyph;
-    }
 }
 
 // Put the caller's screen back and hand control to whichever state opened this one.
@@ -554,6 +526,7 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
     if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
         if (const std::optional<ConfirmAction> action = confirmFor(game.screens.settingsRow)) {
             game.screens.pendingConfirm = *action;
+            game.screens.confirmRight   = false;
             game.audioCues.square       = SquareSfxId::CHANGE_SCREEN;
             game.flow.gameState         = GameState::INIT_RESET_CONFIRM;
             return;
@@ -625,36 +598,18 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring) {
     drawSettingsCursor(map, game.screens);
 }
 
-void initResetConfirmScreen(GameContext& game) {
-    ScreenUiState& ui  = game.screens;
-    BackgroundMap& map = game.display.displayedMap();
+ConfirmContent resetConfirmContent(const ScreenUiState& ui) {
+    return confirmContentFor(ui.pendingConfirm, offersReturnToTitle(ui));
+}
 
+void initResetConfirmScreen(GameContext& game) {
     // It opens on the left answer every time. For the erase that is "no", so a player who arrives here
     // by accident leaves with their scores by pressing whichever button brought them; for the exit it
     // is the title, the one of the two that does not end the run.
-    ui.confirmRight  = false;
-    ui.cursorVisible = true;
-
-    const ConfirmContent content =
-        confirmContentFor(ui.pendingConfirm, offersReturnToTitle(ui));
-    const ConfirmChoiceColumns cols = choiceColumns(content);
-
-    drawValueArrows(game, kSettingsPageCount, Settings{});  // the confirm has no scrollers
-    clearVisibleRegion(map);
-    writeMapText(map, kScreenTitleRow, centred(content.title.size()), content.title);
-    // A question can be one line or two; an empty line is a row left blank rather than a row of
-    // nothing written at column ten.
-    writeMapText(map, kConfirmQuestionFirstRow, centred(content.first.size()), content.first);
-    if (!content.second.empty()) {
-        writeMapText(map, kConfirmQuestionSecondRow, centred(content.second.size()),
-                     content.second);
-    }
-    writeMapText(map, kConfirmChoiceRow, cols.left, content.leftChoice);
-    writeMapText(map, kConfirmChoiceRow, cols.right, content.rightChoice);
-    drawConfirmCursor(map, ui);
-
-    game.flow.timer1    = kScreenBlinkFrames;
-    game.flow.gameState = GameState::RESET_CONFIRM;
+    game.screens.confirmRight  = false;
+    game.screens.cursorVisible = true;
+    game.flow.timer1           = kScreenBlinkFrames;
+    game.flow.gameState        = GameState::RESET_CONFIRM;
 }
 
 void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring) {
@@ -662,80 +617,72 @@ void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring) {
 
     blinkScreenCursor(game);
 
-    if (pressed(game, Action::Back)) {
+    const TwoChoiceResult result = twoChoiceFrame(game, ui.confirmRight);
+    if (result == TwoChoiceResult::ASKING) {
+        return;
+    }
+    if (result == TwoChoiceResult::BACK) {
         returnToSettings(game, wiring);
         return;
     }
+    const bool right = result == TwoChoiceResult::RIGHT;
 
-    if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
-        if (ui.pendingConfirm == ConfirmAction::EXIT_GAME) {
-            // Opened from the title screen the answers are "no" and "yes", so the left one refuses
-            // rather than going anywhere.
-            if (!offersReturnToTitle(ui) && !ui.confirmRight) {
-                returnToSettings(game, wiring);
-                return;
-            }
-
-            if (ui.confirmRight) {
-                // Out of the program. The confirm stays on screen for the frames it takes the engine
-                // to resolve the request: going back to the settings screen first would show the
-                // player a screen they have just left, and then quit out of it.
-                if (wiring.exit) {
-                    wiring.exit();
-                }
-                return;
-            }
-
-            // Out of the round instead. The host closes out what is being left first, because the
-            // reset below clears what it reads.
-            if (wiring.leaveRound) {
-                wiring.leaveRound();
-            }
-
-            // Then a soft reset that skips the copyright screen. The
-            // machine goes back where the reset chord leaves it - the score tables kept, everything
-            // else at its boot value - and then straight to the title rather than through the
-            // copyright screens a reset shows first.
-            //
-            // Going through the reset rather than taking the screen down by hand is what makes this
-            // correct rather than nearly correct. It selects the first map, which the title screen's
-            // own init does not do for itself; it clears the pause flag, so a round left paused
-            // cannot hand a paused frame to whatever starts next; and it asks for the sound driver's
-            // whole startup rather than the plain initialisation, which is the only thing that clears
-            // the driver's latched pause-tune timer. A driver left with that byte set never reaches
-            // its sound routines again - the music and every effect stop for the rest of the session.
-            softReset(game);
-            game.flow.gameState = GameState::INIT_TITLE_SCREEN;
+    if (ui.pendingConfirm == ConfirmAction::EXIT_GAME) {
+        // Opened from the title screen the answers are "no" and "yes", so the left one refuses
+        // rather than going anywhere.
+        if (!offersReturnToTitle(ui) && !right) {
+            returnToSettings(game, wiring);
             return;
         }
 
-        if (ui.confirmRight) {
-            const ConfirmAction action = ui.pendingConfirm;
-            const bool everything      = action == ConfirmAction::ERASE_EVERYTHING;
-
-            if (everything || action == ConfirmAction::ERASE_SCORES) {
-                eraseScores(game, wiring);
+        if (right) {
+            // Out of the program. The confirm stays on screen for the frames it takes the engine
+            // to resolve the request: going back to the settings screen first would show the
+            // player a screen they have just left, and then quit out of it.
+            if (wiring.exit) {
+                wiring.exit();
             }
-            if (everything || action == ConfirmAction::ERASE_STATS) {
-                eraseStats(game, wiring);
-            }
-            if (everything || action == ConfirmAction::ERASE_ACHIEVEMENTS) {
-                eraseAchievements(game, wiring);
-            }
+            return;
         }
-        returnToSettings(game, wiring);
+
+        // Out of the round instead. The host closes out what is being left first, because the
+        // reset below clears what it reads.
+        if (wiring.leaveRound) {
+            wiring.leaveRound();
+        }
+
+        // Then a soft reset that skips the copyright screen. The
+        // machine goes back where the reset chord leaves it - the score tables kept, everything
+        // else at its boot value - and then straight to the title rather than through the
+        // copyright screens a reset shows first.
+        //
+        // Going through the reset rather than taking the screen down by hand is what makes this
+        // correct rather than nearly correct. It selects the first map, which the title screen's
+        // own init does not do for itself; it clears the pause flag, so a round left paused
+        // cannot hand a paused frame to whatever starts next; and it asks for the sound driver's
+        // whole startup rather than the plain initialisation, which is the only thing that clears
+        // the driver's latched pause-tune timer. A driver left with that byte set never reaches
+        // its sound routines again - the music and every effect stop for the rest of the session.
+        softReset(game);
+        game.flow.gameState = GameState::INIT_TITLE_SCREEN;
         return;
     }
 
-    if (pressed(game, Action::MenuRight) && !ui.confirmRight) {
-        ui.confirmRight       = true;
-        game.audioCues.square = SquareSfxId::TINK;
-    } else if (pressed(game, Action::MenuLeft) && ui.confirmRight) {
-        ui.confirmRight       = false;
-        game.audioCues.square = SquareSfxId::TINK;
-    }
+    if (right) {
+        const ConfirmAction action = ui.pendingConfirm;
+        const bool everything      = action == ConfirmAction::ERASE_EVERYTHING;
 
-    drawConfirmCursor(game.display.displayedMap(), ui);
+        if (everything || action == ConfirmAction::ERASE_SCORES) {
+            eraseScores(game, wiring);
+        }
+        if (everything || action == ConfirmAction::ERASE_STATS) {
+            eraseStats(game, wiring);
+        }
+        if (everything || action == ConfirmAction::ERASE_ACHIEVEMENTS) {
+            eraseAchievements(game, wiring);
+        }
+    }
+    returnToSettings(game, wiring);
 }
 
 void installSettingsHandlers(GameStateDispatcher& dispatcher, SettingsWiring wiring) {

@@ -5,8 +5,8 @@
 // A screen opens a field (openTextField) with its length, the characters its wheel turns through and
 // how A walks it; gives it the frame while the cursor is on it (textFieldFrame), which reads the
 // buttons and the typed text and answers what the screen should do next; and reads its value back
-// (textFieldValue). The connect screens' address and passwords and the rotation editor's name are all
-// this one field.
+// (textFieldValue). The connect screens' address and passwords, the rotation editor's name and the
+// profile's username are all this one field.
 //
 // The pad turns the picked place through the wheel and moves the pick along the row. The keyboard
 // writes at the pick: each typed character lands in the picked place and moves the pick on, and a
@@ -41,6 +41,10 @@ inline constexpr std::size_t kTextFieldCapacity = 40;
 // a space, which is what a place with nothing written in it holds. A typed character the field's wheel
 // lacks is dropped.
 inline constexpr std::string_view kTextFieldWheel = "abcdefghijklmnopqrstuvwxyz0123456789.-: ";
+
+// The wheel a name is written on - a rotation's and the player's username: the letters, the period, the
+// hyphen, the digits and the space, in the order Up turns them, which is the top-score entry's.
+inline constexpr std::string_view kNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
 
 // How the pad walks a field, and what is an end of it.
 enum class TextFieldEntry : std::uint8_t {
@@ -124,6 +128,10 @@ void turnTextField(TextField& field, int delta);
 // Move the pick by `delta` places within the field. The first and last places are end stops: a move
 // past either leaves the pick where it is. Returns whether the pick moved.
 bool moveTextFieldPlace(TextField& field, int delta);
+
+// Put the pick on `place`, as a click there does. Past the end of what is written it goes to the first place after
+// the text instead, so what is typed next goes on from it, and it never leaves the field.
+void pickTextFieldPlace(TextField& field, int place);
 
 // Write what the keyboard typed, in order (retropp::InputState::textEntered: UTF-8, each Backspace as
 // '\b'). A letter is written in lowercase - the font draws capitals, host names are case-insensitive,

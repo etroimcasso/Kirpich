@@ -13,7 +13,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 | The palette a frame draws through, and the rotation set's reconcile | `src/systems/frame_palette.h` / `.cpp` |
 | The palette walk the Palette screen steps | `src/systems/palette_walk.h` / `.cpp` |
 | The rotation walk the rotation screen steps | `src/systems/rotation_walk.h` / `.cpp` |
-| The settings screen and its confirm | `src/systems/settings_screen.h` / `.cpp` |
+| The settings screen and its confirm | `src/systems/settings_screen.h` / `.cpp`; the confirm's picture, `src/render/screens/settings/reset_confirm.h` / `.cpp` |
 | The Display and Palette screens' logic | `src/systems/display_settings_screen.h`, `src/systems/palette_settings_screen.h` (and `.cpp`) |
 | The Display and Palette screens' components | `src/render/screens/display_settings/`, `src/render/screens/palette_settings/`, and the shared `src/render/components/option_row.h`, `scroller_arrows.h`, `piece_shape.h` |
 | The Controls screen | `src/systems/controls_screen.h` / `.cpp`, `src/state/controls_screen_state.h`, `src/render/screens/controls/` |
@@ -140,9 +140,9 @@ Step 4 is not optional, and the short-image path is not a substitute for it. A b
 
 ### One version and one migration chain per store, not per document
 
-`SaveStore::setCurrentVersion` and `registerMigration` are properties of the **store**, and this port keeps every document it saves in the same store — the settings, the controls, the custom palettes and rotations, the top scores, the statistics and the achievements. Declaring one version therefore changes the terms every document in that store is read under.
+`SaveStore::setCurrentVersion` and `registerMigration` are properties of the **store**, and this port keeps every document it saves in the same store — the settings, the controls, the custom palettes and rotations, the player profile ([player-profile.md](player-profile.md#the-save-document)), the top scores, the statistics and the achievements. Declaring one version therefore changes the terms every document in that store is read under.
 
-What keeps them apart is that each loader names its own version immediately before its own read — `loadSettings` sets 11 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1, `loadCustomRotations` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's version. Any new document type in this store follows the same rule.
+What keeps them apart is that each loader names its own version immediately before its own read — `loadSettings` sets 11 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1, `loadCustomRotations` sets 1, `loadProfile` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's version. Any new document type in this store follows the same rule.
 
 ## The custom palettes
 
@@ -400,6 +400,8 @@ Every seam defaults to inert. `apply` and `save` fire on each change. The three 
 
 `leaveRound` runs before the reset, while the round's state is still there to read. The host ends the round's recording in it and, in a two-player game, closes the link ([two-player.md](two-player.md#quitting-to-the-title-screen)). The confirm stays on screen after `exit`, until the run ends.
 
+The confirm is the shared two-answer question ([declarative-screens.md](declarative-screens.md#a-question)), so its buttons and its mouse are every other dialog's: `resetConfirmScreen` asks `twoChoiceFrame` and acts on the answer. It writes nothing into the background map. `resetConfirmContent(ui)` is its words, and `ResetConfirm` (`src/render/screens/settings/reset_confirm.h`) its picture, a backdrop and the question, which the host draws while `resetConfirmShown` holds.
+
 `openSettings(GameContext&)` is how the screen is entered — it records the current state as the one to return to, sets `ScreenUiState::settingsOpen`, and enters `GameState::INIT_SETTINGS`. The title screen and the pause handler both call it.
 
 `closeSettings(GameContext&)` takes the screen down with no press, whichever screen is up — the settings screen or any it has opened: it puts the caller's screen back, clears `settingsOpen` and returns to the recorded state. B on the settings screen comes through it, a two-player round calls it when the other copy ends the pause, and `peerLeft` calls it when the other copy leaves. Changes already made are kept, because each was written out as it was made. Call it only while `settingsOpen` is set.
@@ -443,7 +445,7 @@ No row carries a value of its own. The first page's rows are `display`, `palette
 **To add a row:** add an enumerator in the position it should be walked and give it a label in `labelFor`. If it starts a page, or a page would hold more than four rows, add or move an entry in `kSettingsFirstRowOfPage` and a title in `pageTitle`. Then handle it as exactly one kind:
 
 - **A screen opener** — a case in the opener switch in `settingsScreen`, plus a right-only `reachOf` so the arrow points at the screen it leads to. Right, Confirm and Start all open it. A row that can have nothing to act on also gets a case in `settingsRowLocked`, and the label, the arrow and the press all follow from it. A value the player edits lives on the screen the row opens, the way fullscreen and the window size live on the Display screen.
-- **An action** — a row in `confirmFor`, which maps a row to the `ConfirmAction` it raises, and a question for that action in `confirmContentFor`. Nothing else: the confirm screen itself is general, and the branch that acts on `yes` is the only other place an action is named.
+- **An action** — a row in `confirmFor`, which maps a row to the `ConfirmAction` it raises, and a question for that action in `confirmContentFor`. Nothing else: the confirm itself is the shared question, and the branch that acts on the answer in `resetConfirmScreen` is the only other place an action is named.
 
 The page a row lands on, and the arrow that advertises the page beyond it, both follow from the enumerator's position and the page table.
 
@@ -802,7 +804,7 @@ Up on the `preset` row and B on any row return to the Palette screen through `op
 
 Each frame runs `blinkScreenCursor`, then reads Select as a level: `PaletteEditorState::previewing` is set to whether Select is held this frame, and while it is set the frame ends there. No table runs, so no press moves, steps, answers or leaves, nothing is cued and the key-repeat timer is untouched; on release the editor is where it was, a question still up and an entered value still entered at its place. A tap shows the preview for one frame. `reset()` and `openPaletteEditor` clear the flag.
 
-Otherwise one of three dispatch tables runs: a question's while one is up, an entered value's while a value is entered, and the walk's otherwise.
+Otherwise a question takes the frame while one is up ([declarative-screens.md](declarative-screens.md#a-question)), and one of two dispatch tables runs when none is: an entered value's while a value is entered, and the walk's otherwise.
 
 | Mode | Up / Down | Left / Right | A / Start | B |
 |---|---|---|---|---|
@@ -1014,7 +1016,7 @@ case kirpich::GameState::PALETTE_ROTATION: {
 | File | Holds |
 |---|---|
 | `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name's field, the question and the held preview's flag — and `RotationEditorRow`, `RotationEditorQuestion` |
-| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `kRotationNameWheel`, `rotationEditorNaming`, the installer, and the answers the picture asks for |
+| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `rotationEditorNaming`, the installer, and the answers the picture asks for |
 | `layout.h` | every position, in viewport pixels, the grid's cell functions, where the name's field stands (`kNameField`), and the fit checks |
 | `level_cells.h` / `.cpp` | `LevelCells`, the grid's text: each level's digit, colon and number, the entered number's arrows and the grid's cursor |
 | `level_cell_swatches.h` / `.cpp` | `LevelCellSwatches`, each level's four colors under its text |
@@ -1054,7 +1056,7 @@ B returns to the rotation screen with the cursor on its editor item, through `op
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, or one table runs: a question's while one is up, an entered number's while a number is entered, and the walk's otherwise.
+Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, a question while one is up ([declarative-screens.md](declarative-screens.md#a-question)), or one table runs: an entered number's while a number is entered, and the walk's otherwise.
 
 | Mode | Up / Down | Left / Right | A / Start | B |
 |---|---|---|---|---|
@@ -1102,10 +1104,9 @@ A question opens on `no` with the screen-change cue and the blink re-armed. `yes
 
 ### Naming a save
 
-`save preset` raises the name screen: `naming` set, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `name` is a `TextField` of seven places on `kRotationNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the pick on the first place. Nothing is written to the slot until the name is finished.
+`save preset` raises the name screen: `naming` set, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `name` is a `TextField` of seven places on `kNameWheel` (`src/systems/text_field.h`), walked `IN_ORDER` ([input.md](input.md#a-text-field)). The wheel is the one a player's username is written on too ([player-profile.md](player-profile.md#the-name-screen)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the pick on the first place. Nothing is written to the slot until the name is finished.
 
 ```cpp
-inline constexpr std::string_view kRotationNameWheel = "abcdefghijklmnopqrstuvwxyz.-0123456789 ";
 bool rotationEditorNaming(const GameContext&) noexcept;   // the name screen is up
 ```
 
@@ -1204,7 +1205,7 @@ The cursor's row is a `ControlsRow` (`src/state/controls_screen_state.h`): the e
 
 Confirm or Start on the restore row asks first, the way the settings screen's reset rows do. It sets `ControlsScreenState::confirmingRestore`, puts the answer on "no" (`confirmYes` false), arms the blink and cues the screen change. When the controls already are the defaults there is nothing to restore, so the press is an end stop instead: no question, nothing cued.
 
-While the question is up, the frame runs its own table:
+While the question is up it takes the frame, through `yesNoQuestionFrame` (`src/systems/yes_no_question.h`), which every such question shares ([declarative-screens.md](declarative-screens.md#a-question)):
 
 | Action | Does |
 |---|---|

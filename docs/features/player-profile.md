@@ -1,0 +1,199 @@
+# Player profile
+
+**Date:** 2026-12-16
+**Status:** Complete
+
+## Concept
+
+A player has a profile: a name they go by, an icon they draw or choose, and a few figures from their own records. It is what another player sees of them — *"so you *know* when you're gonna lose"* — and what a room of several players needs before it can show who is in it. It comes ahead of the room and is useful without one: *"we should work on the profiles and the user icon pixel editor first"*.
+
+The request: *"so we'll need in the profile a Username, the icon, and then stats pulled from their stats, with the primary one being "All-time score" and "Total Achievements" to start"*, and then *"maybe total playtime should be another one there, ALL TIME PLAY TIME"*.
+
+A player writes the name and draws or chooses the icon from the connection menu's **User** group, and two-player play asks for a name before it starts. Two players who connect see each other's card, and the game they play names them by their usernames and shows their icons where MARIO and LUIGI and their faces would be.
+
+The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
+
+## Design decisions
+
+### A third group on the connection menu
+
+*"The 2P page will gain a third header for (User) with the items Profile and Settings"*. The menu two-player Start opens has **Connect**, **Host** and **User**, each a heading over its rows. **Settings** waits dimmed until it has something behind it: *"keep a space for the settings option, but don't display it at the moment. So I guess that means place a dimmed, disabled Settings item under Profile"*. That is the rule every unfinished row on the menu follows ([`connecting.md`](connecting.md#the-menu-three-groups-and-rows-for-later)), and the cursor steps over them all.
+
+### The Profile screen shows, and one row edits
+
+*"the top header is "Profile" then the profile image, centered. If it's not been edited, it's the Mario face. Then there's Username, the two stats I mentioned, and then at the bottom of the page, always, is "Edit Profile," which then brings you to a screen with a menu: Username / User Icon / Exit"*. Everything on the page but **Edit Profile** is there to be read, so it is the one row the cursor stands on. The menu has grown since under its own heading ([below](#user-icon-is-a-heading)); **Exit** is its last row, and B goes back too.
+
+A profile needs no creating. A player who has never opened it has one, with no username set.
+
+### A username is eight characters, on the name wheel
+
+*"we will also allow usernames of up to 8 letters"*. It is written in the game's one text field, by the pad and the keyboard at once, and takes the characters a saved rotation's name does: letters, digits, a period, a hyphen and a space. The two names share one wheel, so a press means the same thing in each. Every empty place shows an underscore, as the address and password fields do, so the screen says a name can be eight long. A name of nothing but spaces sets no username.
+
+### Not having a username is a state, and looks like one
+
+*"if the player hasn't set a usernmae, it should be a special state that says it's not set, so the UI knows"*. The profile holds either a username or nothing, rather than a blank name a screen would have to recognize. While there is none the profile reads **PLAYER**, and its picture is a question mark: *"the user icon is a question mark, and the user name is just "Player""*. The figures show either way.
+
+### The figures are read, never stored
+
+The score, the achievements and the time played come from the statistics and the achievements each time the screen is drawn. Keeping copies in the profile was rejected: the profile, the statistics pages and the records would be three places that could disagree. The time is the time played in rounds, pauses left out, rather than the time the program has been open, because it says how much a player has played.
+
+### Short labels, with the figure at the right
+
+`ALL-TIME SCORE` is fourteen characters and a score can be ten digits, which is wider than the twenty-character screen. Two shapes fit: the full label on a line with its figure on the next, or a short label and its figure on one line. The second was chosen — *"short labels right-aligned"* — because it is how the All Time statistics pages already read. The three figures stand under one `ALL-TIME` line, centered, with the title screen's underline a pixel below the letters, so the words are still on the screen.
+
+### The face stands in until there is an icon
+
+On the Profile screen a player with no icon of their own has Mario's face, once the player has a username. In a two-player game it is the face of the player's role: *"role's face if the icon has never been edited"*. Mario's face for everyone was the alternative, and it would have put Mario in Luigi's box.
+
+### The icon is shades, not colors
+
+The icon is 16 × 16, the size of the two faces it takes the place of, in the four shades every palette has. It stores which shade each pixel is, so it is drawn in the palette of whoever is looking at it.
+
+### The tools stand beside the canvas
+
+*"the dpad moves the cursor, A paints, B cycles the shade, select moves between the editor and the tool selector, tools are pencil, erase, and paint bucket / fill"*. The tools could have had a screen of their own, with the canvas larger; a sidebar was chosen — *"sidebar it is, 16 by 16 icons with 8 px gaps to start, see how it looks"* — so the drawing stays in view while a tool is picked. A pixel of the icon is eight on the screen, which is one tile, and leaves the sidebar the 32 pixels its icons need.
+
+Picking a tool puts the player back on the canvas with it. A line under the bucket sets the tools apart from the two options below them; the palette is stepped with Left and Right, and A does nothing on it.
+
+### The cursor carries the shade, and the mouse moves the same one
+
+*"The cursor for drawing needs to retain the current shade, and the editor needs to allow for mouse-based cursor movement AND controller movement"*. There is one cursor, drawn in the shade a press would lay down, with a ring of the opposite shade inside it so it never disappears into the drawing. The pencil's tip and the paint the bucket pours are in that shade too: *"the color the paint bucket is pouring should match the currently selected palette color as well, and the tip of the pencil should too"*. Whichever of the pad and the mouse moved last places it. A drag fills in the pixels between, because a hand moves faster than a pixel a frame.
+
+### The palette preview is the canvas's alone
+
+*"the editor should allow you to change the palette it's currently being viewed in *without* changing the global palette colors"*. An icon is seen in other players' palettes, so the palette item steps the canvas through every palette the player has, starting from their own. The rest of the screen keeps the player's palette, and the Palette setting is never written. While DMG mode's tint is drawn every palette is the handheld's green, so the item is locked and reads **DMG**, as the Palette screen does. The item's own icon shows which: *"have 4 of the dots each be one of the colors of the palette"*. The lightest one has a ring, because its color is often the background's.
+
+### Steps can be taken back
+
+*"add to the start menu two headings now: "Edit" and "File" … Edit will have Undo, and Redo functionality, with 8 bits of history depth"*. That is 256 steps. A step is a stroke rather than a pixel, so one undo takes back one movement of the hand. The menu covers the canvas, so **Undo** and **Redo** put it away to show what changed, and it opens again on the row it was left on: Start and A repeat either one. **Revert** is a step like any other and can be undone.
+
+### The grid is there when it is wanted
+
+*"the editor needs a button to show / hide a pixel grid, put it below the palette icon, and have it dimmed when not enabled"*. Its lines are drawn faintly over the canvas, each pixel's in the opposite end of the palette from its own shade, so they show on every color without hiding the drawing.
+
+### The editor opens on the face it replaces
+
+A player who has drawn nothing starts from Mario's face rather than an empty canvas. The face is the game's art, so its pixels are read from the sheet extracted from the player's own cartridge and are in no file of this repository.
+
+### Nothing is kept until it is saved
+
+*"you leave the editor from a Start menu that asks if you want to Save, Revert, Or Exit (which then has the yes / no confirmation the palette editors do when you try to leave without saving first). Revert has the same confirmation"*. Saving on the way out, with no menu, was the alternative, and it would have made a drawing nobody wanted the player's icon. **Save** and **Revert** are dimmed while there is nothing to save, and **Exit** asks only when there is. The heading carries an asterisk while the drawing is not saved, as the palette and rotation editors' do.
+
+The question is one component, its picture and its buttons together: *"the confirmation dialog should already be a reusable component, but if not ,it needs to be"*. The palette editor, the rotation editor and the Controls screen ask through the same one.
+
+### The mouse can reach the menu and the history
+
+*"In the header bar, at the top left, there needs to be a menu button that only appears when the mouse is in the window, that opens the Start menu, and on the right, above the pencil, an undo and a redo arrow set"*. The menu button would mean nothing to a player with no mouse, so it comes and goes with one. The arrows stay, because dimmed or not they show whether there is a step to take.
+
+*"the Start menu needs to be mouse aware too. As doe the confimration stuff screens and controls screen"*. A menu the mouse can open and not use is worse than no button, so its rows, its questions and the controls page take a click, and it has a back arrow *"in the same spot as the menu button on the editor screen"*. The question is shared, so every yes-or-no question in the palette and rotation editors, the Controls screen and the Edit Profile menu takes one too. The settings screen's dialogs, its resets and **Exit Game**, had been written before it and kept a copy of their own, so they did not: *"they should *all* get mouse support automatically, like literally *all* two choice dialogs should get it automatically"*. They ask through the shared one now, which can also carry answers of a screen's own, like **Title** and **Desktop**.
+
+The icon library, the username's screen and the Profile screen have the same arrow: *"give the icon library that back icon the editor has when the mouse is over the window"*, and then *"make it a component that's reusable"*, and *"the username entry page needs one too"*, and *"the profile page needs the arrow as well, as well as "Edit profile" being clickable"*. So it is one component, its picture and its click together, in one place on every screen that has it.
+
+The Edit Profile menu takes the mouse the same way: *"the edit profile page needs to also support mouse"*. The editor and the library it opens both do, so a player drawing with the mouse does not have to let go of it to get there and back. The rest of the game's menus are to follow: *"the whole interface should get the mouse treatment tbh but that comes *later*"*.
+
+### A username is required for two-player play
+
+*"you *have* to set up a profile first. Just a name is required, icon is optional"*. It is asked for where it is first needed: *"when someone first selects 2P, it'll bring up a little menu that says "A username is required for online play but also makes mention of the icon" and then takes them to the username editor, they can enter it, then it takes them to the COnnect / Host screen"*. The notice reads **A username is required for online play. An optional icon can be selected or created in the profile editor**.
+
+Asking when the game first opens was the alternative, and it would stop players who never play with anyone. One-player play asks for nothing, and a player who has a username is not asked.
+
+The player ends where they were going: a finished name opens the connection menu, as two-player Start would have. B on the notice goes back to the title screen, and backing out of the name screen goes back to the notice, as every screen goes back to the one it came from. A name left empty is no name, so it goes back to the notice too. A username can still be cleared from the Edit Profile menu, and the player is then asked again the next time.
+
+### User Icon is a heading
+
+*"a new heafer in the edit profile that says "Icon" where Edit Icon currently is, and its items are "Icon Editor" and "Icon Library""*, and then *"yeah the header is "User Icon""*. Once there were two ways to get an icon, one row could not open both. **Reset Icon** joined them, being about the same thing: *"get rid of tools, Reset Icon can go in User Icon now"*. The **Tools** heading it stood under is kept in the layout and not drawn, for a row that belongs there: *"actually wait keep the tools heading, but have it inert in code, as it will be useful later"*.
+
+### Icons to choose, not only to draw
+
+Not every player wants to draw. *"for now, the icon library has Mario, Luigi, and we'll have to figure out a few more"*. It looks like *"a 2x(however many icons we can fit horizontally with padding) grid of available icons to choose, the existing corner pieces we have to select the toolbar items in the icon editor and the pieces in the achievements screen"*. Six icons fit across at the editor sidebar's gap. The two rows became as many as fit too: *"this icon library page can hold a loooooot more than 2 rows"*. That is four under the heading, so there is room for twenty-four.
+
+The two faces are read from the art extracted from the player's own cartridge, as the one the editor opens on is, and are in no file of this repository.
+
+A chosen icon becomes the player's own, exactly as a drawn one does, so choosing one and then changing it in the editor works. The library asks before it replaces an icon that was drawn, because a drawing cannot be had back, and replaces one of its own at once, because that can be chosen again.
+
+### An icon can be put back
+
+*"on the "Edit Profile" menu page, under "Exit" give it a header "Tools" and one item for now -- Reset Icon. It resets the icon to the unedited state, so it just shows Mario again and they can edit mario's face as a start once again"*. Without it a player who had drawn anything could never get the face back as a starting point. It asks first, as everything that erases does. It has since moved under [**User Icon**](#user-icon-is-a-heading).
+
+### The controls are a page, shown once unasked
+
+*"We need a page that tells you the controls, and have it be at the very bottom of the STart menu under the new "Help" heading, and it shows up the first time you ever load the icon editor, and requires an A press to close that first time"*. The editor has more buttons than any other screen and a mouse besides. Only A closes it that first time, so a stray press does not lose it, and that it was closed is kept with the profile. A shoulder is named as it is printed on the controller in hand.
+
+### An eyedropper, not an eraser
+
+The first tools were a pencil, an eraser and a fill. *"since there are only 4 shades, I think the eraser should be replaced with an eye dropper"*: erasing is drawing in the lightest shade, which is at most three presses of B away, while matching a shade already on the canvas had no tool at all. It is for one use, and then gives way to the tool it was picked up from: *"it should return to the last used tool once you've used it"*. The dropper fills with what it picked up, as the pencil's tip and the bucket's paint do.
+
+### The mouse needs no click to take over
+
+A first version gave the toolbar the focus on a click and gave it back on a click, and the cursor did not follow the mouse in between: *"if I click in the toolbar, i have to click back in the editor for the cursor to follow"*. The focus goes where the mouse moves instead. The right button turns the shade, except over the palette, where the left button steps it on and the right steps it back. Escape opens the menu, and a controller's shoulders undo and redo: *"L1 = Undo, R1 = Redo"*.
+
+### A card says who the other player is
+
+While two players connect, each sees the other's card: their icon, their name and their all-time score. It is on the host's alert, on the joiner's screen while it waits for the host's answer, and on the joiner's confirm screen. A player with no username has the question mark and the name **PLAYER**, and their score all the same. A named player with no icon of their own has the face of the role they are about to take: Mario's for the host, who clocks the first press, and Luigi's for the joiner.
+
+The card was to carry all three figures. The room between the heading and the two presses is a hundred pixels, a card of four rows takes sixty of them, and the confirm screen's words run to seven lines, so the two did not fit together. *"what if we restrict the player card to name, icon and total score only, so it's just two rows? I want it so the notice and the card basically take up half the usable space each"*. The card keeps one place on all three screens, so it does not move as the joiner goes from one to the next; the words above it close up to eight pixels a line; and an address longer than two lines is cut there. The other two figures cross the link with the rest, for the screens that will show them.
+
+### The profiles cross before anyone has answered
+
+The joiner's profile goes out right behind its request to join, and the host's comes back as soon as the host has let the joiner in to wait. Sending the host's along with its yes would have been one message fewer, and would have left the joiner's waiting screen with nobody on it. Nothing in a profile is private — a name the player chose, a picture they drew, three figures — so a host may hold one it goes on to refuse.
+
+It is a message of its own, the same one in both directions, rather than fields added to the request and to the yes.
+
+The figures are the ones that stood when the two copies paired, and a match does not change them. What each copy knows of the other lasts as long as the link, through a match and through a reset of either copy, since a reset leaves two linked copies linked.
+
+### The username replaces MARIO and LUIGI
+
+*"the username in the profile replaces Mario and Luigi. If no one sets a username, their name stays either Mario or Luigi, depending on their role"*. That is every place the game writes either for a player: the plates and the title of the height screen, the plates of the victory and defeat screens, and the winner's line. The two characters still jump and cry as the game has them.
+
+On the height screen a name is written into the screen itself, in the cells MARIO and LUIGI have, so it looks as they do. *"any overflow past 5 characters that are default extends one to the left and two to the right"*: a sixth letter goes to the left of where the name would start, and a seventh and an eighth to the right. The title keeps the game's own spacing, `MARIO VS.LUIGI`, and stays centered, so it is where the game has it when neither player has a name.
+
+### A title that does not fit is stacked
+
+Two long names are wider than the height screen's frame. *"when there's overflow, the Mario line shifts upward and the vs. Luigi line shifts down a tiny bit, so the lines are stacked and centered"*, *"with vs centered vertically between the two lines, so it rests on its own line between the two"*. Each name stands four pixels off the title's row, which keeps the lower one clear of the box under it, with **VS.** to their left on the row itself. The letters need white behind them to be read over the screen's pattern, so each name has a white plate its own width, as the one-line title's letters do.
+
+### A long name on a result screen takes two lines
+
+A plate there holds five letters. *"when there's overflow, the first line is shifted updward into the dark space above the name and the second one appears where the current line without overflow appears"*. The first five letters stood on the dark strip in the light shade at first, with the plate left as it was, and the two lines did not look like one name: *"that dashed area needs to cover the other letters too"*. So the plate grows by a line and holds them both, its dashed edge around the whole name.
+
+The winner's line has room for eight letters, so a name is whole there. **WINS!** stays in the banner's own heavier letters beside a name in the game's font: the font has no exclamation mark, and the word is the game's.
+
+### The icon stands where the face would
+
+The icon is the size of the face, so it takes its place: *"what's the size of the sprites for mario and luigi in the 2P field? The icon should be that size"*. It is in the player's box on the height screen, where each player sees the other's too, and in the box beside the field during a round. A player with no icon of their own has the face of their role, name or no name. The icon comes and goes on the frames the face does.
+
+The victory and defeat screens show a face for every round a player has won, and those are the player's too: *"the icon in those 4 squares there needs to be the user's"*. So is the winner's head: *"if you could replace the *face* on the winning sprite with the user's icon as well, that'd be awesome"*. The big winner's head is exactly as wide as an icon, so the icon stands on the shoulders and jumps with them. The small winner on the loser's screen is drawn from behind and has no face to replace.
+
+## Implementation details
+
+| What | Where |
+|---|---|
+| The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 1, 73 bytes, the controls page's flag among them |
+| The figures | `ProfileFigures` (`src/state/player_profile.h`); `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
+| The menu's `user` group | `ConnectMenuRow::PROFILE` and `SETTINGS`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
+| The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`), `ICON_EDITOR` (`$6E`), `ICON_LIBRARY` (`$6F`) and `USERNAME_REQUIRED` (`$70`) in `include/kirpich/game_state.h` |
+| The screens' logic | `src/render/screens/profile/profile.{h,cpp}` — `openProfile`, `openUsernameRequired`, the three handlers, `ProfileWiring`; their state, `ProfileScreenState`, is a member of `GameContext` |
+| The pictures | `src/render/screens/profile/screen.{h,cpp}`, and `layout.h`, which holds every word and position; the faces, `RoleFace` (`src/render/components/role_face.{h,cpp}`) |
+| Asking for a username | `UsernameSetQuery` (`src/systems/title_screens.h`), which two-player Start asks; the notice, `USERNAME_REQUIRED`, its words `kRequiredPassages` (`src/render/screens/profile/layout.h`) drawn by `NoticeLines` (`src/render/components/notice_lines.{h,cpp}`) |
+| The profile as the other copy has it | `LinkedProfile` and `linkedProfile` (`src/state/player_profile.{h,cpp}`); `LinkState::opponentProfile` and `opponentIconPending` (`src/state/link_state.h`), kept through a reset by `softReset` (`src/systems/boot.cpp`) |
+| Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 86 bytes; wire version 6 |
+| The card | `PlayerCard` (`src/render/components/player_card.{h,cpp}`) in a `BoxBorder` (`box_border.{h,cpp}`), placed by `kCardLayout` (`src/render/screens/connect/layout.h`) |
+| The names and icons on the two-player screens | `src/systems/two_player_names.{h,cpp}` — `twoPlayerSides`, `sideName`, the places, `writeHeightScreenNames`; `src/render/two_player_names.{h,cpp}` — `HeightScreenIcons`, `RoundIcon`, `StackedTitleNames`, `StackedTitlePlates`, `ResultNames`, `ResultIcons`, `WinnerIcon` and when each is drawn; the profile, `TwoPlayerWiring::profile` and `installTwoPlayerVictoryHandlers` |
+| The icon editor | `src/render/screens/icon_editor/` — `IconEditorState` (a member of `GameContext`), `IconEditorWiring`, `openIconEditor`, the tools in `applyIconTool`, and its canvas, sidebar and tool icons |
+| The icon library | `src/render/screens/icon_library/` — `IconLibraryState` (a member of `GameContext`), `IconLibraryWiring`, `openIconLibrary`, `libraryHolds`, its grid and its screen; the icons, `libraryIcons` and `loadIconLibrary` (`src/render/icon_library.{h,cpp}`) |
+| The icon's picture | `ProfileIcon` (`src/render/components/profile_icon.{h,cpp}`) over an `IconSheet` (`src/render/icon_sheet.{h,cpp}`) |
+| The canvas's tiles and colors | `TileAtlas::solid` (`src/render/solid_cells.h`), `TileAtlas::preview` and `updatePreviewPalette` (`src/render/tile_atlas.{h,cpp}`) |
+| The faces as pixels | `gameplaySheet`, `faceFromSheet` and `marioFacePixels` (`src/render/face_pixels.{h,cpp}`) |
+| The mouse | `PointerState` and `pointerState` (`src/systems/input.{h,cpp}`), through `GameStateDispatcher::tick` |
+| The back arrow | `src/systems/back_button.h`, with its picture in `src/render/components/back_button.{h,cpp}` |
+| The question | `src/systems/yes_no_question.{h,cpp}`, with its picture in `src/render/components/yes_no_question.{h,cpp}` |
+| The name's wheel | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares |
+| Typed text | `profileNaming`, joined by `textFieldFocused` (`src/systems/text_input.h`) |
+| The host | `src/main.cpp` — the load, the icon's upload and the other player's, the profile the link sends, the library's load, the three wirings and their saves, the title screen's query, the profile two-player play reads, the screens' frames |
+| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, the name and icon cases in `tests/test_two_player_setup.cpp`, `tests/test_two_player_victory.cpp` and `tests/test_two_player_match.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
+
+## Open questions / future work
+
+- **What Settings holds** under **User**.
+- **The mouse on every other menu.**
+- **Which icons join the library.** The seven pieces are the first idea. There is room for twenty-two more.
+- **More than a page of them.** If the library ever outgrows its one page, it *"will have the same up / down arrow arrangement as the other multi-page menus"*.

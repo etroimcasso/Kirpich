@@ -302,6 +302,28 @@ TEST(Boot, SoftResetKeepsTheHostsRulesWhileLinked) {
     EXPECT_FALSE(cold.flow.twoPlayerRules.ghost);
 }
 
+// Two copies exchange profiles only as they pair, so a reset that leaves them linked keeps the other
+// player's. With nobody linked, and on a cold boot, there is nobody to keep.
+TEST(Boot, SoftResetKeepsTheOtherPlayersProfileWhileLinked) {
+    const auto withOpponent = [](bool linked) {
+        GameContext game;
+        game.link.linked              = linked;
+        game.link.opponentIconPending = true;
+        game.link.opponentProfile     = kirpich::LinkedProfile{.figures = {.score = 64}};
+        return game;
+    };
+    for (const bool linked : {true, false}) {
+        GameContext game = withOpponent(linked);
+        kirpich::systems::softReset(game);
+        EXPECT_EQ(game.link.opponentProfile.has_value(), linked);
+        EXPECT_EQ(game.link.opponentIconPending, linked);
+        if (game.link.opponentProfile) EXPECT_EQ(game.link.opponentProfile->figures.score, 64u);
+    }
+    GameContext cold = withOpponent(true);
+    kirpich::systems::coldBoot(cold);
+    EXPECT_FALSE(cold.link.opponentProfile.has_value());
+}
+
 // ── Test 5: BootOrderKeepsSavedScores ──────────────────────────────────────────────────────────────
 // bootGame clears and then loads, in that order. Reversed, a launch would wipe the tables it had just
 // read — every launch, and nothing else in the suite would see it. Through a hermetic store.

@@ -134,7 +134,10 @@ void evaluateRoundEnd(GameContext& game, const NowDate& now);
 // How many achievements the player has unlocked, and how many there are. The screen's "Achievements
 // Unlocked  #/#" stat, its menu-row count and its hidden-trophy reveal all read these, so the count
 // lives in one place rather than being recomputed per surface.
-[[nodiscard]] std::size_t achievementsUnlocked(const GameContext& game);
+[[nodiscard]] std::size_t achievementsUnlocked(const AchievementState& achievements);
+[[nodiscard]] inline std::size_t achievementsUnlocked(const GameContext& game) {
+    return achievementsUnlocked(game.achievements);
+}
 [[nodiscard]] constexpr std::size_t achievementsTotal() noexcept { return kAchievementCount; }
 
 }  // namespace kirpich::systems

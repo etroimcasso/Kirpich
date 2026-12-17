@@ -95,7 +95,9 @@ TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
         for (const GameState state :
              {GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::HOST_WAITING,
               GameState::GAME_OPTIONS, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
-              GameState::JOIN_CONFIRM, GameState::NORMAL_GAMEPLAY}) {
+              GameState::JOIN_CONFIRM, GameState::PROFILE, GameState::EDIT_PROFILE,
+              GameState::ICON_EDITOR, GameState::ICON_LIBRARY, GameState::USERNAME_REQUIRED,
+              GameState::NORMAL_GAMEPLAY}) {
             EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
                 << static_cast<int>(state);
         }
@@ -203,4 +205,18 @@ TEST(Picture, PlacingInTheCenterMovesTheLayersAndEveryRegion) {
     EXPECT_EQ(frame.regions[0].key.value, "frame-region");
     EXPECT_EQ(frame.regions[0].shape.points,
               (std::vector<retropp::Point>{{68.0f, 0.0f}, {76.0f, 0.0f}, {76.0f, 8.0f}}));
+}
+
+// The mouse in a screen's own pixels: as it is on the Game Boy's picture, shifted on one centered in the wide picture,
+// and off the screen over either margin or the opponent's field.
+TEST(Picture, TheMouseIsInTheScreensPixels) {
+    using kirpich::render::pointerInScreen;
+    const auto at = [](int x) { return kirpich::systems::PointerState{.cursor = {x, 50}, .onScreen = true}; };
+    EXPECT_EQ(pointerInScreen(at(10), 0), at(10));
+    EXPECT_FALSE(pointerInScreen(at(160), 0).onScreen) << "the opponent's field";
+    EXPECT_EQ(pointerInScreen(at(48), 48), at(0));
+    EXPECT_EQ(pointerInScreen(at(207), 48), at(159));
+    EXPECT_FALSE(pointerInScreen(at(47), 48).onScreen);
+    EXPECT_FALSE(pointerInScreen(at(208), 48).onScreen);
+    EXPECT_FALSE(pointerInScreen({.cursor = {100, 50}}, 48).onScreen) << "it was not on the picture at all";
 }

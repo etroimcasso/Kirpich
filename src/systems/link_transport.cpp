@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
+#include <utility>
 
 #include "state/link_state.h"
 #include "systems/opponent_field.h"    // fieldCrossesThisTick, fieldFrame, onFieldArrived, forgetOldOpponentField
@@ -69,7 +72,38 @@ net::MessageMap linkMessages() {
                                        &FieldFrame::pieceTile, &FieldFrame::pieceXflip)},
         {LinkMessage::PAUSE, net::wire(&PauseFrame::held)},
         {LinkMessage::CONFIRM, net::wire(&ConfirmFrame::accepted)},
+        {LinkMessage::PROFILE,
+         net::wire(&ProfileFrame::name, &ProfileFrame::iconEdited, &ProfileFrame::icon,
+                   &ProfileFrame::score, &ProfileFrame::achievements, &ProfileFrame::playSeconds)},
     };
+}
+
+ProfileFrame profileFrame(const LinkedProfile& profile) noexcept {
+    ProfileFrame frame{
+        .iconEdited   = profile.iconEdited,
+        .icon         = packIcon(profile.icon),
+        .score        = profile.figures.score,
+        .achievements = static_cast<std::uint16_t>(std::min<std::size_t>(
+            profile.figures.achievements, std::numeric_limits<std::uint16_t>::max())),
+        .playSeconds  = profile.figures.playSeconds,
+    };
+    frame.name.fill(' ');
+    if (profile.name) {
+        frame.name = *profile.name;
+    }
+    return frame;
+}
+
+LinkedProfile linkedProfileOf(const ProfileFrame& frame) noexcept {
+    std::array<std::uint8_t, kUsernameLength> name{};
+    std::transform(frame.name.begin(), frame.name.end(), name.begin(),
+                   [](char c) { return static_cast<std::uint8_t>(c); });
+    return {.name       = usernameFromBytes(name),
+            .iconEdited = frame.iconEdited,
+            .icon       = unpackIcon(frame.icon),
+            .figures    = {.score        = frame.score,
+                           .achievements = frame.achievements,
+                           .playSeconds  = frame.playSeconds}};
 }
 
 std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
@@ -87,7 +121,10 @@ std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKey
     return std::nullopt;
 }
 
-LinkTransport::LinkTransport(LinkNoticeWiring wiring) : wiring_(std::move(wiring)) { reopen(); }
+LinkTransport::LinkTransport(LinkNoticeWiring wiring, OwnProfile ownProfile)
+    : wiring_(std::move(wiring)), ownProfile_(std::move(ownProfile)) {
+    reopen();
+}
 
 net::Status LinkTransport::openInProcess(std::string_view pair, bool asDialer, bool paired,
                                          std::string_view password) {
@@ -153,6 +190,17 @@ void LinkTransport::sendHello(std::string_view password) {
     std::copy_n(password.begin(), std::min(password.size(), hello.password.size()),
                 hello.password.begin());
     expectDeclared(link_->peer(pending_).send(LinkMessage::HELLO, hello));
+    sendProfile(pending_);
+}
+
+void LinkTransport::sendProfile(int peer) {
+    const LinkedProfile own = ownProfile_ ? ownProfile_() : LinkedProfile{};
+    expectDeclared(link_->peer(peer).send(LinkMessage::PROFILE, profileFrame(own)));
+}
+
+void LinkTransport::takeProfile(GameContext& game, const ProfileFrame& frame) {
+    game.link.opponentProfile     = linkedProfileOf(frame);
+    game.link.opponentIconPending = frame.iconEdited;
 }
 
 void LinkTransport::approve(GameContext& game) {
@@ -224,12 +272,26 @@ void LinkTransport::pairAsHost(GameContext& game) {
             pairingRefusal(hello.value, game.connect.hostKeyed,
                            textFieldValue(game.connect.password), hostBusy(game));
         if (!refusal) {
-            knocking_                   = hello.peer;
-            game.connect.joinerKnocking = true;
-            game.connect.joinerName     = addressPlaces(from.address().host);
+            // The joiner's waiting screen shows who it is waiting on, so the host's profile goes now
+            // rather than with the WELCOME.
+            knocking_ = hello.peer;
+            sendProfile(knocking_);
             continue;
         }
         refuse(hello.peer, *refusal);
+    }
+
+    // The joiner's profile is sent behind its HELLO, so it is here by now or a drain later. The host's
+    // player is asked only once it is, with the profile to show.
+    const std::span<const net::Arrived<ProfileFrame>> profiles =
+        link_->arrived<ProfileFrame>(LinkMessage::PROFILE);
+    for (const net::Arrived<ProfileFrame>& profile : profiles) {
+        if (profile.peer != knocking_) {
+            continue;
+        }
+        takeProfile(game, profile.value);
+        game.connect.joinerName     = addressPlaces(link_->peer(knocking_).address().host);
+        game.connect.joinerKnocking = true;
     }
 
     if (knocking_ >= 0 && !link_->peer(knocking_).connected()) {
@@ -243,6 +305,11 @@ void LinkTransport::pairAsJoiner(GameContext& game) {
         return;
     }
     net::Peer host = link_->peer(pending_);
+    const std::span<const net::Arrived<ProfileFrame>> profiles =
+        host.arrived<ProfileFrame>(LinkMessage::PROFILE);
+    if (!profiles.empty()) {
+        takeProfile(game, profiles.front().value);
+    }
     const std::span<const net::Arrived<WelcomeFrame>> welcomes =
         host.arrived<WelcomeFrame>(LinkMessage::WELCOME);
     if (!welcomes.empty()) {
@@ -271,6 +338,13 @@ void LinkTransport::drain(GameContext& game) {
         pairAsHost(game);
     } else if (dialed_) {
         pairAsJoiner(game);
+    }
+
+    // Nobody is on the other end: a declined or departed joiner, a link given up or one that fell takes
+    // its player's profile with it.
+    if (!accepted_ && knocking_ < 0 && pending_ < 0) {
+        game.link.opponentProfile.reset();
+        game.link.opponentIconPending = false;
     }
 
     const bool connected = accepted_ && link_->peer(peer_).connected();
@@ -372,6 +446,7 @@ void LinkTransport::applyArrivals(GameContext& game) {
             case LinkMessage::HELLO:
             case LinkMessage::WELCOME:
             case LinkMessage::REFUSED:
+            case LinkMessage::PROFILE:
                 break;  // the pairing's, read before anything the accepted peer sends
         }
     }

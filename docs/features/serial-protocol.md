@@ -88,7 +88,7 @@ The slave's first exchange on the music screen reads whatever its receive byte h
 | The wire codes | `include/kirpich/serial_code.h` |
 | The cable's state | `src/state/link_state.h` (`LinkState`, a member of `GameContext` beside `multiplayer`) |
 | The exchange model, the handshake, the barrier, the link beat | `src/systems/serial_link.{h,cpp}` |
-| The twelve messages, the pairing and the transport | `src/systems/link_transport.{h,cpp}` |
+| The thirteen messages, the pairing and the transport | `src/systems/link_transport.{h,cpp}` |
 | Connecting: the connect screens, the text field, the announce | `src/render/screens/connect/`, `src/systems/text_field.{h,cpp}`, `src/systems/link_discovery.{h,cpp}` |
 | The setup screens | `src/systems/two_player_setup.{h,cpp}` |
 | The round, the match | `src/systems/two_player_round.{h,cpp}`, `src/systems/two_player_victory.{h,cpp}` |
@@ -97,7 +97,7 @@ The slave's first exchange on the music screen reads whatever its receive byte h
 | The beat in the frame | `src/main.cpp`, around `dispatcher.tick` |
 | Tests | `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp` |
 
-The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK, SHIFT, LEFT, REFUSED, PAUSE or CONFIRM is four bytes on the wire, a RULES or WELCOME five, a HELLO 20, the garbage block 103, a field 199 and the piece list 259.
+The handshake waits `kHandshakeWaitTicks` (60) ticks. A CLOCK, SHIFT, LEFT, REFUSED, PAUSE or CONFIRM is four bytes on the wire, a RULES or WELCOME five, a HELLO 20, a PROFILE 86, the garbage block 103, a field 199 and the piece list 259.
 
 ## Open questions / future work
 

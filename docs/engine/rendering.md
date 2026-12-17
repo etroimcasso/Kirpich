@@ -87,7 +87,7 @@ kirpich::render::TileAtlas tiles = kirpich::render::uploadTileAtlas(renderer);
 kirpich::render::updateCustomPalette(renderer, tiles, palettes.working);
 ```
 
-Uploads all four extracted sheets, the port's own glyph sheet, and every palette, once, and returns their handles. Call it after the assets are present and before the first frame. It throws whatever the engine's loaders throw when a file is missing or will not decode.
+Uploads all four extracted sheets, the port's own two, and every palette, once, and returns their handles. Call it after the assets are present and before the first frame. It throws whatever the engine's loaders throw when a file is missing or will not decode.
 
 `TileAtlas` holds the four sheets' `retropp::AtlasId`s and a fifth, `glyphExtras`: the glyphs the font lacks (`src/render/glyph_extras.h`), built from index planes in source in the font's own convention (index 0 the ink, 1 the background), so they draw through the font palettes. The glyphs stand side by side, one 8 × 8 cell each:
 
@@ -99,6 +99,13 @@ Uploads all four extracted sheets, the port's own glyph sheet, and every palette
 | 4–7 | the dropped-link notice's warning icon, in four quarters |
 | 8 | the underscore |
 | 9 | the vertical bar |
+| 10 | the underline a run of text can carry |
+| 11–14 | the question mark that stands for a player with no username, in four quarters |
+| 15–18, 19–22, 23–26, 27–30, 31–34 | the icon editor's pencil, eyedropper, fill, palette and grid, each in four quarters |
+| 35 | one tile of the icon editor's pixel grid |
+| 36, 37, 38 | the icon editor's menu button, its undo arrow, which mirrored is its redo arrow, and the back arrow a screen has for the mouse |
+
+The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas — is drawn from it.
 
 Per shade ramp the atlas holds a `RampPalettes` of nine `retropp::PaletteId`s — plus two live sets whose colors change in place under the same handles. `custom` is the player's own palette, which `updateCustomPalette` writes ([settings.md](settings.md#the-custom-set)). `rotation` is the palette a round is drawn through while its palette follows the level, which `updateRotationPalette` writes; the host's per-tick reconcile is its only writer ([settings.md](settings.md#the-frames-palette)). Index `kCustomRamp` selects the first and `kRotationRamp` the second, and `customShades` / `rotationShades` record what each currently draws. Both are arranged as a built-in ramp's set is:
 
@@ -118,6 +125,10 @@ Backgrounds and objects cannot share a palette: an object's lowest hardware colo
 **The dim pair fades within the ramp rather than swapping to another one**, which is what makes the distinction hold for every ramp. Twenty-nine of the eighty declare `mayBottomOutAtBlack`; on those, an object drawn through some other ramp's darkest shade is the same black as one drawn through this ramp's, so a difference carried by hue alone is not visible at all.
 
 Each ramp's set is uploaded at startup, so switching ramps is choosing between sets — nothing is uploaded or released when a player changes one.
+
+**`preview` is a palette on its own, not a set**: four entries, darkest first, which the icon editor's canvas and its pixel grid alone are drawn through. `updatePreviewPalette(renderer, tiles, shades)` changes it in place and records the colors in `previewShades`; the editor calls it when it opens and when its palette is stepped. No palette index names it, so nothing else can be drawn in it.
+
+**One kind of sheet is uploaded after startup**: a player's icon, through `uploadIcon` (`src/render/icon_sheet.h`), which uploads the new one and releases the one it replaces ([player-profile.md](player-profile.md#the-pictures)).
 
 ### Resolving a tile index
 
@@ -210,6 +221,21 @@ frame.layers.push_back(std::move(background));
 
 `ghostVisible` also answers false outside `NORMAL_GAMEPLAY` and `TWO_PLAYER_GAME`, while the piece is hidden, and while the round is paused. A one-player pause shows the second map; a two-player pause is drawn over the first (`twoPlayerPauseShown`).
 
+### What joins the two layers
+
+Some of what is drawn over the cartridge's screens is neither a cell nor an object. The host adds it to the frame's two layers as it composes them, each behind its own test of the game's state:
+
+| Added | To | Page |
+|---|---|---|
+| the falling piece's shadow | the background layer's regions | [above](#the-ghost-piece--srcrenderghost_pieceh) |
+| the white under a stacked title's two names, on the two-player height screen | the background layer's regions | [two-player.md](two-player.md#the-names-and-the-icons) |
+| the heart-mode indicator | the sprites | [below](#the-heart-mode-indicator--srcrenderheart_indicatorh) |
+| the players' icons, the stacked title's names, and the result screens' names and icons | the sprites | [two-player.md](two-player.md#the-names-and-the-icons) |
+| the opponent's falling piece | the sprites | [two-player.md](two-player.md#where-it-is-drawn) |
+| the settings and statistics screens' arrows, notes and figures | the sprites | [settings.md](settings.md#the-drawn-parts), [statistics.md](statistics.md) |
+
+The background's regions are filled after its cells are drawn and before the sprites, so a region covers the screen's pattern and a sprite stands over the region. Both kinds share one vector: assign the shadow's first and insert the rest after it.
+
 ### The heart-mode indicator — `src/render/heart_indicator.h`
 
 A heart beside a difficulty screen's heading while heart mode is on, saying that the round about to be picked falls at the shifted gravity. It is the glyph the panel draws beside the level digit during the round itself ([readouts.md](readouts.md)), so it needs no art of its own.
@@ -242,7 +268,7 @@ Everything above is composed for the Game Boy's 160 × 144. The picture it is dr
 
 | `Picture` | `viewportFor` | While |
 |---|---|---|
-| `GAME_BOY` | 160 × 144 | every one-player screen, the title and the connect screens |
+| `GAME_BOY` | 160 × 144 | every one-player screen, the title, the connect screens and the profile screens |
 | `TWO_PLAYER` | 256 × 144 (`kTwoPlayerPicture`) | two-player play, from the music screen to the title or the reset that ends it |
 
 ```cpp
@@ -264,6 +290,8 @@ void placeInPicture(retropp::FrameDrawState& frame, retropp::ViewportResolution 
 **Where a screen sits.** In the two-player picture a round is at the left, with the opponent's field in the 96 pixels beside it ([two-player.md](two-player.md#the-opponents-field)). Every other two-player screen stands alone and is centered, `kCenteredOffsetX` (48) pixels in, with black margins: the setup and result screens, the dropped-link notice, and the settings screen and every screen it opens over a pause.
 
 `placeInPicture` puts a finished frame where it belongs. It sizes every layer to the picture. With an offset it also moves each layer's scroll by `-offsetX`, moves the points of every region, the layers' and the frame's, by `+offsetX` — regions are in picture pixels, and a scroll does not move them — and appends `":centered"` to each layer's key, so a screen that changes place cuts to it rather than easing. It moves a region's points alone: a region with a curve, a curve mask, or a transform that turns or scales would need a move of its own.
+
+**The mouse goes the other way.** `pointerInScreen(pointer, offsetX)` takes the offset off the cursor before a handler reads it, and a mouse over a margin or the opponent's field is not on the screen ([input.md](input.md#the-pointer)).
 
 **When it changes.** The host compares `pictureFor(game)` with the picture in force at the end of every tick, and on a change sets `renderer.viewport(…)` and the window's size together. Both go into force with the next tick's frame. The fill — the scale mode and the pixel shape ([settings.md](settings.md#applying-a-change)) — takes effect at once, so the host applies it at the start of that next tick instead.
 
@@ -322,6 +350,7 @@ The hardware blanks the display while a screen loads, and the port does not. Thr
 | the placement arithmetic | `spritePartPosition` in `src/systems/sprite_renderer.cpp` |
 | what a tile index draws | `locateTile` in `src/render/tile_atlas.cpp` |
 | the colors | the ramps in `src/render/palettes.h` |
+| a glyph or a small picture the font lacks | its art, its cell and `kGlyphExtraCount` in `src/render/glyph_extras.h` |
 | how a ramp becomes the nine palettes | `rampPaletteColors` in `src/render/tile_atlas.cpp` |
 | the visible window, layer key, depth, or wrap | `src/render/background.{h,cpp}` |
 | how objects are named, placed, or ordered | `src/render/sprites.{h,cpp}` |

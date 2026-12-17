@@ -84,8 +84,8 @@ SDL_GamepadButton physical(PadButton p, ControllerType family) {
 }
 
 // (1) The default controls produce exactly the default bindings: the 26 rows of the thirteen button
-// actions, keyboard and pad each; NextField on Select's pad button and on Tab; LeaveField on Escape - and
-// defaultActionMap is that same map.
+// actions, keyboard and pad each; NextField on Select's pad button and on Tab; LeaveField on Escape; Undo
+// and Redo on the pad's shoulders - and defaultActionMap is that same map.
 TEST(Controls, DefaultsReproduceTheShippedMap) {
     const std::set<Row> expected = {
         keyRow(Action::MoveLeft, SDL_SCANCODE_LEFT),
@@ -117,10 +117,12 @@ TEST(Controls, DefaultsReproduceTheShippedMap) {
         padRow(Action::NextField, PadButton::Select),
         keyRow(Action::NextField, SDL_SCANCODE_TAB),
         keyRow(Action::LeaveField, SDL_SCANCODE_ESCAPE),
+        padRow(Action::Undo, PadButton::ShoulderL),
+        padRow(Action::Redo, PadButton::ShoulderR),
     };
 
     const retropp::ActionMap derived = kirpich::systems::actionMapFor(kDefaultControls);
-    EXPECT_EQ(derived.rows().size(), 29u);
+    EXPECT_EQ(derived.rows().size(), 31u);
     EXPECT_EQ(rowsOf(derived), expected);
 
     const retropp::ActionMap shipped = kirpich::systems::defaultActionMap();
@@ -187,6 +189,16 @@ TEST(Controls, TabAndThePadsSelectMoveBetweenFields) {
     EXPECT_TRUE(rows.contains(padRow(Action::NextField, PadButton::ShoulderL)));
     EXPECT_FALSE(rows.contains(padRow(Action::NextField, PadButton::Select)));
     EXPECT_FALSE(rows.contains(keyRow(Action::NextField, SDL_SCANCODE_Q)));
+}
+
+// A shoulder the player makes a Game Boy button is that button alone; the other keeps its step.
+TEST(Controls, AShoulderBoundToAButtonNoLongerStepsTheHistory) {
+    Controls c               = kDefaultControls;
+    c[GbButton::A].pad       = PadButton::ShoulderL;
+    const std::set<Row> rows = rowsOf(kirpich::systems::actionMapFor(c));
+    EXPECT_TRUE(rows.contains(padRow(Action::Confirm, PadButton::ShoulderL)));
+    EXPECT_FALSE(rows.contains(padRow(Action::Undo, PadButton::ShoulderL)));
+    EXPECT_TRUE(rows.contains(padRow(Action::Redo, PadButton::ShoulderR)));
 }
 
 // (3) Binding a key: a free key is simply taken, a held one swaps, the same key changes nothing, and

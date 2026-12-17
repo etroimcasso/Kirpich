@@ -61,12 +61,25 @@ retropp::ActionSet heldActions(const retropp::InputState& in) {
         Action::Back,
         Action::NextField,
         Action::LeaveField,
+        Action::Undo,
+        Action::Redo,
     };
     retropp::ActionSet held;
     for (const Action a : kActions) {
         held.set(retropp::actionId(a), in.isHeld(a));
     }
     return held;
+}
+
+PointerState pointerState(const retropp::InputState& in) {
+    return PointerState{
+        .cursor       = in.cursor(),
+        .onScreen     = in.cursorOnScreen(),
+        .moved        = in.cursorDelta() != retropp::Vec2i{},
+        .held         = in.mouseHeld(retropp::MouseButton::Left),
+        .clicked      = in.mouseJustPressed(retropp::MouseButton::Left),
+        .rightClicked = in.mouseJustPressed(retropp::MouseButton::Right),
+    };
 }
 
 retropp::ActionMap defaultActionMap() { return actionMapFor(kDefaultControls); }

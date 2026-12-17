@@ -5,8 +5,9 @@
 // interrupt is enabled, the wait a master keeps for the handshake's answer, where the round start's
 // bulk transfer stands, and the frames the protocol asks the link to carry this tick - the one-byte
 // frames in order, and the three whole messages (the garbage block, the piece list and the round's
-// heart rule) by flag. It also keeps what the two copies tell each other beside the protocol: which of
-// them is holding the round paused, and the opponent's field as the other copy last sent it. The bytes two Game Boys exchange through the cable are MultiplayerState's
+// heart rule) by flag. It also keeps what the two copies tell each other beside the protocol: who the
+// other player is, which of them is holding the round paused, and the opponent's field as the other copy
+// last sent it. The bytes two Game Boys exchange through the cable are MultiplayerState's
 // (state/multiplayer_state.h); this struct is the cable, not the conversation.
 //
 // `staged` is the serial shift register: the byte the OTHER side reads at the next transfer. Game code
@@ -15,16 +16,18 @@
 // the lag that makes it a field of its own.
 //
 // Every member defaults to boot: no peer, the interrupt enabled, nothing staged, nothing waiting,
-// nothing queued, nobody pausing and an empty opponent's field. reset() returns a live instance there; a whole-image reset of GameContext does the
-// same.
+// nothing queued, nobody pausing, no opponent's profile and an empty opponent's field. reset() returns a
+// live instance there; a whole-image reset of GameContext does the same.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include <kirpich/char_tile.h>
 
 #include "data/bounded_vec.h"
+#include "state/player_profile.h"       // LinkedProfile
 #include "state/playing_field_state.h"  // kPlayingFieldRows, kPlayingFieldCols
 
 namespace kirpich {
@@ -92,6 +95,15 @@ struct LinkState {
     bool sendPause = false;         // pausedHere has changed, and the other copy has yet to be sent it
     BoundedVec<LinkByte, 4> outgoing{};  // the one-byte frames queued this tick, in order
     FieldFrame opponent{};          // the other side's field, as it last sent it this round (systems/opponent_field.h)
+
+    // The other player's profile: set by the transport while a joiner is held or the host that holds this
+    // copy has sent its own, kept for as long as the two are linked, and cleared when nobody is held,
+    // dialed or accepted.
+    std::optional<LinkedProfile> opponentProfile{};
+
+    // A profile with an icon of the player's own has arrived and the icon is not uploaded yet. The host
+    // program uploads it and clears this.
+    bool opponentIconPending = false;
 
     void reset() { *this = LinkState{}; }
 

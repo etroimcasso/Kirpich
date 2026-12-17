@@ -282,8 +282,12 @@ TEST(TwoPlayerSetup, TheDifficultyInitLaysTheScreen) {
     sys::initTwoPlayerDifficulty(game, wiring());
 
     EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY);
-    for (std::size_t col = 0; col < kirpich::kTilemapScreenCols; ++col) {
-        EXPECT_EQ(game.display.map[0][col], kirpich::kMultiplayerDifficultyTilemap[0][col]);
+    // With no profile on either side the names are MARIO and LUIGI, the stored screen's own cells.
+    for (std::size_t row = 0; row < kirpich::kTilemapScreenRows; ++row) {
+        for (std::size_t col = 0; col < kirpich::kTilemapScreenCols; ++col) {
+            EXPECT_EQ(game.display.map[row][col], kirpich::kMultiplayerDifficultyTilemap[row][col])
+                << row << "," << col;
+        }
     }
     for (std::size_t row = 0; row < kirpich::kPlayingFieldRows; ++row) {
         for (std::size_t col = 0; col < kCols; ++col) {
@@ -306,6 +310,73 @@ TEST(TwoPlayerSetup, TheDifficultyInitLaysTheScreen) {
     EXPECT_EQ(game.multiplayer.sendPending, 3);
     EXPECT_EQ(game.multiplayer.protocolState, SerialState::ACKNOWLEDGE);
     EXPECT_EQ(game.flow.gameState, GameState::SELECT_2P_HEIGHT);
+}
+
+// The usernames of both players on the height screen: this copy's from its own profile, the other's from the
+// one the link holds.
+TEST(TwoPlayerSetup, TheDifficultyInitWritesTheUsernames) {
+    Pair p = linkedPair();
+    const kirpich::PlayerProfile own = ownProfile("eric", false);
+    sys::TwoPlayerWiring w = wiring();
+    w.profile              = &own;
+    for (GameContext* g : {&p.master, &p.slave}) {
+        g->link.opponentProfile = standInProfile("blocky7", 0);
+        sys::initTwoPlayerDifficulty(*g, w);
+    }
+    EXPECT_EQ(mapText(p.master, 9, 3, 4), "eric");
+    EXPECT_EQ(mapText(p.master, 16, 2, 7), "blocky7");
+    EXPECT_EQ(mapText(p.master, 2, 3, 15), "eric vs.blocky7");
+    EXPECT_EQ(mapText(p.slave, 9, 2, 7), "blocky7");
+    EXPECT_EQ(mapText(p.slave, 16, 3, 4), "eric");
+    EXPECT_EQ(mapText(p.slave, 2, 3, 15), "blocky7 vs.eric");
+}
+
+// A side with an icon of its own gets no face objects on the height screen; the other side's are written.
+TEST(TwoPlayerSetup, TheDifficultyInitWritesNoFaceWhereAnIconStands) {
+    for (const bool masterHasIcon : {true, false}) {
+        Pair p = linkedPair();
+        const kirpich::PlayerProfile own = ownProfile("eric", masterHasIcon);
+        sys::TwoPlayerWiring w = wiring();
+        w.profile              = &own;
+        p.master.link.opponentProfile             = standInProfile("dana", 0);
+        p.master.link.opponentProfile->iconEdited = !masterHasIcon;
+        sys::initTwoPlayerDifficulty(p.master, w);
+        for (std::size_t i = 0; i < 4; ++i) {
+            EXPECT_EQ(p.master.engine.oam[32 + i],
+                      masterHasIcon ? OamEntry{} : entryOf(kirpich::kMarioLuigiFaceObjects[i]));
+            EXPECT_EQ(p.master.engine.oam[36 + i],
+                      masterHasIcon ? entryOf(kirpich::kMarioLuigiFaceObjects[4 + i]) : OamEntry{});
+        }
+    }
+}
+
+// The round's own box: no face for a player with an icon of their own, whatever the other player has, on a
+// first round and on the rematch that runs the round init in the difficulty init's tick.
+TEST(TwoPlayerSetup, TheRoundWritesNoFaceWhereAnIconStands) {
+    const kirpich::PlayerProfile own   = ownProfile("eric", true);
+    const kirpich::PlayerProfile plain = ownProfile("eric", false);
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
+        const auto& face = role == SerialRole::MASTER ? kirpich::kMarioFaceObjects : kirpich::kLuigiFaceObjects;
+        for (const bool rematch : {false, true}) {
+            for (const kirpich::PlayerProfile* profile : {&own, &plain}) {
+                GameContext game;
+                game.multiplayer.role            = role;
+                game.multiplayer.subsequentRound = rematch;
+                game.link.opponentProfile        = standInProfile("dana", 0);  // with an icon
+                if (rematch) {
+                    sys::TwoPlayerWiring w = wiring();
+                    w.profile              = profile;
+                    sys::initTwoPlayerDifficulty(game, w);
+                } else {
+                    sys::initTwoPlayerRound(game, profile);
+                }
+                ASSERT_EQ(game.flow.gameState, GameState::INIT_2P_GAME_2);
+                for (std::size_t i = 0; i < 4; ++i) {
+                    EXPECT_EQ(game.engine.oam[32 + i], profile == &own ? OamEntry{} : entryOf(face[i]));
+                }
+            }
+        }
+    }
 }
 
 // GameState_16 on a rematch (`jp nz, $76D` -> GameState_17.startGameplay + 3 -> `jp $828`, the whole

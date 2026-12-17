@@ -273,3 +273,21 @@ TEST(GameStateDispatcher, TypedText) {
     dispatcher.tick(game, retropp::ActionSet{}, flood);
     EXPECT_EQ(seen.size(), kirpich::systems::kTypedPerTick);
 }
+
+// Pointer — the mouse rides with the joypad snapshot the same way, and a tick handed none reads it as off the
+// picture rather than keeping the last one.
+TEST(GameStateDispatcher, Pointer) {
+    GameStateDispatcher            dispatcher;
+    kirpich::systems::PointerState seen;
+    dispatcher.setHandler(GameState::TITLE_SCREEN, [&seen](GameContext& g) { seen = g.joypad.pointer; });
+
+    GameContext game;
+    game.flow.gameState = GameState::TITLE_SCREEN;
+    const kirpich::systems::PointerState mouse{
+        .cursor = {40, 90}, .onScreen = true, .held = true, .clicked = true};
+    dispatcher.tick(game, retropp::ActionSet{}, {}, mouse);
+    EXPECT_EQ(seen, mouse);
+
+    dispatcher.tick(game, retropp::ActionSet{});
+    EXPECT_EQ(seen, kirpich::systems::PointerState{});
+}

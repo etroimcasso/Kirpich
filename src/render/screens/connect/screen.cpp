@@ -7,14 +7,17 @@
 #include <utility>
 
 #include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/background_layer.h"
 #include "render/components/backdrop.h"
+#include "render/components/box_border.h"
 #include "render/components/glyphs.h"
+#include "render/components/notice_lines.h"
+#include "render/components/player_card.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
-#include "render/screens/connect/notice_lines.h"
 #include "render/screens/connect/status_line.h"
 #include "systems/text_field.h"
 
@@ -29,8 +32,10 @@ using kirpich::ConnectSearchRow;
 using kirpich::ConnectState;
 using kirpich::GameState;
 using kirpich::HostSetupRow;
+using kirpich::LinkedProfile;
+using kirpich::SerialRole;
 
-// Draws the parts of one picture into one run of sprites.
+// Draws the parts of one picture into one run of sprites, and the bars around a card into one run of regions.
 class Picture {
 public:
     Picture(const TileAtlas& atlas, std::uint8_t ramp) : atlas_(atlas), ramp_(ramp) {}
@@ -51,6 +56,14 @@ public:
     void notice(std::span<const std::string_view> passages, int dots = 0) {
         add(NoticeLines(passages, kNoticeTextY, kNoticeLineStep, kNoticeWidth, dots, atlas_, ramp_));
     }
+    // The other player's card in its border, by the role that player takes; nothing until their profile is
+    // known.
+    void card(const std::optional<LinkedProfile>& other, SerialRole role, const IconSheet& sheet) {
+        if (!other) return;
+        add(PlayerCard("connect-card", *other, role, sheet, kCardLayout, atlas_, ramp_));
+        regions_ = BoxBorder("connect-card", kCardX, kCardY, kCardWidth, kCardHeight, kCardBorder,
+                             shadesOf(atlas_, ramp_)[0]);
+    }
     void presses() { words(kAcceptDenyWords, centeredX(kAcceptDenyWords), kNoticePressesY); }
     void field(std::string_view key, const kirpich::systems::TextField& field, int y,
                TextFieldLook look, bool blinkOn) {
@@ -61,11 +74,13 @@ public:
     }
 
     [[nodiscard]] Sprites take() { return std::move(out_); }
+    [[nodiscard]] Regions takeRegions() { return std::move(regions_); }
 
 private:
     const TileAtlas& atlas_;
     std::uint8_t     ramp_;
     Sprites          out_;
+    Regions          regions_;
 };
 
 std::string_view onOff(bool on) { return on ? kOnValue : kOffValue; }
@@ -88,6 +103,23 @@ std::string gameRulesLine(const kirpich::GameRules& rules) {
     };
     add(rules.ghost, kGhostLabel);
     return std::string{kGameRulesLabel} + " " + (on.empty() ? std::string{kNoRulesWord} : on);
+}
+
+// An address as a notice shows it, cut to the two lines a notice gives it.
+std::string_view noticeAddress(const kirpich::AddressPlaces& address) {
+    return kirpich::addressText(address).substr(0, kNoticeAddressLimit);
+}
+
+// Who is asking to join: by username, or as a player, with the address when it is known.
+std::string joinerWords(const std::optional<LinkedProfile>& joiner, std::string_view address) {
+    if (joiner && joiner->name) {
+        return std::string{kirpich::usernameText(*joiner->name)};
+    }
+    std::string words{kJoinerPlaceholder};
+    if (!address.empty()) {
+        words.append(" (").append(address).append(")");
+    }
+    return words;
 }
 
 // The heading of the screen the joiner dialed from.
@@ -191,26 +223,32 @@ void gameOptionsPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.cursor(blinkOn, kGhostRowY);
 }
 
-void hostApprovalPicture(Picture& p, const ConnectState& ui) {
-    const std::string_view name = kirpich::addressText(ui.joinerName);
+void hostApprovalPicture(Picture& p, const ConnectState& ui, const std::optional<LinkedProfile>& joiner,
+                         const IconSheet& joinerIcon) {
+    const std::string who = joinerWords(joiner, noticeAddress(ui.joinerName));
     p.heading(kHostGameHeading);
-    p.notice(std::array{name.empty() ? kJoinerPlaceholder : name, kWantsToConnect});
+    p.notice(std::array{std::string_view{who}, kWantsToJoin});
+    p.card(joiner, SerialRole::SLAVE, joinerIcon);
     p.presses();
 }
 
-void joinWaitingPicture(Picture& p, const ConnectState& ui) {
+void joinWaitingPicture(Picture& p, const ConnectState& ui, const std::optional<LinkedProfile>& host,
+                        const IconSheet& hostIcon) {
     const std::string port = portLine(ui.joinedPort);
     p.heading(dialerHeading(ui));
-    p.notice(std::array{kAwaitingApproval, kirpich::addressText(ui.joinedHost), std::string_view{port}},
+    p.notice(std::array{kAwaitingApproval, noticeAddress(ui.joinedHost), std::string_view{port}},
              waitDots(ui.tick));
+    p.card(host, SerialRole::MASTER, hostIcon);
 }
 
-void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameRules& rules) {
+void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameRules& rules,
+                        const std::optional<LinkedProfile>& host, const IconSheet& hostIcon) {
     const std::string port      = portLine(ui.joinedPort);
     const std::string gameRules = gameRulesLine(rules);
     p.heading(dialerHeading(ui));
-    p.notice(std::array{kHostWord, kirpich::addressText(ui.joinedHost), std::string_view{port},
-                        kConnectedWord, std::string_view{gameRules}});
+    p.notice(std::array{kHostWord, noticeAddress(ui.joinedHost), std::string_view{port}, kConnectedWord,
+                        std::string_view{gameRules}});
+    p.card(host, SerialRole::MASTER, hostIcon);
     p.presses();
 }
 
@@ -234,9 +272,13 @@ bool connectScreenShown(GameState state) noexcept {
 }
 
 Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::GameRules& rules,
-                     std::string_view ownAddress, bool blinkOn, const TileAtlas& atlas,
+                     std::string_view ownAddress, const std::optional<LinkedProfile>& other,
+                     const IconSheet& otherIcon, bool blinkOn, const TileAtlas& atlas,
                      std::uint8_t ramp) {
     Picture p(atlas, ramp);
+    // Once this copy has accepted the game there is nothing to go back from: only the host's answer moves it on.
+    const bool canGoBack = state != GameState::JOIN_CONFIRM || !ui.joinConfirmed;
+    p.add(BackButton(ui.mouseHere && canGoBack, atlas, ramp));
     switch (state) {
         case GameState::CONNECT_MENU:
             p.add(MenuRows(ui.menuRow, blinkOn, atlas, ramp));
@@ -257,20 +299,20 @@ Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::Gam
             gameOptionsPicture(p, ui, blinkOn);
             break;
         case GameState::HOST_APPROVAL:
-            hostApprovalPicture(p, ui);
+            hostApprovalPicture(p, ui, other, otherIcon);
             break;
         case GameState::JOIN_WAITING:
-            joinWaitingPicture(p, ui);
+            joinWaitingPicture(p, ui, other, otherIcon);
             break;
         case GameState::JOIN_CONFIRM:
-            joinConfirmPicture(p, ui, rules);
+            joinConfirmPicture(p, ui, rules, other, otherIcon);
             break;
         default:
             break;
     }
     return {
         BackgroundLayer("connect-backdrop", 0, Backdrop(atlas, ramp)),
-        SpriteLayer("connect", kConnectContentZ, {p.take()}),
+        SpriteLayer("connect", kConnectContentZ, {p.take()}, LayerOptions{.regions = p.takeRegions()}),
     };
 }
 

@@ -21,10 +21,15 @@
 // and the slave leaves when it reads the master's start code.
 //
 // The screens are the cartridge's own: the first background map drawn from the two banner strips, each
-// side's name and wins, and the characters as scene sprites. Each handler names its tetris.asm anchor;
+// side's name and wins, and the characters as scene sprites. A side's name is its player's username where
+// there is one and MARIO or LUIGI in the banner's letters where there is none. The art has no font, so for a
+// username the handler leaves the name's cells blank and the frame draws it over them (ResultNames,
+// render/two_player_names.h), and the same for the stamps of a player with an icon of their own
+// (ResultIcons). systems/two_player_names.h has the places. Each handler names its tetris.asm anchor;
 // the exact protocol is in docs/contracts/serial-multiplayer-state.md, and the guide is
 // docs/engine/two-player.md.
 
+#include "state/player_profile.h"  // PlayerProfile
 #include "systems/game_context.h"
 
 namespace kirpich::systems {
@@ -43,12 +48,18 @@ void twoPlayerRoundEnd(GameContext& game);
 // side's tally goes up; the screen is drawn; the winner's three sprites are loaded (Mario's on the
 // master, Luigi's on the slave), the crying loser hidden for a round that does not count; and the round
 // music plays - or the match music, when this side's tally is five.
-void initTwoPlayerVictory(GameContext& game);
+//
+// `profile` is this player's, read for their username and whether they have an icon of their own; null, this
+// side is MARIO or LUIGI with the face. The other side's comes from the profile the link holds. A side with
+// an icon of its own has no stamps written. One with a username has its plate's five cells blank, on two rows
+// under a raised top edge for a name longer than five characters, and at a tally of five the line across the screen is ` WINS!` after as many blank cells as the name
+// has characters, the whole of it underlined.
+void initTwoPlayerVictory(GameContext& game, const PlayerProfile* profile = nullptr);
 
 // GameState_1E (tetris.asm:2163-2203) — the same for a loss: the other side's tally, the loser's two
 // sprites, the small winner hidden for a round that does not count, and the match music when the other
-// side's tally is five.
-void initTwoPlayerDefeat(GameContext& game);
+// side's tally is five. The names and the stamps are written the same way.
+void initTwoPlayerDefeat(GameContext& game, const PlayerProfile* profile = nullptr);
 
 // GameState_20 (tetris.asm:2049-2160) — the victory screen. The master leaves on Start, or, at a tally
 // of five, when the beat count reaches zero; it sends the start code as it goes. The slave leaves when
@@ -72,7 +83,9 @@ void twoPlayerRematch(GameContext& game);
 
 // ── Installer ───────────────────────────────────────────────────────────────────────────────────────
 
-// Install the six handlers above into their dispatch slots ($1B, $1D, $1E, $20, $21, $1F).
-void installTwoPlayerVictoryHandlers(GameStateDispatcher& dispatcher);
+// Install the six handlers above into their dispatch slots ($1B, $1D, $1E, $20, $21, $1F). The two inits
+// read `profile` each time they run, so it must outlive the dispatcher's use of them.
+void installTwoPlayerVictoryHandlers(GameStateDispatcher& dispatcher,
+                                     const PlayerProfile* profile = nullptr);
 
 }  // namespace kirpich::systems

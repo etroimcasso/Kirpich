@@ -54,3 +54,20 @@ TEST(TextInput, TheRotationEditorsNameTypes) {
     EXPECT_FALSE(textFieldFocused(game));
     EXPECT_FALSE(kirpich::systems::rotationEditorNaming(game));
 }
+
+// The profile's username types while its name screen is up, over the menu or over the notice, and in no
+// other state whatever the profile screens' state was left holding.
+TEST(TextInput, TheProfilesUsernameTypes) {
+    GameContext game;
+    game.flow.gameState = GameState::EDIT_PROFILE;
+    EXPECT_FALSE(textFieldFocused(game));
+    game.profileScreen.naming = true;
+    EXPECT_TRUE(textFieldFocused(game));
+    game.flow.gameState = GameState::USERNAME_REQUIRED;
+    EXPECT_TRUE(textFieldFocused(game));
+    for (const GameState state : {GameState::PROFILE, GameState::ICON_EDITOR, GameState::ICON_LIBRARY,
+                                  GameState::CONNECT_MENU}) {
+        game.flow.gameState = state;
+        EXPECT_FALSE(textFieldFocused(game)) << static_cast<int>(state);
+    }
+}

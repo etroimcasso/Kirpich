@@ -4,13 +4,17 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 #include <kirpich/action.h>
 #include <kirpich/game_state.h>
 #include <kirpich/serial_role.h>
 
 #include "data/sfx.h"                 // SquareSfxId
+#include "render/screens/connect/layout.h"   // menuRowAt
+#include "render/screens/profile/profile.h"  // openProfile
 #include "retropp/input.h"            // actionId
+#include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/link_discovery.h"   // kAnnounceEveryTicks
 #include "systems/serial_link.h"      // startHandshake
@@ -22,10 +26,10 @@ namespace kirpich::systems {
 
 namespace {
 
-namespace net = retropp::net;
+namespace net    = retropp::net;
+namespace layout = render::connect;
 
-// The rows the cursor walks on the menu: `room` is never the cursor's.
-constexpr int kMenuWalkRows    = static_cast<int>(ConnectMenuRow::HOST_GAME) + 1;
+constexpr int kMenuRows        = static_cast<int>(ConnectMenuRow::SETTINGS) + 1;
 constexpr int kDirectRows      = static_cast<int>(ConnectDirectRow::CONNECT) + 1;
 constexpr int kSearchRows      = static_cast<int>(ConnectSearchRow::CONNECT) + 1;
 constexpr int kHostSetupRows   = static_cast<int>(HostSetupRow::START) + 1;
@@ -54,19 +58,55 @@ void enter(GameContext& game, GameState state) {
     game.connect.notBeforeTick = 0;
 }
 
-// Back to the menu, the cursor on the row that opened the screen being left.
-void backToMenu(GameContext& game, ConnectMenuRow row) {
-    cue(game, SquareSfxId::CHANGE_SCREEN);
-    openConnectMenu(game);
-    game.connect.menuRow = row;
-}
-
 // What every screen does first each frame. A copy on a connect screen offers the SLAVE code to whoever
 // clocks it, as a copy at its title does, so the host's handshake finds the joiner's answer staged.
 void beginFrame(GameContext& game) {
     blinkScreenCursor(game);
     ++game.connect.tick;
-    game.link.staged = static_cast<std::uint8_t>(SerialRole::SLAVE);
+    game.connect.mouseHere = mouseHereNow(game.connect.mouseHere, game.joypad.pointer);
+    game.link.staged       = static_cast<std::uint8_t>(SerialRole::SLAVE);
+}
+
+// Whether the player asked to go back this frame, where a screen has no text field to take the B: that button, or the
+// mouse.
+bool goesBack(const GameContext& game) {
+    return pressed(game, Action::Back) || mouseGoesBack(game.joypad.pointer);
+}
+
+// ── The mouse on a screen's rows ──────────────────────────────────────────────────────────────────
+
+// Put the cursor on the row the mouse is over, shown at once: when it has moved onto it, or been clicked there. A text
+// field the cursor is on keeps it until a click, so a nudge of the mouse does not send what is being typed elsewhere.
+// Returns whether the left button was pressed on a row.
+template <typename Row>
+bool mouseOnRow(GameContext& game, Row& row, std::optional<Row> over) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen || !over || !(mouse.clicked || (mouse.moved && !connectFieldFocused(game)))) {
+        return false;
+    }
+    row                        = *over;
+    game.screens.cursorVisible = true;
+    game.flow.timer1           = kScreenBlinkFrames;
+    return mouse.clicked;
+}
+
+// A click on a field that stands at `layout`. On one of the picked place's arrows, which are there while the cursor was
+// already on the field, it turns that place; on a place, it puts the pick there.
+void clickField(GameContext& game, TextField& field, const render::TextFieldLayout& layout, bool focused) {
+    const retropp::Vec2i at = game.joypad.pointer.cursor;
+    if (const int turn = focused ? render::textFieldArrowAt(layout, field.place, at.x, at.y) : 0; turn != 0) {
+        turnTextField(field, turn);
+        cue(game, SquareSfxId::TINK);
+    } else if (const auto place = render::textFieldPlaceAt(layout, field.limit, at.x, at.y)) {
+        pickTextFieldPlace(field, *place);
+    }
+}
+
+// What a click on the presses' line of a notice answers: true for accept, false for deny, nothing for no click there.
+std::optional<bool> clickedAnswer(const GameContext& game) {
+    const PointerState& mouse = game.joypad.pointer;
+    return mouse.onScreen && mouse.clicked ? layout::noticeAnswerAt(mouse.cursor.x, mouse.cursor.y)
+                                           : std::nullopt;
 }
 
 // Up and Down along `count` rows, stopping at either end. A move cues the menu move; an end stop says
@@ -166,6 +206,20 @@ void giveUpHost(GameContext& game, const ConnectWiring& wiring) {
 
 // ── The menu ──────────────────────────────────────────────────────────────────────────────────────
 
+// Up and Down along the menu, past the rows the cursor never stands on. A move cues the menu move; with
+// no such row left that way it is an end stop and says nothing.
+void walkMenu(GameContext& game, int delta) {
+    ConnectState& ui = game.connect;
+    for (int next = static_cast<int>(ui.menuRow) + delta; next >= 0 && next < kMenuRows; next += delta) {
+        const auto row = static_cast<ConnectMenuRow>(next);
+        if (connectMenuRowSelectable(row)) {
+            ui.menuRow = row;
+            cue(game, SquareSfxId::TINK);
+            return;
+        }
+    }
+}
+
 void openDirect(GameContext& game) {
     ConnectState& ui = game.connect;
     openTextField(ui.address, kAddressLimit);
@@ -208,9 +262,45 @@ void openMenuRow(GameContext& game, const ConnectWiring& wiring) {
         case ConnectMenuRow::HOST_GAME:
             openHostSetup(game);
             return;
+        case ConnectMenuRow::PROFILE:
+            openProfile(game);
+            return;
+        case ConnectMenuRow::JOIN_TOURNAMENT:
         case ConnectMenuRow::HOST_ROOM:
+        case ConnectMenuRow::HOST_TOURNAMENT:
+        case ConnectMenuRow::SETTINGS:
             return;  // drawn, never the cursor's
     }
+}
+
+void leaveMenu(GameContext& game) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.flow.gameState = GameState::INIT_TITLE_SCREEN;
+}
+
+// The mouse on the menu. Moving it onto a row the cursor can stand on puts the cursor there, shown at once. Returns
+// whether one of its buttons was the frame's: the left one on such a row or on the back arrow, or the right one
+// anywhere.
+bool menuPointerFrame(GameContext& game, const ConnectWiring& wiring) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen) {
+        return false;
+    }
+    const std::optional<ConnectMenuRow> row = layout::menuRowAt(mouse.cursor.x, mouse.cursor.y);
+    if (row && connectMenuRowSelectable(*row) && (mouse.moved || mouse.clicked)) {
+        game.connect.menuRow       = *row;
+        game.screens.cursorVisible = true;
+        game.flow.timer1           = kScreenBlinkFrames;
+        if (mouse.clicked) {
+            openMenuRow(game, wiring);
+            return true;
+        }
+    }
+    if (mouseGoesBack(mouse)) {
+        leaveMenu(game);
+        return true;
+    }
+    return false;
 }
 
 // ── Direct ────────────────────────────────────────────────────────────────────────────────────────
@@ -233,6 +323,38 @@ TextField* directField(ConnectState& ui) {
         case ConnectDirectRow::CONNECT:  break;
     }
     return nullptr;
+}
+
+void leaveDirect(GameContext& game, const ConnectWiring& wiring) {
+    if (wiring.cancelDial) wiring.cancelDial();
+    returnToConnectMenu(game, ConnectMenuRow::DIRECT);
+}
+
+// The mouse on the direct screen. Returns whether one of its buttons was the frame's; a click in a field leaves the
+// rest of the frame to the field.
+bool directPointerFrame(GameContext& game, const ConnectWiring& wiring) {
+    ConnectState&       ui    = game.connect;
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
+        leaveDirect(game, wiring);
+        return true;
+    }
+    const ConnectDirectRow was = ui.directRow;
+    if (!mouseOnRow(game, ui.directRow, layout::directRowAt(mouse.cursor.x, mouse.cursor.y))) {
+        return false;
+    }
+    switch (ui.directRow) {
+        case ConnectDirectRow::ADDRESS:
+            clickField(game, ui.address, layout::fieldAt(layout::kAddressFieldY), was == ui.directRow);
+            return false;
+        case ConnectDirectRow::PASSWORD:
+            clickField(game, ui.password, layout::fieldAt(layout::kPasswordFieldY), was == ui.directRow);
+            return false;
+        case ConnectDirectRow::CONNECT:
+            break;
+    }
+    dialAddress(game, wiring);
+    return true;
 }
 
 // ── Search ────────────────────────────────────────────────────────────────────────────────────────
@@ -297,7 +419,23 @@ void dialKeyedHost(GameContext& game, const ConnectWiring& wiring) {
 void leaveSearch(GameContext& game, const ConnectWiring& wiring) {
     if (wiring.stopSearch) wiring.stopSearch();
     if (wiring.cancelDial) wiring.cancelDial();
-    backToMenu(game, ConnectMenuRow::SEARCH);
+    returnToConnectMenu(game, ConnectMenuRow::SEARCH);
+}
+
+// The mouse on the search screen once a host that wants a password is found, as directPointerFrame.
+bool searchPointerFrame(GameContext& game, const ConnectWiring& wiring) {
+    ConnectState&          ui    = game.connect;
+    const PointerState&    mouse = game.joypad.pointer;
+    const ConnectSearchRow was   = ui.searchRow;
+    if (!mouseOnRow(game, ui.searchRow, layout::searchRowAt(mouse.cursor.x, mouse.cursor.y))) {
+        return false;
+    }
+    if (ui.searchRow == ConnectSearchRow::PASSWORD) {
+        clickField(game, ui.password, layout::fieldAt(layout::kPasswordFieldY), was == ui.searchRow);
+        return false;
+    }
+    dialKeyedHost(game, wiring);
+    return true;
 }
 
 // ── Host ──────────────────────────────────────────────────────────────────────────────────────────
@@ -351,6 +489,37 @@ void setGhostRule(GameContext& game, bool on) {
     cue(game, SquareSfxId::TINK);
 }
 
+// The mouse on the host's setup screen, as directPointerFrame. A click on `mode` gives it its other value.
+bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
+    ConnectState&       ui    = game.connect;
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
+        returnToConnectMenu(game, ConnectMenuRow::HOST_GAME);
+        return true;
+    }
+    const HostSetupRow was = ui.hostRow;
+    if (!mouseOnRow(game, ui.hostRow, layout::hostSetupRowAt(mouse.cursor.x, mouse.cursor.y))) {
+        return false;
+    }
+    switch (ui.hostRow) {
+        case HostSetupRow::MODE:
+            setHostKeyed(game, !ui.hostKeyed);
+            return true;
+        case HostSetupRow::PASSWORD:
+            if (ui.hostKeyed) {
+                clickField(game, ui.password, layout::fieldAt(layout::kHostPasswordFieldY), was == ui.hostRow);
+            }
+            return false;
+        case HostSetupRow::OPTIONS:
+            openGameOptions(game);
+            return true;
+        case HostSetupRow::START:
+            break;
+    }
+    startHosting(game, wiring);
+    return true;
+}
+
 }  // namespace
 
 std::uint32_t dialBackoffTicks(int attempt, std::uint32_t seed) {
@@ -361,7 +530,14 @@ std::uint32_t dialBackoffTicks(int attempt, std::uint32_t seed) {
 
 void openConnectMenu(GameContext& game) {
     game.connect.reset();
+    game.connect.mouseHere = mouseHereOnOpening(game.joypad.pointer);
     enter(game, GameState::CONNECT_MENU);
+}
+
+void returnToConnectMenu(GameContext& game, ConnectMenuRow row) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    openConnectMenu(game);
+    game.connect.menuRow = row;
 }
 
 bool connectFieldFocused(const GameContext& game) noexcept {
@@ -387,25 +563,26 @@ void connectMenu(GameContext& game, const ConnectWiring& wiring) {
         if (wiring.stopHosting) wiring.stopHosting();
         if (wiring.cancelDial) wiring.cancelDial();
     }
+    if (menuPointerFrame(game, wiring)) {
+        return;
+    }
     if (pressed(game, Action::MenuUp)) {
-        walkRow(game, ui.menuRow, kMenuWalkRows, -1);
+        walkMenu(game, -1);
     } else if (pressed(game, Action::MenuDown)) {
-        walkRow(game, ui.menuRow, kMenuWalkRows, +1);
+        walkMenu(game, +1);
     } else if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
         openMenuRow(game, wiring);
     } else if (pressed(game, Action::Back)) {
-        cue(game, SquareSfxId::CHANGE_SCREEN);
-        game.flow.gameState = GameState::INIT_TITLE_SCREEN;
+        leaveMenu(game);
     }
 }
 
 void connectDirect(GameContext& game, const ConnectWiring& wiring) {
     beginFrame(game);
-    ConnectState& ui    = game.connect;
-    const auto    leave = [&] {
-        if (wiring.cancelDial) wiring.cancelDial();
-        backToMenu(game, ConnectMenuRow::DIRECT);
-    };
+    if (directPointerFrame(game, wiring)) {
+        return;
+    }
+    ConnectState& ui = game.connect;
     if (TextField* field = directField(ui)) {
         switch (textFieldFrame(game, *field)) {
             case TextFieldResult::EDITING:
@@ -418,7 +595,7 @@ void connectDirect(GameContext& game, const ConnectWiring& wiring) {
                 return;
             case TextFieldResult::BACKED_OUT:
                 if (ui.directRow == ConnectDirectRow::ADDRESS) {
-                    leave();
+                    leaveDirect(game, wiring);
                     return;
                 }
                 ui.address.place = 0;
@@ -438,7 +615,7 @@ void connectDirect(GameContext& game, const ConnectWiring& wiring) {
     } else if (pressed(game, Action::Confirm)) {
         dialAddress(game, wiring);
     } else if (pressed(game, Action::Back)) {
-        leave();
+        leaveDirect(game, wiring);
     }
 }
 
@@ -450,11 +627,18 @@ void connectSearch(GameContext& game, const ConnectWiring& wiring) {
     }
 
     ConnectState& ui = game.connect;
+    if (mouseGoesBack(game.joypad.pointer)) {
+        leaveSearch(game, wiring);
+        return;
+    }
     if (!keyedHostFound(ui)) {
         // No rows to walk: B is the only press.
         if (pressed(game, Action::Back)) {
             leaveSearch(game, wiring);
         }
+        return;
+    }
+    if (searchPointerFrame(game, wiring)) {
         return;
     }
 
@@ -490,8 +674,11 @@ void connectSearch(GameContext& game, const ConnectWiring& wiring) {
 
 void hostSetup(GameContext& game, const ConnectWiring& wiring) {
     beginFrame(game);
-    ConnectState& ui = game.connect;
+    if (hostPointerFrame(game, wiring)) {
+        return;
+    }
 
+    ConnectState& ui = game.connect;
     if (hostFieldFocused(ui)) {
         switch (textFieldFrame(game, ui.password)) {
             case TextFieldResult::EDITING:
@@ -528,7 +715,7 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
     } else if (ui.hostRow == HostSetupRow::START && pressed(game, Action::Confirm)) {
         startHosting(game, wiring);
     } else if (pressed(game, Action::Back)) {
-        backToMenu(game, ConnectMenuRow::HOST_GAME);
+        returnToConnectMenu(game, ConnectMenuRow::HOST_GAME);
     }
 }
 
@@ -541,7 +728,7 @@ void hostWaiting(GameContext& game, const ConnectWiring& wiring) {
         enter(game, GameState::HOST_APPROVAL);
         return;
     }
-    if (pressed(game, Action::Back)) {
+    if (goesBack(game)) {
         if (wiring.stopHosting) wiring.stopHosting();
         ui.hostPort = 0;
         ui.status   = ConnectStatus::IDLE;
@@ -587,8 +774,11 @@ void hostWaiting(GameContext& game, const ConnectWiring& wiring) {
 
 void gameOptions(GameContext& game, const ConnectWiring&) {
     beginFrame(game);
-    ConnectState& ui = game.connect;
-    if (pressed(game, Action::MenuUp)) {
+    ConnectState&       ui    = game.connect;
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseOnRow(game, ui.optionsRow, layout::gameOptionsRowAt(mouse.cursor.x, mouse.cursor.y))) {
+        setGhostRule(game, !ui.rules.ghost);  // a click gives the rule its other value
+    } else if (pressed(game, Action::MenuUp)) {
         walkRow(game, ui.optionsRow, kGameOptionsRows, -1);
     } else if (pressed(game, Action::MenuDown)) {
         walkRow(game, ui.optionsRow, kGameOptionsRows, +1);
@@ -596,7 +786,7 @@ void gameOptions(GameContext& game, const ConnectWiring&) {
         setGhostRule(game, false);
     } else if (ui.optionsRow == GameOptionsRow::GHOST && pressed(game, Action::MenuRight)) {
         setGhostRule(game, true);
-    } else if (pressed(game, Action::Back)) {
+    } else if (goesBack(game)) {
         cue(game, SquareSfxId::CHANGE_SCREEN);
         ui.hostRow = HostSetupRow::OPTIONS;
         enter(game, GameState::HOST_SETUP);
@@ -622,10 +812,11 @@ void hostApproval(GameContext& game, const ConnectWiring& wiring) {
         cue(game, SquareSfxId::CHANGE_SCREEN);
         enter(game, GameState::HOST_WAITING);
     };
-    if (pressed(game, Action::Confirm)) {
+    const std::optional<bool> clicked = clickedAnswer(game);
+    if (pressed(game, Action::Confirm) || clicked == true) {
         ui.joinerConfirmed = false;  // an earlier joiner's yes is not this one's
         answer(wiring.approveJoiner, ConnectStatus::LINKED);
-    } else if (pressed(game, Action::Back)) {
+    } else if (goesBack(game) || clicked == false) {
         answer(wiring.declineJoiner, ConnectStatus::WAITING);
     }
 }
@@ -648,7 +839,7 @@ void joinWaiting(GameContext& game, const ConnectWiring& wiring) {
         moveTo(game, GameState::JOIN_CONFIRM);
         return;
     }
-    if (pressed(game, Action::Back)) {
+    if (goesBack(game)) {
         giveUpHost(game, wiring);
     }
 }
@@ -662,13 +853,14 @@ void joinConfirm(GameContext& game, const ConnectWiring& wiring) {
         return;
     }
     if (!ui.joinConfirmed) {
-        if (pressed(game, Action::Confirm)) {
+        const std::optional<bool> clicked = clickedAnswer(game);
+        if (pressed(game, Action::Confirm) || clicked == true) {
             if (wiring.confirmJoin) wiring.confirmJoin();
             // Nothing the cable completed before this is the host's handshake.
             game.multiplayer.transferCompleted = 0;
             ui.joinConfirmed                   = true;
             cue(game, SquareSfxId::TINK);
-        } else if (pressed(game, Action::Back)) {
+        } else if (goesBack(game) || clicked == false) {
             giveUpHost(game, wiring);
         }
         return;

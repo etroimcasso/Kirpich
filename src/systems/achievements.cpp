@@ -298,9 +298,9 @@ void evaluateRoundEnd(GameContext& game, const NowDate& now) {
     state.round = AchievementRound{};
 }
 
-std::size_t achievementsUnlocked(const GameContext& game) {
+std::size_t achievementsUnlocked(const AchievementState& achievements) {
     std::size_t count = 0;
-    for (const AchievementUnlock& record : game.achievements.unlocked) {
+    for (const AchievementUnlock& record : achievements.unlocked) {
         if (record.unlocked) ++count;
     }
     return count;
