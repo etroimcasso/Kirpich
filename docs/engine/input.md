@@ -196,7 +196,7 @@ if (kirpich::systems::keyRepeatFire(flow.keyRepeatTimer, pressed, held)) { /* sh
 
 ## Typed text
 
-A text field takes what the keyboard types beside what the pad turns. The game has five kinds, all one `TextField`: the connect screens' address, passwords and the host's port ([two-player.md](two-player.md#the-text-fields)), the rotation editor's name ([settings.md](settings.md#naming-a-save)) and the profile's username ([player-profile.md](player-profile.md#the-name-screen)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field on the cursor, and passes what was typed to the dispatcher:
+A text field takes what the keyboard types beside what the pad turns. The game has five kinds, all one `TextField`: the connect screens' address, passwords and the host's port ([two-player.md](two-player.md#the-text-fields)), the rotation editor's name ([settings.md](settings.md#naming-a-save)) and the profile's username ([player-profile.md](player-profile.md#the-name-screen)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field being written — on the connect screens, a field that has been entered — and passes what was typed to the dispatcher:
 
 ```cpp
 if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
@@ -261,7 +261,7 @@ switch (textFieldFrame(game, game.rotationEditor.name)) {
 
 What was typed is written before any press is read, so a frame that carries both a character and Start finishes with the character in the field. The presses are read in the order Start, `NextField`, the ways out, the directions, A, B, and a held direction is the rest of the frame's input. Finishing and backing out cue nothing: that cue is the screen's.
 
-A screen that backs out of one field into another calls `ignoreHeldBackspace` on the second, so the Backspace that emptied the first does not go on into it. The field drops every Backspace until `kHeldBackspaceTicks` (60) ticks pass without one, and keeps whatever else is typed.
+A screen calls `ignoreHeldBackspace` on a field the player has just left by emptying it, so the Backspace that emptied it does not go on clearing it when it is entered again at once. The field drops every Backspace until `kHeldBackspaceTicks` (60) ticks pass without one, and keeps whatever else is typed.
 
 `wheel` is both the ring Up and Down turn and the characters typing keeps: a character it lacks is dropped, and so is every byte of a multi-byte character. It must hold a space, which is what an empty place holds, and outlive the field. `kTextFieldWheel` is the one an address needs, `a` to `z`, `0` to `9`, `.`, `-`, `:` and the space. `kNameWheel` is the one a name is written on, a rotation's and the player's username: `a` to `z`, `.`, `-`, `0` to `9` and the space, the top-score entry's order. `kPortWheel` is the host's port's: `0` to `9` and the space, so a typed letter is dropped.
 

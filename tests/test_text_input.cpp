@@ -1,5 +1,5 @@
 // Whether the host declares text input (src/systems/text_input.h): true exactly while one of the
-// game's text fields has the cursor, whichever screen it is on.
+// game's text fields is being written, whichever screen it is on.
 
 #include <gtest/gtest.h>
 
@@ -18,26 +18,29 @@ using kirpich::GameState;
 using kirpich::systems::GameContext;
 using kirpich::systems::textFieldFocused;
 
-// No state types on its own: from boot, every state but the direct screen - which opens on its address -
-// has no field with the cursor.
-TEST(TextInput, NothingTypesUntilAFieldHasTheCursor) {
+// No state types on its own: from boot, no state has a field entered - the direct screen opens with the
+// cursor on its address, and the address is not entered until A or a click.
+TEST(TextInput, NothingTypesUntilAFieldIsEntered) {
     for (std::size_t i = 0; i < kirpich::systems::kGameStateCount; ++i) {
         GameContext game;
         game.flow.gameState = static_cast<GameState>(i);
-        EXPECT_EQ(textFieldFocused(game), game.flow.gameState == GameState::CONNECT_DIRECT)
-            << "state " << i;
+        EXPECT_FALSE(textFieldFocused(game)) << "state " << i;
     }
 }
 
-TEST(TextInput, AConnectFieldTypes) {
+// A connect field types once it is entered, and not while the cursor only stands on its row.
+TEST(TextInput, AConnectFieldTypesOnceEntered) {
     GameContext game;
     game.flow.gameState = GameState::CONNECT_DIRECT;
     for (const ConnectDirectRow row : {ConnectDirectRow::ADDRESS, ConnectDirectRow::PASSWORD}) {
-        game.connect.directRow = row;
+        game.connect.directRow    = row;
+        game.connect.fieldEntered = false;
+        EXPECT_FALSE(textFieldFocused(game));
+        game.connect.fieldEntered = true;
         EXPECT_TRUE(textFieldFocused(game));
     }
     game.connect.directRow = ConnectDirectRow::CONNECT;
-    EXPECT_FALSE(textFieldFocused(game));
+    EXPECT_FALSE(textFieldFocused(game)) << "no field on the row";
 }
 
 // The rotation editor types while its name screen is up, under the held preview too, and in no other

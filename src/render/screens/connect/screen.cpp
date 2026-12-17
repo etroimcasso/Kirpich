@@ -144,8 +144,8 @@ void directPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.heading(kDirectHeading);
     p.words(kAddressLabel, kLabelX, kAddressLabelY);
     p.field("connect-field-address", ui.address, fieldAt(kAddressFieldY),
-            fieldLook(ui.directRow == ConnectDirectRow::ADDRESS), blinkOn);
-    passwordRows(p, ui, ui.directRow == ConnectDirectRow::PASSWORD, blinkOn);
+            fieldLook(ui.fieldEntered && ui.directRow == ConnectDirectRow::ADDRESS), blinkOn);
+    passwordRows(p, ui, ui.fieldEntered && ui.directRow == ConnectDirectRow::PASSWORD, blinkOn);
     const int cursorY = ui.directRow == ConnectDirectRow::ADDRESS    ? kAddressLabelY
                         : ui.directRow == ConnectDirectRow::PASSWORD ? kPasswordLabelY
                                                                      : kConnectRowY;
@@ -165,7 +165,7 @@ void searchPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     if (!ui.found->keyed) {
         return;
     }
-    passwordRows(p, ui, ui.searchRow == ConnectSearchRow::PASSWORD, blinkOn);
+    passwordRows(p, ui, ui.fieldEntered && ui.searchRow == ConnectSearchRow::PASSWORD, blinkOn);
     p.cursor(blinkOn, ui.searchRow == ConnectSearchRow::PASSWORD ? kPasswordLabelY : kConnectRowY);
 }
 
@@ -187,11 +187,13 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
         p.words(kPasswordLabel, kLabelX, kHostPasswordLabelY);
     }
     p.field("connect-field-password", ui.password, fieldAt(kHostPasswordFieldY),
-            locked ? TextFieldLook::DIMMED : fieldLook(ui.hostRow == HostSetupRow::PASSWORD), blinkOn);
+            locked ? TextFieldLook::DIMMED : fieldLook(ui.fieldEntered && ui.hostRow == HostSetupRow::PASSWORD),
+            blinkOn);
 
     // The port row takes a press whatever the mode, so it is never dimmed.
     p.words(kPortLabel, kLabelX, kPortRowY);
-    p.field("connect-field-port", ui.port, portField(), fieldLook(ui.hostRow == HostSetupRow::PORT), blinkOn);
+    p.field("connect-field-port", ui.port, portField(), fieldLook(ui.fieldEntered && ui.hostRow == HostSetupRow::PORT),
+            blinkOn);
 
     p.words(kOptionsWord, kLabelX, kOptionsRowY);
     p.words(kStartHosting, kLabelX, kStartHostingY);
