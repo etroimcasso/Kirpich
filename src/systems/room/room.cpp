@@ -115,4 +115,19 @@ std::optional<Room::Departure> Room::depart(int peer) {
 
 std::vector<LinkedProfile> Room::takeDepartures() { return std::exchange(departures_, {}); }
 
+RoomState roomStateOf(const Room& room) {
+    RoomState state{.inRoom     = true,
+                    .hosting    = true,
+                    .ownSeat    = room.seatOf(kHostSeat).value_or(0),
+                    .maxPlayers = room.maxPlayers(),
+                    .kind       = room.kind(),
+                    .standing   = room.standing(),
+                    .lastMatch  = room.lastMatch()};
+    state.roster.reserve(room.seats().size());
+    for (const Seat& seat : room.seats()) {
+        state.roster.push_back(seat.profile);
+    }
+    return state;
+}
+
 }  // namespace kirpich::systems

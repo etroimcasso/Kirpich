@@ -12,6 +12,7 @@
 #include "state/multiplayer_state.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"  // closeSettings
+#include "systems/two_player_round.h"  // winningTally
 
 namespace kirpich::systems {
 
@@ -24,6 +25,10 @@ bool pressed(const GameContext& game, Action action) {
 // The places a copy can be without being part of a two-player conversation: no role elected, or the
 // title and copyright screens, where a role elected by a finished handshake is not yet in use.
 bool outsideTwoPlayerPlay(const GameContext& game) {
+    // A copy waiting in a room is in the room's conversation whether or not a role has been elected.
+    if (game.room.inRoom) {
+        return false;
+    }
     if (game.multiplayer.role != SerialRole::MASTER && game.multiplayer.role != SerialRole::SLAVE) {
         return true;
     }
@@ -106,9 +111,25 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     }
 
     resetProtocol(game);
+    game.room.reset();
     game.flow.paused              = false;
     game.audioCues.resetRequested = true;  // the round's music stops under the notice
     game.flow.gameState           = GameState::LINK_DROPPED;
+}
+
+void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring) {
+    endRound(game, wiring.now ? wiring.now() : 0);
+    recordMatchAbandoned(game);
+
+    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+        closeSettings(game);
+    }
+
+    resetProtocol(game);
+    game.multiplayer.ourWins      = winningTally(game.flow.twoPlayerRules);
+    game.flow.paused              = false;
+    game.audioCues.resetRequested = true;
+    game.flow.gameState           = GameState::ROOM_RESULT;
 }
 
 void linkNotice(GameContext& game) { dispatch(game, kNoticeBinds); }

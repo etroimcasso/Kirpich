@@ -11,6 +11,9 @@
 // What peerLeft does depends on where this copy is. On the title screen, the copyright screens, or
 // anywhere a link role has not been elected, the protocol quietly returns to boot and nothing is shown:
 // a title screen with nobody on the other end of the cable looks the same as one with somebody on it.
+// A copy seated in a room (RoomState::inRoom) is never in the first group: the host leaving takes it to the
+// notice from any screen, and the room is forgotten (RoomState::reset).
+//
 // Anywhere else - the setup screens, a round, the victory and defeat screens - the round and the match
 // end as abandoned, the protocol returns to boot, the music stops, and the game goes to LINK_DROPPED:
 // a notice with a warning icon and the words CONNECTION DROPPED. Confirm or Start on the notice goes to
@@ -45,6 +48,12 @@ struct LinkNoticeWiring {
 // opponentIconPending), which describe the cable and who is on it rather than the conversation.
 // A settings screen open over the round is closed first, so what it borrowed from the round goes back.
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
+
+// The player this copy was playing in a room has left the room. The round and the match end as abandoned,
+// a settings screen open over the round is closed, the protocol returns to boot as peerLeft returns it, the
+// pause is cleared and the music stops; then this copy's tally is set to the match's winning tally, so the
+// room's result screen (ROOM_RESULT) reads it as the winner. The match is recorded as abandoned, not won.
+void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring = {});
 
 // ── State handler ─────────────────────────────────────────────────────────────────────────────────
 

@@ -26,8 +26,12 @@
 #include <vector>
 
 #include "state/player_profile.h"  // LinkedProfile
+#include "state/room_state.h"      // RoomKind, MatchEnd, RoomState
 
 namespace kirpich::systems {
+
+using kirpich::MatchEnd;
+using kirpich::RoomKind;
 
 // How many players a room holds, the host included: a host sets it from kRoomPlayersLow to
 // kRoomPlayersHigh on Host Room's page, which opens at kRoomPlayersDefault.
@@ -37,15 +41,6 @@ inline constexpr int kRoomPlayersDefault = 4;
 
 // The peer a seat names for the host's own player, who is not one of the link's peers.
 inline constexpr int kHostSeat = -1;
-
-// How a room's queue runs. Endless is the queue that never ends: the winner stays and the loser goes to the
-// back. Its byte is the one the announce and the welcome carry; a Host Game carries kNoRoomKind there.
-enum class RoomKind : std::uint8_t {
-    ENDLESS = 1,
-};
-
-// The byte the announce and the welcome carry for a game that is not a room.
-inline constexpr std::uint8_t kNoRoomKind = 0;
 
 // One seat: the link's peer the player is on (kHostSeat for the host's own) and who they are.
 struct Seat {
@@ -61,16 +56,6 @@ struct MatchStart {
     int slaveSeat  = 1;
 
     friend constexpr bool operator==(const MatchStart&, const MatchStart&) = default;
-};
-
-// A match as it ends, in seats of the queue as it stands after the end: the winner, the loser (-1 when the
-// loser left the room), and the next challenger, the player the winner meets next, if any.
-struct MatchEnd {
-    int                winner = 0;
-    int                loser  = -1;
-    std::optional<int> next{};
-
-    friend constexpr bool operator==(const MatchEnd&, const MatchEnd&) = default;
 };
 
 // The queue's last match as it reads once the seat at `erased` has left: an index past it moves up by one,
@@ -146,5 +131,11 @@ private:
     int                        maxPlayers_ = kRoomPlayersDefault;
     RoomKind                   kind_       = RoomKind::ENDLESS;
 };
+
+// The room as the host's own screens read it: seated and hosting, its seat the host's, and the roster, the
+// standing winner and the last match as `room` holds them. What the room's messages carry as events - the
+// match starting, the departures told, the icons to put up - is not the room's to answer and is left at its
+// default.
+[[nodiscard]] RoomState roomStateOf(const Room& room);
 
 }  // namespace kirpich::systems

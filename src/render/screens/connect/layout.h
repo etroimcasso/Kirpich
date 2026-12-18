@@ -112,6 +112,7 @@ inline constexpr std::string_view kBadAddressWords       = "bad address";
 inline constexpr std::string_view kCannotSearchWords     = "cannot search here";
 inline constexpr std::string_view kCannotHostWords       = "cannot host here";
 inline constexpr std::string_view kDroppedWords          = "connection dropped";
+inline constexpr std::string_view kRoomFullWords         = "room is full";
 
 [[nodiscard]] constexpr std::string_view statusWords(kirpich::ConnectStatus status) noexcept {
     using kirpich::ConnectStatus;
@@ -131,6 +132,7 @@ inline constexpr std::string_view kDroppedWords          = "connection dropped";
         case ConnectStatus::CANNOT_SEARCH:    return kCannotSearchWords;
         case ConnectStatus::CANNOT_HOST:      return kCannotHostWords;
         case ConnectStatus::DROPPED:          return kDroppedWords;
+        case ConnectStatus::ROOM_FULL:        return kRoomFullWords;
     }
     return {};
 }

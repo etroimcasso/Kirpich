@@ -13,10 +13,10 @@
 using kirpich::LinkedProfile;
 using kirpich::systems::afterSeatLeft;
 using kirpich::systems::kHostSeat;
-using kirpich::systems::MatchEnd;
+using kirpich::MatchEnd;
 using kirpich::systems::MatchStart;
 using kirpich::systems::Room;
-using kirpich::systems::RoomKind;
+using kirpich::RoomKind;
 
 namespace {
 
@@ -260,4 +260,24 @@ TEST(Room, AfterASeatLeavesTheLastMatchsSeatsFollow) {
     EXPECT_EQ(afterSeatLeft(end, 0, 3), (MatchEnd{.winner = -1, .loser = 2, .next = 1}));
     EXPECT_EQ(afterSeatLeft(MatchEnd{.winner = 0, .loser = 1, .next = 1}, 1, 1),
               (MatchEnd{.winner = 0, .loser = -1, .next = std::nullopt}));
+}
+
+// The host's screens read the room it holds: its own seat, the queue, the standing winner, the last match.
+TEST(Room, TheHostsScreensReadTheRoom) {
+    Room room = roomOfFour();
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann, bob, cat, host
+    const kirpich::RoomState state = kirpich::systems::roomStateOf(room);
+    EXPECT_TRUE(state.inRoom);
+    EXPECT_TRUE(state.hosting);
+    EXPECT_EQ(state.ownSeat, 3);
+    EXPECT_EQ(state.maxPlayers, 4);
+    EXPECT_EQ(state.kind, RoomKind::ENDLESS);
+    EXPECT_EQ(state.standing, 0);
+    ASSERT_EQ(state.roster.size(), 4u);
+    EXPECT_EQ(state.roster[0], named("ann"));
+    EXPECT_EQ(state.roster[3], named("host"));
+    EXPECT_EQ(state.lastMatch, (MatchEnd{.winner = 0, .loser = 3, .next = 1}));
+    EXPECT_FALSE(state.matchStart);
+    EXPECT_TRUE(state.departures.empty());
 }

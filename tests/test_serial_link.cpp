@@ -194,6 +194,22 @@ TEST(SerialLink, TheTitleScreenElectsRoles) {
     EXPECT_EQ(dialer.link.handshakeWait, 0);
 }
 
+// A room's next match is clocked from its lobby, its result screen or its Room Updates page, and each elects
+// a role as the title screen does.
+TEST(SerialLink, TheRoomsScreensElectRoles) {
+    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES}) {
+        GameContext dialer = atTitle();
+        GameContext dialed = atTitle();
+        dialer.flow.gameState = screen;
+        dialed.flow.gameState = screen;
+        sys::startHandshake(dialer);
+        exchange(dialer, dialed);
+        EXPECT_EQ(dialed.multiplayer.role, SerialRole::SLAVE);
+        EXPECT_EQ(dialer.multiplayer.role, SerialRole::MASTER);
+        EXPECT_EQ(dialed.flow.gameState, screen) << "a room's screen is not sent to the title";
+    }
+}
+
 // No cable, and a cable with nobody answering: the transfer completes having read nothing a role
 // can be elected from (tetris.asm:82-92).
 TEST(SerialLink, NobodyThereCompletesTheTransferWithNothingRead) {

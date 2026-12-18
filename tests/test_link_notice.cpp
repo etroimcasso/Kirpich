@@ -263,3 +263,37 @@ TEST(LinkNotice, TheInstallerFillsTheSlot) {
     dispatcher.tick(game, start);
     EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
 }
+
+// A copy waiting in a room has no role elected, and the host going still takes it to the notice, wherever
+// in the room it is; the room is forgotten.
+TEST(LinkNotice, TheHostGoingTakesEveryRoomScreenToTheNotice) {
+    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES}) {
+        GameContext game;
+        game.flow.gameState = screen;
+        game.room.inRoom    = true;
+        game.room.roster.resize(3);
+        sys::peerLeft(game);
+        EXPECT_EQ(game.flow.gameState, GameState::LINK_DROPPED);
+        EXPECT_EQ(game.room, kirpich::RoomState{});
+    }
+}
+
+// The player a room's match was against leaving makes this copy the winner: the round ends, the protocol
+// returns to boot, the music stops, and the room's result screen reads the winning tally.
+TEST(LinkNotice, AnOpponentLeavingTheRoomHandsOverTheMatch) {
+    GameContext game;
+    game.flow.gameState            = GameState::TWO_PLAYER_GAME;
+    game.flow.twoPlayerRules.wins  = 7;
+    game.multiplayer.role          = SerialRole::MASTER;
+    game.multiplayer.ourWins       = 2;
+    game.multiplayer.theirWins     = 6;
+    game.flow.paused               = true;
+    game.room.inRoom               = true;
+    sys::opponentLeftRoom(game);
+    EXPECT_EQ(game.flow.gameState, GameState::ROOM_RESULT);
+    EXPECT_EQ(game.multiplayer.ourWins, 7);
+    EXPECT_EQ(game.multiplayer.theirWins, 0);
+    EXPECT_FALSE(game.flow.paused);
+    EXPECT_TRUE(game.audioCues.resetRequested);
+    EXPECT_TRUE(game.room.inRoom) << "the room stays";
+}

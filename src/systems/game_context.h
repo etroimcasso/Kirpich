@@ -40,6 +40,7 @@
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "state/playing_field_state.h"
+#include "state/room_state.h"
 #include "state/screen_ui_state.h"
 #include "state/sprite_renderer_state.h"
 #include "state/stats_state.h"
@@ -105,6 +106,11 @@ struct GameContext {
     // fields, the host's mode, what the screen is doing and the host a search found. The link itself is
     // the host's and lives outside the game state (see render/screens/connect/connect_state.h).
     ConnectState connect;
+
+    // The room this copy is in - who is seated and where, this copy's own seat, the match starting or just
+    // ended, and who has left. The room itself is the host's and lives outside the game state (see
+    // state/room_state.h and systems/room/room.h).
+    RoomState room;
 
     // The profile screens' own state - which row the edit profile menu's cursor is on, whether the name
     // screen is up and what has been written on it, and whether the menu is asking to reset the icon. The

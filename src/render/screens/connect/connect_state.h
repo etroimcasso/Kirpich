@@ -79,6 +79,7 @@ enum class ConnectStatus : std::uint8_t {
     CANNOT_SEARCH,     // another program holds the port a search listens on
     CANNOT_HOST,       // no port could be taken to listen on
     DROPPED,           // the copy that was linked has gone
+    ROOM_FULL,         // the room this copy dialed has every seat taken
 };
 
 // An address held as text, zeros past its end. 46 places hold a v6 literal's longest spelling.
