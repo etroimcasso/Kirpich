@@ -19,6 +19,7 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
   - [Where your files live](#where-your-files-live)
   - [A portable install](#a-portable-install)
 - [Content and licensing posture](#content-and-licensing-posture)
+- [Coming soon](#coming-soon)
 - [Roadmap](#roadmap)
 - [Architecture](#architecture)
   - [Built on Polyrhythm](#built-on-polyrhythm)
@@ -200,12 +201,18 @@ verifies the shipped artifact carries neither. The screenshots above depict the 
 against the author's own cartridge and are included for identification. See
 [`docs/features/asset-acquisition.md`](docs/features/asset-acquisition.md).
 
-## Roadmap
+## Coming soon
+
+In the next release:
 
 - **Two-player mode** — the cartridge's head-to-head game between two copies of Kirpich, over a local network or the internet, with your opponent's field shown beside yours.
 - **DMG display shader** — the original LCD's optical character: greenish tint, ghosting, dot grid.
+- **Expanded multiplayer** — rooms you host with a player limit you choose, where players queue first come, first served, and the next in line plays the winner of the last round; user profiles; and a pixel editor for drawing your own user icon.
+
+## Roadmap
+
+- **Tournaments** — and a standalone server for hosting them.
 - **RetroAchievements support** — in their Casual mode.
-- **Expanded multiplayer** — rooms you host with a player limit you choose, where players queue first come, first served, and the next in line plays the winner of the last round; user profiles; a pixel editor for drawing your own user icon; and a standalone server for hosting tournaments.
 - **Android support.**
 
 ---

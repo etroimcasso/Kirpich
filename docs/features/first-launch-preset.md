@@ -1,7 +1,7 @@
 # First-launch preset
 
 **Date:** 2026-12-17
-**Status:** Partially implemented — built, waiting for its release
+**Status:** Complete
 
 ## Concept
 
