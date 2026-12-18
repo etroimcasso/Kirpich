@@ -201,7 +201,7 @@ struct ProfileWiring {
 
 void openProfile(GameContext&);                           // the screens' state reset, the cursor shown, PROFILE
 void openUsernameRequired(GameContext&);                  // the same with the cue, USERNAME_REQUIRED
-bool profileNaming(const GameContext&) noexcept;          // the name screen is up, the cursor on its field
+bool profileNaming(const GameContext&) noexcept;          // the name screen is up, its field entered
 void installProfileScreens(GameStateDispatcher&, ProfileWiring);
 ```
 
@@ -249,22 +249,24 @@ A username can be cleared again from the edit profile menu. The next two-player 
 
 ### The name screen
 
-The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. It is the shared name screen ([declarative-screens.md](declarative-screens.md#a-name-screen)), `ProfileScreenState::name`, titled `username`: a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)), with `confirm` and `cancel` under it — the screen a saved rotation is named on too ([settings.md](settings.md#naming-a-save)). It opens holding the username, the cursor on the field and the pick on its first place. Each empty place shows an underscore, so all eight places show before anything is written.
+The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. It is the shared name screen ([declarative-screens.md](declarative-screens.md#a-name-screen)), `ProfileScreenState::name`, titled `username`: a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)), with `confirm` and `cancel` under it — the screen a saved rotation is named on too ([settings.md](settings.md#naming-a-save)). It opens holding the username, the cursor on the field's row with the field not entered — A or a click enters it, as on the connect screens' fields — and the pick on its first place. Each empty place shows an underscore, so all eight places show before anything is written.
 
 | Press | Does |
 |---|---|
-| Up, Down | on the field, turn the character at the place, on the key repeat; on a choice, walk `confirm` and `cancel`, up from `confirm` into the field |
-| Left, Right | on the field, step the pick through the name, on the key repeat, stopping at either end |
-| A | on the field, moves to the next place, and on the eighth confirms; on a choice, takes it |
-| Start, or Enter on the keyboard | on the field, confirms from any place; on a choice, takes it |
-| Tab, or Select | moves the cursor from the field to `confirm`, to `cancel` and back to the field |
-| B | on the field, moves back, and on the first place cancels; on a choice, returns to the field |
-| typing | on the field, lands at the place and moves on. The eighth character does not confirm |
-| Backspace | on the field, clears; in an empty field, cancels |
-| Escape, a click on the back arrow, or the mouse's right button | cancels |
-| a click on `confirm` or `cancel` | takes it; moving the mouse onto one puts the cursor there |
-| a click on the picked place's up or down arrow | turns the character there, as Up or Down does |
-| a click on a place | puts the cursor on the field and picks the place; past what is written, the first place after it |
+| Up, Down | on a row, walk the field, `confirm` and `cancel`, stopping at either end; in the entered field, turn the character at the place, on the key repeat |
+| Left, Right | in the entered field, step the pick through the name, on the key repeat, stopping at either end |
+| A | on the field's row, enters the field; on a choice, takes it; in the field, moves to the next place, and on the eighth confirms |
+| Start, or Enter on the keyboard | confirms, from any row and from any place in the field |
+| Tab, or Select | moves the cursor on, from the field to `confirm`, to `cancel` and back to the field's row |
+| B | on a row, cancels; in the field, moves back, and on the first place leaves the field for its row |
+| typing | in the entered field, lands at the place and moves on. The eighth character does not confirm |
+| Backspace | in the entered field, clears; in an empty field, leaves it for its row |
+| Escape | on a row, cancels; in the field, leaves it for its row |
+| moving the mouse onto a row | puts the cursor there, but not while the field is entered |
+| a click on the field | enters it and picks the place under the click; past what is written, the first place after it. Once entered, a click on the picked place's up or down arrow turns the character there |
+| a click on `confirm` or `cancel` | takes it, from the field too |
+| the mouse's right button | in the entered field, leaves it for its row; otherwise cancels |
+| a click on the back arrow | cancels |
 
 Confirming makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Cancelling changes nothing. Where each goes is the state's:
 
@@ -276,7 +278,7 @@ Confirming makes the eight places the username — or leaves none set, where eve
 
 On the menu the cursor is still on `username`.
 
-`profileNaming` is true while the name screen is up in either state with the cursor on its field. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
+`profileNaming` is true while the name screen is up in either state with its field entered. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
 
 ### The icon library
 

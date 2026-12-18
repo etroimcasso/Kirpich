@@ -27,21 +27,19 @@
 //                      left button anywhere but on `b back` does; B returns to the title screen, as the left
 //                      button on `b back` and the right button anywhere do (requiredBackAt, layout.h).
 //
-// The name screen is a mode of EDIT_PROFILE and of USERNAME_REQUIRED (ProfileScreenState::naming). It is
-// one text field (systems/text_field.h) of eight places on kNameWheel, walked TextFieldEntry::IN_ORDER, so
-// the pad writes it as it does a top-score name and the keyboard types into it. It opens holding the
-// username. Finishing the field - Start from any place, or A on the eighth - makes what is written the
-// username and saves the profile; backing out of it, by the buttons, the back arrow or the mouse's right
-// button, leaves the username as it was. Finishing eight spaces leaves no username set
-// (usernameFrom).
+// The name screen is a mode of EDIT_PROFILE and of USERNAME_REQUIRED (ProfileScreenState::naming). It is the
+// shared name screen (systems/name_entry.h), titled `username`: a field of eight places with `confirm` and `cancel`
+// under it. It opens holding the username, the cursor on the field's row. Confirming makes what is written the
+// username and saves the profile; cancelling leaves the username as it was. Confirming eight spaces leaves no
+// username set (usernameFrom).
 //
 // Where it goes next is the state's. From EDIT_PROFILE both ways out return to the menu with the cursor on
-// `username`. From USERNAME_REQUIRED a finished username opens the connection menu, and eight spaces or
-// backing out returns to the notice.
+// `username`. From USERNAME_REQUIRED a confirmed username opens the connection menu, and eight spaces or
+// cancelling returns to the notice.
 //
 // Input is one dispatch table per mode, so what a button does is data a reader sees in one place; the profile
-// and the menu read the mouse ahead of theirs, and the name screen's input is the mouse's way back and then its
-// field's. The screens' own state is GameContext::profileScreen.
+// and the menu read the mouse ahead of theirs, and the name screen's input is the shared screen's. The screens' own
+// state is GameContext::profileScreen.
 
 #include <functional>
 
@@ -78,8 +76,8 @@ void openProfile(GameContext& game);
 // armed and the screen-change cue raised. Two-player Start calls it while no username is set.
 void openUsernameRequired(GameContext& game);
 
-// Whether the name screen is up in the state `game` is in, with the cursor on its field rather than on `confirm` or
-// `cancel`. It is the profile screens' part of textFieldFocused (systems/text_input.h), which the host asks.
+// Whether the name screen is up in the state `game` is in, with its field entered. It is the profile screens' part
+// of textFieldFocused (systems/text_input.h), which the host asks.
 [[nodiscard]] bool profileNaming(const GameContext& game) noexcept;
 
 // One frame of each state: blink the shared cursor, then read the frame's presses as the comment at the

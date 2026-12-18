@@ -315,9 +315,11 @@ struct Session {
         while (rank(ui().preset) > rank(target)) step({Action::MenuLeft});
     }
     // The name screen up for `target`, a slot the save asks nothing about.
+    // The name screen for `target`'s save, its field entered with A as a player enters it.
     void toNaming(RotationChoice target) {
         toPreset(target);
         toRow(RotationEditorRow::SAVE);
+        step({Action::Confirm});
         step({Action::Confirm});
     }
 };
@@ -1740,6 +1742,7 @@ TEST(RotationEditor, UpAndDownTurnTheCharacterAtThePlace) {
     s.toPreset(slot(5));
     s.toRow(RotationEditorRow::SAVE);
     s.step({Action::Confirm});
+    s.step({Action::Confirm});  // into the field
     s.step({Action::Confirm});
     s.step({Action::Confirm});
     ASSERT_EQ(s.ui().name.field.place, 2);
@@ -1782,6 +1785,7 @@ TEST(RotationEditor, AMovesOnBMovesBackStartFinishes) {
         s.toPreset(slot(5));
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
+        s.step({Action::Confirm});  // into the field
         s.step({Action::Confirm});
         EXPECT_EQ(s.ui().name.field.place, 1);
         EXPECT_EQ(s.written(), nameOf("5a"));
@@ -1813,6 +1817,7 @@ TEST(RotationEditor, AMovesOnBMovesBackStartFinishes) {
         Session s(probe);
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
+        s.step({Action::Confirm});  // into the field
         for (int i = 0; i < 4; ++i) s.step({Action::Confirm});
         EXPECT_EQ(s.written(), nameOf("neona")) << "the place after the name starts at a";
         s.step({Action::Back});
@@ -1835,6 +1840,7 @@ TEST(RotationEditor, FinishingIsTheSave) {
         s.toPreset(slot(5));
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
+        s.step({Action::Confirm});  // into the field
         s.step({Action::MenuDown});  // `5` down to `4`
         s.step({Action::Start});
         EXPECT_FALSE(s.ui().naming);
@@ -1853,6 +1859,7 @@ TEST(RotationEditor, FinishingIsTheSave) {
         s.toPreset(slot(5));
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
+        s.step({Action::Confirm});  // into the field
         for (int i = 0; i < 5; ++i) s.step({Action::MenuUp});  // `5` up through `9` to the space
         ASSERT_EQ(s.written(), kirpich::blankRotationName());
         s.step({Action::Start});
@@ -1867,6 +1874,7 @@ TEST(RotationEditor, FinishingIsTheSave) {
         Session s(probe);
         s.toRow(RotationEditorRow::SAVE);
         s.step({Action::Confirm});
+        s.step({Action::Confirm});  // into the field
         s.step({Action::MenuUp});
         s.step({Action::Start});
         EXPECT_EQ(probe.rotations, want);
@@ -1977,18 +1985,25 @@ TEST(RotationEditor, BackspaceCancelsOnlyAnEmptyName) {
     EXPECT_EQ(s.written(), kirpich::blankRotationName());
     s.game.audioCues = kirpich::systems::AudioCues{};
     dispatcher.tick(s.game, none, "\b");
-    EXPECT_FALSE(s.ui().naming);
+    EXPECT_TRUE(s.ui().naming) << "Backspace in the empty field leaves the field";
+    EXPECT_FALSE(s.ui().name.entered);
+    s.game.audioCues = kirpich::systems::AudioCues{};
+    dispatcher.tick(s.game, actionSet({Action::Back}));
+    EXPECT_FALSE(s.ui().naming) << "and B on its row cancels the save";
     EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
     EXPECT_EQ(probe.rotations, before);
     EXPECT_EQ(probe.rotationSaves, 0);
 }
 
-// Escape cancels the save from any place, with nothing written.
+// Escape leaves the field from any place, and on the field's row cancels the save, with nothing written.
 TEST(RotationEditor, EscapeCancelsTheSave) {
     Probe   probe;
     Session s(probe);
     s.toNaming(slot(5));
     s.type("ab");
+    s.step({Action::LeaveField});
+    EXPECT_TRUE(s.ui().naming);
+    EXPECT_FALSE(s.ui().name.entered);
     s.step({Action::LeaveField});
     EXPECT_FALSE(s.ui().naming);
     EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
@@ -2050,7 +2065,7 @@ TEST(RotationEditor, TheSelectorReadsNames) {
 // (40) The name screen is the backdrop and one layer: the title centered on the heading's line, and the
 // name as a focused text field of seven places centered under it, the pick blinking between its arrows.
 TEST(RotationEditor, TheNameScreenDrawsTheTitleAndTheField) {
-    const RotationEditorState ui{.naming = true, .name = {.field = nameField("neon", 3)}};
+    const RotationEditorState ui{.naming = true, .name = {.field = nameField("neon", 3), .entered = true}};
     for (const bool blinkOn : {false, true}) {
         const auto layers = draw(ui, threeRotations(), threePalettes(), blinkOn);
         ASSERT_EQ(layers.size(), 2u);

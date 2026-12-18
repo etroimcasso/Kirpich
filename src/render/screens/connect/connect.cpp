@@ -15,6 +15,7 @@
 #include "render/screens/connect/layout.h"   // menuRowAt
 #include "render/screens/profile/profile.h"  // openProfile
 #include "retropp/input.h"            // actionId
+#include "systems/field_row.h"
 #include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/link_discovery.h"   // kAnnounceEveryTicks
@@ -77,19 +78,10 @@ bool goesBack(const GameContext& game) {
 
 // ── The mouse on a screen's rows ──────────────────────────────────────────────────────────────────
 
-// Put the cursor on the row the mouse is over, shown at once: when it has moved onto it, or been clicked there. A field
-// that has been entered keeps the cursor until a click, so a nudge of the mouse does not send what is being typed
-// elsewhere. Returns whether the left button was pressed on a row.
+// The cursor to the row the mouse is over, as every screen with field rows does it (pointAtRow, systems/field_row.h).
 template <typename Row>
 bool mouseOnRow(GameContext& game, Row& row, std::optional<Row> over) {
-    const PointerState& mouse = game.joypad.pointer;
-    if (!mouse.onScreen || !over || !(mouse.clicked || (mouse.moved && !connectFieldFocused(game)))) {
-        return false;
-    }
-    row                        = *over;
-    game.screens.cursorVisible = true;
-    game.flow.timer1           = kScreenBlinkFrames;
-    return mouse.clicked;
+    return pointAtRow(game, row, over, connectFieldFocused(game));
 }
 
 bool keyedHostFound(const ConnectState& ui) { return ui.found && ui.found->keyed; }
@@ -125,33 +117,16 @@ TextField* enteredField(GameContext& game) {
     return game.connect.fieldEntered ? rowField(game.connect, game.flow.gameState) : nullptr;
 }
 
-// A or a click enters the field on the cursor's row, its pick blinking where it was left.
-void enterField(GameContext& game) {
-    game.connect.fieldEntered  = true;
-    game.screens.cursorVisible = true;
-    game.flow.timer1           = kScreenBlinkFrames;
-    cue(game, SquareSfxId::TINK);
-}
+// A or a click enters the field on the cursor's row (enterFieldRow, systems/field_row.h).
+void enterField(GameContext& game) { enterFieldRow(game, game.connect.fieldEntered); }
 
-// Out of the field, the cursor kept on its row. A Backspace still held from emptying it does nothing when the
-// field is entered again until it is let go.
-void leaveField(GameContext& game, TextField& field) {
-    game.connect.fieldEntered = false;
-    ignoreHeldBackspace(field);
-    cue(game, SquareSfxId::TINK);
-}
+// Out of the field, the cursor kept on its row (leaveFieldRow).
+void leaveField(GameContext& game, TextField& field) { leaveFieldRow(game, game.connect.fieldEntered, field); }
 
-// The right button goes back one step, as B does, and in an entered field the step back is out of the field: a right
-// click there leaves it, the cursor kept on its row. The back arrow is no step back but the way off the screen, and
-// leaves it whatever is entered. Answers whether the right click left a field.
+// A right click in an entered field leaves it, the cursor kept on its row. The back arrow is no step back but the way
+// off the screen, and leaves it whatever is entered. Answers whether the right click left a field.
 bool rightClickLeavesField(GameContext& game) {
-    const PointerState& mouse = game.joypad.pointer;
-    TextField*          field = enteredField(game);
-    if (!field || !mouse.onScreen || !mouse.rightClicked) {
-        return false;
-    }
-    leaveField(game, *field);
-    return true;
+    return rightClickLeavesFieldRow(game, game.connect.fieldEntered, enteredField(game));
 }
 
 // A click on a row of a screen with fields: on a field it enters it and puts the pick under the click, or turns
@@ -165,8 +140,7 @@ bool clickRow(GameContext& game, bool sameRow, const render::TextFieldLayout& la
         ui.fieldEntered = false;
         return false;
     }
-    clickTextField(game, *field, layout, ui.fieldEntered && sameRow);
-    ui.fieldEntered = true;
+    clickFieldRow(game, ui.fieldEntered, *field, layout, sameRow);
     return true;
 }
 

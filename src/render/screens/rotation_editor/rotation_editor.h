@@ -96,9 +96,8 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations);
 [[nodiscard]] std::string rotationPresetText(RotationChoice preset,
                                              const CustomRotations& rotations);
 
-// Whether the name screen is up in the state `game` is in, the held preview over it or not, with the cursor on its
-// field rather than on `confirm` or `cancel`. It is the rotation editor's part of textFieldFocused
-// (systems/text_input.h), which the host asks.
+// Whether the name screen is up in the state `game` is in, the held preview over it or not, with its field entered.
+// It is the rotation editor's part of textFieldFocused (systems/text_input.h), which the host asks.
 [[nodiscard]] bool rotationEditorNaming(const GameContext& game) noexcept;
 
 // The stop a level's number reads: `ui.entered` for the cell whose number is being entered, and for

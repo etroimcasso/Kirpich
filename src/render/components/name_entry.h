@@ -1,13 +1,14 @@
 #pragma once
 
 // A name screen's picture: the back arrow while the mouse is here, the title, the field, and the choices `confirm`
-// and `cancel` with the cursor before the one it is on while `blinkOn`. What it does is systems/name_entry.h's.
+// and `cancel`, with the cursor before the row it is on while `blinkOn`. What it does is systems/name_entry.h's.
 //
 // The title stands centered on the headings' line. The field stands centered on kNameEntryFieldY, an underscore in
-// every place nothing is written in, so its length always shows; it is drawn FOCUSED while it has the cursor and
-// PLAIN while a choice has it. The choices stand under it, left-aligned at
-// kNameEntryChoiceX, which centers the longer, kNameEntryChoicePitch apart from kNameEntryChoiceY, and the cursor `-`
-// kNameEntryCursorGap to their left.
+// every place nothing is written in, so its length always shows; it is drawn FOCUSED, its pick blinking between its
+// arrows, while it is entered, and PLAIN otherwise, as the connect screens' fields are. The choices stand under it,
+// left-aligned at kNameEntryChoiceX, which centers the longer, kNameEntryChoicePitch apart from kNameEntryChoiceY.
+// The cursor `-` stands kNameEntryCursorGap to the left of the row it is on - the field's or a choice's - and not
+// while the field is entered.
 
 #include <cstdint>
 #include <optional>
@@ -58,11 +59,14 @@ inline constexpr std::int32_t kNameEntryZ = 10;
                                                          : kNameEntryChoiceY;
 }
 
-// The choice under a pixel of the screen, or nothing. A choice is the screen's whole width and its pitch high, so
-// the two have nothing between them.
-[[nodiscard]] constexpr std::optional<kirpich::systems::NameEntryRow> nameEntryChoiceAt(int x, int y) noexcept {
+// The row under a pixel of the screen, or nothing. Each is the screen's whole width: the field's from its up arrow's
+// top to its down arrow's bottom, and a choice its pitch high, so the two choices have nothing between them.
+[[nodiscard]] constexpr std::optional<kirpich::systems::NameEntryRow> nameEntryRowAt(int x, int y) noexcept {
     if (x < 0 || x >= kNameEntryScreenWidth) {
         return std::nullopt;
+    }
+    if (y >= kNameEntryFieldY - kTextFieldArrowRise && y < kNameEntryFieldY + kTextFieldArrowRise + kNameEntryGlyph) {
+        return kirpich::systems::NameEntryRow::FIELD;
     }
     for (const auto row : {kirpich::systems::NameEntryRow::CONFIRM, kirpich::systems::NameEntryRow::CANCEL}) {
         const int top = nameEntryChoiceY(row) - (kNameEntryChoicePitch - kNameEntryGlyph) / 2;

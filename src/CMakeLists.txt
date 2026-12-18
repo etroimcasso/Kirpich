@@ -46,6 +46,7 @@ add_library(kirpich-lib STATIC
     systems/link_discovery.cpp
     systems/opponent_field.cpp
     systems/picture.cpp
+    systems/field_row.cpp
     systems/name_entry.cpp
     systems/text_field.cpp
     systems/text_input.cpp

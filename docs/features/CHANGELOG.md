@@ -10,7 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-17
 
-- **Player profile** ✅ → ✅ — the name screen has **Confirm** and **Cancel** under the name and takes the mouse on both, on the name's places and on the arrows, and Left and Right step through the name; the notice that a username is required goes on with a click anywhere but **B Back**; and in the icon editor, **Clear** returns to the canvas.
+- **Player profile** ✅ → ✅ — the name screen has **Confirm** and **Cancel** under the name and takes the mouse on both, on the name's places and on the arrows, and Left and Right step through the name; the name is a field among the screen's rows, as on the connect screens: the mouse brings the cursor to it and a press or a click enters it; the notice that a username is required goes on with a click anywhere but **B Back**; and in the icon editor, **Clear** returns to the canvas.
 - **Palette rotation** ✅ → ✅ — the rotation editor's name screen is the same one, with **Confirm**, **Cancel**, the mouse and an underscore in each empty place.
 - **First-launch preset** ⬜ → 🟡 — a first launch asks **How Do You Prefer Your Game?** before the copyright screen, and **Purist**, **Original** or **Enhanced** sets the enhancements and DMG mode once. The cursor starts on **Original**.
 - **Connecting** ✅ → ✅ — a text field is entered with A or a click: Up and Down walk past a field's row, and the keyboard types only once the field is entered. Leaving a field keeps the cursor on its row. A right click in a field leaves the field, not the screen.

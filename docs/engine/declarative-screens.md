@@ -290,26 +290,46 @@ BackButton(ui.mouseHere, atlas, ramp)                                       // i
 
 A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library and the icon editor's Start menu have one.
 
+### A field among rows
+
+A text field that stands among a screen's rows is a row like any other until it is entered, on every screen that has one: the connect screens' address, passwords and port, and the name screen's name. How such a row behaves is `src/systems/field_row.h`; the screen keeps whether its field is entered as a value of its own state and hands it in with the field.
+
+```cpp
+void enterFieldRow(GameContext&, bool& entered);                             // A or a click: in, with TINK
+void leaveFieldRow(GameContext&, bool& entered, TextField&);                 // out, the cursor kept on the row
+bool rightClickLeavesFieldRow(GameContext&, bool& entered, TextField* field); // the right button's step back
+void clickFieldRow(GameContext&, bool& entered, TextField&, const render::TextFieldLayout&, bool sameRow);
+template <typename Row>
+bool pointAtRow(GameContext&, Row& row, std::optional<Row> over, bool entered); // the mouse onto a row
+```
+
+The cursor walks past a field's row. A, or a click on the field, enters it, and only then do the pad and the keyboard write in it; the host declares text input only while a field is entered. The field's ways out — Escape, B on the first place, Backspace in an empty field — and a right click leave it with the cursor kept on its row (`leaveFieldRow`, `rightClickLeavesFieldRow`). `pointAtRow` puts the cursor on the row the mouse moves onto, but not while a field is entered, so a nudge of the mouse does not take the cursor from what is being typed; a click moves it whatever is entered. `clickFieldRow` enters the field and picks the place under the click, or turns the picked place by one of its arrows when the field was already entered and the cursor already on its row.
+
 ### A name screen
 
-A screen that asks for a name is one text field with `confirm` and `cancel` under it. The picture is `NameEntryLayer` (`src/render/components/name_entry.h`), and the input is beside it (`src/systems/name_entry.h`). The profile's username and the rotation editor's save are this screen, each with its own title and field.
+A screen that asks for a name is one text field with `confirm` and `cancel` under it. The picture is `NameEntryLayer` (`src/render/components/name_entry.h`), and the input is beside it (`src/systems/name_entry.h`). The profile's username and the rotation editor's save are this screen, each with its own title and field length.
 
 ```cpp
 enum class NameEntryRow : std::uint8_t { FIELD, CONFIRM, CANCEL };
-struct NameEntry { TextField field; NameEntryRow row = NameEntryRow::FIELD; bool mouseHere = false; };
+struct NameEntry {
+    TextField    field;
+    NameEntryRow row       = NameEntryRow::FIELD;
+    bool         entered   = false;   // the cursor is in the field, not on its row
+    bool         mouseHere = false;   // the back arrow's
+};
 enum class NameEntryResult : std::uint8_t { EDITING, CONFIRMED, CANCELLED };
 
 void            openNameEntry(GameContext&, NameEntry&, std::uint8_t limit, std::string_view text);
 NameEntryResult nameEntryFrame(GameContext&, NameEntry&);
-constexpr bool  nameEntryTyping(const NameEntry&) noexcept;              // the field has the cursor
+constexpr bool  nameEntryTyping(const NameEntry&) noexcept;              // the field is entered
 
 retropp::DrawLayer NameEntryLayer(std::string_view key, std::string_view title, const NameEntry&, bool blinkOn,
                                   const TileAtlas&, std::uint8_t ramp);
 constexpr TextFieldLayout nameEntryFieldLayout(int limit) noexcept;     // centered on the field's line, underscores
-constexpr std::optional<NameEntryRow> nameEntryChoiceAt(int x, int y) noexcept;
+constexpr std::optional<NameEntryRow> nameEntryRowAt(int x, int y) noexcept;
 ```
 
-`openNameEntry` opens the field on `kNameWheel`, walked `IN_ORDER`, holding `text` cut to `limit` places, with the cursor on it, shown and blinking; it cues nothing. The screen keeps the `NameEntry` in its own state, gives it every frame it is up, and acts on the answer:
+`openNameEntry` opens the field on `kNameWheel`, walked `IN_ORDER`, holding `text` cut to `limit` places, with the cursor on the field's row and the field not entered, shown and blinking; it cues nothing. The screen keeps the `NameEntry` in its own state, gives it every frame it is up, and acts on the answer:
 
 ```cpp
 switch (nameEntryFrame(game, ui.name)) {
@@ -319,13 +339,13 @@ switch (nameEntryFrame(game, ui.name)) {
 }
 ```
 
-On the field the field's own frame runs ([input.md](input.md#a-text-field)) — Left and Right step the pick through the name — and finishing it confirms, backing out of it cancels, and Tab or Select moves the cursor to `confirm`. On a choice Up and Down walk `confirm` and `cancel`, up from `confirm` into the field and down from `cancel` an end stop; A or Start takes the choice, B returns to the field, Tab or Select moves on (from `cancel` to the field), and Escape cancels. A move cues TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
+The field is a row among the two choices, as [above](#a-field-among-rows). On a row, Up and Down walk the field, `confirm` and `cancel`, stopping at either end; Tab or Select moves on, from `cancel` round to the field; A on the field enters it and on a choice takes it; Start confirms from any row; B and Escape cancel. In the entered field the field's own frame runs ([input.md](input.md#a-text-field)) — Up and Down turn the place, Left and Right step through the name — and finishing it confirms; its ways out leave it for its row, and Tab or Select leaves it for `confirm`. A move, entering and leaving cue TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
 
-The mouse: moving it onto a choice puts the cursor there, and the left button takes the choice. A click on a place, or on the picked place's arrow while the field has the cursor, puts the cursor on the field and acts there (`clickTextField`). The back arrow and the right button cancel. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
+The mouse: moving it onto a row puts the cursor there, but not while the field is entered. Its left button on the field enters it and acts there; on a choice it takes it, from the field too. A right click in the entered field leaves it; anywhere else, and the back arrow, it cancels. `nameEntryRowAt` is the hit test: each row the screen's width, the field's from its up arrow's top to its down arrow's bottom. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
 
-The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — where `nameEntryFieldLayout` puts a field of its length, centered on `kNameEntryFieldY` with an underscore in each empty place, `FOCUSED` with its arrows while it has the cursor and `PLAIN` while a choice has it, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart, the cursor `-` `kNameEntryCursorGap` to the left of the one it is on while `blinkOn`. Every name screen's field is laid out the same way; a screen supplies only the title and the field's length.
+The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — where `nameEntryFieldLayout` puts a field of its length, centered on `kNameEntryFieldY` with an underscore in each empty place, `FOCUSED` with its arrows while it is entered and `PLAIN` otherwise, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart. The cursor `-` stands `kNameEntryCursorGap` to the left of the row it is on — the field's first place or a choice — while `blinkOn`, and not while the field is entered, where the field's own pick blinks. Every name screen is laid out the same way; a screen supplies only the title and the field's length.
 
-A screen whose name screen is up declares text input only while `nameEntryTyping` holds, so the keyboard's keys act as buttons on `confirm` and `cancel`.
+A screen whose name screen is up declares text input only while `nameEntryTyping` holds, so the keyboard's keys act as buttons on the rows.
 
 ## Reaching the frame
 

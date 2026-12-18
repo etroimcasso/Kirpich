@@ -132,14 +132,18 @@ GameContext atNotice() {
 }
 
 // The name screen over the notice.
+// The name screen over the notice, its field entered with A as a player enters it.
 GameContext atRequiredName(const ProfileWiring& w) {
     GameContext game = atNotice();
+    frame(game, w, {Action::Confirm});
     frame(game, w, {Action::Confirm});
     return game;
 }
 
+// The name screen over the menu, its field entered with A as a player enters it.
 GameContext atNameScreen(const ProfileWiring& w) {
     GameContext game = atEditProfile();
+    frame(game, w, {Action::Confirm});
     frame(game, w, {Action::Confirm});
     return game;
 }
@@ -501,7 +505,10 @@ TEST(ProfileScreens, TheEditMenusBackArrowIsTheMouses) {
 TEST(ProfileScreens, TheNameScreenOpensHoldingTheUsername) {
     Player player;
     player.profile.name = nameOf("mario");
-    GameContext game    = atNameScreen(player.wiring());
+    GameContext game    = atEditProfile();
+    frame(game, player.wiring(), {Action::Confirm});
+    EXPECT_EQ(game.profileScreen.name.row, sys::NameEntryRow::FIELD);
+    EXPECT_FALSE(game.profileScreen.name.entered) << "A enters the field";
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << "a mode of the menu's state";
     EXPECT_TRUE(game.profileScreen.naming);
     EXPECT_EQ(sys::textFieldValue(game.profileScreen.name.field), "mario");
@@ -553,6 +560,9 @@ TEST(ProfileScreens, BackingOutOfTheNameChangesNothing) {
         const auto  w       = player.wiring();
         GameContext game    = atNameScreen(w);
         frame(game, w, {Action::MenuUp});
+        frame(game, w, {way});
+        EXPECT_TRUE(game.profileScreen.naming) << "the first way out leaves the field";
+        EXPECT_FALSE(game.profileScreen.name.entered);
         frame(game, w, {way});
         EXPECT_FALSE(game.profileScreen.naming);
         EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
@@ -628,6 +638,11 @@ TEST(ProfileScreens, TheMouseBacksOutOfTheNameScreen) {
         frame(game, w, {}, "abc", mouseAt(64));
         EXPECT_TRUE(game.profileScreen.mouseHere);
         EXPECT_TRUE(game.profileScreen.naming) << "the mouse does nothing else there";
+        if (click.rightClicked) {
+            frame(game, w, {}, {}, click);
+            EXPECT_TRUE(game.profileScreen.naming) << "the right button leaves the entered field first";
+            EXPECT_FALSE(game.profileScreen.name.entered);
+        }
         frame(game, w, {}, {}, click);
         EXPECT_FALSE(game.profileScreen.naming);
         EXPECT_EQ(game.flow.gameState,
@@ -860,6 +875,9 @@ TEST(ProfileScreens, BackingOutOfARequiredNameReturnsToTheNotice) {
         GameContext game = atRequiredName(w);
         frame(game, w, {Action::MenuUp});  // something is written, and is not kept
         frame(game, w, {way});
+        EXPECT_TRUE(game.profileScreen.naming) << "the first way out leaves the field";
+        EXPECT_FALSE(game.profileScreen.name.entered);
+        frame(game, w, {way});
         EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
         EXPECT_FALSE(game.profileScreen.naming);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
@@ -881,6 +899,8 @@ TEST(ProfileScreens, TheInstallerFillsItsSlots) {
     dispatcher.tick(game, {});
     dispatcher.tick(game, actionSet({Action::Confirm}));
     EXPECT_TRUE(game.profileScreen.naming);
+    dispatcher.tick(game, {});
+    dispatcher.tick(game, actionSet({Action::Confirm}));  // into the field
     dispatcher.tick(game, {}, "ab");
     dispatcher.tick(game, actionSet({Action::Start}));
     EXPECT_EQ(player.profile.name, nameOf("ab"));
@@ -1079,6 +1099,7 @@ TEST(ProfileScreens, TheNameScreenDrawsTheField) {
     ProfileScreenState ui{.naming = true};
     sys::openTextField(ui.name.field, 8, sys::kNameWheel, sys::TextFieldEntry::IN_ORDER);
     sys::typeIntoTextField(ui.name.field, "abc");
+    ui.name.entered    = true;
     const auto content = contentOf(ui, GameState::EDIT_PROFILE);
 
     EXPECT_TRUE(drawn(content, Glyphs("username", 48, 16, 8, kAtlas, kRamp))) << "the title";
