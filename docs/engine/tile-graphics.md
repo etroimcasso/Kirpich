@@ -13,7 +13,7 @@ check and the first-start prompt — see [assets.md](assets.md).
 | `src/data/tile_graphics.h` | `TileGraphic`, `TileGraphicFormat`, `bytesPerTile`, and the `kTileGraphics` table | Hand-written (the types); the table is included from the generated file. |
 | `src/data/generated/tile_graphics_data.inc` | The four extraction rows | **Generated — do not hand-edit.** |
 | `src/assets/extract.h` / `.cpp` | `extractFromRom`, `decodeTileGraphic`, `sha1Hex` | Hand-written. |
-| `src/assets/png_writer.h` / `.cpp` | `writeGreyscalePng`, `writeIndexedPng`, `PngColor` | Hand-written. `extract.cpp` writes the four graphics with the first; `src/assets/winner_pictures.cpp` writes the winner's shoulders and raised hand with the second ([player-profile.md](player-profile.md#the-winners-shoulders)). |
+| `src/assets/png_writer.h` / `.cpp` | `writeGreyscalePng`, `writeIndexedPng`, `PngColor` | Hand-written. `extract.cpp` writes the four graphics with the first; `src/assets/winner_pictures.cpp` writes the winner's shoulders, raised hand and raised arm with the second ([player-profile.md](player-profile.md#the-winners-shoulders)). |
 | `tests/fixtures/tile_graphics_expected.h` | The rows plus dimensions and content hashes, for the test sweep | **Generated — do not hand-edit.** |
 
 The data table is in `namespace kirpich`; the extraction functions are in

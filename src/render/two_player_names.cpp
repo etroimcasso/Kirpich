@@ -277,11 +277,12 @@ std::vector<std::size_t> winnerHeadObjects(const systems::GameContext& game, con
 Sprites WinnerShoulders(const systems::GameContext& game, const systems::TwoPlayerSide& own, bool wearsShoulders,
                         const TileAtlas& atlas, std::uint8_t ramp) {
     const std::optional<WinnerHead> head = winnerHead(game, own);
-    if (!head || !wearsShoulders || (head->body.who == Shoulders::LUIGI && head->body.armsUp)) {
+    if (!head || !wearsShoulders) {
         return {};
     }
-    const std::optional<retropp::AtlasId>& sheet =
-        head->body.who == Shoulders::MARIO ? atlas.marioShoulders : atlas.luigiShoulders;
+    const std::optional<retropp::AtlasId>& sheet = head->body.who == Shoulders::MARIO ? atlas.marioShoulders
+                                                   : head->body.armsUp ? atlas.luigiArmsUpShoulders
+                                                                       : atlas.luigiShoulders;
     if (!sheet) {
         return {};
     }

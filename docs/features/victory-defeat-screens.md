@@ -29,7 +29,7 @@ Each side's stamps are its own character's face: Mario's on the master's row, Lu
 
 *"if you could replace the *face* on the winning sprite with the user's icon as well, that'd be awesome"*. On the victory screen the big winner's head is the player's icon, when they have one, and jumps with the body. The head is sixteen pixels wide, the icon's own size, so it needs no scaling. The defeat screen is left alone: its big character is the loser, and its small winner is drawn from behind.
 
-The head's art carries the shoulders, and the icon covered them, so the winner wears a picture of its shoulders under the icon's lower half: over the body while it stands, under it with Mario's arms up, so the raised arms cross in front. Luigi wears none with his arms up. Mario's icon stands two pixels lower than Luigi's in its head, so both meet their shoulders. A player whose icon is one of the game's own faces wears none, because the face carries them already. With his arms up, Mario's hands are drawn whole from a picture of their own, since the head's tiles carried their inner edge. The design, and how the pictures are made from the player's own cartridge, are in [`player-profile.md`](player-profile.md#the-winner-keeps-its-shoulders-under-the-icon).
+The head's art carries the shoulders, and the icon covered them, so the winner wears a picture of its shoulders under the icon's lower half: over the body while it stands, under it with the arms up, so the raised arms cross in front. Luigi wears a picture of his own with his arms up. Mario's icon stands two pixels lower than Luigi's in its head, so both meet their shoulders. A player whose icon is one of the game's own faces wears none, because the face carries them already. With his arms up, Mario's hands are drawn whole from a picture of their own, since the head's tiles carried their inner edge, and so is the lower part of Luigi's arms, which the head's tiles carried too. The design, and how the pictures are made from the player's own cartridge, are in [`player-profile.md`](player-profile.md#the-winner-keeps-its-shoulders-under-the-icon).
 
 ### Four wins are shown as five
 
@@ -61,8 +61,9 @@ If both players topped out, or both finished their lines, in the same exchange, 
 | A username on the screens, and an icon on the stamps and the winner | `ResultNames`, `ResultIcons`, `WinnerIcon` and `twoPlayerResultShown` (`src/render/two_player_names.{h,cpp}`) |
 | The winner's shoulders | `WinnerShoulders` and the depths beside it (`src/render/two_player_names.{h,cpp}`); the pictures, `src/render/shoulders_pixels.{h,cpp}` and `src/assets/winner_pictures.{h,cpp}` |
 | Mario's raised hands | `WinnerRaisedHands` and `winnerHandObjects` (`src/render/two_player_names.{h,cpp}`); the picture, `src/render/raised_hand_pixels.{h,cpp}` |
+| Luigi's raised arms | `WinnerRaisedArms` (`src/render/two_player_names.{h,cpp}`); the picture, `src/render/raised_arm_pixels.{h,cpp}` and `src/render/sheet_tile.{h,cpp}` |
 | The characters | `marioVictorySprites()` and its three siblings (`src/data/scene_sprites.h`) |
-| Tests | `tests/test_two_player_victory.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_two_player_match.cpp` |
+| Tests | `tests/test_two_player_victory.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_winner_arms.cpp`, `tests/test_two_player_match.cpp` |
 
 A beat is 25 frames and a cry frame 15. The screen is drawn 40 frames after both players meet, and a won match's screen runs 29 beats. The victory screen's small loser sinks two pixels a frame and leaves a small cloud of smoke; the defeat screen's big loser sinks four and leaves a large one. The guide is [`../engine/two-player.md`](../engine/two-player.md) § The round's end and the match.
 

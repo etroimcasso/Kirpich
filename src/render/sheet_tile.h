@@ -18,8 +18,9 @@ inline constexpr int kSheetTileSide = 8;
 using SheetTile = std::array<std::uint8_t, std::size_t{kSheetTileSide} * kSheetTileSide>;
 
 // The tile the game names `index` while the link-cable art is loaded, out of a decoded link-cable sheet. An
-// index past the lightest shade reads as the lightest. Nothing when the image holds no indices, when it is too
-// small for the tile, or when the tile is not on the link-cable sheet.
+// index past the lightest shade reads as the lightest. Nothing when the image is not indexed or holds fewer
+// indices than pixels, when it is narrower than a tile or too short for this one, or when the tile is not on
+// the link-cable sheet.
 [[nodiscard]] std::optional<SheetTile> linkCableTile(const retropp::LoadedImage& sheet, std::uint8_t index);
 
 // The link-cable sheet extracted from the player's cartridge, decoded, or nothing when the file is missing or

@@ -14,7 +14,7 @@
 //   - every pixel starts transparent;
 //   - the left eight columns take the tile's pixels that are not its lightest shade, the one an object does not
 //     draw;
-//   - then every pixel kMarioRaisedHandArt names takes that value.
+//   - then every pixel kMarioRaisedHandArt names takes that value, a transparent one included.
 //
 // src/assets/winner_pictures.h writes the picture beside the extracted sheets whenever it is missing, and
 // uploadTileAtlas loads it from there.
@@ -40,18 +40,20 @@ inline constexpr std::size_t kRaisedHandPixels = std::size_t{kRaisedHandWidth} *
 // kLightestShade, or kTransparentPixel.
 using RaisedHandPixels = std::array<std::uint8_t, kRaisedHandPixels>;
 
-// The pixels drawn over the tile's, one string a row: '.' keeps the pixel, a digit is that shade.
+// The pixels drawn over the tile's, one string a row: '.' keeps the pixel, a digit is that value - a shade, or 4
+// for kTransparentPixel.
 using RaisedHandArt = std::array<std::string_view, kRaisedHandHeight>;
+static_assert(kirpich::kTransparentPixel == 4, "the art spells a transparent pixel as the digit 4");
 
 inline constexpr RaisedHandArt kMarioRaisedHandArt{{
     "................",
     "................",
-    "................",
-    "........0.......",
+    "......000.......",
+    ".....03330......",
     "......3330......",
-    ".....333030.....",
-    ".....33.330.....",
-    "......3330......",
+    "....403303......",
+    "....4033330.....",
+    ".....403330.....",
 }};
 
 // The hand made from `tile`, the tile beside the head of the big Mario with its arms up.

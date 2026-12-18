@@ -196,8 +196,8 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
     atlas.transparentChecker = renderer.uploadPalette(colors(kCheckerColors));
 
     // The shoulders, from the pictures made beside the sheets (src/assets/winner_pictures.h). The game runs without
-    // them, so a picture that is missing or will not decode costs the winner its shoulders and nothing more.
-    // Each is one 16 x 8 picture, and a transparent pixel is its one hole.
+    // them, so a picture that is missing or will not decode costs the winner its shoulders in that pose and
+    // nothing more. Each is one 16 x 8 picture, and a transparent pixel is its one hole.
     constexpr retropp::AssetDimensions kShouldersSize{.width = kShouldersWidth, .height = kShouldersHeight};
     try {
         atlas.marioShoulders = renderer
@@ -216,6 +216,16 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
                                    .atlasId;
     } catch (const std::exception& error) {
         spdlog::warn("Luigi's shoulders are not loaded: {}", error.what());
+    }
+    try {
+        atlas.luigiArmsUpShoulders = renderer
+                                         .loadAtlas("assets/gfx/default/luigi-shoulders-arms-up.png",
+                                                    kShouldersSize, retropp::ContentKind::Single,
+                                                    retropp::ReadOrder::LeftRightThenDown, 0,
+                                                    retropp::TransparentIndices::of({kirpich::kTransparentPixel}))
+                                         .atlasId;
+    } catch (const std::exception& error) {
+        spdlog::warn("Luigi's arms-up shoulders are not loaded: {}", error.what());
     }
 
     // Mario's raised hand, made and loaded the same way. Without it the hand's own object is drawn.

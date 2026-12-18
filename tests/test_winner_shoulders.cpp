@@ -63,6 +63,7 @@ render::TileAtlas standInAtlas() {
     atlas.palettes[kRamp].content = static_cast<retropp::PaletteId>(33);
     atlas.marioShoulders          = static_cast<retropp::AtlasId>(51);
     atlas.luigiShoulders          = static_cast<retropp::AtlasId>(52);
+    atlas.luigiArmsUpShoulders    = static_cast<retropp::AtlasId>(53);
     return atlas;
 }
 
@@ -91,23 +92,55 @@ void nextPose(GameContext& game) {
 
 // ── The picture ─────────────────────────────────────────────────────────────────────────────────────
 
-// Three rows of the lightest shade over the face's last five rows, its dark shade drawn light.
+// Each row is its face row, the dark shade drawn light, under the row's art; a row with no face row is its art.
 TEST(WinnerShoulders, ThePictureIsTheBottomOfTheFace) {
+    struct Picture {
+        render::Shoulders           who;
+        render::ShouldersPose       pose;
+        const render::ShouldersArt& art;
+    };
     const ProfileIcon face = stairFace();
-    for (const render::Shoulders who : {render::Shoulders::MARIO, render::Shoulders::LUIGI}) {
-        const render::ShouldersArt& art =
-            who == render::Shoulders::MARIO ? render::kMarioShouldersArt : render::kLuigiShouldersArt;
-        const render::ShouldersPixels pixels = render::shouldersFromFace(face, who);
-        for (int x = 0; x < 16; ++x) {
-            for (int y = 0; y < 3; ++y) {
-                EXPECT_EQ(at(pixels, x, y), kirpich::kLightestShade) << x << "," << y;
-            }
-            for (int y = 3; y < 8; ++y) {
-                const char drawn = art[static_cast<std::size_t>(y - 3)][static_cast<std::size_t>(x)];
-                const int  lent  = (x + y + 8) % 4;  // the face's row y + 8
+    for (const Picture& picture : {
+             Picture{render::Shoulders::MARIO, render::ShouldersPose::STANDING, render::kMarioShouldersArt},
+             Picture{render::Shoulders::LUIGI, render::ShouldersPose::STANDING, render::kLuigiShouldersArt},
+             Picture{render::Shoulders::LUIGI, render::ShouldersPose::ARMS_UP, render::kLuigiArmsUpShouldersArt},
+         }) {
+        const render::ShouldersPixels pixels = render::shouldersFromFace(face, picture.who, picture.pose);
+        for (int y = 0; y < 8; ++y) {
+            const render::ShouldersRow& row = picture.art[static_cast<std::size_t>(y)];
+            for (int x = 0; x < 16; ++x) {
+                const char drawn = row.art[static_cast<std::size_t>(x)];
+                const int  lent  = (x + row.faceRow) % 4;  // the stair face's pixel on that row
                 const int  want  = drawn != '.' ? drawn - '0' : lent == 1 ? 2 : lent;
                 EXPECT_EQ(at(pixels, x, y), want) << x << "," << y;
             }
+        }
+    }
+}
+
+// The rows each picture lends: Mario's skip the face's row 12, Luigi's take 11 to 15; above them, Mario's are
+// transparent and Luigi's the lightest shade.
+TEST(WinnerShoulders, EachPictureLendsItsOwnRows) {
+    const auto lends = [](const render::ShouldersArt& art) {
+        std::vector<int> rows;
+        for (const render::ShouldersRow& row : art) {
+            rows.push_back(row.faceRow);
+        }
+        return rows;
+    };
+    const int none = render::kNoFaceRow;
+    EXPECT_EQ(lends(render::kMarioShouldersArt), (std::vector<int>{none, none, none, none, 11, 13, 14, 15}));
+    EXPECT_EQ(lends(render::kLuigiShouldersArt), (std::vector<int>{none, none, none, 11, 12, 13, 14, 15}));
+    EXPECT_EQ(lends(render::kLuigiArmsUpShouldersArt), lends(render::kLuigiShouldersArt));
+
+    const render::ShouldersPixels mario =
+        render::shouldersFromFace(stairFace(), render::Shoulders::MARIO, render::ShouldersPose::STANDING);
+    const render::ShouldersPixels luigi =
+        render::shouldersFromFace(stairFace(), render::Shoulders::LUIGI, render::ShouldersPose::STANDING);
+    for (int x = 0; x < 16; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            EXPECT_EQ(at(mario, x, y), kirpich::kTransparentPixel) << x << "," << y;
+            EXPECT_EQ(at(luigi, x, y), kirpich::kLightestShade) << x << "," << y;
         }
     }
 }
@@ -118,28 +151,54 @@ TEST(WinnerShoulders, TheArtIsDrawnOverTheFace) {
     dark.fill(0);
     ProfileIcon light{};
     light.fill(kirpich::kLightestShade);
-    const render::ShouldersPixels overDark  = render::shouldersFromFace(dark, render::Shoulders::MARIO);
-    const render::ShouldersPixels overLight = render::shouldersFromFace(light, render::Shoulders::MARIO);
-    EXPECT_EQ(at(overDark, 1, 3), 3) << "the art's '3' at the top of the shoulders";
-    EXPECT_EQ(at(overLight, 6, 3), 0) << "the art's '0'";
-    EXPECT_EQ(at(overDark, 0, 3), 0) << "kept from the face";
-    EXPECT_EQ(at(overLight, 0, 3), 3) << "kept from the face";
+    const render::ShouldersPixels overDark =
+        render::shouldersFromFace(dark, render::Shoulders::MARIO, render::ShouldersPose::STANDING);
+    const render::ShouldersPixels overLight =
+        render::shouldersFromFace(light, render::Shoulders::MARIO, render::ShouldersPose::STANDING);
+    EXPECT_EQ(at(overDark, 1, 4), kirpich::kTransparentPixel) << "the art's '4' at the top of the shoulders";
+    EXPECT_EQ(at(overLight, 6, 4), 0) << "the art's '0'";
+    EXPECT_EQ(at(overDark, 3, 4), 0) << "kept from the face";
+    EXPECT_EQ(at(overLight, 3, 4), 3) << "kept from the face";
 }
 
 // The two characters' art differ, so each is made from its own.
 TEST(WinnerShoulders, MarioAndLuigiAreDrawnApart) {
     const ProfileIcon face = stairFace();
-    EXPECT_NE(render::shouldersFromFace(face, render::Shoulders::MARIO),
-              render::shouldersFromFace(face, render::Shoulders::LUIGI));
+    EXPECT_NE(render::shouldersFromFace(face, render::Shoulders::MARIO, render::ShouldersPose::STANDING),
+              render::shouldersFromFace(face, render::Shoulders::LUIGI, render::ShouldersPose::STANDING));
+}
+
+// Luigi's arms-up picture is his standing one with the bottom row's two outer pixels transparent; Mario wears
+// one picture in both poses.
+TEST(WinnerShoulders, LuigisArmsUpPictureOpensTheBottomCorners) {
+    const ProfileIcon             face     = stairFace();
+    const render::ShouldersPixels standing =
+        render::shouldersFromFace(face, render::Shoulders::LUIGI, render::ShouldersPose::STANDING);
+    const render::ShouldersPixels armsUp =
+        render::shouldersFromFace(face, render::Shoulders::LUIGI, render::ShouldersPose::ARMS_UP);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            const bool corner = y == 7 && (x == 0 || x == 15);
+            if (corner) {
+                EXPECT_EQ(at(armsUp, x, y), kirpich::kTransparentPixel) << x << "," << y;
+                EXPECT_NE(at(standing, x, y), kirpich::kTransparentPixel) << x << "," << y;
+            } else {
+                EXPECT_EQ(at(armsUp, x, y), at(standing, x, y)) << x << "," << y;
+            }
+        }
+    }
+    EXPECT_EQ(render::shouldersFromFace(face, render::Shoulders::MARIO, render::ShouldersPose::ARMS_UP),
+              render::shouldersFromFace(face, render::Shoulders::MARIO, render::ShouldersPose::STANDING));
 }
 
 // ── The file ────────────────────────────────────────────────────────────────────────────────────────
 
-// The saved picture reads back as the pixels it was made from, a transparent pixel included, with the four greys
-// and a transparent fifth entry as its palette.
+// The saved picture reads back as the pixels it was made from, its transparent pixels included, with the four
+// greys and a transparent fifth entry as its palette.
 TEST(WinnerShoulders, TheFileReadsBackAsThePicture) {
-    render::ShouldersPixels pixels = render::shouldersFromFace(stairFace(), render::Shoulders::LUIGI);
-    pixels[0]                      = kirpich::kTransparentPixel;
+    const render::ShouldersPixels pixels =
+        render::shouldersFromFace(stairFace(), render::Shoulders::LUIGI, render::ShouldersPose::ARMS_UP);
+    ASSERT_EQ(std::count(pixels.begin(), pixels.end(), kirpich::kTransparentPixel), 2);
     const std::vector<std::uint8_t> png = kirpich::assets::winnerPicturePng(pixels, render::kShouldersWidth, render::kShouldersHeight);
 
     const retropp::LoadedImage image = retropp::loadPngFromMemory(png);
@@ -174,7 +233,8 @@ TEST(WinnerShoulders, TheLibrarysFacesWearNone) {
 // ── The sprite ──────────────────────────────────────────────────────────────────────────────────────
 
 // Standing, the shoulders are under the icon's lower half and over every object, Mario's on the master's copy and
-// Luigi's on the slave's; with the arms up Mario's go under the big winner's objects, and Luigi wears none.
+// Luigi's on the slave's; with the arms up they go under the big winner's objects, Luigi's arms-up picture on
+// his.
 TEST(WinnerShoulders, TheyStandUnderTheIcon) {
     const render::TileAtlas atlas = standInAtlas();
     for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
@@ -200,12 +260,13 @@ TEST(WinnerShoulders, TheyStandUnderTheIcon) {
         ASSERT_TRUE(pose == SpriteId::JUMPING_LARGE_MARIO_2 || pose == SpriteId::JUMPING_LARGE_LUIGI_2)
             << "the arms are up";
         const render::Sprites armsUp = render::WinnerShoulders(game, withIcon(true), true, atlas, kRamp);
-        if (!mario) {
-            EXPECT_TRUE(armsUp.empty()) << "Luigi wears none with his arms up";
-            continue;
-        }
         ASSERT_EQ(armsUp.size(), 1u);
+        EXPECT_EQ(armsUp[0].atlas, mario ? *atlas.marioShoulders : *atlas.luigiArmsUpShoulders);
+        EXPECT_EQ(armsUp[0].x, 89) << "the icon's";
         EXPECT_EQ(armsUp[0].y, 49 + drop + 8);
+        EXPECT_EQ(armsUp[0].size.width, 16);
+        EXPECT_EQ(armsUp[0].size.height, 8);
+        EXPECT_EQ(armsUp[0].palette, atlas.palettes[kRamp].content) << "the icon's palette";
         EXPECT_EQ(armsUp[0].z, render::kWinnerUnderArmsZ);
         EXPECT_LT(armsUp[0].z, 24) << "under the big winner's lowest object";
         EXPECT_NE(armsUp[0].key.value, standing[0].key.value) << "it arrives, as the body does";
@@ -274,6 +335,16 @@ TEST(WinnerShoulders, WhenTheyAreNotWorn) {
     render::TileAtlas missing = atlas;
     missing.marioShoulders.reset();
     EXPECT_TRUE(render::WinnerShoulders(game, withIcon(true), true, missing, kRamp).empty()) << "not loaded";
+
+    // Luigi's arms-up picture is his alone in that pose: without it he wears none with his arms up, and his
+    // standing ones still stand.
+    render::TileAtlas noArmsUp = atlas;
+    noArmsUp.luigiArmsUpShoulders.reset();
+    GameContext luigi = victory(SerialRole::SLAVE);
+    EXPECT_FALSE(render::WinnerShoulders(luigi, withIcon(true), true, noArmsUp, kRamp).empty()) << "standing";
+    nextPose(luigi);
+    EXPECT_TRUE(render::WinnerShoulders(luigi, withIcon(true), true, noArmsUp, kRamp).empty()) << "arms up";
+    EXPECT_FALSE(render::WinnerShoulders(luigi, withIcon(true), true, atlas, kRamp).empty()) << "arms up, loaded";
 
     GameContext lost;
     lost.multiplayer = game.multiplayer;

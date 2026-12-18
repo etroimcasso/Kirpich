@@ -31,14 +31,14 @@ void save(retropp::UserFiles& files, std::string_view logical, const std::vector
     spdlog::info("made {}", files.pathFor(logical).string());
 }
 
-// Make one shoulders picture from `sheet` and write it at `logical`.
+// Make the shoulders `who` wears in `pose` from `sheet` and write them at `logical`.
 void makeShoulders(retropp::UserFiles& files, std::string_view logical, render::Shoulders who,
-                   const std::optional<retropp::LoadedImage>& sheet) {
+                   render::ShouldersPose pose, const std::optional<retropp::LoadedImage>& sheet) {
     if (!sheet) {
         spdlog::warn("{} could not be made: there is no gameplay sheet to make it from", logical);
         return;
     }
-    const std::optional<render::ShouldersPixels> pixels = render::shouldersFromSheet(*sheet, who);
+    const std::optional<render::ShouldersPixels> pixels = render::shouldersFromSheet(*sheet, who, pose);
     if (!pixels) {
         spdlog::warn("{} could not be made: the gameplay sheet holds no face", logical);
         return;
@@ -91,16 +91,23 @@ std::vector<std::uint8_t> winnerPicturePng(std::span<const std::uint8_t> pixels,
 void ensureWinnerPicturesPresent() {
     try {
         retropp::UserFiles files = retropp::UserFiles::atPath(retropp::assetRoot());
-        const bool mario = files.exists("assets/gfx/default/mario-shoulders.png");
-        const bool luigi = files.exists("assets/gfx/default/luigi-shoulders.png");
-        if (!mario || !luigi) {
-            // Read and decoded once, for whichever of the two is missing.
+        const bool mario       = files.exists("assets/gfx/default/mario-shoulders.png");
+        const bool luigi       = files.exists("assets/gfx/default/luigi-shoulders.png");
+        const bool luigiArmsUp = files.exists("assets/gfx/default/luigi-shoulders-arms-up.png");
+        if (!mario || !luigi || !luigiArmsUp) {
+            // Read and decoded once, for whichever of the three is missing.
             const std::optional<retropp::LoadedImage> sheet = render::gameplaySheet();
             if (!mario) {
-                makeShoulders(files, "assets/gfx/default/mario-shoulders.png", render::Shoulders::MARIO, sheet);
+                makeShoulders(files, "assets/gfx/default/mario-shoulders.png", render::Shoulders::MARIO,
+                              render::ShouldersPose::STANDING, sheet);
             }
             if (!luigi) {
-                makeShoulders(files, "assets/gfx/default/luigi-shoulders.png", render::Shoulders::LUIGI, sheet);
+                makeShoulders(files, "assets/gfx/default/luigi-shoulders.png", render::Shoulders::LUIGI,
+                              render::ShouldersPose::STANDING, sheet);
+            }
+            if (!luigiArmsUp) {
+                makeShoulders(files, "assets/gfx/default/luigi-shoulders-arms-up.png", render::Shoulders::LUIGI,
+                              render::ShouldersPose::ARMS_UP, sheet);
             }
         }
         const bool hand = files.exists("assets/gfx/default/mario-raised-hand.png");

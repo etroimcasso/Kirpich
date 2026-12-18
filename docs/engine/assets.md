@@ -194,9 +194,9 @@ trusting the extractor's return value. It returns `false` if the player cancels,
 extraction fails, or if the files still are not there afterwards.
 
 Right after it, `main()` calls `kirpich::assets::ensureWinnerPicturesPresent()`
-(`src/assets/winner_pictures.h`), which makes the big winner's two shoulders pictures from the
-extracted gameplay sheet and Mario's raised hand from the extracted link-cable sheet, each
-when it is missing. They are no part of the presence check and nothing waits on them: one
+(`src/assets/winner_pictures.h`), which makes the big winner's three shoulders pictures from the
+extracted gameplay sheet, and Mario's raised hand and Luigi's raised arm from the extracted
+link-cable sheet, each when it is missing. They are no part of the presence check and nothing waits on them: one
 that cannot be made is logged and left missing
 ([player-profile.md](player-profile.md#the-winners-shoulders)).
 

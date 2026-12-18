@@ -122,7 +122,8 @@ TEST(WinnerRaisedHands, TheArtIsDrawnOverTheTile) {
     const render::RaisedHandPixels overDark  = render::raisedHandFromTile(dark);
     const render::RaisedHandPixels overLight = render::raisedHandFromTile(light);
     EXPECT_EQ(at(overDark, 6, 4), 3) << "the art's '3' inside the hand";
-    EXPECT_EQ(at(overLight, 8, 3), 0) << "the art's '0' at the top of the hand";
+    EXPECT_EQ(at(overLight, 9, 3), 0) << "the art's '0' at the edge of the hand";
+    EXPECT_EQ(at(overDark, 4, 5), kirpich::kTransparentPixel) << "the art's '4' clears the tile's pixel";
     EXPECT_EQ(at(overDark, 0, 0), 0) << "kept from the tile";
     EXPECT_EQ(at(overLight, 0, 0), kirpich::kTransparentPixel) << "the tile's lightest shade is not drawn";
     EXPECT_EQ(at(overDark, 12, 0), kirpich::kTransparentPixel) << "past the tile";

@@ -26,13 +26,15 @@ The name a player goes by, the icon they draw or choose, the three figures read 
 | `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, heading-button, sidebar, tool-icon and controls-page components. |
 | `src/render/screens/icon_library/` | The icon library's screen: its state (`icon_library_state.h`), its logic (`icon_library.{h,cpp}`), its layout and its screen function. |
 | `src/render/face_pixels.h` / `.cpp` | `gameplaySheet`, the extracted art decoded; `faceFromSheet`, a face out of it; and `marioFacePixels`, the face the editor opens on for a player with no icon. |
-| `src/render/shoulders_pixels.h` / `.cpp` | `shouldersFromFace` and `shouldersFromSheet`, the shoulders the big winner wears under a player's icon, made from a face, and the art drawn over it ([below](#the-winners-shoulders)). |
+| `src/render/shoulders_pixels.h` / `.cpp` | `shouldersFromFace` and `shouldersFromSheet`, the shoulders the big winner wears under a player's icon in each pose, made from a face, and the art drawn over it ([below](#the-winners-shoulders)). |
+| `src/render/sheet_tile.h` / `.cpp` | `linkCableTile`, one tile read off the link-cable sheet, and `linkCableSheet`, that sheet decoded. |
 | `src/render/raised_hand_pixels.h` / `.cpp` | `raisedHandFromTile` and `raisedHandFromSheet`, the hand the big Mario raises beside a player's icon, made from the hand's tile, and the art drawn over it ([below](#the-winners-raised-hands)). |
-| `src/assets/winner_pictures.h` / `.cpp` | `ensureWinnerPicturesPresent`, which saves the two shoulders pictures and the raised hand beside the extracted art when any is missing, and `winnerPicturePng`. |
+| `src/render/raised_arm_pixels.h` / `.cpp` | `raisedArmFromTile` and `raisedArmFromSheet`, the lower part of the arm the big Luigi raises beside a player's icon, made from the head's lower tile, and the mask of its pixels ([below](#luigis-raised-arms)). |
+| `src/assets/winner_pictures.h` / `.cpp` | `ensureWinnerPicturesPresent`, which saves the three shoulders pictures, the raised hand and the raised arm beside the extracted art when any is missing, and `winnerPicturePng`. |
 | `src/render/screens/connect/` | The connection menu, whose `user` group opens the profile ([two-player.md](two-player.md#connecting)). |
 | `src/systems/title_screens.h` / `.cpp` | Two-player Start, and `UsernameSetQuery`, which it asks first ([menu-screens.md](menu-screens.md#title-and-copyright-screens)). |
 | `src/main.cpp` | The load at startup, the icon's upload, the library's load, the three wirings and their saves, the title screen's query, the profile handed to two-player play, and the screens' frames. |
-| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_title_screens.cpp` | The tests. |
+| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_winner_arms.cpp`, `tests/test_title_screens.cpp` | The tests. |
 
 ## The profile
 
@@ -542,48 +544,67 @@ Sprites WinnerRaisedHands(const GameContext&, const systems::TwoPlayerSide& own,
                           const TileAtlas& atlas, std::uint8_t ramp);
 std::vector<std::size_t> winnerHandObjects(const GameContext&, const systems::TwoPlayerSide& own,
                                            bool wearsShoulders, const TileAtlas& atlas);
+Sprites WinnerRaisedArms(const GameContext&, const systems::TwoPlayerSide& own, bool wearsShoulders,
+                         const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
 `twoPlayerSides` reads the player's own name and icon from their profile and the other player's from `LinkState::opponentProfile`, and puts each on the master's side or the slave's by this copy's role. A side with no username is MARIO or LUIGI, and one with no icon of its own has the face; the two are separate, so a named player can still have the face. Each screen's layout, what is written into its map and what is drawn over it, and when each is drawn, are in [two-player.md](two-player.md#the-names-and-the-icons).
 
 ### The winner's shoulders
 
-The big winner of a victory screen wears its head and its shoulders in one piece. The icon stands where the head is and covers the shoulders with it, so a picture of the shoulders alone is drawn under the icon: Mario's or Luigi's, by whose body the winner is, 16 × 8.
+The big winner of a victory screen wears its head and its shoulders in one piece. The icon stands where the head is and covers the shoulders with it, so a picture of the shoulders alone is drawn under the icon, 16 × 8: Mario's in both poses, and Luigi's, one picture while he stands and another while his arms are up.
 
 ```cpp
 // src/render/shoulders_pixels.h
 enum class Shoulders : std::uint8_t { MARIO, LUIGI };
+enum class ShouldersPose : std::uint8_t { STANDING, ARMS_UP };
 using ShouldersPixels = std::array<std::uint8_t, 128>;   // 16 x 8, a shade a pixel or kTransparentPixel
-constexpr ShouldersPixels shouldersFromFace(const ProfileIcon& face, Shoulders who) noexcept;
-std::optional<ShouldersPixels> shouldersFromSheet(const retropp::LoadedImage& sheet, Shoulders who);
+struct ShouldersRow {
+    int              faceRow = kNoFaceRow;   // the face row this row starts from, or none
+    std::string_view art;                    // '.' keeps the face's pixel; a digit is that value, 4 transparent
+};
+using ShouldersArt = std::array<ShouldersRow, 8>;
+constexpr const ShouldersArt& shouldersArt(Shoulders who, ShouldersPose pose) noexcept;
+constexpr ShouldersPixels shouldersFromFace(const ProfileIcon& face, Shoulders who, ShouldersPose pose) noexcept;
+std::optional<ShouldersPixels> shouldersFromSheet(const retropp::LoadedImage& sheet, Shoulders who,
+                                                  ShouldersPose pose);
 
 // src/assets/winner_pictures.h
 std::vector<std::uint8_t> winnerPicturePng(std::span<const std::uint8_t> pixels, int width, int height);
 void ensureWinnerPicturesPresent();   // never throws
 ```
 
-**The picture is made from the character's face**, the one the icon library offers, so no picture of the cartridge's is in a source file. `shouldersFromFace` takes three rows of the lightest shade, then the face's rows 11 to 15 with its dark shade drawn in the light one, and then draws over them the pixels the character's art names (`kMarioShouldersArt`, `kLuigiShouldersArt`): a string a row, `.` keeping the face's pixel and a digit that shade. `shouldersFromSheet` reads the face off a decoded gameplay sheet with `faceFromSheet` and makes the picture from it, and answers nothing when the sheet holds no face.
+**The picture is made from the character's face**, the one the icon library offers, so no picture of the cartridge's is in a source file. Each of the picture's eight rows is one `ShouldersRow` of its art (`kMarioShouldersArt`, `kLuigiShouldersArt`, `kLuigiArmsUpShouldersArt`; `shouldersArt` picks one): the face row it starts from, with the face's dark shade drawn in the light one, and then the pixels drawn over it, a character a pixel, `.` keeping the face's pixel and a digit that value, `4` being `kTransparentPixel`. A row with no face row (`kNoFaceRow`) names every pixel. A `static_assert` (`shouldersArtIsWhole`) checks each table: sixteen characters a row, a `.` only on a row with a face row, every other character a digit from 0 to 4.
 
-**The game saves the two pictures itself**, beside the extracted art: `assets/gfx/default/mario-shoulders.png` and `assets/gfx/default/luigi-shoulders.png`. `main()` calls `ensureWinnerPicturesPresent` once the extracted art is there, before the engine is built. It makes whichever picture is missing from `gameplaySheet()` and writes it through the asset root's file store, so a first start makes them right after the extraction, and an installation from before them makes them on its next start. Nothing waits on them: a picture that cannot be made or written is logged as a warning and left missing, and the game starts. `winnerPicturePng` saves an indexed PNG, eight bits a sample, whose palette is the four shades as greys, darkest first (`kWinnerPicturePaletteGreys`), and a fifth entry with no alpha for `kTransparentPixel` (`writeIndexedPng`, [tile-graphics.md](tile-graphics.md)).
+| Picture | Rows 0 to 3 | Then |
+|---|---|---|
+| Mario's | transparent | the face's rows 11, 13, 14 and 15 |
+| Luigi's standing | three rows of the lightest shade | the face's rows 11 to 15 |
+| Luigi's with his arms up | the same | the same, the bottom row's two outer pixels transparent |
 
-`uploadTileAtlas` loads them into `TileAtlas::marioShoulders` and `luigiShoulders`, each one 16 × 8 asset with `kTransparentPixel` its one hole. A picture that is missing or will not decode is logged and left out, and that character's winner wears no shoulders.
+`shouldersFromFace` makes the picture `who` wears in `pose`; Mario wears his one picture in both. `shouldersFromSheet` reads the face off a decoded gameplay sheet with `faceFromSheet` and makes the picture from it, and answers nothing when the sheet holds no face.
 
-**Where and when they are drawn.** `WinnerShoulders` draws them whenever `WinnerIcon` draws the icon, except on Luigi with his arms up, who wears none. They go through the same palette, at the icon's x and `kShouldersBelowIcon` (8) under its top, so their top half is under the icon's bottom half. The icon stands `kMarioHeadDrop` (4) below the top of Mario's head tiles and `kLuigiHeadDrop` (0) below Luigi's. They are keyed `2p-shoulders-winner-<y>`, so they arrive at each end of a jump with the icon. Their depth follows the pose:
+**The game saves the three pictures itself**, beside the extracted art: `assets/gfx/default/mario-shoulders.png`, `assets/gfx/default/luigi-shoulders.png` and `assets/gfx/default/luigi-shoulders-arms-up.png`. `main()` calls `ensureWinnerPicturesPresent` once the extracted art is there, before the engine is built. It makes whichever picture is missing from `gameplaySheet()`, read once for all three, and writes it through the asset root's file store, so a first start makes them right after the extraction, and an installation from before them makes them on its next start. Nothing waits on them: a picture that cannot be made or written is logged as a warning and left missing, and the game starts. `winnerPicturePng` saves an indexed PNG, eight bits a sample, whose palette is the four shades as greys, darkest first (`kWinnerPicturePaletteGreys`), and a fifth entry with no alpha for `kTransparentPixel` (`writeIndexedPng`, [tile-graphics.md](tile-graphics.md)).
+
+`uploadTileAtlas` loads them into `TileAtlas::marioShoulders`, `luigiShoulders` and `luigiArmsUpShoulders`, each one 16 × 8 asset with `kTransparentPixel` its one hole. A picture that is missing or will not decode is logged and left out, and the winner wears no shoulders in the poses it is for.
+
+**Where and when they are drawn.** `WinnerShoulders` draws them whenever `WinnerIcon` draws the icon. They go through the same palette, at the icon's x and `kShouldersBelowIcon` (8) under its top, so their top half is under the icon's bottom half. The icon stands `kMarioHeadDrop` (4) below the top of Mario's head tiles and `kLuigiHeadDrop` (0) below Luigi's. They are keyed `2p-shoulders-winner-<y>`, so they arrive at each end of a jump with the icon. Their picture and depth follow the pose:
 
 | Pose | Shoulders | Icon |
 |---|---|---|
-| standing (`JUMPING_LARGE_MARIO_1`, `JUMPING_LARGE_LUIGI_1`) | `kWinnerShouldersZ` (40), over every object | `kWinnerIconZ` (41) |
-| Mario's arms up (`JUMPING_LARGE_MARIO_2`) | `kWinnerUnderArmsZ` (23), under the big winner's sixteen objects, so the raised arms are drawn over them | `kWinnerIconZ` (41) |
-| Luigi's arms up (`JUMPING_LARGE_LUIGI_2`) | not drawn | `kWinnerIconZ` (41) |
+| standing (`JUMPING_LARGE_MARIO_1`, `JUMPING_LARGE_LUIGI_1`) | the character's, at `kWinnerShouldersZ` (40), over every object | `kWinnerIconZ` (41) |
+| Mario's arms up (`JUMPING_LARGE_MARIO_2`) | Mario's, at `kWinnerUnderArmsZ` (23), under the big winner's sixteen objects, so the raised arms are drawn over them | `kWinnerIconZ` (41) |
+| Luigi's arms up (`JUMPING_LARGE_LUIGI_2`) | Luigi's arms-up picture, at `kWinnerUnderArmsZ` (23) | `kWinnerIconZ` (41) |
 
 **The cartridge's head is left out under the icon.** The big winner's head is four objects, the upper and lower tile of the column beside the middle in each of its two halves: entries 1, 3, 9 and 11 of the object buffer, in every pose of either body. While the icon is drawn - the conditions `WinnerIcon` draws under, and the player's sheet uploaded - `winnerHeadObjects` names them, and the host leaves them out of the frame's objects through `composeSprites`'s `hidden` ([rendering.md](rendering.md)), so the head never shows through the icon's transparent pixels. It names nothing otherwise, and the head is drawn as the cartridge has it.
 
-The host passes `iconWearsShoulders(library, profile.icon)` as `wearsShoulders`, so under one of the library's two faces no shoulders are drawn:
+The host passes `iconWearsShoulders(library, profile.icon)` as `wearsShoulders`, so under one of the library's two faces no shoulders, raised hands or raised arms are drawn:
 
 ```cpp
 const bool wearsShoulders = kirpich::render::iconWearsShoulders(library, profile.icon);
 add(kirpich::render::WinnerShoulders(game, own, wearsShoulders, tiles, paletteIndex));
 add(kirpich::render::WinnerRaisedHands(game, own, wearsShoulders, tiles, paletteIndex));
+add(kirpich::render::WinnerRaisedArms(game, own, wearsShoulders, tiles, paletteIndex));
 add(kirpich::render::WinnerIcon(game, own, ownIcon, tiles, paletteIndex));
 ```
 
@@ -592,17 +613,22 @@ add(kirpich::render::WinnerIcon(game, own, ownIcon, tiles, paletteIndex));
 With its arms up, the big Mario's hand is the work of two objects: the tile beside the head draws most of it, and the head's lower tile draws its inner edge. With the head left out under the icon, that edge goes with it. So while Mario's arms are up beside an icon that wears shoulders, a picture of the whole hand is drawn in place of the hand's own object, on both sides.
 
 ```cpp
+// src/render/sheet_tile.h
+using SheetTile = std::array<std::uint8_t, 64>;   // one 8 x 8 tile, a shade a pixel
+std::optional<SheetTile> linkCableTile(const retropp::LoadedImage& sheet, std::uint8_t index);
+std::optional<retropp::LoadedImage> linkCableSheet();
+
 // src/render/raised_hand_pixels.h
 using RaisedHandPixels = std::array<std::uint8_t, 128>;   // 16 x 8, a shade a pixel or kTransparentPixel
-using HandTile         = std::array<std::uint8_t, 64>;    // one 8 x 8 tile, a shade a pixel
-constexpr RaisedHandPixels raisedHandFromTile(const HandTile& tile) noexcept;
+constexpr RaisedHandPixels raisedHandFromTile(const SheetTile& tile) noexcept;
 std::optional<RaisedHandPixels> raisedHandFromSheet(const retropp::LoadedImage& sheet);
-std::optional<retropp::LoadedImage> linkCableSheet();
 ```
 
-**The picture is made from the hand's own tile**: the third part of `JUMPING_LARGE_MARIO_2`, on the link-cable sheet extracted from the player's cartridge, so no picture of the cartridge's is in a source file. `raisedHandFromTile` starts with every pixel transparent, gives the left eight columns the tile's pixels that are not its lightest shade, the one an object does not draw, and then draws over them the pixels `kMarioRaisedHandArt` names: a string a row, `.` keeping the pixel and a digit that shade. `raisedHandFromSheet` reads the tile off a decoded sheet, and answers nothing when the image holds no indices, when it is too small for the tile, or when the tile is not on that sheet. `linkCableSheet` reads and decodes `assets/gfx/default/multiplayerandburan.png` on every call, and answers nothing, with a warning logged, when it cannot.
+**A tile off the link-cable sheet.** `linkCableTile` reads the tile the game names `index` while the link-cable art is loaded (`locateTile` with `TileSheet::MULTIPLAYER_BURAN`), an index past the lightest shade reading as the lightest. It answers nothing when the image is not indexed or holds fewer indices than pixels, when it is narrower than a tile or too short for this one, or when the tile is not on the link-cable sheet. `linkCableSheet` reads and decodes `assets/gfx/default/multiplayerandburan.png` on every call, and answers nothing, with a warning logged, when it cannot.
 
-**It is saved and loaded as the shoulders are.** `ensureWinnerPicturesPresent` writes `assets/gfx/default/mario-raised-hand.png` when it is missing, and `uploadTileAtlas` loads it into `TileAtlas::marioRaisedHand`, one 16 × 8 asset with `kTransparentPixel` its one hole. A picture that is missing or will not decode is logged and left out, and the hand's own object is drawn.
+**The picture is made from the hand's own tile**: the third part of `JUMPING_LARGE_MARIO_2`, on the link-cable sheet extracted from the player's cartridge, so no picture of the cartridge's is in a source file. `raisedHandFromTile` starts with every pixel transparent, gives the left eight columns the tile's pixels that are not its lightest shade, the one an object does not draw, and then draws over them the pixels `kMarioRaisedHandArt` names: a string a row, `.` keeping the pixel and a digit that value, `4` clearing a pixel of the tile's to `kTransparentPixel`. The glove inside the outline is the lightest shade, which the picture draws. `raisedHandFromSheet` reads the tile through `linkCableTile` and answers nothing when it does.
+
+**It is saved and loaded as the shoulders are.** `ensureWinnerPicturesPresent` writes `assets/gfx/default/mario-raised-hand.png` when it is missing, from `linkCableSheet()`, read once for the hand and the arm, and `uploadTileAtlas` loads it into `TileAtlas::marioRaisedHand`, one 16 × 8 asset with `kTransparentPixel` its one hole. A picture that is missing or will not decode is logged and left out, and the hand's own object is drawn.
 
 **Where and when they are drawn.** `WinnerRaisedHands` draws two sprites of that one picture, through the icon's palette: one at the body's left edge on the second row of its tiles, where the left hand's object is, and the same picture mirrored beside it, ending where the right hand's object does. Each takes the depth of the object it stands for, 37 and 29, so the icon is over them and the shoulders under. They are keyed `2p-hand-winner-left-<y>` and `2p-hand-winner-right-<y>`, so they arrive at each end of a jump with the body. `winnerHandObjects` names the two objects they stand for, entries 2 and 10 of the object buffer, and the host leaves them out with the head's. Both answer nothing with the arms down, on Luigi, when `wearsShoulders` is false, or with no picture loaded, and the cartridge's hands are drawn.
 
@@ -613,6 +639,24 @@ hidden.insert(hidden.end(), hands.begin(), hands.end());
 kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet, simTicks, tiles, sprites,
                                 paletteIndex, hidden);
 ```
+
+### Luigi's raised arms
+
+With his arms up, the lower part of the big Luigi's arm is on the head's lower tile, down its left edge beside the bottom of his face. With the head left out under the icon, that part of the arm goes with it. So while Luigi's arms are up beside an icon that wears shoulders, a picture of it alone is drawn where that tile was, on both sides. His hands are whole without the head's tiles.
+
+```cpp
+// src/render/raised_arm_pixels.h
+using RaisedArmPixels = std::array<std::uint8_t, 64>;           // 8 x 8, a shade a pixel or kTransparentPixel
+using RaisedArmMask   = std::array<std::string_view, 8>;       // '#' the arm's, '.' the face's
+constexpr RaisedArmPixels raisedArmFromTile(const SheetTile& tile) noexcept;
+std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sheet);
+```
+
+**The picture is made from the head's lower tile**: the fourth part of `JUMPING_LARGE_LUIGI_2`, on the link-cable sheet, so no picture of the cartridge's is in a source file; only which of its pixels are the arm is. `raisedArmFromTile` starts with every pixel transparent; a pixel `kLuigiRaisedArmMask` marks takes the tile's pixel, its dark shade drawn in the light one, and stays transparent where the tile holds its lightest shade. The mask marks 28 pixels: the left column down the tile, widening to the full width over its last two rows. `raisedArmFromSheet` reads the tile through `linkCableTile` and answers nothing when it does.
+
+**It is saved and loaded as the hand is**: `assets/gfx/default/luigi-raised-arm.png`, loaded into `TileAtlas::luigiRaisedArm`, one 8 × 8 asset with `kTransparentPixel` its one hole. Without it that part of the arm is not drawn.
+
+**Where and when they are drawn.** `WinnerRaisedArms` draws two sprites of that one picture, through the icon's palette: one at the icon's x on the second row of the body's tiles, where the left half's lower head tile is, and the same picture mirrored beside it, where the right half's is. Each takes the depth of the object it stands for, 36 and 28, so the icon is over them and the shoulders under. They are keyed `2p-arm-winner-left-<y>` and `2p-arm-winner-right-<y>`. The objects they stand for are among the head's four, which `winnerHeadObjects` already leaves out. `WinnerRaisedArms` answers nothing with the arms down, on Mario, when `wearsShoulders` is false, or with no picture loaded.
 
 ## Gotchas
 
@@ -629,8 +673,9 @@ kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet
 - **The document is a fixed length.** A change to its shape needs a new `kProfileSchemaVersion` and a migration from the one before, as the settings' does ([settings.md](settings.md#the-save-document)).
 - **A transparent pixel is not the lightest shade.** The two look alike on a light background and nowhere else: the lightest covers what is under the icon, transparent shows it. Erasing on the canvas lays down transparent.
 - **The shoulders are only worth drawing under an icon with transparent pixels.** The icon covers their top half, and an icon with none covers that half whole; their bottom half shows under it either way.
-- **A deleted shoulders or raised-hand picture comes back on the next start**, made from the extracted art. Changing what one looks like is a change to `shouldersFromFace`, `raisedHandFromTile` or their art tables, never to the saved file. A picture already saved is not made again, so delete it to see such a change.
-- **The raised hands are Mario's alone.** Luigi's raised hands are whole without his head's tiles, and with his arms up he wears no shoulders.
+- **A deleted shoulders, raised-hand or raised-arm picture comes back on the next start**, made from the extracted art. Changing what one looks like is a change to `shouldersFromFace`, `raisedHandFromTile`, `raisedArmFromTile` or their tables, never to the saved file. A picture already saved is not made again, so delete it to see such a change.
+- **The raised hands are Mario's and the raised arms Luigi's.** Luigi's hands are whole without his head's tiles; Mario's arms are.
+- **Luigi wears a different picture of his shoulders with his arms up.** With no arms-up picture loaded he wears none in that pose, and his standing ones still stand.
 
 ## Where to change things
 
@@ -658,9 +703,10 @@ kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet
 | What the editor opens on for a player with no icon | `IconEditorWiring::unpaintedIcon` in `src/main.cpp` |
 | Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h` |
 | How a transparent pixel is shown on the canvas | `kTransparentCell`, `kCheckerSide` and `kCheckerColors` in `src/render/solid_cells.h`; the cursor's ring, `ringColor` in the editor's `canvas.cpp` |
-| What the shoulders look like | `kMarioShouldersArt`, `kLuigiShouldersArt` and `shouldersFromFace` in `src/render/shoulders_pixels.h`; the saved file's palette, `kWinnerPicturePaletteGreys` in `src/assets/winner_pictures.h` |
+| What the shoulders look like | `kMarioShouldersArt`, `kLuigiShouldersArt`, `kLuigiArmsUpShouldersArt` and `shouldersFromFace` in `src/render/shoulders_pixels.h`; which picture a pose wears, `shouldersArt` there and `WinnerShoulders` in `src/render/two_player_names.cpp`; the saved file's palette, `kWinnerPicturePaletteGreys` in `src/assets/winner_pictures.h` |
 | What Mario's raised hand looks like | `kMarioRaisedHandArt` and `raisedHandFromTile` in `src/render/raised_hand_pixels.h` |
-| Where the raised hands stand, and when | `WinnerRaisedHands` and `winnerHandObjects` in `src/render/two_player_names.cpp` |
+| What Luigi's raised arm looks like | `kLuigiRaisedArmMask` and `raisedArmFromTile` in `src/render/raised_arm_pixels.h` |
+| Where the raised hands and arms stand, and when | `WinnerRaisedHands`, `winnerHandObjects` and `WinnerRaisedArms` in `src/render/two_player_names.cpp` |
 | Where the shoulders and the icon stand on the winner, or how deep | `kMarioHeadDrop`, `kLuigiHeadDrop`, `kShouldersBelowIcon` and the three depths in `src/render/two_player_names.h` |
 | Which icons wear no shoulders | `IconLibrary::wearsShoulders`, set in `loadIconLibrary` (`src/render/icon_library.cpp`) |
 
@@ -668,7 +714,7 @@ kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet
 
 ```
 cmake --build build
-ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.|^WinnerRaisedHands\.'
+ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.|^WinnerRaisedHands\.|^WinnerRaisedArms\.'
 ```
 
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the step from a version 1 document, the profile as it is sent, and the figures against the statistics and the achievements; `test_winner_shoulders.cpp` covers the shoulders made from a face it builds, the file they are saved as, the library's mark, and the sprite on the winner in either pose; `test_winner_hands.cpp` covers the raised hand made from a tile it builds, the tile read off a sheet it builds, the file it is saved as, the two sprites on the big Mario and the objects they stand for; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.
+The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the step from a version 1 document, the profile as it is sent, and the figures against the statistics and the achievements; `test_winner_shoulders.cpp` covers the three shoulders pictures made from a face it builds and the rows each lends, the file they are saved as, the library's mark, and the sprite on the winner in either pose; `test_winner_hands.cpp` covers the raised hand made from a tile it builds, the tile read off a sheet it builds, the file it is saved as, the two sprites on the big Mario and the objects they stand for; `test_winner_arms.cpp` does the same for Luigi's raised arm, the tile's clamped index and the two sprites among the head's objects included; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.

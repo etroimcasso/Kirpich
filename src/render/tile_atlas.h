@@ -158,11 +158,13 @@ struct TileAtlas {
     retropp::PaletteId transparentChecker{};
 
     // The shoulders the big winner of a victory screen wears under a player's own icon
-    // (render/shoulders_pixels.h), each loaded from the picture src/assets/winner_pictures.h makes beside the
-    // extracted sheets, with kTransparentPixel its one hole. Nothing when the picture is missing or will not
-    // load, and then the winner wears none.
+    // (render/shoulders_pixels.h): Mario's in both poses, Luigi's standing, and Luigi's with his arms up. Each is
+    // loaded from the picture src/assets/winner_pictures.h makes beside the extracted sheets, with
+    // kTransparentPixel its one hole. Nothing when the picture is missing or will not load, and then the winner
+    // wears none in the poses it is for.
     std::optional<retropp::AtlasId> marioShoulders{};
     std::optional<retropp::AtlasId> luigiShoulders{};
+    std::optional<retropp::AtlasId> luigiArmsUpShoulders{};
 
     // The hand the big Mario raises beside a player's own icon (render/raised_hand_pixels.h), loaded the same
     // way from the picture made beside the sheets. Nothing when the picture is missing or will not load, and

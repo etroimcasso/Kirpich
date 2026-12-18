@@ -191,7 +191,7 @@ TEST(WinnerRaisedArms, TheFileReadsBackAsThePicture) {
 // ── The sprites ─────────────────────────────────────────────────────────────────────────────────────
 
 // With Luigi's arms up, the picture stands where each half's lower head tile is, the right one mirrored, each
-// at the depth of the object it stands for, under the icon.
+// at the depth of the object it stands for, under the icon and over the shoulders.
 TEST(WinnerRaisedArms, TheyStandWhereTheHeadsLowerTilesAre) {
     const render::TileAtlas atlas = standInAtlas();
     GameContext             game  = armsUp(SerialRole::SLAVE);
@@ -223,6 +223,7 @@ TEST(WinnerRaisedArms, TheyStandWhereTheHeadsLowerTilesAre) {
         EXPECT_EQ(arm.size.height, 8);
         EXPECT_EQ(arm.palette, atlas.palettes[kRamp].content) << "the icon's palette";
         EXPECT_LT(arm.z, render::kWinnerIconZ) << "under the icon";
+        EXPECT_GT(arm.z, render::kWinnerUnderArmsZ) << "over the shoulders";
     }
     EXPECT_NE(arms[0].key.value, arms[1].key.value);
 
