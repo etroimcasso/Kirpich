@@ -169,21 +169,18 @@ inline constexpr int kRequiredMaxLines = 7;
 inline constexpr std::string_view kRequiredPresses  = "a continue  b back";
 inline constexpr int              kRequiredPressesY = 132;
 
-// The press under a pixel of the presses' line, true for `a continue` and false for `b back`, or nothing off
-// it. The line is the screen's whole width and a glyph's margin above and below it; the two presses part in the
-// middle of the space between them.
+// Whether a pixel of the screen is `b back`'s: the presses' line, a couple of pixels above and below it, from the
+// middle of the space between the two presses to the screen's right edge. Every other pixel is the notice's to
+// go on from.
 inline constexpr std::string_view kRequiredContinue = "a continue";
 inline constexpr int kRequiredPressesSplitX =
     (kScreenWidth - static_cast<int>(kRequiredPresses.size()) * kGlyph) / 2 +
     static_cast<int>(kRequiredContinue.size()) * kGlyph + kGlyph;
 
-[[nodiscard]] constexpr std::optional<bool> requiredPressAt(int x, int y) noexcept {
+[[nodiscard]] constexpr bool requiredBackAt(int x, int y) noexcept {
     constexpr int kMargin = 2;
-    if (x < 0 || x >= kScreenWidth || y < kRequiredPressesY - kMargin ||
-        y >= kRequiredPressesY + kGlyph + kMargin) {
-        return std::nullopt;
-    }
-    return x < kRequiredPressesSplitX;
+    return x >= kRequiredPressesSplitX && x < kScreenWidth && y >= kRequiredPressesY - kMargin &&
+           y < kRequiredPressesY + kGlyph + kMargin;
 }
 
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────

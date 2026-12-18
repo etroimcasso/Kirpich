@@ -318,16 +318,13 @@ void usernameRequired(GameContext& game, const ProfileWiring& wiring) {
         namingFrame(game, wiring);
     } else if (mouse.onScreen && mouse.rightClicked) {
         returnToTitle(game, wiring);
-    } else if (const std::optional<bool> press =
-                   mouse.onScreen && mouse.clicked
-                       ? render::profile::requiredPressAt(mouse.cursor.x, mouse.cursor.y)
-                       : std::nullopt) {
-        // The left button on `a continue` raises the name screen, as A does; on `b back` it returns to the title
-        // screen, as B does.
-        if (*press) {
-            openNaming(game, wiring);
-        } else {
+    } else if (mouse.onScreen && mouse.clicked) {
+        // The left button on `b back` returns to the title screen, as B does; anywhere else it raises the name
+        // screen, as A does.
+        if (render::profile::requiredBackAt(mouse.cursor.x, mouse.cursor.y)) {
             returnToTitle(game, wiring);
+        } else {
+            openNaming(game, wiring);
         }
     } else {
         dispatch(game, wiring, kRequiredBinds);

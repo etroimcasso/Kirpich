@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -722,15 +723,16 @@ TEST(ProfileScreens, TheRightButtonLeavesTheNotice) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 }
 
-// The left button on `a continue` does what A does and on `b back` what B does; the two part in the middle of the
-// space between them, and a click anywhere else does nothing.
-TEST(ProfileScreens, TheMouseTakesTheNoticesPresses) {
-    for (const int x : {8, 40, 95}) {
+// The left button on `b back` does what B does, and anywhere else on the screen what A does: on `a continue`, in
+// the words, in the blank above them, and on the presses' line short of the middle of the space between the two.
+TEST(ProfileScreens, TheMouseGoesOnFromTheNoticeAnywhereButBack) {
+    for (const auto [x, y] : {std::pair{8, 134}, std::pair{95, 134}, std::pair{80, 64}, std::pair{80, 2},
+                              std::pair{120, 129}, std::pair{120, 142}}) {
         GameContext game = atNotice();
-        frame(game, {}, {}, {}, {.cursor = {x, 134}, .onScreen = true, .clicked = true});
-        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED) << x;
-        EXPECT_TRUE(game.profileScreen.naming) << x;
-        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN) << x;
+        frame(game, {}, {}, {}, {.cursor = {x, y}, .onScreen = true, .clicked = true});
+        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED) << x << "," << y;
+        EXPECT_TRUE(game.profileScreen.naming) << x << "," << y;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN) << x << "," << y;
     }
     for (const int x : {96, 120, 159}) {
         GameContext game = atNotice();
@@ -738,16 +740,11 @@ TEST(ProfileScreens, TheMouseTakesTheNoticesPresses) {
         EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN) << x;
         EXPECT_FALSE(game.profileScreen.naming) << x;
     }
-    for (const sys::PointerState mouse :
-         {sys::PointerState{.cursor = {80, 64}, .onScreen = true, .clicked = true},
-          sys::PointerState{.cursor = {40, 129}, .onScreen = true, .clicked = true},
-          sys::PointerState{.cursor = {40, 134}, .onScreen = true, .moved = true}}) {
-        GameContext game = atNotice();
-        frame(game, {}, {}, {}, mouse);
-        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
-        EXPECT_FALSE(game.profileScreen.naming);
-        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    }
+    GameContext moved = atNotice();
+    frame(moved, {}, {}, {}, {.cursor = {40, 134}, .onScreen = true, .moved = true});
+    EXPECT_EQ(moved.flow.gameState, GameState::USERNAME_REQUIRED) << "moving it does nothing";
+    EXPECT_FALSE(moved.profileScreen.naming);
+    EXPECT_EQ(moved.audioCues.square, SquareSfxId::NONE);
 }
 
 TEST(ProfileScreens, TheNoticeGoesOnToTheNameScreen) {
