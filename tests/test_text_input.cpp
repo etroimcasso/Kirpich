@@ -50,6 +50,8 @@ TEST(TextInput, TheRotationEditorsNameTypes) {
     game.flow.gameState = GameState::ROTATION_EDITOR;
     EXPECT_FALSE(textFieldFocused(game));
     game.rotationEditor.naming = true;
+    EXPECT_FALSE(textFieldFocused(game)) << "the name screen is up, its field not entered";
+    game.rotationEditor.name.entered = true;
     EXPECT_TRUE(textFieldFocused(game));
     game.rotationEditor.previewing = true;
     EXPECT_TRUE(textFieldFocused(game));
@@ -65,6 +67,8 @@ TEST(TextInput, TheProfilesUsernameTypes) {
     game.flow.gameState = GameState::EDIT_PROFILE;
     EXPECT_FALSE(textFieldFocused(game));
     game.profileScreen.naming = true;
+    EXPECT_FALSE(textFieldFocused(game)) << "the name screen is up, its field not entered";
+    game.profileScreen.name.entered = true;
     EXPECT_TRUE(textFieldFocused(game));
     game.flow.gameState = GameState::USERNAME_REQUIRED;
     EXPECT_TRUE(textFieldFocused(game));

@@ -20,6 +20,7 @@
 
 #include "render/screens/connect/connect_state.h"
 #include "render/screens/dmg_screen/dmg_screen_state.h"
+#include "render/screens/first_launch/first_launch_state.h"
 #include "render/screens/icon_editor/icon_editor_state.h"
 #include "render/screens/icon_library/icon_library_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
@@ -122,6 +123,11 @@ struct GameContext {
     // replace one the player drew. The icons it offers are the host's and the one it replaces is the
     // player's; both live outside the game state (see render/screens/icon_library/icon_library_state.h).
     IconLibraryState iconLibrary;
+
+    // The first-launch screen's own state - which preset the cursor is on. What the preset sets is the
+    // player's settings, which live outside the game state (see
+    // render/screens/first_launch/first_launch_state.h).
+    FirstLaunchState firstLaunch;
 
     // The end-of-round notice's own state - what a finished round just earned and has still to show,
     // and where it was going when the notice took the frame (see state/achievement_notice_state.h).

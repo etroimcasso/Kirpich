@@ -34,7 +34,7 @@ NES Tetris is the reference for the feel: it carries ten palettes and picks one 
 - **The settings record which rotation, if any, a round follows**: off, one of the three presets, or custom.
 - **The Palette screen's walk is shared.** The sequence the Palette screen steps — the eighty ramps, then every saved custom palette — lives in a module of its own, and the rotation editor's numbers step the same sequence with the same end stops, read the same way.
 - **The rotation screen**, described above, with its own walk over `off`, the presets and the saved rotations.
-- **The rotation editor**, described above, and the name screen it raises for a save, one text field the pad and the keyboard both write.
+- **The rotation editor**, described above, and the name screen it raises for a save, one text field the pad and the keyboard both write with **Confirm** and **Cancel** under it — the same screen a player's username is written on.
 - **The font gains a colon**, in the port's own extras sheet beside the asterisk, for the cells' `0:`, and **two parentheses** after it, for the settings screen's `(rotating)`.
 
 ## Design decisions

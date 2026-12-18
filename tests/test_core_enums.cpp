@@ -166,7 +166,7 @@ TEST(CoreEnums, GameStateValuesMatchFixture) {
 // disassembly describes them — so what is pinned is the shape they have to keep. They start at 0x40,
 // they are distinct, they sit clear of every cartridge state, and the dispatch table is exactly big
 // enough to hold the highest of them.
-constexpr std::array<GameState, 47> kAllPortGameStates{{
+constexpr std::array<GameState, 48> kAllPortGameStates{{
     GameState::INIT_SETTINGS,          GameState::SETTINGS,
     GameState::INIT_RESET_CONFIRM,     GameState::RESET_CONFIRM,
     GameState::INIT_MODE_SCREEN,       GameState::MODE_SCREEN,
@@ -190,7 +190,7 @@ constexpr std::array<GameState, 47> kAllPortGameStates{{
     GameState::JOIN_WAITING,           GameState::JOIN_CONFIRM,
     GameState::PROFILE,                GameState::EDIT_PROFILE,
     GameState::ICON_EDITOR,            GameState::ICON_LIBRARY,
-    GameState::USERNAME_REQUIRED,
+    GameState::USERNAME_REQUIRED,      GameState::FIRST_LAUNCH,
 }};
 
 TEST(CoreEnums, PortGameStatesSitAboveTheCartridgeRange) {
@@ -207,7 +207,7 @@ TEST(CoreEnums, PortGameStatesSitAboveTheCartridgeRange) {
 
     // The dispatch table is indexed by the state byte, so it has to reach the highest one there is.
     const std::uint8_t highest = *values.rbegin();
-    EXPECT_EQ(highest, raw(GameState::USERNAME_REQUIRED));
+    EXPECT_EQ(highest, raw(GameState::FIRST_LAUNCH));
     EXPECT_EQ(kirpich::systems::kGameStateCount, static_cast<std::size_t>(highest) + 1)
         << "every state the game can write must have a slot to dispatch through";
 }

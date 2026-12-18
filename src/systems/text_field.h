@@ -27,6 +27,10 @@
 #include <cstdint>
 #include <string_view>
 
+namespace kirpich::render {
+struct TextFieldLayout;
+}
+
 namespace kirpich::systems {
 
 struct GameContext;
@@ -56,8 +60,8 @@ enum class TextFieldEntry : std::uint8_t {
     FREE,
 
     // As the top-score name entry: A moves the pick on, a blank place it reaches starting at `a`, and
-    // on the last place finishes; B moves it back, and on the first place backs out; Left and Right do
-    // nothing.
+    // on the last place finishes; B moves it back, and on the first place backs out. Right and Left step
+    // the pick through the field, stopping at its ends, and change no place.
     IN_ORDER,
 };
 
@@ -116,7 +120,7 @@ enum class TextFieldResult : std::uint8_t {
 // so a frame that carries both a character and a press holds the character when the screen acts on the
 // press. Then the first of these that was pressed: Start, NextField, a way out, a direction, A, B.
 //
-// Up and Down turn the picked place's wheel and a FREE field's Right and Left move the pick, all on the
+// Up and Down turn the picked place's wheel and Right and Left move the pick, all on the
 // key repeat (keyRepeatFire, on GameFlowState::keyRepeatTimer): a press acts at once, a hold again after
 // 23 frames and every 9 after that. A held direction is the rest of the frame's input.
 //
@@ -131,6 +135,12 @@ void turnTextField(TextField& field, int delta);
 // Move the pick by `delta` places within the field. The first and last places are end stops: a move
 // past either leaves the pick where it is. Returns whether the pick moved.
 bool moveTextFieldPlace(TextField& field, int delta);
+
+// A left click on `field`, which stands at `layout` (render/components/text_field.h). On one of the picked place's
+// arrows, which are there while the field is `focused`, it turns that place as Up or Down does and cues TINK; on a
+// place, it puts the pick there (pickTextFieldPlace). A click on neither does nothing. The screen decides whether the
+// frame's click is the field's.
+void clickTextField(GameContext& game, TextField& field, const render::TextFieldLayout& layout, bool focused);
 
 // Put the pick on `place`, as a click there does. Past the end of what is written it goes to the first place after
 // the text instead, so what is typed next goes on from it, and it never leaves the field.

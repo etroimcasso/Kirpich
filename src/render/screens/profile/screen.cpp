@@ -7,6 +7,7 @@
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
+#include "render/components/name_entry.h"
 #include "render/components/notice_lines.h"
 #include "render/components/profile_icon.h"
 #include "render/components/question_mark.h"
@@ -131,13 +132,7 @@ retropp::DrawLayer Notice(const TileAtlas& atlas, std::uint8_t ramp) {
 
 retropp::DrawLayer NameScreen(const ProfileScreenState& ui, bool blinkOn, const TileAtlas& atlas,
                               std::uint8_t ramp) {
-    return SpriteLayer("profile", kProfileContentZ,
-                       {
-                           BackButton(ui.mouseHere, atlas, ramp),
-                           Heading(kUsernameTitle, atlas, ramp),
-                           TextField("profile-field-username", ui.name, kNameField,
-                                     TextFieldLook::FOCUSED, blinkOn, atlas, ramp),
-                       });
+    return NameEntryLayer("profile", kUsernameTitle, ui.name, blinkOn, atlas, ramp);
 }
 
 }  // namespace

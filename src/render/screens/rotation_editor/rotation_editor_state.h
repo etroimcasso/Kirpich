@@ -21,7 +21,7 @@
 #include "state/settings.h"          // PaletteRotation
 #include "systems/palette_walk.h"    // PaletteChoice
 #include "systems/rotation_walk.h"   // RotationChoice
-#include "systems/text_field.h"
+#include "systems/name_entry.h"
 
 namespace kirpich {
 
@@ -69,7 +69,7 @@ struct RotationEditorState {
     // The name screen is up, and the name as written so far: a field of kRotationNameLength places,
     // opened with the screen. The slot takes it when the name is finished.
     bool               naming = false;
-    systems::TextField name{};
+    systems::NameEntry name{};
 
     // The question up, and the answer the cursor is on. A question opens on "no".
     RotationEditorQuestion question  = RotationEditorQuestion::NONE;

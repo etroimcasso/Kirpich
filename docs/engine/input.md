@@ -233,8 +233,11 @@ void ignoreHeldBackspace(TextField&);                       // until it is let g
 void turnTextField(TextField&, int delta);                  // what textFieldFrame is made of
 bool moveTextFieldPlace(TextField&, int delta);
 void pickTextFieldPlace(TextField&, int place);             // as a click does: past the text, the first place after it
+void clickTextField(GameContext&, TextField&, const render::TextFieldLayout&, bool focused);
 bool typeIntoTextField(TextField&, std::string_view typed); // true when a '\b' backs out
 ```
+
+`clickTextField` is a left click on the field where it stands (`TextFieldLayout`, `render/components/text_field.h`): on the picked place's up or down arrow, which a `focused` field has, it turns the place as Up or Down does and cues `TINK`; on a place it calls `pickTextFieldPlace`; anywhere else it does nothing. The screen decides whether the frame's click is the field's, as the connect screens and the username's name screen do.
 
 A screen opens the field, gives it every frame the cursor is on it, and acts on the answer:
 
@@ -250,7 +253,7 @@ switch (textFieldFrame(game, game.rotationEditor.name)) {
 | Input | `FREE` — an address, a password, a port | `IN_ORDER` — a name, as the top-score entry takes one |
 |---|---|---|
 | Up, Down | turn the picked place's wheel, on the key repeat, with TINK | the same |
-| Left, Right | move the pick, on the key repeat, stopping at the ends | nothing |
+| Left, Right | move the pick, on the key repeat, stopping at the ends | the same, changing no place |
 | A | moves the pick forward, stopping at the last place | moves it forward with the screen-change cue, a blank place it reaches starting at `a`; on the last place, `FINISHED` |
 | B | moves the pick back; on the first place or in an empty field, `BACKED_OUT` | moves it back; on the first place, `BACKED_OUT` |
 | Start | `FINISHED` | the same |
@@ -316,5 +319,3 @@ Six things read it: the title screen ([menu-screens.md](menu-screens.md#title-an
 cmake --build build
 ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|TextInput)\.|^GameStateDispatcher\.(TypedText|Pointer)'
 ```
-
-The tests are device-free except the controls' store case, which writes to a temporary directory: the edge relation, the key-repeat core, the binding laws and the text field are pure, and the engine input state is exercised by synthesizing a sample and feeding it through the engine's documented test seam.

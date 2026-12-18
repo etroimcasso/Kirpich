@@ -19,6 +19,7 @@
 
 #include "render/components/glyphs.h"              // PixelOffset, kUnderlineDrop
 #include "render/components/player_card.h"         // kScoreWord
+#include "render/components/name_entry.h"          // nameEntryFieldFits
 #include "render/components/text_field.h"          // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/profile/profile_state.h"  // EditProfileRow
 #include "state/player_profile.h"                  // kProfileIconSide, kUsernameLength
@@ -169,15 +170,23 @@ inline constexpr int kRequiredMaxLines = 7;
 inline constexpr std::string_view kRequiredPresses  = "a continue  b back";
 inline constexpr int              kRequiredPressesY = 132;
 
+// Whether a pixel of the screen is `b back`'s: the presses' line, a couple of pixels above and below it, from the
+// middle of the space between the two presses to the screen's right edge. Every other pixel is the notice's to
+// go on from.
+inline constexpr std::string_view kRequiredContinue = "a continue";
+inline constexpr int kRequiredPressesSplitX =
+    (kScreenWidth - static_cast<int>(kRequiredPresses.size()) * kGlyph) / 2 +
+    static_cast<int>(kRequiredContinue.size()) * kGlyph + kGlyph;
+
+[[nodiscard]] constexpr bool requiredBackAt(int x, int y) noexcept {
+    constexpr int kMargin = 2;
+    return x >= kRequiredPressesSplitX && x < kScreenWidth && y >= kRequiredPressesY - kMargin &&
+           y < kRequiredPressesY + kGlyph + kMargin;
+}
+
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
 
-// The username's one line of places, centered, on the line the rotation editor's name stands on. A
-// place nothing is written in shows an underscore, so all eight show before anything is typed.
-inline constexpr TextFieldLayout kNameField{
-    .x = (kScreenWidth - static_cast<int>(kirpich::kUsernameLength) * kGlyph) / 2,
-    .y = 64,
-    .emptyPlace = kTextFieldUnderscore,
-};
+// The name screen is the shared one (render/components/name_entry.h), titled kUsernameTitle.
 
 // The content draws over the backdrop.
 inline constexpr std::int32_t kProfileContentZ = 10;
@@ -223,10 +232,11 @@ static_assert(kRowX + kGroupIndent + static_cast<int>(kIconLibraryWord.size()) *
 static_assert(kRequiredTextY + (kRequiredMaxLines - 1) * kRequiredLineStep + kGlyph <= kRequiredPressesY,
               "the notice's lines run into its presses");
 static_assert(kRequiredPressesY + kGlyph <= kScreenHeight, "the notice's presses run off the screen");
+static_assert(kRequiredPresses.starts_with(kRequiredContinue) &&
+                  kRequiredPresses.substr(kRequiredContinue.size(), 2) == "  ",
+              "the presses' split is not the space between them");
 static_assert(static_cast<int>(kRequiredPresses.size()) <= kNoticeWidth,
               "the notice's presses run into its margins");
 static_assert(systems::kBackButtonHeight <= kHeadingY, "the back arrow's corner reaches the headings");
-static_assert(kHeadingY + kGlyph <= kNameField.y - kTextFieldArrowRise,
-              "the name screen's title runs into the arrow over the name");
 
 }  // namespace kirpich::render::profile

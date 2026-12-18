@@ -7,7 +7,7 @@ How the machine starts, and what the four-button reset chord runs. The behaviora
 | File | Holds |
 |---|---|
 | `src/systems/boot.h` / `.cpp` | `coldBoot`, `softReset`, `bootGame`, and `clearFirstBackgroundMap`. |
-| `src/main.cpp` | Calls `bootGame` once at startup and installs the reset into both of its seams. |
+| `src/main.cpp` | Calls `bootGame` once at startup, opens the first-launch question on a first launch, and installs the reset into both of its seams. |
 | `tests/test_boot.cpp` | The behavioral tests. |
 
 ## The surface
@@ -61,7 +61,12 @@ kirpich::systems::installGameplayHandlers(
     dispatcher, kirpich::systems::GameplayWiring{ /* … */ .softReset = reset });
 
 kirpich::systems::bootGame(game, saves);
+if (firstLaunch) {                                  // isFirstLaunch(saves), asked before anything is written
+    kirpich::systems::openFirstLaunch(game);
+}
 ```
+
+A first launch asks the player how they prefer their game before the copyright screen: `openFirstLaunch` replaces the state the boot left with `FIRST_LAUNCH`, and the answer goes on to `INIT_COPYRIGHT` ([settings.md](settings.md#the-first-launch-preset)). Every other launch dispatches the copyright screen first.
 
 Both seams matter. The frame dispatcher tests the chord every tick, and the gameplay frame tests it a second time, because the original does both. Leaving either unassigned makes the chord do nothing in that path.
 
@@ -89,5 +94,3 @@ The sound driver's own startup (switching the sound hardware on, clearing the dr
 cmake --build build
 ctest --test-dir build -R '^Boot\.'
 ```
-
-The tests are device-free. Those that read saved records build a hermetic save store in a temporary directory.

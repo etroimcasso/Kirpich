@@ -104,6 +104,7 @@ Uploads all four extracted sheets, the port's own two, and every palette, once, 
 | 15–18, 19–22, 23–26, 27–30, 31–34 | the icon editor's pencil, eyedropper, fill, palette and grid, each in four quarters |
 | 35 | one tile of the icon editor's pixel grid |
 | 36, 37, 38 | the icon editor's menu button, its undo arrow, which mirrored is its redo arrow, and the back arrow a screen has for the mouse |
+| 39 | the question mark a run of text draws for `?` |
 
 The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, and a fifth, `kTransparentCell`, a checkerboard of indices 0 and 1, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas, where the checkerboard is a transparent pixel — is drawn from it. The checkerboard is drawn through `transparentChecker`, a two-entry palette of grey and white (`kCheckerColors`) uploaded once and never changed.
 

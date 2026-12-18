@@ -8,6 +8,7 @@
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
+#include "render/components/name_entry.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
 #include "render/components/sprite_layer.h"
@@ -151,13 +152,9 @@ retropp::DrawLayer Editor(const kirpich::RotationEditorState& ui,
     }, LayerOptions{.regions = LevelCellSwatches(rotations.working)});
 }
 
-retropp::DrawLayer NameScreen(const kirpich::systems::TextField& name, bool blinkOn,
+retropp::DrawLayer NameScreen(const kirpich::systems::NameEntry& name, bool blinkOn,
                               const TileAtlas& atlas, std::uint8_t ramp) {
-    return SpriteLayer("rotation-editor-name", kContentZ, {
-        Glyphs(kNameTitle, kNameTitleX, kNameTitleY, kGlyph, atlas, ramp),
-        TextField("rotation-editor-name", name, kNameField, TextFieldLook::FOCUSED, blinkOn, atlas,
-                  ramp),
-    });
+    return NameEntryLayer("rotation-editor-name", kNameTitle, name, blinkOn, atlas, ramp);
 }
 
 }  // namespace

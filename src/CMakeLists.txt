@@ -19,6 +19,7 @@ add_library(kirpich-lib STATIC
     state/high_score_persistence.cpp
     state/player_profile.cpp
     state/settings.cpp
+    state/settings_preset.cpp
     state/stats_persistence.cpp
     systems/achievement_notice.cpp
     systems/achievements.cpp
@@ -45,6 +46,8 @@ add_library(kirpich-lib STATIC
     systems/link_discovery.cpp
     systems/opponent_field.cpp
     systems/picture.cpp
+    systems/field_row.cpp
+    systems/name_entry.cpp
     systems/text_field.cpp
     systems/text_input.cpp
     systems/two_player_names.cpp
@@ -99,6 +102,7 @@ add_library(kirpich-lib STATIC
     render/components/yes_no_question.cpp
     render/components/back_button.cpp
     render/components/text_field.cpp
+    render/components/name_entry.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp
     render/components/role_face.cpp
@@ -139,6 +143,8 @@ add_library(kirpich-lib STATIC
     render/screens/dmg_screen/dmg_screen.cpp
     render/screens/dmg_screen/screen.cpp
     render/screens/dmg_screen/selector_row.cpp
+    render/screens/first_launch/first_launch.cpp
+    render/screens/first_launch/screen.cpp
     render/screens/palette_editor/palette_editor.cpp
     render/screens/palette_editor/screen.cpp
     render/screens/palette_rotation/level_grid_digits.cpp

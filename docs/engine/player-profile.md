@@ -184,7 +184,7 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 |---|---|---|
 | `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
 | `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), and on `exit` returns to the profile; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
-| `USERNAME_REQUIRED` | the notice that a username is required | A or Start raises the name screen; B, or the mouse's right button, returns to the title screen ([below](#a-username-is-required)) |
+| `USERNAME_REQUIRED` | the notice that a username is required | A or Start, or the mouse's left button anywhere but on `b back`, raises the name screen; B, the left button on `b back` or the right button returns to the title screen ([below](#a-username-is-required)) |
 | `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
 | `ICON_LIBRARY` | a grid of icons, brackets around one | [below](#the-icon-library) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
@@ -201,7 +201,7 @@ struct ProfileWiring {
 
 void openProfile(GameContext&);                           // the screens' state reset, the cursor shown, PROFILE
 void openUsernameRequired(GameContext&);                  // the same with the cue, USERNAME_REQUIRED
-bool profileNaming(const GameContext&) noexcept;          // the name screen is up
+bool profileNaming(const GameContext&) noexcept;          // the name screen is up, its field entered
 void installProfileScreens(GameStateDispatcher&, ProfileWiring);
 ```
 
@@ -239,7 +239,7 @@ kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::start
 
 Start is the one place that asks. One-player play never does, and neither does two-player Start with another copy already linked. A build that binds no query opens the menu.
 
-The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A finished username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Backing out, or finishing with every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players.
+The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A confirmed username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Cancelling, or confirming every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players. The mouse's left button on `b back` does what B does, and anywhere else on the screen what A does. `requiredBackAt(x, y)` (`layout.h`) is the hit test: the presses' line from the middle of the space between the two presses to the screen's right edge. The right button anywhere returns to the title screen too.
 
 A username can be cleared again from the edit profile menu. The next two-player Start then asks for one.
 
@@ -249,29 +249,36 @@ A username can be cleared again from the edit profile menu. The next two-player 
 
 ### The name screen
 
-The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. Its one control is a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)) — the field and the wheel a saved rotation is named with ([settings.md](settings.md#naming-a-save)). It opens holding the username, the pick on the first place. Each empty place shows an underscore, so all eight places show before anything is written.
+The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. It is the shared name screen ([declarative-screens.md](declarative-screens.md#a-name-screen)), `ProfileScreenState::name`, titled `username`: a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)), with `confirm` and `cancel` under it — the screen a saved rotation is named on too ([settings.md](settings.md#naming-a-save)). It opens holding the username, the cursor on the field's row with the field not entered — A or a click enters it, as on the connect screens' fields — and the pick on its first place. Each empty place shows an underscore, so all eight places show before anything is written.
 
 | Press | Does |
 |---|---|
-| Up, Down | turn the character at the place, on the key repeat |
-| A | moves to the next place; on the eighth, finishes |
-| Start, or Enter on the keyboard | finishes from any place |
-| B | moves back; on the first place, backs out |
-| typing | lands at the place and moves on. The eighth character does not finish the name |
-| Backspace | clears; in an empty field, backs out |
-| Escape, a click on the back arrow, or the mouse's right button | backs out from any place |
+| Up, Down | on a row, walk the field, `confirm` and `cancel`, stopping at either end; in the entered field, turn the character at the place, on the key repeat |
+| Left, Right | in the entered field, step the pick through the name, on the key repeat, stopping at either end |
+| A | on the field's row, enters the field; on a choice, takes it; in the field, moves to the next place, and on the eighth confirms |
+| Start, or Enter on the keyboard | confirms, from any row and from any place in the field |
+| Tab, or Select | moves the cursor on, from the field to `confirm`, to `cancel` and back to the field's row |
+| B | on a row, cancels; in the field, moves back, and on the first place leaves the field for its row |
+| typing | in the entered field, lands at the place and moves on. The eighth character does not confirm |
+| Backspace | in the entered field, clears; in an empty field, leaves it for its row |
+| Escape | on a row, cancels; in the field, leaves it for its row |
+| moving the mouse onto a row | puts the cursor there, but not while the field is entered |
+| a click on the field | enters it and picks the place under the click; past what is written, the first place after it. Once entered, a click on the picked place's up or down arrow turns the character there |
+| a click on `confirm` or `cancel` | takes it, from the field too |
+| the mouse's right button | in the entered field, leaves it for its row; otherwise cancels |
+| a click on the back arrow | cancels |
 
-Finishing makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Backing out changes nothing. Where each goes is the state's:
+Confirming makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Cancelling changes nothing. Where each goes is the state's:
 
 | | From `EDIT_PROFILE` | From `USERNAME_REQUIRED` |
 |---|---|---|
-| a username finished | the menu, with TINK | the connection menu, with the screen-change cue |
-| eight spaces finished | the menu, with TINK | the notice, with the screen-change cue |
-| backed out | the menu, with the screen-change cue | the notice, with the screen-change cue |
+| a username confirmed | the menu, with TINK | the connection menu, with the screen-change cue |
+| eight spaces confirmed | the menu, with TINK | the notice, with the screen-change cue |
+| cancelled | the menu, with the screen-change cue | the notice, with the screen-change cue |
 
 On the menu the cursor is still on `username`.
 
-`profileNaming` is true while the name screen is up in either state. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
+`profileNaming` is true while the name screen is up in either state with its field entered. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
 
 ### The icon library
 
@@ -377,7 +384,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 |---|---|
 | `undo` | takes back the last step, and returns to the canvas, which shows it |
 | `redo` | puts back the last step undone, and returns to the canvas |
-| `clear` | asks, then makes every pixel of the canvas transparent. The menu stays up. Dimmed while every pixel already is |
+| `clear` | asks, then makes every pixel of the canvas transparent and returns to the canvas, which shows it. Dimmed while every pixel already is |
 | `save` | makes the canvas the player's icon, sets `iconEdited`, and calls the wiring's `save`. The menu stays up |
 | `revert` | asks, then puts back the icon last saved, or what the editor opened on. The menu stays up |
 | `exit` | returns to the edit profile menu, on `icon editor`, asking first while the canvas is not saved |
@@ -389,7 +396,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 
 A step is a whole stroke, from the press to the letting go, a clear or a revert; one that changes nothing is not a step. `IconEditorState::history` holds the canvas from before each, `kIconHistoryDepth` (256) at most, the oldest dropped for the newest, and `undone` holds the ones taken back. Drawing after an undo empties `undone`. A save is not a step, so one made before it can still be undone, and the canvas then counts as not saved. `undo` and `redo` are dimmed with no step that way.
 
-The three questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it: `revert` and `exit` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed.
+The three questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it: `revert` and `exit` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed; `yes` to `clear` returns to the canvas.
 
 ```cpp
 struct IconEditorWiring {
@@ -717,5 +724,3 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 cmake --build build
 ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.|^WinnerRaisedHands\.|^WinnerRaisedArms\.'
 ```
-
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the step from a version 1 document, the profile as it is sent, and the figures against the statistics and the achievements; `test_winner_shoulders.cpp` covers the three shoulders pictures made from a face it builds and the rows each lends, the file they are saved as, the library's mark, and the sprite on the winner in either pose; `test_winner_hands.cpp` covers the raised hand made from a tile it builds, the tile read off a sheet it builds, the file it is saved as, the two sprites on the big Mario and the objects they stand for; `test_winner_arms.cpp` does the same for Luigi's raised arm, the tile's clamped index and the two sprites among the head's objects included; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.
