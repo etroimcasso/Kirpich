@@ -8,6 +8,15 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-18
+
+- **Rooms** ⬜ → 🟡 — what a room stands on, usable in Host Game alone: the host sets how many round wins take the match, **Wins**, 1 to 255 and opening at 4, on Game Options; at four the match is the game's own, and at any other number it is won there. The joiner's confirm screen and the search screen show the wins. Copies from before this change no longer pair with this one. The room itself is not built.
+- **Multiplayer** ✅ → ✅ — a match is played to the host's **Wins**, four the game's own.
+- **Victory / defeat screens** ✅ → ✅ — past four wins a side's strip holds its face or its player's icon in the first box and the tally's digits after it, a digit to a box.
+- **Connecting** ✅ → ✅ — Host Game's **Port** is a five-digit number entered as every number in the game is, `00000` leaving it to the system, so it can no longer be a bad port. With a field or a number entered, the mouse moving keeps it entered and the cursor shows the row the next click lands on. The **Settings** row under **User** is off the menu.
+- **Custom palettes** ✅ → ✅ — a channel takes the keyboard's digits, and the palette editor takes the mouse: the cursor follows it onto a row and a channel, a click acts as A does there, the arrows take clicks, and the back arrow stands at the top left while the mouse is over the picture.
+- **Player profile** ✅ → ✅ — the Profile screen's figures stand on three pages, **Single Player**, **All-Time** and **Multiplayer**, stepped with Left and Right or a click on the arrows; All-Time gains the won-lost record, and so does the card. **Hide My 1P Stats**, on the Edit Profile menu, keeps the one-player figures from the other player.
+
 ## 2026-12-17
 
 - **Player profile** ✅ → ✅ — the name screen has **Confirm** and **Cancel** under the name and takes the mouse on both, on the name's places and on the arrows, and Left and Right step through the name; the name is a field among the screen's rows, as on the connect screens: the mouse brings the cursor to it and a press or a click enters it; the notice that a username is required goes on with a click anywhere but **B Back**; and in the icon editor, **Clear** returns to the canvas.

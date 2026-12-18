@@ -337,6 +337,14 @@ void clickEntryRow(GameContext&, bool& entered, NumberEntry&, const render::Numb
 
 An entered number stays entered as the mouse moves, as a field does. A screen asks `clickEnteredEntry` before it moves the cursor, because an arrow can stand on the line of the row beside it. The right button's step back out of an entered number puts its value back, as B does.
 
+Every one of these that moves the cursor shows it at once, through `showRowCursor`, so it never lands mid-blink and unseen:
+
+```cpp
+void showRowCursor(GameContext&);   // cursorVisible on, the blink timer re-armed (kScreenBlinkFrames)
+```
+
+A screen that moves its cursor by a means of its own — the name screen stepping between its rows, the palette editor pointing at a row while a channel is entered — calls it too.
+
 ### A name screen
 
 A screen that asks for a name is one text field with `confirm` and `cancel` under it. The picture is `NameEntryLayer` (`src/render/components/name_entry.h`), and the input is beside it (`src/systems/name_entry.h`). The profile's username and the rotation editor's save are this screen, each with its own title and field length.

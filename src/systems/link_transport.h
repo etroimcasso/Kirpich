@@ -21,9 +21,9 @@
 // byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent back as
 // the reply. Two carry the round start's bulk transfer whole: BOARD is the master's ten rows of starting
 // garbage, and PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart rule and
-// the game's rules - the ghost piece and the wins that take a match - from the master, which sends them at the end of the tick that laid the round. LEFT
-// says this copy is leaving the link though the connection stays up - its reset sends it. They cross
-// only with the accepted peer.
+// the game's rules - the ghost piece and the wins that take a match - from the master, which sends them
+// at the end of the tick that laid the round. LEFT says this copy is leaving the link though the
+// connection stays up - its reset sends it. They cross only with the accepted peer.
 //
 // The last two are no part of the protocol, and go to the accepted peer. PAUSE says that this copy has
 // started holding the round paused or has stopped (systems/two_player_round.h). FIELD is this copy's

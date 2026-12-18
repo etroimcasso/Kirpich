@@ -17,7 +17,7 @@ The guide is [`../engine/two-player.md`](../engine/two-player.md#connecting).
 
 The screen two-player Start opens is *"(Header: Connect) Direct | Search (Header: Host) Game | Room"*. **Direct** dials an address the player types; **Search** finds a host on the local network and dials it; **Game** hosts a game for one other player; **Room** hosts several in a queue, the winner staying on. A three-row menu — *"Direct Connect | Find Player | Host Room"* — was rejected for the two groups because a room and a single game are different things: *"we need Host Room to be where you can have multiples in that queue, and then we need a Host Game one that's just for a single other player to join"*.
 
-Room is not built: *"the room stuff is going to require functionality where each Kirpich player creates a profile in their game, and their stats come across and can be shown in the rooms in another UI that shows player profiles"*. It stands on the menu dimmed, by a rule for every unfinished row: *"Future functionality that is not complete yet will show as dimmed text in the root menu it appears"*. The cursor passes over it.
+Room is not built: *"the room stuff is going to require functionality where each Kirpich player creates a profile in their game, and their stats come across and can be shown in the rooms in another UI that shows player profiles"*. What is decided for it and what is built so far is [`rooms.md`](rooms.md). It stands on the menu dimmed, by a rule for every unfinished row: *"Future functionality that is not complete yet will show as dimmed text in the root menu it appears"*. The cursor passes over it.
 
 **Tournament** stands dimmed under both **Connect** and **Host**, for joining one and for hosting one, under the same rule.
 
@@ -143,7 +143,7 @@ No test opens a socket. Listening and dialing over TCP, the announce on a real n
 
 ## Open questions / future work
 
-- **Host Room.** Several players, a first-come-first-served queue with the winner staying on, its setup page the host's plus **Max Players**, and a room screen showing who is there. The profiles it shows already cross the link ([`player-profile.md`](player-profile.md)).
+- **Host Room.** Several players, a first-come-first-served queue with the winner staying on, its setup page the host's plus **Max Players**, and a lobby showing who is there ([`rooms.md`](rooms.md)). The profiles it shows already cross the link ([`player-profile.md`](player-profile.md)).
 - **An unnamed joiner's address on the host's approval screen**, after `a player`, once the engine names the address a joiner connected from.
 - **More rules** on the game options screen, which Host Room will share.
 - **A server application** that hosts games with no player's copy running, so no player needs a port forward; tournaments on top of it.
