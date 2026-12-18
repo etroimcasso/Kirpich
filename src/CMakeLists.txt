@@ -62,6 +62,7 @@ add_library(kirpich-lib STATIC
     systems/demo.cpp
     systems/readouts.cpp
     systems/rising_floor.cpp
+    systems/room/room.cpp
     systems/screen.cpp
     systems/settings_screen.cpp
     systems/controls_screen.cpp
