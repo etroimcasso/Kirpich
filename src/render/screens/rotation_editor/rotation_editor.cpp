@@ -17,6 +17,7 @@
 #include "retropp/input.h"             // actionId
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"             // keyRepeatFire
+#include "systems/name_entry.h"
 #include "systems/text_field.h"
 #include "systems/yes_no_question.h"
 
@@ -180,12 +181,7 @@ void openNaming(GameContext& game, const CustomRotations& rotations) {
     const std::string    text = rotationPresetText(ui.preset, rotations);
 
     ui.naming = true;
-    openTextField(ui.name, kRotationNameLength, kNameWheel, TextFieldEntry::IN_ORDER);
-    std::copy_n(text.begin(), std::min(text.size(), kRotationNameLength), ui.name.text.begin());
-
-    game.flow.keyRepeatTimer   = 0;
-    game.screens.cursorVisible = true;
-    game.flow.timer1           = kScreenBlinkFrames;
+    openNameEntry(game, ui.name, static_cast<std::uint8_t>(kRotationNameLength), text);
     cue(game, SquareSfxId::CHANGE_SCREEN);
 }
 
@@ -348,8 +344,8 @@ void finishName(GameContext& game, const RotationWiring& wiring) {
     }
 
     RotationName name = blankRotationName();
-    std::copy_n(ui.name.text.begin(), kRotationNameLength, name.begin());
-    if (textFieldValue(ui.name).empty()) {
+    std::copy_n(ui.name.field.text.begin(), kRotationNameLength, name.begin());
+    if (textFieldValue(ui.name.field).empty()) {
         const std::string number = std::to_string(ui.preset.slot);
         std::copy_n(number.begin(), std::min(number.size(), kRotationNameLength), name.begin());
     }
@@ -369,17 +365,16 @@ void cancelName(GameContext& game) {
     cue(game, SquareSfxId::CHANGE_SCREEN);
 }
 
-// The name screen's frame is its field's. The name is its one field, so there is no next one.
+// The name screen's frame is the shared name screen's (systems/name_entry.h).
 void namingFrame(GameContext& game, const RotationWiring& wiring) {
-    switch (textFieldFrame(game, game.rotationEditor.name)) {
-        case TextFieldResult::FINISHED:
+    switch (nameEntryFrame(game, game.rotationEditor.name, render::rotation_editor::kNameField)) {
+        case NameEntryResult::CONFIRMED:
             finishName(game, wiring);
             return;
-        case TextFieldResult::BACKED_OUT:
+        case NameEntryResult::CANCELLED:
             cancelName(game);
             return;
-        case TextFieldResult::EDITING:
-        case TextFieldResult::NEXT_FIELD:
+        case NameEntryResult::EDITING:
             return;
     }
 }
@@ -611,7 +606,8 @@ std::string rotationPresetText(RotationChoice preset, const CustomRotations& rot
 }
 
 bool rotationEditorNaming(const GameContext& game) noexcept {
-    return game.flow.gameState == GameState::ROTATION_EDITOR && game.rotationEditor.naming;
+    return game.flow.gameState == GameState::ROTATION_EDITOR && game.rotationEditor.naming &&
+           nameEntryTyping(game.rotationEditor.name);
 }
 
 std::optional<PaletteChoice> levelPaletteChoice(const RotationEditorState& ui,

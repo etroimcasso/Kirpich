@@ -504,10 +504,10 @@ TEST(ProfileScreens, TheNameScreenOpensHoldingTheUsername) {
     GameContext game    = atNameScreen(player.wiring());
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << "a mode of the menu's state";
     EXPECT_TRUE(game.profileScreen.naming);
-    EXPECT_EQ(sys::textFieldValue(game.profileScreen.name), "mario");
-    EXPECT_EQ(game.profileScreen.name.limit, 8u);
-    EXPECT_EQ(game.profileScreen.name.place, 0u);
-    EXPECT_EQ(game.profileScreen.name.entry, sys::TextFieldEntry::IN_ORDER);
+    EXPECT_EQ(sys::textFieldValue(game.profileScreen.name.field), "mario");
+    EXPECT_EQ(game.profileScreen.name.field.limit, 8u);
+    EXPECT_EQ(game.profileScreen.name.field.place, 0u);
+    EXPECT_EQ(game.profileScreen.name.field.entry, sys::TextFieldEntry::IN_ORDER);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 }
 
@@ -539,7 +539,7 @@ TEST(ProfileScreens, AOnTheEighthPlaceFinishes) {
     GameContext game = atNameScreen(w);
     frame(game, w, {}, "abcdefgh");
     EXPECT_TRUE(game.profileScreen.naming);
-    EXPECT_EQ(game.profileScreen.name.place, 7u);
+    EXPECT_EQ(game.profileScreen.name.field.place, 7u);
     frame(game, w, {Action::Confirm});
     EXPECT_FALSE(game.profileScreen.naming);
     EXPECT_EQ(player.profile.name, nameOf("abcdefgh"));
@@ -649,7 +649,7 @@ TEST(ProfileScreens, ANameOfSpacesLeavesNoUsernameSet) {
     player.profile.name = nameOf("mario");
     const auto  w       = player.wiring();
     GameContext game    = atNameScreen(w);
-    sys::openTextField(game.profileScreen.name, 8, sys::kNameWheel, sys::TextFieldEntry::IN_ORDER);
+    sys::openTextField(game.profileScreen.name.field, 8, sys::kNameWheel, sys::TextFieldEntry::IN_ORDER);
     frame(game, w, {Action::Start});
     EXPECT_EQ(player.profile.name, std::nullopt);
     EXPECT_EQ(player.saved.size(), 1u);
@@ -657,7 +657,7 @@ TEST(ProfileScreens, ANameOfSpacesLeavesNoUsernameSet) {
 
 TEST(ProfileScreens, WithNoProfileTheNameScreenChangesNothing) {
     GameContext game = atNameScreen({});
-    EXPECT_EQ(sys::textFieldValue(game.profileScreen.name), "");
+    EXPECT_EQ(sys::textFieldValue(game.profileScreen.name.field), "");
     frame(game, {}, {Action::Start});
     EXPECT_FALSE(game.profileScreen.naming);
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
@@ -733,7 +733,7 @@ TEST(ProfileScreens, TheMouseTurnsAndPicksTheNamesPlaces) {
         const auto  click = [&](int x, int y) {
             frame(game, w, {}, {}, {.cursor = {x, y}, .onScreen = true, .clicked = true});
         };
-        const auto& field = game.profileScreen.name;
+        const auto& field = game.profileScreen.name.field;
         ASSERT_EQ(field.place, 0u);
 
         click(50, 58);
@@ -755,6 +755,36 @@ TEST(ProfileScreens, TheMouseTurnsAndPicksTheNamesPlaces) {
         EXPECT_EQ(field.place, 0u);
         EXPECT_TRUE(game.profileScreen.naming);
         EXPECT_TRUE(player.saved.empty());
+    }
+}
+
+// The name screen is the shared one: `confirm` makes what is written the username and saves the profile, and `cancel`
+// leaves the username as it was; while a choice has the cursor the field takes no typed text.
+TEST(ProfileScreens, TheNameScreensConfirmSavesAndCancelDoesNot) {
+    {
+        Player      player;
+        const auto  w    = player.wiring();
+        GameContext game = atNameScreen(w);
+        frame(game, w, {}, "kit");
+        frame(game, w, {Action::NextField});
+        EXPECT_EQ(game.profileScreen.name.row, sys::NameEntryRow::CONFIRM);
+        EXPECT_FALSE(sys::profileNaming(game)) << "no text input on a choice";
+        frame(game, w, {Action::Confirm});
+        EXPECT_FALSE(game.profileScreen.naming);
+        ASSERT_EQ(player.saved.size(), 1u);
+        EXPECT_EQ(player.profile.name, nameOf("kit"));
+    }
+    {
+        Player      player;
+        const auto  w    = player.wiring();
+        GameContext game = atNameScreen(w);
+        frame(game, w, {}, "kit");
+        frame(game, w, {Action::NextField});
+        frame(game, w, {Action::MenuDown});
+        frame(game, w, {Action::Confirm});
+        EXPECT_FALSE(game.profileScreen.naming);
+        EXPECT_TRUE(player.saved.empty());
+        EXPECT_FALSE(player.profile.name.has_value());
     }
 }
 
@@ -789,8 +819,8 @@ TEST(ProfileScreens, TheNoticeGoesOnToTheNameScreen) {
         frame(game, player.wiring(), {press});
         EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED) << "a mode of the notice's state";
         EXPECT_TRUE(game.profileScreen.naming);
-        EXPECT_EQ(sys::textFieldValue(game.profileScreen.name), "");
-        EXPECT_EQ(game.profileScreen.name.limit, 8u);
+        EXPECT_EQ(sys::textFieldValue(game.profileScreen.name.field), "");
+        EXPECT_EQ(game.profileScreen.name.field.limit, 8u);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     }
 }
@@ -1047,27 +1077,27 @@ TEST(ProfileScreens, TheEditMenuDimsResetIcon) {
 // with its arrows, and an underscore in every empty place, so the name's length always shows.
 TEST(ProfileScreens, TheNameScreenDrawsTheField) {
     ProfileScreenState ui{.naming = true};
-    sys::openTextField(ui.name, 8, sys::kNameWheel, sys::TextFieldEntry::IN_ORDER);
-    sys::typeIntoTextField(ui.name, "abc");
+    sys::openTextField(ui.name.field, 8, sys::kNameWheel, sys::TextFieldEntry::IN_ORDER);
+    sys::typeIntoTextField(ui.name.field, "abc");
     const auto content = contentOf(ui, GameState::EDIT_PROFILE);
 
     EXPECT_TRUE(drawn(content, Glyphs("username", 48, 16, 8, kAtlas, kRamp))) << "the title";
     EXPECT_TRUE(drawn(content, SelectedGlyphs("abc", 48, 64, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, SelectedGlyphs("_____", 72, 64, 8, kAtlas, kRamp)));
     EXPECT_EQ(glyphsAt(content, 64), 8) << "all eight places show";
-    const auto up = named(content, "profile-field-username-up");
+    const auto up = named(content, "profile-field-up");
     ASSERT_TRUE(up.has_value());
     EXPECT_EQ(up->x, 72) << "over the fourth place";
     EXPECT_EQ(up->y, 56);
-    EXPECT_TRUE(named(content, "profile-field-username-down").has_value());
+    EXPECT_TRUE(named(content, "profile-field-down").has_value());
     EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 92, 8, kAtlas, kRamp))) << "the menu is gone";
 
     EXPECT_FALSE(named(content, "back-button").has_value()) << "no mouse";
-    ui.mouseHere = true;
+    ui.name.mouseHere = true;
     for (const GameState state : {GameState::EDIT_PROFILE, GameState::USERNAME_REQUIRED}) {
         EXPECT_TRUE(named(contentOf(ui, state), "back-button").has_value());
     }
-    ui.mouseHere = false;
+    ui.name.mouseHere = false;
 
     const auto overNotice = contentOf(ui, GameState::USERNAME_REQUIRED);
     EXPECT_TRUE(drawn(overNotice, {content.begin(), content.end()})) << "the same screen over the notice";

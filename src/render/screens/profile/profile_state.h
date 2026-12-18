@@ -13,7 +13,7 @@
 
 #include <cstdint>
 
-#include "systems/text_field.h"
+#include "systems/name_entry.h"
 
 namespace kirpich {
 
@@ -29,7 +29,7 @@ struct ProfileScreenState {
 
     // The name screen is up in the place of the menu or the notice, and the username written on it so far.
     bool               naming = false;
-    systems::TextField name{};
+    systems::NameEntry name{};
 
     // The mouse is over the picture, so the back arrow of the screens that have one is drawn (mouseHereNow,
     // systems/back_button.h): the profile and the name screen.

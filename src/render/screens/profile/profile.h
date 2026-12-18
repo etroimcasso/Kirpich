@@ -78,8 +78,8 @@ void openProfile(GameContext& game);
 // armed and the screen-change cue raised. Two-player Start calls it while no username is set.
 void openUsernameRequired(GameContext& game);
 
-// Whether the name screen is up in the state `game` is in. It is the profile screens' part of
-// textFieldFocused (systems/text_input.h), which the host asks.
+// Whether the name screen is up in the state `game` is in, with the cursor on its field rather than on `confirm` or
+// `cancel`. It is the profile screens' part of textFieldFocused (systems/text_input.h), which the host asks.
 [[nodiscard]] bool profileNaming(const GameContext& game) noexcept;
 
 // One frame of each state: blink the shared cursor, then read the frame's presses as the comment at the

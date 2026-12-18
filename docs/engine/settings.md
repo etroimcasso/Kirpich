@@ -1106,17 +1106,17 @@ A question opens on `no` with the screen-change cue and the blink re-armed. `yes
 
 ### Naming a save
 
-`save preset` raises the name screen: `naming` set, the key repeat zeroed, the cursor shown and the blink armed, with the screen-change cue. `name` is a `TextField` of seven places on `kNameWheel` (`src/systems/text_field.h`), walked `IN_ORDER` ([input.md](input.md#a-text-field)). The wheel is the one a player's username is written on too ([player-profile.md](player-profile.md#the-name-screen)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the pick on the first place. Nothing is written to the slot until the name is finished.
+`save preset` raises the name screen with the screen-change cue: `naming` set, and `name`, the shared name screen ([declarative-screens.md](declarative-screens.md#a-name-screen)) titled `save preset`, opened by `openNameEntry` — a `TextField` of seven places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)), with `confirm` and `cancel` under it. It is the screen a player's username is written on too ([player-profile.md](player-profile.md#the-name-screen)). It opens holding `rotationPresetText` of the slot — its name, or its number where it has none — left-aligned, the cursor on the field and the pick on its first place. Nothing is written to the slot until the name is confirmed.
 
 ```cpp
-bool rotationEditorNaming(const GameContext&) noexcept;   // the name screen is up
+bool rotationEditorNaming(const GameContext&) noexcept;   // the name screen is up, the cursor on its field
 ```
 
-The pad writes the name as it does a top-score name ([high-score-state.md](high-score-state.md)), on the top-score wheel's order: Up and Down turn the character at the place, A moves on and finishes on the seventh, Start finishes from any place, and B moves back. The keyboard types at the place, and a character the wheel lacks, such as a colon, is dropped. Typing the seventh character does not finish the name. Three presses cancel the save with the screen-change cue, writing nothing: Escape from any place, B on the first, and Backspace once the whole name is empty.
+On the field the pad writes the name as it does a top-score name ([high-score-state.md](high-score-state.md)), on the top-score wheel's order: Up and Down turn the character at the place, A moves on and confirms on the seventh, Start confirms from any place, and B moves back. The keyboard types at the place, and a character the wheel lacks, such as a colon, is dropped. Typing the seventh character does not confirm the name. Tab moves the cursor to `confirm` and `cancel`, where A or Start takes the one it is on; the mouse takes a click on either, on a place and on the picked place's arrows. Cancelling writes nothing and cues the screen change: `cancel`, Escape, B on the first place, Backspace once the whole name is empty, the back arrow and the right button.
 
-`rotationEditorNaming` is true while the name screen is up in `ROTATION_EDITOR`, under the held preview too. It is the editor's part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act. Select's default key is Backspace, so with the default controls the held preview over the name screen is a controller's alone.
+`rotationEditorNaming` is true while the name screen is up in `ROTATION_EDITOR` with the cursor on its field, under the held preview too. It is the editor's part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act. Select's default key is Backspace, so with the default controls the held preview over the name screen is a controller's alone.
 
-Finishing is the save: the slot becomes present, holding the working rotation under the field's seven places — the slot's number where every place is a space — `save` fires and the finish cues TINK. The name reads on this screen's selector and on the rotation screen's.
+Confirming is the save: the slot becomes present, holding the working rotation under the field's seven places — the slot's number where every place is a space — `save` fires and the confirm cues TINK. The name reads on this screen's selector and on the rotation screen's.
 
 ### An entered number
 

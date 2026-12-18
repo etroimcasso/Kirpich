@@ -19,6 +19,7 @@
 
 #include "render/components/glyphs.h"              // PixelOffset, kUnderlineDrop
 #include "render/components/player_card.h"         // kScoreWord
+#include "render/components/name_entry.h"          // nameEntryFieldFits
 #include "render/components/text_field.h"          // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/profile/profile_state.h"  // EditProfileRow
 #include "state/player_profile.h"                  // kProfileIconSide, kUsernameLength
@@ -243,7 +244,6 @@ static_assert(kRequiredPresses.starts_with(kRequiredContinue) &&
 static_assert(static_cast<int>(kRequiredPresses.size()) <= kNoticeWidth,
               "the notice's presses run into its margins");
 static_assert(systems::kBackButtonHeight <= kHeadingY, "the back arrow's corner reaches the headings");
-static_assert(kHeadingY + kGlyph <= kNameField.y - kTextFieldArrowRise,
-              "the name screen's title runs into the arrow over the name");
+static_assert(nameEntryFieldFits(kNameField), "the name runs into the name screen's title or its choices");
 
 }  // namespace kirpich::render::profile

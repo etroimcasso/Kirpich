@@ -46,6 +46,7 @@ add_library(kirpich-lib STATIC
     systems/link_discovery.cpp
     systems/opponent_field.cpp
     systems/picture.cpp
+    systems/name_entry.cpp
     systems/text_field.cpp
     systems/text_input.cpp
     systems/two_player_names.cpp
@@ -100,6 +101,7 @@ add_library(kirpich-lib STATIC
     render/components/yes_no_question.cpp
     render/components/back_button.cpp
     render/components/text_field.cpp
+    render/components/name_entry.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp
     render/components/role_face.cpp

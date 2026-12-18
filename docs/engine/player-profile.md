@@ -201,7 +201,7 @@ struct ProfileWiring {
 
 void openProfile(GameContext&);                           // the screens' state reset, the cursor shown, PROFILE
 void openUsernameRequired(GameContext&);                  // the same with the cue, USERNAME_REQUIRED
-bool profileNaming(const GameContext&) noexcept;          // the name screen is up
+bool profileNaming(const GameContext&) noexcept;          // the name screen is up, the cursor on its field
 void installProfileScreens(GameStateDispatcher&, ProfileWiring);
 ```
 
@@ -239,7 +239,7 @@ kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::start
 
 Start is the one place that asks. One-player play never does, and neither does two-player Start with another copy already linked. A build that binds no query opens the menu.
 
-The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A finished username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Backing out, or finishing with every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players. The mouse's left button on `b back` does what B does, and anywhere else on the screen what A does. `requiredBackAt(x, y)` (`layout.h`) is the hit test: the presses' line from the middle of the space between the two presses to the screen's right edge. The right button anywhere returns to the title screen too.
+The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A confirmed username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Cancelling, or confirming every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players. The mouse's left button on `b back` does what B does, and anywhere else on the screen what A does. `requiredBackAt(x, y)` (`layout.h`) is the hit test: the presses' line from the middle of the space between the two presses to the screen's right edge. The right button anywhere returns to the title screen too.
 
 A username can be cleared again from the edit profile menu. The next two-player Start then asks for one.
 
@@ -249,31 +249,33 @@ A username can be cleared again from the edit profile menu. The next two-player 
 
 ### The name screen
 
-The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. Its one control is a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)) — the field and the wheel a saved rotation is named with ([settings.md](settings.md#naming-a-save)). It opens holding the username, the pick on the first place. Each empty place shows an underscore, so all eight places show before anything is written.
+The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. It is the shared name screen ([declarative-screens.md](declarative-screens.md#a-name-screen)), `ProfileScreenState::name`, titled `username`: a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)), with `confirm` and `cancel` under it — the screen a saved rotation is named on too ([settings.md](settings.md#naming-a-save)). It opens holding the username, the cursor on the field and the pick on its first place. Each empty place shows an underscore, so all eight places show before anything is written.
 
 | Press | Does |
 |---|---|
-| Up, Down | turn the character at the place, on the key repeat |
-| A | moves to the next place; on the eighth, finishes |
-| Start, or Enter on the keyboard | finishes from any place |
-| B | moves back; on the first place, backs out |
-| typing | lands at the place and moves on. The eighth character does not finish the name |
-| Backspace | clears; in an empty field, backs out |
-| Escape, a click on the back arrow, or the mouse's right button | backs out from any place |
+| Up, Down | on the field, turn the character at the place, on the key repeat; on a choice, walk `confirm` and `cancel`, up from `confirm` into the field |
+| A | on the field, moves to the next place, and on the eighth confirms; on a choice, takes it |
+| Start, or Enter on the keyboard | on the field, confirms from any place; on a choice, takes it |
+| Tab, or Select | moves the cursor from the field to `confirm`, to `cancel` and back to the field |
+| B | on the field, moves back, and on the first place cancels; on a choice, returns to the field |
+| typing | on the field, lands at the place and moves on. The eighth character does not confirm |
+| Backspace | on the field, clears; in an empty field, cancels |
+| Escape, a click on the back arrow, or the mouse's right button | cancels |
+| a click on `confirm` or `cancel` | takes it; moving the mouse onto one puts the cursor there |
 | a click on the picked place's up or down arrow | turns the character there, as Up or Down does |
-| a click on a place | picks it; past what is written, the first place after it (`clickTextField`) |
+| a click on a place | puts the cursor on the field and picks the place; past what is written, the first place after it |
 
-Finishing makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Backing out changes nothing. Where each goes is the state's:
+Confirming makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Cancelling changes nothing. Where each goes is the state's:
 
 | | From `EDIT_PROFILE` | From `USERNAME_REQUIRED` |
 |---|---|---|
-| a username finished | the menu, with TINK | the connection menu, with the screen-change cue |
-| eight spaces finished | the menu, with TINK | the notice, with the screen-change cue |
-| backed out | the menu, with the screen-change cue | the notice, with the screen-change cue |
+| a username confirmed | the menu, with TINK | the connection menu, with the screen-change cue |
+| eight spaces confirmed | the menu, with TINK | the notice, with the screen-change cue |
+| cancelled | the menu, with the screen-change cue | the notice, with the screen-change cue |
 
 On the menu the cursor is still on `username`.
 
-`profileNaming` is true while the name screen is up in either state. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
+`profileNaming` is true while the name screen is up in either state with the cursor on its field. It is the profile screens' part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act.
 
 ### The icon library
 

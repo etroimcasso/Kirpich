@@ -288,7 +288,44 @@ if (mouseGoesBack(game.joypad.pointer)) leave(game);
 BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
 ```
 
-A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the username's name screen, the icon library and the icon editor's Start menu have one.
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library and the icon editor's Start menu have one.
+
+### A name screen
+
+A screen that asks for a name is one text field with `confirm` and `cancel` under it. The picture is `NameEntryLayer` (`src/render/components/name_entry.h`), and the input is beside it (`src/systems/name_entry.h`). The profile's username and the rotation editor's save are this screen, each with its own title and field.
+
+```cpp
+enum class NameEntryRow : std::uint8_t { FIELD, CONFIRM, CANCEL };
+struct NameEntry { TextField field; NameEntryRow row = NameEntryRow::FIELD; bool mouseHere = false; };
+enum class NameEntryResult : std::uint8_t { EDITING, CONFIRMED, CANCELLED };
+
+void            openNameEntry(GameContext&, NameEntry&, std::uint8_t limit, std::string_view text);
+NameEntryResult nameEntryFrame(GameContext&, NameEntry&, const render::TextFieldLayout&);
+constexpr bool  nameEntryTyping(const NameEntry&) noexcept;              // the field has the cursor
+
+retropp::DrawLayer NameEntryLayer(std::string_view key, std::string_view title, const NameEntry&,
+                                  const TextFieldLayout&, bool blinkOn, const TileAtlas&, std::uint8_t ramp);
+constexpr std::optional<NameEntryRow> nameEntryChoiceAt(int x, int y) noexcept;
+constexpr bool nameEntryFieldFits(const TextFieldLayout&) noexcept;      // clear of the title and the choices
+```
+
+`openNameEntry` opens the field on `kNameWheel`, walked `IN_ORDER`, holding `text` cut to `limit` places, with the cursor on it, shown and blinking; it cues nothing. The screen keeps the `NameEntry` in its own state, gives it every frame it is up, and acts on the answer:
+
+```cpp
+switch (nameEntryFrame(game, ui.name, kNameField)) {
+    case NameEntryResult::CONFIRMED: /* take the name out of ui.name.field */ return;
+    case NameEntryResult::CANCELLED: /* leave it as it was */                  return;
+    case NameEntryResult::EDITING:                                             return;
+}
+```
+
+On the field the field's own frame runs ([input.md](input.md#a-text-field)): finishing it confirms, backing out of it cancels, and Tab or Select moves the cursor to `confirm`. On a choice Up and Down walk `confirm` and `cancel`, up from `confirm` into the field and down from `cancel` an end stop; A or Start takes the choice, B returns to the field, Tab or Select moves on (from `cancel` to the field), and Escape cancels. A move cues TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
+
+The mouse: moving it onto a choice puts the cursor there, and the left button takes the choice. A click on a place, or on the picked place's arrow while the field has the cursor, puts the cursor on the field and acts there (`clickTextField`). The back arrow and the right button cancel. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
+
+The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — `FOCUSED` with its arrows while it has the cursor, `PLAIN` while a choice has it, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart, the cursor `-` `kNameEntryCursorGap` to the left of the one it is on while `blinkOn`. The screen lays out its own field and checks it with `nameEntryFieldFits`.
+
+A screen whose name screen is up declares text input only while `nameEntryTyping` holds, so the keyboard's keys act as buttons on `confirm` and `cancel`.
 
 ## Reaching the frame
 

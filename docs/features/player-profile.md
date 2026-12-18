@@ -107,6 +107,10 @@ Asking when the game first opens was the alternative, and it would stop players 
 
 The player ends where they were going: a finished name opens the connection menu, as two-player Start would have. B on the notice goes back to the title screen, and backing out of the name screen goes back to the notice, as every screen goes back to the one it came from. A name left empty is no name, so it goes back to the notice too. A username can still be cleared from the Edit Profile menu, and the player is then asked again the next time.
 
+The notice takes the mouse: *"left clicking on that notice page is what should bring it forward as well, so basically clicking anywhere but on the "B Back" thing should move it forward"*. A click on **B Back** returns to the title screen, as B does, and a click anywhere else raises the name screen, as A does.
+
+The name screen has **Confirm** and **Cancel** under the name, and it is one screen shared by everything that asks for a name — the username and a saved rotation: *"this needs to be a shared component then, so all usage of it has Confirm, Exit, and mouse support"*, the two words then settled as *"Confirm and Cancel"*. Tab or Select takes the cursor from the name to **Confirm**; Up and Down walk the two and go back up into the name. The mouse clicks either, and clicks the name's places and the arrows over and under the picked one, as on the connect screens' fields.
+
 ### User Icon is a heading
 
 *"a new heafer in the edit profile that says "Icon" where Edit Icon currently is, and its items are "Icon Editor" and "Icon Library""*, and then *"yeah the header is "User Icon""*. Once there were two ways to get an icon, one row could not open both. **Reset Icon** joined them, being about the same thing: *"get rid of tools, Reset Icon can go in User Icon now"*. The **Tools** heading it stood under is kept in the layout and not drawn, for a row that belongs there: *"actually wait keep the tools heading, but have it inert in code, as it will be useful later"*.

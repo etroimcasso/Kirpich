@@ -16,6 +16,7 @@
 #include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"            // blinkScreenCursor, kScreenBlinkFrames
+#include "systems/name_entry.h"
 #include "systems/text_field.h"
 #include "systems/yes_no_question.h"
 
@@ -103,10 +104,10 @@ void openNaming(GameContext& game, const ProfileWiring& wiring) {
     ProfileScreenState& ui = game.profileScreen;
     ui.naming              = true;
     findMouse(game);
-    openTextField(ui.name, kUsernameLength, kNameWheel, TextFieldEntry::IN_ORDER);
-    if (wiring.profile != nullptr && wiring.profile->name) {
-        std::copy(wiring.profile->name->begin(), wiring.profile->name->end(), ui.name.text.begin());
-    }
+    const std::string_view username = wiring.profile != nullptr && wiring.profile->name
+                                          ? std::string_view{wiring.profile->name->data(), kUsernameLength}
+                                          : std::string_view{};
+    openNameEntry(game, ui.name, static_cast<std::uint8_t>(kUsernameLength), username);
     game.flow.keyRepeatTimer = 0;
     cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
@@ -181,7 +182,7 @@ void resetFrame(GameContext& game, const ProfileWiring& wiring) {
 // The username the field spells, or nothing when its eight places are spaces.
 std::optional<Username> writtenName(const GameContext& game) {
     Username written{};
-    std::copy_n(game.profileScreen.name.text.begin(), kUsernameLength, written.begin());
+    std::copy_n(game.profileScreen.name.field.text.begin(), kUsernameLength, written.begin());
     return usernameFrom(written);
 }
 
@@ -206,30 +207,17 @@ void leaveNaming(GameContext& game, bool finished) {
     }
 }
 
-// The name screen's frame: the mouse's way back, and then its field's. The username is its one field, so there is no
-// next one.
+// The name screen's frame is the shared name screen's (systems/name_entry.h).
 void namingFrame(GameContext& game, const ProfileWiring& wiring) {
-    const PointerState& mouse = game.joypad.pointer;
-    if (mouseGoesBack(mouse)) {
-        leaveNaming(game, false);
-        return;
-    }
-    // The left button on one of the picked place's arrows turns it, and on a place picks it, as on the connect
-    // screens' fields.
-    if (mouse.onScreen && mouse.clicked) {
-        clickTextField(game, game.profileScreen.name, render::profile::kNameField, true);
-        return;
-    }
-    switch (textFieldFrame(game, game.profileScreen.name)) {
-        case TextFieldResult::FINISHED:
+    switch (nameEntryFrame(game, game.profileScreen.name, render::profile::kNameField)) {
+        case NameEntryResult::CONFIRMED:
             saveName(game, wiring);
             leaveNaming(game, true);
             return;
-        case TextFieldResult::BACKED_OUT:
+        case NameEntryResult::CANCELLED:
             leaveNaming(game, false);
             return;
-        case TextFieldResult::EDITING:
-        case TextFieldResult::NEXT_FIELD:
+        case NameEntryResult::EDITING:
             return;
     }
 }
@@ -297,7 +285,7 @@ void openUsernameRequired(GameContext& game) {
 bool profileNaming(const GameContext& game) noexcept {
     const GameState state = game.flow.gameState;
     return (state == GameState::EDIT_PROFILE || state == GameState::USERNAME_REQUIRED) &&
-           game.profileScreen.naming;
+           game.profileScreen.naming && nameEntryTyping(game.profileScreen.name);
 }
 
 void profileScreen(GameContext& game, const ProfileWiring& wiring) {
