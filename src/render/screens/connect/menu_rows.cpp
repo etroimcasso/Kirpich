@@ -28,10 +28,9 @@ constexpr std::array kRowWords{
     RowWord{ConnectMenuRow::HOST_ROOM, kRoomWord},
     RowWord{ConnectMenuRow::HOST_TOURNAMENT, kTournamentWord},
     RowWord{ConnectMenuRow::PROFILE, kProfileWord},
-    RowWord{ConnectMenuRow::SETTINGS, kSettingsWord},
 };
 
-static_assert(kRowWords.size() == static_cast<std::size_t>(ConnectMenuRow::SETTINGS) + 1,
+static_assert(kRowWords.size() == static_cast<std::size_t>(ConnectMenuRow::PROFILE) + 1,
               "a word for every row");
 
 }  // namespace

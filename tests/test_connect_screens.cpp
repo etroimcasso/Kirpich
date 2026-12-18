@@ -2048,7 +2048,7 @@ TEST(ConnectScreens, TheApprovalScreenNamesTheJoiner) {
     const auto            asks = [&ui](const LinkedProfile& joiner) {
         Text       lines = readBack(notice(ui, GameState::HOST_APPROVAL, joiner).content);
         std::erase_if(lines, [](const std::string& line) {
-            return line.starts_with("score") || line == "player";
+            return line.starts_with("score") || line.starts_with("won-lost") || line == "player";
         });
         return lines;
     };
@@ -2075,26 +2075,31 @@ TEST(ConnectScreens, ANoticeHasNoCardWithoutAProfile) {
         const Notice shown = notice(ui, state, std::nullopt);
         EXPECT_TRUE(shown.regions.empty()) << "state " << static_cast<int>(state);
         for (const retropp::Sprite& s : shown.content) {
-            EXPECT_TRUE(s.y + 8 <= 92 || s.y >= 116) << s.key.value << " in the card's place";
+            EXPECT_TRUE(s.y + 8 <= 92 || s.y >= 124) << s.key.value << " in the card's place";
         }
     }
 }
 
 // All three notices draw the same card in the lower half: the border at the box's edges in the darkest
-// shade, the name beside the picture, and under it the score, whose ten digits clear its label.
+// shade, the name beside the picture, under it the score, whose ten digits clear its label, and under that
+// the won-lost record, its value ending where the score's does.
 TEST(ConnectScreens, EveryNoticeDrawsTheOtherPlayersCard) {
     const kirpich::ConnectState ui;
-    const LinkedProfile other = two_player_test::standInProfile("eight888", 4'294'967'295);
+    LinkedProfile other = two_player_test::standInProfile("eight888", 4'294'967'295);
+    other.figures.matchesWon  = 12;
+    other.figures.matchesLost = 3;
     for (const GameState state : kNotices) {
         const Notice shown = notice(ui, state, other);
         expectDrawn(shown.content, Glyphs("eight888", 28, 96, 8, kAtlas, kRamp), "the name");
         expectDrawn(shown.content, Glyphs("score", 28, 104, 8, kAtlas, kRamp), "the label");
         expectDrawn(shown.content, Glyphs("4294967295", 72, 104, 8, kAtlas, kRamp), "the score");
+        expectDrawn(shown.content, Glyphs("won-lost", 28, 112, 8, kAtlas, kRamp), "the record's label");
+        expectDrawn(shown.content, Glyphs("12-3", 120, 112, 8, kAtlas, kRamp), "the record");
         EXPECT_EQ(barsOf(shown.regions),
                   (std::vector<Bar>{{"connect-card-top", 4, 92, 152, 1},
-                                    {"connect-card-bottom", 4, 115, 152, 1},
-                                    {"connect-card-left", 4, 93, 1, 22},
-                                    {"connect-card-right", 155, 93, 1, 22}}))
+                                    {"connect-card-bottom", 4, 123, 152, 1},
+                                    {"connect-card-left", 4, 93, 1, 30},
+                                    {"connect-card-right", 155, 93, 1, 30}}))
             << "state " << static_cast<int>(state);
         for (const retropp::Region& bar : shown.regions) {
             ASSERT_EQ(bar.effects.size(), 1u);

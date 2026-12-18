@@ -32,7 +32,7 @@ namespace {
 namespace net    = retropp::net;
 namespace layout = render::connect;
 
-constexpr int kMenuRows        = static_cast<int>(ConnectMenuRow::SETTINGS) + 1;
+constexpr int kMenuRows        = static_cast<int>(ConnectMenuRow::PROFILE) + 1;
 constexpr int kDirectRows      = static_cast<int>(ConnectDirectRow::CONNECT) + 1;
 constexpr int kSearchRows      = static_cast<int>(ConnectSearchRow::CONNECT) + 1;
 constexpr int kHostSetupRows   = static_cast<int>(HostSetupRow::START) + 1;
@@ -387,7 +387,6 @@ void openMenuRow(GameContext& game, const ConnectWiring& wiring) {
         case ConnectMenuRow::JOIN_TOURNAMENT:
         case ConnectMenuRow::HOST_ROOM:
         case ConnectMenuRow::HOST_TOURNAMENT:
-        case ConnectMenuRow::SETTINGS:
             return;  // drawn, never the cursor's
     }
 }

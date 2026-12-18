@@ -19,6 +19,8 @@ The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
 *"The 2P page will gain a third header for (User) with the items Profile and Settings"*. The menu two-player Start opens has **Connect**, **Host** and **User**, each a heading over its rows. **Settings** waits dimmed until it has something behind it: *"keep a space for the settings option, but don't display it at the moment. So I guess that means place a dimmed, disabled Settings item under Profile"*. That is the rule every unfinished row on the menu follows ([`connecting.md`](connecting.md#the-menu-three-groups-and-rows-for-later)), and the cursor steps over them all.
 
+The first thing to go behind **Settings** was **Hide My 1P Stats**, on a screen of its own: *"use the Settings thing in User on the 2P screen, with one option for now: Hide 1P Stats, default off"*. Built, it read better on the profile itself: *"I think the "Settings" thing might be better under "Edit Profile""*, as *"its own row"*, and the menu's row went: *"just remove the settings thing there for now"*, off the menu rather than dimmed. **User** holds **Profile** alone, and the setting is a row of the Edit Profile menu ([below](#hide-my-1p-stats)).
+
 ### The Profile screen shows, and one row edits
 
 *"the top header is "Profile" then the profile image, centered. If it's not been edited, it's the Mario face. Then there's Username, the two stats I mentioned, and then at the bottom of the page, always, is "Edit Profile," which then brings you to a screen with a menu: Username / User Icon / Exit"*. Everything on the page but **Edit Profile** is there to be read, so it is the one row the cursor stands on. The menu has grown since under its own heading ([below](#user-icon-is-a-heading)); **Exit** is its last row, and B goes back too.
@@ -39,7 +41,19 @@ The score, the achievements and the time played come from the statistics and the
 
 ### Short labels, with the figure at the right
 
-`ALL-TIME SCORE` is fourteen characters and a score can be ten digits, which is wider than the twenty-character screen. Two shapes fit: the full label on a line with its figure on the next, or a short label and its figure on one line. The second was chosen — *"short labels right-aligned"* — because it is how the All Time statistics pages already read. The three figures stand under one `ALL-TIME` line, centered, with the title screen's underline a pixel below the letters, so the words are still on the screen.
+`ALL-TIME SCORE` is fourteen characters and a score can be ten digits, which is wider than the twenty-character screen. Two shapes fit: the full label on a line with its figure on the next, or a short label and its figure on one line. The second was chosen — *"short labels right-aligned"* — because it is how the All Time statistics pages already read. A page's figures stand under its word, centered, with the title screen's underline a pixel below the letters, so the words are still on the screen.
+
+### Three pages: Single Player, All-Time, Multiplayer
+
+Rooms bring the two-player record to the profile, and the profile grew pages to hold it: *"the All-Time thing has arrows next to its name, so < All-Time > and the other one will be < Multiplayer > and its MP stats"*, then *"a Single Player one would be good to the left? Multiplayer is > , SP is <, with stats there too"*. **All-Time** is in the middle and the screen opens on it; Left and Right step the page, and a click on either arrow does too. Each page is four rows, *"value under, rows stand"*: Single Player its **Rounds**, **Score**, **Lines** and **Tetrises** over the three game types; All-Time its **Score**, **Achievements** and **Play Time**, and the won-lost record — *"add the W/L Ratio to the All-Time part too"*; Multiplayer its **Matches**, **Won**, **Lost** and **Rounds**. The pages were drawn as a mock-up first and approved as drawn.
+
+The record reads won, a hyphen, lost — `12-7` — not as a rate: *"won-lost is better. Win rate has no actual meaning"*.
+
+Another player's profile is the same screen: *"when the other players view another's profile card, it's this same profile screen, without the edit button"*. Their pages come from the profile their copy sent. Nothing opens it yet; the room's own menu will.
+
+### Hide My 1P Stats
+
+*"use the Settings thing in User on the 2P screen, with one option for now: Hide 1P Stats, default off"*, and *"if the user has SP stats view disabled for 2P viewers, the < arrow doesn't display"*. With it on, the profile another copy receives carries the one-player figures as zeros and says they are hidden, so another player sees no Single Player page and All-Time has no left arrow. The player's own screen always shows every page. The other figures cross either way. The row reads **Hide My 1P Stats** — *"the settings should say "Hide My 1P Stats""* — with its value, **Off** or **On**, on the line under it and one arrow on the side it can step to, in the columns Game Options puts a rule's value. It stands on the Edit Profile menu above **Exit** ([above](#a-third-group-on-the-connection-menu)). A or a click gives it its other value, Left turns it off and Right on, and it is saved with the settings, so it is the player's own on this machine. It is read as the profile is sent, so a change reaches the other copy when the two next pair.
 
 ### The face stands in until there is an icon
 
@@ -141,13 +155,15 @@ A first version gave the toolbar the focus on a click and gave it back on a clic
 
 ### A card says who the other player is
 
-While two players connect, each sees the other's card: their icon, their name and their all-time score. It is on the host's alert, on the joiner's screen while it waits for the host's answer, and on the joiner's confirm screen. A player with no username has the question mark and the name **PLAYER**, and their score all the same. A named player with no icon of their own has the face of the role they are about to take: Mario's for the host, who clocks the first press, and Luigi's for the joiner.
+While two players connect, each sees the other's card: their icon, their name, their all-time score and their won-lost record. It is on the host's alert, on the joiner's screen while it waits for the host's answer, and on the joiner's confirm screen. A player with no username has the question mark and the name **PLAYER**, and their score all the same. A named player with no icon of their own has the face of the role they are about to take: Mario's for the host, who clocks the first press, and Luigi's for the joiner.
 
 The card was to carry all three figures. The room between the heading and the two presses is a hundred pixels, a card of four rows takes sixty of them, and the confirm screen's words run to seven lines, so the two did not fit together. *"what if we restrict the player card to name, icon and total score only, so it's just two rows? I want it so the notice and the card basically take up half the usable space each"*. The card keeps one place on all three screens, so it does not move as the joiner goes from one to the next; the words above it close up to eight pixels a line; and an address longer than two lines is cut there. The other two figures cross the link with the rest, for the screens that will show them.
 
+The record joined it for the rooms: *"a Win/Lose ratio in the cards now, if it fits"*, and *"won-lost is better"*. It fits as a third row under the score, the card eight pixels taller and still clear of the presses, as the card mock-up drew it.
+
 ### The profiles cross before anyone has answered
 
-The joiner's profile goes out right behind its request to join, and the host's comes back as soon as the host has let the joiner in to wait. Sending the host's along with its yes would have been one message fewer, and would have left the joiner's waiting screen with nobody on it. Nothing in a profile is private — a name the player chose, a picture they drew, three figures — so a host may hold one it goes on to refuse.
+The joiner's profile goes out right behind its request to join, and the host's comes back as soon as the host has let the joiner in to wait. Sending the host's along with its yes would have been one message fewer, and would have left the joiner's waiting screen with nobody on it. Nothing in a profile is private — a name the player chose, a picture they drew, their figures, the one-player ones only while the player shows them — so a host may hold one it goes on to refuse.
 
 It is a message of its own, the same one in both directions, rather than fields added to the request and to the yes.
 
@@ -204,15 +220,18 @@ Mario's shoulders and his raised hand were then redrawn over a run of mock-ups, 
 | What | Where |
 |---|---|
 | The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 2, 105 bytes, the controls page's flag among them, and `migrateProfileV1ToV2` from version 1 |
-| The figures | `ProfileFigures` (`src/state/player_profile.h`); `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals` and `achievementsUnlocked` |
-| The menu's `user` group | `ConnectMenuRow::PROFILE` and `SETTINGS`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
+| The figures | `ProfileFigures` (`src/state/player_profile.h`); `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals`, `twoPlayerTotals` and `achievementsUnlocked` |
+| The pages | `ProfilePage` and `pageCanStep` (`src/render/screens/profile/profile_state.h`); `pageRows` and the selector (`screen.cpp`); `pageArrowAt` (`layout.h`) |
+| Another player's profile | `ProfileSubject`, `ownProfileSubject` and `subjectOf` (`src/render/screens/profile/screen.{h,cpp}`) |
+| Hide My 1P Stats | `Settings::hideSinglePlayerStats` (`src/state/settings.h`), settings schema 12; `EditProfileRow::HIDE_STATS` and `ProfileWiring::settings` (`src/render/screens/profile/`); `linkedProfile`'s `showSinglePlayer` and `LinkedProfile::singlePlayerShown` |
+| The menu's `user` group | `ConnectMenuRow::PROFILE`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |
 | The states | `PROFILE` (`$6C`), `EDIT_PROFILE` (`$6D`), `ICON_EDITOR` (`$6E`), `ICON_LIBRARY` (`$6F`) and `USERNAME_REQUIRED` (`$70`) in `include/kirpich/game_state.h` |
 | The screens' logic | `src/render/screens/profile/profile.{h,cpp}` — `openProfile`, `openUsernameRequired`, the three handlers, `ProfileWiring`; their state, `ProfileScreenState`, is a member of `GameContext` |
 | The pictures | `src/render/screens/profile/screen.{h,cpp}`, and `layout.h`, which holds every word and position; the faces, `RoleFace` (`src/render/components/role_face.{h,cpp}`) |
 | Asking for a username | `UsernameSetQuery` (`src/systems/title_screens.h`), which two-player Start asks; the notice, `USERNAME_REQUIRED`, its words `kRequiredPassages` (`src/render/screens/profile/layout.h`) drawn by `NoticeLines` (`src/render/components/notice_lines.{h,cpp}`) |
 | The profile as the other copy has it | `LinkedProfile` and `linkedProfile` (`src/state/player_profile.{h,cpp}`); `LinkState::opponentProfile` and `opponentIconPending` (`src/state/link_state.h`), kept through a reset by `softReset` (`src/systems/boot.cpp`) |
-| Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 118 bytes; wire version 8 |
-| The card | `PlayerCard` (`src/render/components/player_card.{h,cpp}`) in a `BoxBorder` (`box_border.{h,cpp}`), placed by `kCardLayout` (`src/render/screens/connect/layout.h`) |
+| Its crossing | `LinkMessage::PROFILE` and `ProfileFrame` (`src/systems/link_transport.{h,cpp}`), 151 bytes; wire version 8 |
+| The card | `PlayerCard` and `wonLostText` (`src/render/components/player_card.{h,cpp}`) in a `BoxBorder` (`box_border.{h,cpp}`), placed by `kCardLayout` (`src/render/screens/connect/layout.h`), 152 × 32 |
 | The names and icons on the two-player screens | `src/systems/two_player_names.{h,cpp}` — `twoPlayerSides`, `sideName`, the places, `writeHeightScreenNames`; `src/render/two_player_names.{h,cpp}` — `HeightScreenIcons`, `RoundIcon`, `StackedTitleNames`, `StackedTitlePlates`, `ResultNames`, `ResultIcons`, `WinnerIcon`, `WinnerShoulders`, `WinnerRaisedHands`, `WinnerRaisedArms` and when each is drawn; the profile, `TwoPlayerWiring::profile` and `installTwoPlayerVictoryHandlers` |
 | The winner's shoulders | `shouldersFromFace`, `shouldersFromSheet`, `shouldersArt` and the three art tables (`src/render/shoulders_pixels.{h,cpp}`); `ensureWinnerPicturesPresent` and `winnerPicturePng` (`src/assets/winner_pictures.{h,cpp}`), over `writeIndexedPng` (`src/assets/png_writer.{h,cpp}`); `TileAtlas::marioShoulders`, `luigiShoulders` and `luigiArmsUpShoulders`; the library's mark, `IconLibrary::wearsShoulders` and `iconWearsShoulders` |
 | Mario's raised hands | `raisedHandFromTile`, `raisedHandFromSheet` and `kMarioRaisedHandArt` (`src/render/raised_hand_pixels.{h,cpp}`), over `linkCableTile` and `linkCableSheet` (`src/render/sheet_tile.{h,cpp}`); `TileAtlas::marioRaisedHand`; `WinnerRaisedHands` and `winnerHandObjects` (`src/render/two_player_names.{h,cpp}`) |
@@ -232,7 +251,7 @@ Mario's shoulders and his raised hand were then redrawn over a run of mock-ups, 
 
 ## Open questions / future work
 
-- **What Settings holds** under **User**.
+- **The screen that opens another player's profile.** The room's own menu, with the rooms ([`../engine/player-profile.md`](../engine/player-profile.md#the-pictures)).
 - **The mouse on every other menu.**
 - **Which icons join the library.** The seven pieces are the first idea. There is room for twenty-two more.
 - **More than a page of them.** If the library ever outgrows its one page, it *"will have the same up / down arrow arrangement as the other multi-page menus"*.

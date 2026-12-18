@@ -36,8 +36,8 @@ inline constexpr std::uint8_t kWinsPlaces    = 3;
 inline constexpr std::uint32_t kHighestPort  = 65535;
 
 // The connection menu's rows, top to bottom: under `connect`, direct, search and tournament; under
-// `host`, game, room and tournament; under `user`, profile and settings. Both tournament rows, HOST_ROOM
-// and SETTINGS are drawn dimmed and the cursor never stands on them.
+// `host`, game, room and tournament; under `user`, profile. Both tournament rows and HOST_ROOM are drawn
+// dimmed and the cursor never stands on them. PROFILE is last.
 enum class ConnectMenuRow : std::uint8_t {
     DIRECT,
     SEARCH,
@@ -46,7 +46,6 @@ enum class ConnectMenuRow : std::uint8_t {
     HOST_ROOM,
     HOST_TOURNAMENT,
     PROFILE,
-    SETTINGS,
 };
 
 // The direct screen's rows: the address field, the password field, and `connect`.

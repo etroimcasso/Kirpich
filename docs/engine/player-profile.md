@@ -1,19 +1,19 @@
 # The player profile
 
-The name a player goes by, the icon they draw or choose, the three figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link, the connection menu's `user` group, the Profile screen, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
+The name a player goes by, the icon they draw or choose, the figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link and the setting that hides its one-player figures, the connection menu's `user` group, the Profile screen and its three pages, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
 
 ## Where it lives
 
 | File | Holds |
 |---|---|
 | `src/state/player_profile.h` / `.cpp` | `PlayerProfile`, `Username`, `ProfileIcon`, `ProfileFigures`, the profile's save document, and `LinkedProfile`, the profile as another copy receives it. |
-| `src/systems/profile_figures.h` / `.cpp` | `profileFigures`, which reads the three figures from the records. |
+| `src/systems/profile_figures.h` / `.cpp` | `profileFigures`, which reads the figures from the records. |
 | `src/systems/link_transport.h` / `.cpp` | `ProfileFrame`, `profileFrame` and `linkedProfileOf`, the profile on the wire, and when it crosses ([two-player.md](two-player.md#the-pairing)). |
 | `src/state/link_state.h` | `LinkState::opponentProfile` and `opponentIconPending`, the other player's. |
-| `src/render/screens/profile/profile_state.h` | `ProfileScreenState`, what the screens are showing, and `EditProfileRow`. A member of `GameContext`, `profileScreen`. |
+| `src/render/screens/profile/profile_state.h` | `ProfileScreenState`, what the screens are showing, `EditProfileRow`, `ProfilePage` and `pageCanStep`. A member of `GameContext`, `profileScreen`. |
 | `src/render/screens/profile/profile.h` / `.cpp` | The screens' logic: `openProfile`, `openUsernameRequired`, `profileNaming`, the three handlers, `ProfileWiring`, `installProfileScreens`. |
-| `src/render/screens/profile/screen.h` / `.cpp` | `ProfileScreen`, the layers, and `profileScreenShown`. |
-| `src/render/components/player_card.h` / `.cpp` | `PlayerCard`, who the other player is, and `PlayerCardLayout`. |
+| `src/render/screens/profile/screen.h` / `.cpp` | `ProfileScreen`, the layers, `ProfileSubject` with `ownProfileSubject` and `subjectOf`, and `profileScreenShown`. |
+| `src/render/components/player_card.h` / `.cpp` | `PlayerCard`, who the other player is, `PlayerCardLayout`, and `wonLostText`. |
 | `src/render/components/box_border.h` / `.cpp` | `BoxBorder`, the outline the card stands in. |
 | `src/render/components/role_face.h` / `.cpp` | `RoleFace`, the picture of a player who has set a username and has no icon of their own. |
 | `src/render/components/question_mark.h` / `.cpp` | `QuestionMark`, the picture of a player who has set no username. |
@@ -122,18 +122,31 @@ struct ProfileFigures {          // src/state/player_profile.h; defaulted ==
     std::uint32_t score        = 0;
     std::size_t   achievements = 0;
     std::uint32_t playSeconds  = 0;
+
+    std::uint32_t onePlayerRounds   = 0;
+    std::uint32_t onePlayerScore    = 0;
+    std::uint32_t onePlayerLines    = 0;
+    std::uint32_t onePlayerTetrises = 0;
+
+    std::uint32_t matches         = 0;
+    std::uint32_t matchesWon      = 0;
+    std::uint32_t matchesLost     = 0;
+    std::uint32_t twoPlayerRounds = 0;
 };
 
 ProfileFigures systems::profileFigures(const StatsState&, const AchievementState&);   // src/systems/profile_figures.h
 ```
 
-| Figure | Read from |
-|---|---|
-| `score` | `lifetimeTotals(stats, {}).score`: every game type, heart and two-player rounds included ([statistics.md](statistics.md)) |
-| `achievements` | `achievementsUnlocked(achievements)` ([achievements.md](achievements.md)) |
-| `playSeconds` | `lifetimeTotals(stats, {}).seconds`: the time played in rounds, pauses left out. It is not the time the program has been open, which is `StatsState::applicationSeconds` |
+| Figure | Read from | Shown on |
+|---|---|---|
+| `score` | `lifetimeTotals(stats, {}).score`: every game type, heart and two-player rounds included ([statistics.md](statistics.md)) | All-Time, and the card |
+| `achievements` | `achievementsUnlocked(achievements)` ([achievements.md](achievements.md)) | All-Time |
+| `playSeconds` | `lifetimeTotals(stats, {}).seconds`: the time played in rounds, pauses left out. It is not the time the program has been open, which is `StatsState::applicationSeconds` | All-Time |
+| `onePlayerRounds`, `onePlayerScore`, `onePlayerLines`, `onePlayerTetrises` | `rounds`, `score`, `lines` and `tetrises` of `lifetimeTotals(stats, {.players = StatPlayers::ONE, .heart = StatScope::ALL})`: the three game types, heart and not | Single Player |
+| `matches`, `matchesWon`, `matchesLost` | `match.matches`, `match.matchesWon` and `match.matchesLost` of `twoPlayerTotals(stats, TwoPlayerSelection{})`: every two-player table | Multiplayer; the won and the lost are the won-lost record on All-Time and on the card |
+| `twoPlayerRounds` | `play.rounds` of the same fold | Multiplayer |
 
-These are the figures the All Time statistics pages show with both of their filter rows on `all`. None of them is stored: the host calls `profileFigures` for each frame the screens are up, and once each time the profile is sent.
+The All-Time three are what the All Time statistics pages show with both of their filter rows on `all`. None of the figures is stored: the host calls `profileFigures` for each frame the screens are up, and once each time the profile is sent.
 
 ## Across the link
 
@@ -145,11 +158,23 @@ struct LinkedProfile {                               // src/state/player_profile
     bool                    iconEdited = false;
     ProfileIcon             icon       = blankProfileIcon();
     ProfileFigures          figures{};               // as they stood when the two paired
+    bool                    singlePlayerShown = true; // false: the one-player figures are hidden, and cross as zeros
 };
-LinkedProfile linkedProfile(const PlayerProfile&, const ProfileFigures&) noexcept;
+LinkedProfile linkedProfile(const PlayerProfile&, const ProfileFigures&, bool showSinglePlayer) noexcept;
 ```
 
 Everything a screen shows of a player crosses, and `iconHelpSeen`, which is the player's own, does not. A username that is not set crosses as one that is not set. It travels as a PROFILE message ([two-player.md](two-player.md#the-messages-and-the-transport)), once each way as the two copies pair: the joiner's behind its hello, the host's the moment it holds the joiner.
+
+### Hiding the one-player figures
+
+A player can keep their one-player figures from other players with **Hide My 1P Stats** on the edit profile menu ([below](#the-screens)), `Settings::hideSinglePlayerStats`, off by default ([settings.md](settings.md#the-save-document)). The host passes the setting's opposite to `linkedProfile` each time the profile is sent:
+
+```cpp
+kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                       !settings.hideSinglePlayerStats);
+```
+
+With `showSinglePlayer` false the four one-player figures are zeros and `singlePlayerShown` is false; every other figure crosses as it is. The other copy then has no Single Player page to show for them (`subjectOf`, [below](#the-pictures)). The setting changes nothing on the player's own screens, which show every page.
 
 The other player's is `LinkState::opponentProfile`. It is empty until their profile arrives and is kept for as long as the two are linked, through a match, a dropped-link notice raised by the other copy's reset, and a reset of this one. The link transport clears it once nobody is on the other end.
 
@@ -168,7 +193,7 @@ The sheet stays uploaded when they go, and the next player's icon replaces it. R
 
 ## The `user` group
 
-The connection menu's third heading, `user`, stands over two rows, `profile` and `settings`. `profile` opens the Profile screen. `settings` is drawn dimmed, as `room` and the two `tournament` rows are, because nothing is behind it yet.
+The connection menu's third heading, `user`, stands over one row, `profile`, which opens the Profile screen. It is the menu's last row, so Down from it is an end stop.
 
 ```cpp
 // src/render/screens/connect/connect.h
@@ -182,14 +207,16 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 
 | State | Screen | Presses |
 |---|---|---|
-| `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
-| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), and on `exit` returns to the profile; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
+| `PROFILE` | the `profile` heading, the icon, the username, a page of four figures under the page's word, and `edit profile` | Left and Right step the page, as a click on the arrow either side of its word does ([below](#the-profiles-pages)); A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
+| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; `hide my 1p stats` with its value, `off` or `on`, on the line under it; and `exit` | Up and Down walk the six rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), on `hide my 1p stats` gives the setting its other value, and on `exit` returns to the profile; on `hide my 1p stats` Left turns it off and Right on; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
 | `USERNAME_REQUIRED` | the notice that a username is required | A or Start, or the mouse's left button anywhere but on `b back`, raises the name screen; B, the left button on `b back` or the right button returns to the title screen ([below](#a-username-is-required)) |
 | `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
 | `ICON_LIBRARY` | a grid of icons, brackets around one | [below](#the-icon-library) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
 
-`edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move on the pad cues TINK and one by the mouse nothing, a change of screen cues the screen change, and an end stop says nothing. To the mouse a row is the screen's whole width, and the menu's heading is no row (`editProfileAt` and `editRowAt`, in `layout.h`). The Profile screen, the edit profile menu and the name screen have the shared back arrow at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
+`edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move on the pad cues TINK and one by the mouse nothing, a change of screen cues the screen change, and an end stop says nothing. To the mouse a row is the screen's whole width, `hide my 1p stats` takes its value's line too, and the menu's heading is no row (`editProfileAt` and `editRowAt`, in `layout.h`). The Profile screen, the edit profile menu and the name screen have the shared back arrow at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
+
+`hide my 1p stats` changes the settings as the settings screen does, through `changeSettings` ([settings.md](settings.md)): the setting is stored, applied and saved, with TINK, and a press that would leave it as it is says nothing.
 
 ```cpp
 struct ProfileWiring {
@@ -197,6 +224,7 @@ struct ProfileWiring {
     std::function<void(const PlayerProfile&)> save;              // handed the profile after every change these screens make
     std::function<void(GameContext&)>         openIconEditor;    // what `icon editor` opens
     std::function<void(GameContext&)>         openIconLibrary;   // what `icon library` opens
+    SettingsWiring                            settings{};        // what `hide my 1p stats` changes
 };
 
 void openProfile(GameContext&);                           // the screens' state reset, the cursor shown, PROFILE
@@ -220,10 +248,28 @@ kirpich::systems::installProfileScreens(
                         [iconLibraryWiring](kirpich::systems::GameContext& g) {
                             kirpich::systems::openIconLibrary(g, iconLibraryWiring);
                         },
+                    .settings = settingsWiring,
                 });
 ```
 
-An unset member of the wiring reads as nothing having happened: with no `profile` the name screen opens empty and finishing it changes nothing, and with no `openIconEditor` or `openIconLibrary` that row does nothing.
+An unset member of the wiring reads as nothing having happened: with no `profile` the name screen opens empty and finishing it changes nothing, with no `openIconEditor` or `openIconLibrary` that row does nothing, and with no settings behind `settings` the setting does not change.
+
+### The profile's pages
+
+The Profile screen shows one page of four figures at a time, `ProfileScreenState::page`, under the page's word:
+
+```cpp
+enum class ProfilePage : std::uint8_t { SINGLE_PLAYER, ALL_TIME, MULTIPLAYER };   // left to right
+constexpr bool pageCanStep(ProfilePage page, bool singlePlayerShown, int delta) noexcept;
+```
+
+| Page | Its word | Its four rows |
+|---|---|---|
+| `SINGLE_PLAYER` | `single player` | `rounds`, `score`, `lines`, `tetrises`: the one-player figures |
+| `ALL_TIME` | `all-time` | `score`, `achievements`, `play time`, `won-lost` |
+| `MULTIPLAYER` | `multiplayer` | `matches`, `won`, `lost`, `rounds`: the two-player figures |
+
+The screen opens on `ALL_TIME`, and opening it again resets the page. Left and Right step the page with TINK; the first and the last are end stops, which say nothing. A click on the arrow either side of the word steps it the same way, and a click on the word itself does nothing (`pageArrowAt`, `layout.h`). `pageCanStep` is what the step and the arrows both ask: a page is there to step to unless it is past either end, or it is `SINGLE_PLAYER` and `singlePlayerShown` is false. The player's own profile shows every page; only another player's can be without its Single Player page ([below](#the-pictures)).
 
 ### A username is required
 
@@ -442,9 +488,19 @@ While the DMG look draws its tint the palette is held, as the Palette screen's i
 ## The pictures
 
 ```cpp
-Layers  ProfileScreen(const ProfileScreenState& ui, GameState state, const PlayerProfile& player,
-                      const ProfileFigures& figures, const IconSheet& ownIcon, bool blinkOn,
-                      const TileAtlas& atlas, std::uint8_t ramp);
+struct  ProfileSubject {                             // whose profile the screen shows
+    std::optional<Username> name{};
+    bool                    iconEdited = false;
+    const IconSheet&        icon;                    // the sheet their icon is uploaded to
+    ProfileFigures          figures{};
+    bool                    editable          = false;   // the player's own: `edit profile` is drawn
+    bool                    singlePlayerShown = true;    // false: no Single Player page
+    SerialRole              role = SerialRole::MASTER;   // whose face stands in for an undrawn icon
+};
+ProfileSubject ownProfileSubject(const PlayerProfile&, const ProfileFigures&, const IconSheet& ownIcon) noexcept;
+ProfileSubject subjectOf(const LinkedProfile& other, const IconSheet& sheet, SerialRole role) noexcept;
+Layers  ProfileScreen(const ProfileScreenState& ui, GameState state, const ProfileSubject& subject,
+                      bool hideSinglePlayerStats, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 bool    profileScreenShown(GameState) noexcept;      // PROFILE, EDIT_PROFILE and USERNAME_REQUIRED
 Layers  IconLibraryScreen(const IconLibraryState& ui, const IconLibrary& library, bool blinkOn,
                           const TileAtlas& atlas, std::uint8_t ramp);
@@ -461,11 +517,23 @@ Sprites RoleFace(std::string_view keyStem, SerialRole role, int x, int y,
                  const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
-The profile screens are two layers: the backdrop (`profile-backdrop`, depth 0) and the content (`profile`, depth `kProfileContentZ`, 10), which is the Profile screen, the menu, the notice or the name screen by `state` and `ui.naming`. The host draws it whenever `profileScreenShown` holds.
+The profile screens are two layers: the backdrop (`profile-backdrop`, depth 0) and the content (`profile`, depth `kProfileContentZ`, 10), which is the Profile screen, the menu, the notice or the name screen by `state` and `ui.naming`. The host draws it whenever `profileScreenShown` holds, with the player's own subject and their setting:
 
-On the Profile screen a label starts at `kLabelX` (16) and its value ends at `kValueEndX` (152) on the same line, the statistics pages' shape. The rows the cursor stands on, `edit profile` and the menu's, start at `kRowX` (24), a space clear of the cursor as the connect screens' rows are; the three under `user icon` are indented `kGroupIndent` (16) from their heading, and the cursor with them. `all-time`, centered, with the title screen's underline a pixel clear of the letters (`GlyphUnderline`, [declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), stands over the three figures and names what they cover. The score and the count are decimal, and the play time reads as the statistics pages' durations do (`formatDuration`): `5m 03s`, or `1h 02m` from an hour up. A player who has set no username reads `player` there.
+```cpp
+screen.layers = kirpich::render::ProfileScreen(
+    game.profileScreen, game.flow.gameState,
+    kirpich::render::ownProfileSubject(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                                       ownIcon),
+    settings.hideSinglePlayerStats, game.screens.cursorVisible, tiles, paletteIndex);
+```
 
-The picture at the top is one of three. A player with no username has a question mark, whatever icon they have; one with a username and an icon of their own has the icon; one with a username alone has Mario's face.
+**The Profile screen shows a subject**, a `ProfileSubject`. `ownProfileSubject` is the player's: editable, every page shown, Mario's face for an undrawn icon. `subjectOf` is another player's as their profile crossed the link: not editable, its Single Player page there only while they show those figures, and the face of `role`, the role they take. Another player's profile is the same screen without `edit profile` and its cursor. While they hide their one-player figures it has no Single Player page: All-Time has no left arrow, and a `ui.page` left on `SINGLE_PLAYER` draws All-Time. Nothing opens the screen for another player yet; the subject is there for the screens that will. The edit profile menu, the notice and the name screen are the player's own and read the subject's icon flag alone, and `hideSinglePlayerStats` is the value the menu's `hide my 1p stats` row draws.
+
+On the Profile screen a label starts at `kLabelX` (16) and its value ends at `kValueEndX` (152) on the same line, the statistics pages' shape. The page's word stands centered at `kGroupLineY` (68), with the title screen's underline a pixel clear of the letters (`GlyphUnderline`, [declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), and an arrow a glyph's space either side of it where another page lies (`pageLeftArrowX`, `pageRightArrowX`, at `kProfileArrowZ`, 30). The page's four rows stand `kFigureRowPitch` (12) apart from `kFigureRowFirstY` (80), the last at `kRecordRowY` (116), and `edit profile` at `kEditProfileRowY` (128). The counts are decimal, the play time reads as the statistics pages' durations do (`formatDuration`): `5m 03s`, or `1h 02m` from an hour up, and the won-lost record is the matches won, a hyphen and the matches lost (`wonLostText`): `12-7`. A player who has set no username reads `player` there.
+
+The rows the cursor stands on, `edit profile` and the menu's, start at `kRowX` (24), a space clear of the cursor as the connect screens' rows are; the three under `user icon` are indented `kGroupIndent` (16) from their heading, and the cursor with them. The menu's lines are `kEditRowPitch` (12) apart from 32. `hide my 1p stats` stands at 92 and its value on the line under it, 104, at `kHideStatsValueX` (80), with one arrow on the side it can step to: right at `kHideStatsRightArrowX` (144) while it reads `off`, left at `kHideStatsLeftArrowX` (72) while it reads `on`, the columns the game options screen puts a rule's value and arrows in. `exit` stands at 116.
+
+The picture at the top is one of three. A player with no username has a question mark, whatever icon they have; one with a username and an icon of their own has the icon; one with a username alone has the face of the subject's role, Mario's on the player's own profile.
 
 The notice has no heading and no cursor. Its two sentences (`kRequiredPassages`) are `NoticeLines` wrapped to `kNoticeWidth` (18) characters, a glyph's margin at each side, `kRequiredLineStep` (12) from line to line, and the presses stand under them, centered.
 
@@ -487,17 +555,18 @@ The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the contr
 
 ### The player card
 
-`PlayerCard` is who the other player is, as the connect screens' three notices show them ([two-player.md](two-player.md#the-pictures)): their picture, and two rows beside it, the name and the all-time score.
+`PlayerCard` is who the other player is, as the connect screens' three notices show them ([two-player.md](two-player.md#the-pictures)): their picture, and three rows beside it, the name, `score` with the all-time score, and `won-lost` with their two-player record, matches won then lost.
 
 ```cpp
 struct PlayerCardLayout {              // viewport pixels
     int iconX, iconY;                  // the picture's top-left corner
-    int textX, nameY, scoreY;          // where both rows start, and their lines
-    int valueEndX;                     // where the score's last digit ends
+    int textX, nameY, scoreY, recordY; // where the rows start, and their lines
+    int valueEndX;                     // where the values' last digits end
 };
 Sprites PlayerCard(std::string_view keyStem, const LinkedProfile& profile, SerialRole role,
                    const IconSheet& sheet, const PlayerCardLayout& at,
                    const TileAtlas& atlas, std::uint8_t ramp);
+std::string wonLostText(std::uint32_t won, std::uint32_t lost);   // `12-7`
 Regions BoxBorder(std::string_view keyStem, float x, float y, float w, float h,
                   float thickness, retropp::Rgba8 color);
 ```
@@ -517,7 +586,7 @@ SpriteLayer("connect", kConnectContentZ,
                                               kCardBorder, shadesOf(atlas, ramp)[0])});
 ```
 
-`score` is one word in both places that write it: the Profile screen's row reads the card's `kScoreWord`. A ten-digit score, the longest there is, clears the label in the connect screens' layout, which checks it.
+`score` and `won-lost` are one word each in both places that write them: the Profile screen's rows read the card's `kScoreWord` and `kWonLostWord`, and both draw the record through `wonLostText`. A ten-digit score, the longest there is, clears the label in the connect screens' layout, which checks it. There the card is 152 × 32 at (4, 92), its rows at 96, 104 and 112, and it ends above the notices' presses at 132.
 
 ### On the two-player screens
 
@@ -671,6 +740,8 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 - **Ask whether there is a name before reading it.** `PlayerProfile::name` is an optional, and `usernameText` takes the username inside it. A stored or written name goes through `usernameFrom`, so a name of spaces never counts as one.
 - **The figures belong to the records.** Erasing the statistics or the achievements from the settings screen changes what the profile shows, and nothing in the profile's document does.
 - **The figures on a card are the pairing's.** They are sent once, so a match that raises the other player's score does not move them until the two pair again.
+- **Hidden one-player figures arrive as zeros.** Read `LinkedProfile::singlePlayerShown` before showing them; a zero on a profile that hides them is no count at all.
+- **Hide My 1P Stats is read as the profile is sent.** Changing it while two copies are paired does not reach the other copy until the two pair again.
 - **What is on the canvas is not the icon until `save`.** It is the screen's own state, so the reset chord and opening the editor again both discard it.
 - **The canvas's palette is not the Palette setting.** It starts as the player's and is never written back.
 - **Looking at the face does not make it an icon.** A canvas nobody has drawn on equals what the editor opened on, so `save` has nothing to do and `iconEdited` stays false.
@@ -695,7 +766,10 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 | Where a username or an icon goes on the two-player screens | `src/systems/two_player_names.{h,cpp}` for the names in the map and every place, `src/render/two_player_names.{h,cpp}` for what is drawn |
 | How long a username is | `kUsernameLength` in `src/state/player_profile.h`, which the document's length, the wire's frame, the name screen, the height screen's plates and the layouts' checks follow; raise the schema version and `kLinkWireVersion` with it |
 | The characters a name takes | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares, and `nameCharOf` in `src/state/player_profile.cpp`, which reads a stored one |
-| Which figures a profile shows, or where they come from | `profileFigures` in `src/systems/profile_figures.cpp`, and their rows in `src/render/screens/profile/screen.cpp` |
+| Which figures a profile shows, or where they come from | `profileFigures` in `src/systems/profile_figures.cpp`, and each page's rows, `pageRows` in `src/render/screens/profile/screen.cpp` |
+| The Profile screen's pages, or their order | `ProfilePage` and `pageCanStep` in `src/render/screens/profile/profile_state.h`, and `pageWord` in its `layout.h` |
+| What another player's profile shows | `subjectOf` in `src/render/screens/profile/screen.cpp` |
+| Which figures Hide My 1P Stats keeps back | `linkedProfile` in `src/state/player_profile.cpp`; the setting is `Settings::hideSinglePlayerStats` in `src/state/settings.h` |
 | The words and positions, the notice's among them | `src/render/screens/profile/layout.h`; the connection menu's are in `src/render/screens/connect/layout.h` |
 | The rows and what each press does | `EditProfileRow` in `src/render/screens/profile/profile_state.h`, and the dispatch tables in `src/render/screens/profile/profile.cpp`, `src/render/screens/icon_library/icon_library.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |
 | When a username is asked for | the two-player branch of `handleTitleInput` in `src/systems/title_screens.cpp`, and the query in `src/main.cpp` |

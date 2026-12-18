@@ -407,7 +407,9 @@ TEST(LinkTransport, TheWelcomeCarriesTheHostsRules) {
 }
 
 // The two messages that carry the rules are three bytes of fields each, behind the engine's header - the wins the
-// third - and the joiner's yes is one. A profile is 115: eight of name, a flag, 96 of icon and ten of figures.
+// third - and the joiner's yes is one. A profile is 148: eight of name, a flag, 96 of icon, ten of the All-Time
+// figures, sixteen of the one-player ones, sixteen of the two-player ones, and the flag saying whether the
+// one-player ones are shown.
 TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
     EXPECT_EQ(decltype(retropp::net::wire(&sys::RulesFrame::heart, &sys::RulesFrame::ghost,
                                           &sys::RulesFrame::wins))::kSize,
@@ -418,9 +420,13 @@ TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
     EXPECT_EQ(decltype(retropp::net::wire(&sys::ConfirmFrame::accepted))::kSize, 1u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::ProfileFrame::name, &sys::ProfileFrame::iconEdited,
                                           &sys::ProfileFrame::icon, &sys::ProfileFrame::score,
-                                          &sys::ProfileFrame::achievements,
-                                          &sys::ProfileFrame::playSeconds))::kSize,
-              115u);
+                                          &sys::ProfileFrame::achievements, &sys::ProfileFrame::playSeconds,
+                                          &sys::ProfileFrame::onePlayerRounds, &sys::ProfileFrame::onePlayerScore,
+                                          &sys::ProfileFrame::onePlayerLines, &sys::ProfileFrame::onePlayerTetrises,
+                                          &sys::ProfileFrame::matches, &sys::ProfileFrame::matchesWon,
+                                          &sys::ProfileFrame::matchesLost, &sys::ProfileFrame::twoPlayerRounds,
+                                          &sys::ProfileFrame::singlePlayerShown))::kSize,
+              148u);
     EXPECT_EQ(sys::kLinkWireVersion, 8);
 }
 
@@ -481,6 +487,53 @@ TEST(LinkTransport, AProfilesFrameReadsBackAsAProfile) {
     sys::ProfileFrame foreign;
     foreign.name.fill('\x7F');
     EXPECT_FALSE(sys::linkedProfileOf(foreign).name.has_value());
+}
+
+// Every figure the Profile screen's pages show crosses, and so does whether the one-player ones are shown.
+TEST(LinkTransport, EveryFigureCrossesInTheProfile) {
+    kirpich::LinkedProfile profile = two_player_test::standInProfile("eight888", 1);
+    profile.figures = {.score             = 1,
+                       .achievements      = 2,
+                       .playSeconds       = 3,
+                       .onePlayerRounds   = 4,
+                       .onePlayerScore    = 4'294'967'295,
+                       .onePlayerLines    = 6,
+                       .onePlayerTetrises = 7,
+                       .matches           = 8,
+                       .matchesWon        = 9,
+                       .matchesLost       = 10,
+                       .twoPlayerRounds   = 11};
+    const sys::ProfileFrame frame = sys::profileFrame(profile);
+    EXPECT_EQ(frame.onePlayerScore, 4'294'967'295u);
+    EXPECT_EQ(frame.matchesLost, 10u);
+    EXPECT_TRUE(frame.singlePlayerShown);
+    EXPECT_EQ(sys::linkedProfileOf(frame), profile);
+
+    profile.singlePlayerShown = false;
+    EXPECT_FALSE(sys::profileFrame(profile).singlePlayerShown);
+    EXPECT_EQ(sys::linkedProfileOf(sys::profileFrame(profile)), profile);
+}
+
+// A player who hides their one-player figures reaches the other copy with them as zeros and the page gone.
+TEST(LinkTransport, HiddenOnePlayerFiguresCrossAsHidden) {
+    kirpich::PlayerProfile mine{};
+    mine.name = kirpich::usernameFrom(kirpich::Username{'h', 'i', 'd', 'e', ' ', ' ', ' ', ' '});
+    const kirpich::ProfileFigures figures{.score = 5, .onePlayerRounds = 3, .onePlayerScore = 900, .matchesWon = 2};
+    const kirpich::LinkedProfile  sent = kirpich::linkedProfile(mine, figures, false);
+
+    LinkTransport host{{}, [] { return kirpich::LinkedProfile{}; }};
+    LinkTransport joiner{{}, [&sent] { return sent; }};
+    GameContext   h = hostCopy(false, "");
+    GameContext   j = atTitle();
+    ASSERT_EQ(host.openInProcess("pairing hidden", false, false), retropp::net::Status::Ok);
+    ASSERT_EQ(joiner.openInProcess("pairing hidden", true, false), retropp::net::Status::Ok);
+    ASSERT_TRUE(drainUntil(host, h, [&] { return h.connect.joinerKnocking; }));
+    ASSERT_TRUE(h.link.opponentProfile.has_value());
+    EXPECT_FALSE(h.link.opponentProfile->singlePlayerShown);
+    EXPECT_EQ(h.link.opponentProfile->figures.onePlayerRounds, 0u);
+    EXPECT_EQ(h.link.opponentProfile->figures.onePlayerScore, 0u);
+    EXPECT_EQ(h.link.opponentProfile->figures.score, 5u) << "the rest cross as they are";
+    EXPECT_EQ(h.link.opponentProfile->figures.matchesWon, 2u);
 }
 
 // Whichever way the other player goes - denied, gone while held, or hung up on - their profile goes by the

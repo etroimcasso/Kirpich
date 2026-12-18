@@ -5,8 +5,8 @@
 // Two layers: the backdrop (Backdrop) and the content, which is the picture for the state the game is
 // in.
 //
-//   CONNECT_MENU    The three headed groups of rows and the cursor (MenuRows); both `tournament` rows,
-//                   `room` and `settings` dimmed.
+//   CONNECT_MENU    The three headed groups of rows and the cursor (MenuRows); both `tournament` rows
+//                   and `room` dimmed.
 //   CONNECT_DIRECT  The `direct` heading; the `address` label and its field on the three lines under it;
 //                   the `password` label and its field on one line; the `connect` row; the cursor
 //                   before the row it is on; the status line at the bottom.

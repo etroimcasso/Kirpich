@@ -475,11 +475,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // copies before anything else crosses. It outlives the game state, so a soft reset leaves two
     // linked copies linked at their title screens. When the other copy leaves, it closes an abandoned
     // round against the same clock every round is timed by. Each copy tells the other who its player is as
-    // the two pair, with the figures as the records hold them then.
+    // the two pair, with the figures as the records hold them then - the one-player ones as zeros while the
+    // player hides them.
     kirpich::systems::LinkTransport transport{
-        kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game] {
-            return kirpich::linkedProfile(
-                profile, kirpich::systems::profileFigures(game.stats, game.achievements));
+        kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game, &settings] {
+            return kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                                          !settings.hideSinglePlayerStats);
         }};
 
     // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
@@ -771,8 +772,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // The profile screens, opened by the connection menu's `profile` row, and the notice two-player Start
     // opens while the player has no username. They edit the player's profile and write its document on every
-    // change. The reset chord leaves the profile alone, as it leaves the settings: neither is part of the
-    // game state.
+    // change, and the edit profile menu's Hide My 1P Stats changes the settings as the settings screen does. The
+    // reset chord leaves the profile alone, as it leaves the settings: neither is part of the game state.
     kirpich::systems::installProfileScreens(
         dispatcher, kirpich::systems::ProfileWiring{
                         .profile = &profile,
@@ -788,6 +789,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
                             [iconLibraryWiring](kirpich::systems::GameContext& g) {
                                 kirpich::systems::openIconLibrary(g, iconLibraryWiring);
                             },
+                        .settings = settingsWiring,
                     });
 
     kirpich::systems::SoundSystem sound;
@@ -1120,14 +1122,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
-        // And the profile screens. The three figures are read from the records as the frame is built, so
-        // what is on the screen is what the statistics and the achievements hold.
+        // And the profile screens. The figures are read from the records as the frame is built, so what is on
+        // the screen is what the statistics and the achievements hold.
         if (kirpich::render::profileScreenShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ProfileScreen(
-                game.profileScreen, game.flow.gameState, profile,
-                kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon,
-                game.screens.cursorVisible, tiles, paletteIndex);
+                game.profileScreen, game.flow.gameState,
+                kirpich::render::ownProfileSubject(
+                    profile, kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon),
+                settings.hideSinglePlayerStats, game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }

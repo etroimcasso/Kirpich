@@ -42,7 +42,6 @@ inline constexpr std::string_view kGameWord       = "game";
 inline constexpr std::string_view kRoomWord       = "room";
 inline constexpr std::string_view kTournamentWord = "tournament";
 inline constexpr std::string_view kProfileWord    = "profile";
-inline constexpr std::string_view kSettingsWord   = "settings";
 
 // The screens' headings: the joiner's two, which its waiting and confirm screens keep from the screen it
 // dialed from; the one the host's setup, waiting and approval screens share; and the game options
@@ -173,7 +172,6 @@ inline constexpr int kMenuCursorX     = kMenuRowX - 2 * kGlyph;
         case kirpich::ConnectMenuRow::HOST_ROOM:       return kHostHeadingY + 2 * kMenuRowPitch;
         case kirpich::ConnectMenuRow::HOST_TOURNAMENT: return kHostHeadingY + 3 * kMenuRowPitch;
         case kirpich::ConnectMenuRow::PROFILE:         return kUserHeadingY + kMenuRowPitch;
-        case kirpich::ConnectMenuRow::SETTINGS:        return kUserHeadingY + 2 * kMenuRowPitch;
     }
     return kConnectHeadingY;
 }
@@ -184,7 +182,7 @@ inline constexpr int kMenuCursorX     = kMenuRowX - 2 * kGlyph;
     if (x < 0 || x >= kScreenWidth) {
         return std::nullopt;
     }
-    for (int i = 0; i <= static_cast<int>(kirpich::ConnectMenuRow::SETTINGS); ++i) {
+    for (int i = 0; i <= static_cast<int>(kirpich::ConnectMenuRow::PROFILE); ++i) {
         const auto row = static_cast<kirpich::ConnectMenuRow>(i);
         const int  top = menuRowY(row) - (kMenuRowPitch - kGlyph) / 2;
         if (y >= top && y < top + kMenuRowPitch) return row;
@@ -357,12 +355,12 @@ inline constexpr int         kNoticePressesY     = 132;
     return x < kScreenWidth / 2;
 }
 
-// The card: a box with a border kCardBorder thick, the picture kCardPad inside it, and the two rows beside
-// the picture, as tall together as it is.
+// The card: a box with a border kCardBorder thick, the picture kCardPad inside it, and the three rows beside
+// the picture, the first two as tall together as it is.
 inline constexpr int kCardX         = 4;
 inline constexpr int kCardY         = 92;
 inline constexpr int kCardWidth     = 152;
-inline constexpr int kCardHeight    = 24;
+inline constexpr int kCardHeight    = 32;
 inline constexpr int kCardBorder    = 1;
 inline constexpr int kCardPad       = 3;
 inline constexpr int kCardIconX     = kCardX + kCardBorder + kCardPad;
@@ -370,6 +368,7 @@ inline constexpr int kCardIconY     = kCardY + kCardBorder + kCardPad;
 inline constexpr int kCardTextX     = kCardIconX + kirpich::kProfileIconSide + 4;
 inline constexpr int kCardNameY     = kCardIconY;
 inline constexpr int kCardScoreY    = kCardNameY + kGlyph;
+inline constexpr int kCardRecordY   = kCardScoreY + kGlyph;
 inline constexpr int kCardValueEndX = kCardX + kCardWidth - kCardBorder - kCardPad;
 
 inline constexpr PlayerCardLayout kCardLayout{
@@ -378,6 +377,7 @@ inline constexpr PlayerCardLayout kCardLayout{
     .textX     = kCardTextX,
     .nameY     = kCardNameY,
     .scoreY    = kCardScoreY,
+    .recordY   = kCardRecordY,
     .valueEndX = kCardValueEndX,
 };
 
@@ -404,7 +404,7 @@ static_assert(menuRowY(kirpich::ConnectMenuRow::JOIN_TOURNAMENT) + kGlyph <= kHo
               "the connect rows run into the host heading");
 static_assert(menuRowY(kirpich::ConnectMenuRow::HOST_TOURNAMENT) + kGlyph <= kUserHeadingY,
               "the host rows run into the user heading");
-static_assert(menuRowY(kirpich::ConnectMenuRow::SETTINGS) + kGlyph <= kScreenHeight,
+static_assert(menuRowY(kirpich::ConnectMenuRow::PROFILE) + kGlyph <= kScreenHeight,
               "the user rows run off the screen");
 static_assert(kCursorX + kGlyph <= kLabelX, "the cursor runs into a label");
 static_assert(kLabelX + static_cast<int>(kStartHosting.size()) * kGlyph <= kScreenWidth,
@@ -469,6 +469,7 @@ static_assert(kNoticeTextY + (kNoticeMaxLines - 1) * kNoticeLineStep + kGlyph <=
 static_assert(kNoticeAddressLimit <= 2 * static_cast<std::size_t>(kNoticeWidth),
               "a notice's address takes more than two lines");
 static_assert(kCardY + kCardHeight <= kNoticePressesY, "the card runs into the presses");
+static_assert(kCardRecordY + kGlyph <= kCardY + kCardHeight - kCardBorder, "the card's record runs into its border");
 static_assert(noticeAnswerAt(centeredX(kAcceptDenyWords) + 7 * kGlyph, kNoticePressesY) == true &&
                   noticeAnswerAt(centeredX(kAcceptDenyWords) + 10 * kGlyph, kNoticePressesY) == false,
               "the presses' halves do not part the two words");

@@ -6,8 +6,8 @@
 //
 // The connection menu opens from the title screen's two-player Start while no other copy is linked
 // (openConnectMenu). Its rows sit under three headings: under `connect`, `direct`, `search` and
-// `tournament`; under `host`, `game`, `room` and `tournament`; under `user`, `profile` and `settings`.
-// Both `tournament` rows, `room` and `settings` are drawn dimmed and the cursor steps over them
+// `tournament`; under `host`, `game`, `room` and `tournament`; under `user`, `profile`.
+// Both `tournament` rows and `room` are drawn dimmed and the cursor steps over them
 // (connectMenuRowSelectable). Up and Down walk the other four, A or Start opens the row's screen, and B
 // returns to the title screen with the cursor still on two players. Opening the menu gives up whatever
 // an earlier match left of the link - a listener still waiting, a dial whose host has gone - so every
@@ -178,13 +178,12 @@ void openConnectMenu(GameContext& game);
 void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 
 // Whether the menu's cursor can stand on `row`. It cannot on a row nothing is behind yet: either
-// tournament, HOST_ROOM and SETTINGS. The walk steps over a row this denies, and the menu draws it dimmed.
+// tournament and HOST_ROOM. The walk steps over a row this denies, and the menu draws it dimmed.
 [[nodiscard]] constexpr bool connectMenuRowSelectable(ConnectMenuRow row) noexcept {
     switch (row) {
         case ConnectMenuRow::JOIN_TOURNAMENT:
         case ConnectMenuRow::HOST_ROOM:
         case ConnectMenuRow::HOST_TOURNAMENT:
-        case ConnectMenuRow::SETTINGS:
             return false;
         case ConnectMenuRow::DIRECT:
         case ConnectMenuRow::SEARCH:

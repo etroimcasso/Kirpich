@@ -21,7 +21,7 @@ Room is not built: *"the room stuff is going to require functionality where each
 
 **Tournament** stands dimmed under both **Connect** and **Host**, for joining one and for hosting one, under the same rule.
 
-A third group, **User**, holds the player's own rows rather than a way to connect: **Profile** opens their profile ([`player-profile.md`](player-profile.md)), and **Settings** stands dimmed under the same rule.
+A third group, **User**, holds the player's own rows rather than a way to connect: **Profile** opens their profile ([`player-profile.md`](player-profile.md)). A **Settings** row stood dimmed under it until its one setting went to the profile's Edit Profile menu, and then came off the menu: *"just remove the settings thing there for now"* ([`player-profile.md`](player-profile.md#a-third-group-on-the-connection-menu)).
 
 ### Every screen takes the mouse
 
@@ -70,7 +70,7 @@ The words are the request's: *"____ wants to join"* for the host; *"Host _______
 - **A no is not a dropped link.** The statistics count the other copy leaving only once both players have accepted.
 - **The joiner is shown the host as the search shows one**, its address and then its port, under the heading of the screen it came from.
 - **The host sees the joiner's username.** Two-player Start asks for one before the connection menu opens, so a joiner has one. The line for one without is *"A player (IP address) wants to join"*, the address telling one such joiner from another; the engine does not name a copy that dials in, so it reads `a player wants to join`. Having the joiner say its own address was the alternative: over the internet that is not the address the host sees, and it is only the joiner's word for who is asking.
-- **Each sees the other's card while they decide**, under the words on all three screens, the joiner's waiting screen among them: the other player's icon, name and all-time score. What is on it, and why it is two rows, is [`player-profile.md`](player-profile.md#a-card-says-who-the-other-player-is)'s.
+- **Each sees the other's card while they decide**, under the words on all three screens, the joiner's waiting screen among them: the other player's icon, name, all-time score and won-lost record. What is on it, and why, is [`player-profile.md`](player-profile.md#a-card-says-who-the-other-player-is)'s.
 
 ### The host clocks the handshake, and nobody goes back to the title
 

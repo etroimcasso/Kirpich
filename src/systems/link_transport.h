@@ -31,7 +31,7 @@
 // round is on screen.
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// LEFT, REFUSED, CONFIRM or PAUSE is four bytes, a RULES or WELCOME six, a HELLO 20, a PROFILE 86, a
+// LEFT, REFUSED, CONFIRM or PAUSE is four bytes, a RULES or WELCOME six, a HELLO 20, a PROFILE 151, a
 // BOARD 103, a FIELD 199 and a PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving a game
@@ -147,7 +147,9 @@ struct PauseFrame {
 };
 
 // A player's profile as it crosses (LinkedProfile): the username, eight spaces when none is set; whether
-// the icon has been drawn; the icon as packIcon packs it; and the three figures.
+// the icon has been drawn; the icon as packIcon packs it; the three All-Time figures; the four one-player
+// figures, zeros while they are hidden; the four two-player figures; and whether the one-player figures are
+// shown.
 struct ProfileFrame {
     std::array<char, kUsernameLength>           name{};
     bool                                        iconEdited = false;
@@ -155,6 +157,15 @@ struct ProfileFrame {
     std::uint32_t                               score        = 0;
     std::uint16_t                               achievements = 0;
     std::uint32_t                               playSeconds  = 0;
+    std::uint32_t                               onePlayerRounds   = 0;
+    std::uint32_t                               onePlayerScore    = 0;
+    std::uint32_t                               onePlayerLines    = 0;
+    std::uint32_t                               onePlayerTetrises = 0;
+    std::uint32_t                               matches           = 0;
+    std::uint32_t                               matchesWon        = 0;
+    std::uint32_t                               matchesLost       = 0;
+    std::uint32_t                               twoPlayerRounds   = 0;
+    bool                                        singlePlayerShown = true;
 };
 
 // A profile as its frame, and a frame that arrived as a profile. A count of achievements past what the

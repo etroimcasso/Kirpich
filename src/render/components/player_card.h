@@ -2,11 +2,12 @@
 
 // A player's card: who the other player is, as the connect screens' notices show them.
 //
-// Their picture stands at the left, and two rows beside it: their name, and `score` with their all-time
-// score ending at the right. The card is the sprites alone; the box around it is a BoxBorder the screen
-// places with it.
+// Their picture stands at the left, and three rows beside it: their name; `score` with their all-time score
+// ending at the right; and `won-lost` with their two-player record, matches won then lost, ending there too. The
+// card is the sprites alone; the box around it is a BoxBorder the screen places with it.
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include <kirpich/serial_role.h>
@@ -18,17 +19,22 @@
 
 namespace kirpich::render {
 
-// The word before the score. The Profile screen's score row reads the same word.
-inline constexpr std::string_view kScoreWord = "score";
+// The words before the score and the record. The Profile screen's rows read the same words.
+inline constexpr std::string_view kScoreWord   = "score";
+inline constexpr std::string_view kWonLostWord = "won-lost";
 
-// Where the card's parts stand, in viewport pixels: the picture's top-left corner, where both rows start,
-// each row's line, and the pixel the score's last digit ends at.
+// A won-lost record as it reads: the matches won, a hyphen, the matches lost - `12-7`.
+[[nodiscard]] std::string wonLostText(std::uint32_t won, std::uint32_t lost);
+
+// Where the card's parts stand, in viewport pixels: the picture's top-left corner, where the rows start,
+// each row's line, and the pixel the values' last digits end at.
 struct PlayerCardLayout {
     int iconX     = 0;
     int iconY     = 0;
     int textX     = 0;
     int nameY     = 0;
     int scoreY    = 0;
+    int recordY   = 0;
     int valueEndX = 0;
 };
 

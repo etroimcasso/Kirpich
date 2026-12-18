@@ -66,6 +66,17 @@ void leaveProfile(GameContext& game, const ProfileWiring&) {
     returnToConnectMenu(game, ConnectMenuRow::PROFILE);
 }
 
+// Left and Right step the page, with TINK, stopping at the first and the last. The player's own profile shows
+// every page.
+void stepPage(GameContext& game, int delta) {
+    ProfilePage& page = game.profileScreen.page;
+    if (!pageCanStep(page, /*singlePlayerShown=*/true, delta)) {
+        return;
+    }
+    page = static_cast<ProfilePage>(static_cast<int>(page) + delta);
+    cue(game, SquareSfxId::TINK);
+}
+
 // The mouse on the profile. Returns whether one of its buttons was the frame's: the left one on `edit profile` or
 // on the back arrow, or the right one anywhere.
 bool profilePointerFrame(GameContext& game, const ProfileWiring& wiring) {
@@ -75,6 +86,12 @@ bool profilePointerFrame(GameContext& game, const ProfileWiring& wiring) {
     }
     if (mouse.clicked && render::profile::editProfileAt(mouse.cursor.x, mouse.cursor.y)) {
         openEditMenu(game, wiring);
+        return true;
+    }
+    if (const int delta = render::profile::pageArrowAt(game.profileScreen.page, true, mouse.cursor.x,
+                                                         mouse.cursor.y);
+        mouse.clicked && delta != 0) {
+        stepPage(game, delta);
         return true;
     }
     if (mouseGoesBack(mouse)) {
@@ -98,6 +115,20 @@ void walkRows(GameContext& game, int delta) {
 }
 
 void leaveEditMenu(GameContext& game, const ProfileWiring&) { moveTo(game, GameState::PROFILE); }
+
+// Hide My 1P Stats to `on`, through the wiring's settings, with TINK; on the value it already holds, an end stop.
+void setHideStats(GameContext& game, const ProfileWiring& wiring, bool on) {
+    Settings next              = wiring.settings.current();
+    next.hideSinglePlayerStats = on;
+    changeSettings(game, wiring.settings, next);
+}
+
+// Left and Right on the setting's row turn it off and on; on any other row they do nothing.
+void stepHideStats(GameContext& game, const ProfileWiring& wiring, bool on) {
+    if (game.profileScreen.editRow == EditProfileRow::HIDE_STATS) {
+        setHideStats(game, wiring, on);
+    }
+}
 
 // Raise the name screen, holding the player's username, the pick on its first place.
 void openNaming(GameContext& game, const ProfileWiring& wiring) {
@@ -126,10 +157,13 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
             if (wiring.openIconLibrary) wiring.openIconLibrary(game);
             return;
         case EditProfileRow::RESET_ICON:
-            if (wiring.profile != nullptr && iconCanReset(*wiring.profile)) {
+            if (wiring.profile != nullptr && iconCanReset(wiring.profile->iconEdited)) {
                 game.profileScreen.askingReset = true;
                 openYesNoQuestion(game, game.profileScreen.answerYes);
             }
+            return;
+        case EditProfileRow::HIDE_STATS:
+            setHideStats(game, wiring, !wiring.settings.current().hideSinglePlayerStats);
             return;
         case EditProfileRow::EXIT:
             leaveEditMenu(game, wiring);
@@ -237,6 +271,8 @@ struct Bind {
 };
 
 constexpr std::array kProfileBinds{
+    Bind{Action::MenuLeft, [](GameContext& g, const ProfileWiring&) { stepPage(g, -1); }},
+    Bind{Action::MenuRight, [](GameContext& g, const ProfileWiring&) { stepPage(g, +1); }},
     Bind{Action::Confirm, openEditMenu},
     Bind{Action::Start, openEditMenu},
     Bind{Action::Back, leaveProfile},
@@ -245,6 +281,8 @@ constexpr std::array kProfileBinds{
 constexpr std::array kEditBinds{
     Bind{Action::MenuUp, [](GameContext& g, const ProfileWiring&) { walkRows(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const ProfileWiring&) { walkRows(g, +1); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, false); }},
+    Bind{Action::MenuRight, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, true); }},
     Bind{Action::Confirm, chooseRow},
     Bind{Action::Start, chooseRow},
     Bind{Action::Back, leaveEditMenu},
@@ -268,7 +306,7 @@ void dispatch(GameContext& game, const ProfileWiring& wiring, std::span<const Bi
 
 }  // namespace
 
-bool iconCanReset(const PlayerProfile& profile) noexcept { return profile.iconEdited; }
+bool iconCanReset(bool iconEdited) noexcept { return iconEdited; }
 
 void openProfile(GameContext& game) {
     game.profileScreen.reset();

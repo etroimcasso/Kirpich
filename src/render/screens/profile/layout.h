@@ -4,7 +4,8 @@
 //
 // Every position here is a pixel. The Profile screen is a heading, the icon centered under it, rows with
 // a label at the left and a value ending at the right, and `edit profile`; the edit profile menu is a
-// heading over five rows, three of them under a heading of their own; the notice that a username is
+// heading over six rows, three of them under a heading of their own and one with its value on the line under it;
+// the notice that a username is
 // required is centered lines over its presses; the name screen is a title over the username's places. The
 // checks at the bottom keep them inside the screen and clear of each other. Shared by the screen function,
 // by the logic, which finds what is under the mouse with editProfileAt and editRowAt, and by the tests that
@@ -18,7 +19,7 @@
 #include <string_view>
 
 #include "render/components/glyphs.h"              // PixelOffset, kUnderlineDrop
-#include "render/components/player_card.h"         // kScoreWord
+#include "render/components/player_card.h"         // kScoreWord, kWonLostWord
 #include "render/components/name_entry.h"          // nameEntryFieldFits
 #include "render/components/text_field.h"          // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/profile/profile_state.h"  // EditProfileRow
@@ -67,24 +68,72 @@ inline constexpr int kValueEndX = 152;
     return kValueEndX - static_cast<int>(text.size()) * kGlyph;
 }
 
-// The username, the words the three figures stand under, centered and underlined, the figures, and the one
-// row the cursor stands on.
+// The username; the page's word, centered and underlined, with an arrow either side where another page lies;
+// the page's four figures, kFigureRowPitch apart from kFigureRowFirstY, the last of them kRecordRowY; and the
+// one row the cursor stands on.
 inline constexpr int kUsernameRowY     = 52;
 inline constexpr int kGroupLineY       = 68;
-inline constexpr int kScoreRowY        = 80;
-inline constexpr int kAchievementsRowY = 92;
-inline constexpr int kPlayTimeRowY     = 104;
-inline constexpr int kEditProfileRowY  = 124;
+inline constexpr int kFigureRowFirstY  = 80;
+inline constexpr int kFigureRowPitch   = 12;
+inline constexpr int kFigureRows       = 4;
+inline constexpr int kEditProfileRowY  = 128;
 
-// The underline of kAllTimeWord stands a pixel clear of the letters, as the title screen's do.
+[[nodiscard]] constexpr int figureRowY(int row) noexcept { return kFigureRowFirstY + row * kFigureRowPitch; }
+
+inline constexpr int kRecordRowY = figureRowY(kFigureRows - 1);
+
+// The underline of a page's word stands a pixel clear of the letters, as the title screen's do.
 inline constexpr PixelOffset kAllTimeLineOffset{.y = 1};
 
 inline constexpr std::string_view kUsernameLabel     = "username";
+inline constexpr std::string_view kSinglePlayerWord  = "single player";
 inline constexpr std::string_view kAllTimeWord       = "all-time";
+inline constexpr std::string_view kMultiplayerWord   = "multiplayer";
+inline constexpr std::string_view kEditProfileWord   = "edit profile";
+
+// Each page's four labels, top to bottom. The All-Time page's last row is the card's won-lost record.
+inline constexpr std::string_view kRoundsLabel       = "rounds";
 inline constexpr std::string_view kScoreLabel        = kScoreWord;
+inline constexpr std::string_view kLinesLabel        = "lines";
+inline constexpr std::string_view kTetrisesLabel     = "tetrises";
 inline constexpr std::string_view kAchievementsLabel = "achievements";
 inline constexpr std::string_view kPlayTimeLabel     = "play time";
-inline constexpr std::string_view kEditProfileWord   = "edit profile";
+inline constexpr std::string_view kWonLostLabel      = kWonLostWord;
+inline constexpr std::string_view kMatchesLabel      = "matches";
+inline constexpr std::string_view kWonLabel          = "won";
+inline constexpr std::string_view kLostLabel         = "lost";
+
+// A page's word.
+[[nodiscard]] constexpr std::string_view pageWord(kirpich::ProfilePage page) noexcept {
+    switch (page) {
+        case kirpich::ProfilePage::SINGLE_PLAYER: return kSinglePlayerWord;
+        case kirpich::ProfilePage::ALL_TIME:      return kAllTimeWord;
+        case kirpich::ProfilePage::MULTIPLAYER:   break;
+    }
+    return kMultiplayerWord;
+}
+
+// Where a page's arrows stand on the word's line: a glyph's space either side of the word.
+[[nodiscard]] constexpr int pageLeftArrowX(kirpich::ProfilePage page) noexcept {
+    return centeredX(pageWord(page)) - 2 * kGlyph;
+}
+[[nodiscard]] constexpr int pageRightArrowX(kirpich::ProfilePage page) noexcept {
+    return centeredX(pageWord(page)) + static_cast<int>(pageWord(page).size()) * kGlyph + kGlyph;
+}
+
+// Which way the page arrow under a pixel steps the page: -1 on the left one, +1 on the right one, 0 off both or
+// where no arrow is drawn (pageCanStep, `singlePlayerShown`). An arrow is its glyph and a couple of pixels above
+// and below it.
+[[nodiscard]] constexpr int pageArrowAt(kirpich::ProfilePage page, bool singlePlayerShown, int x, int y) noexcept {
+    constexpr int kMargin = 2;
+    if (y < kGroupLineY - kMargin || y >= kGroupLineY + kGlyph + kMargin) {
+        return 0;
+    }
+    const auto on = [x](int arrowX) { return x >= arrowX && x < arrowX + kGlyph; };
+    if (on(pageLeftArrowX(page)) && kirpich::pageCanStep(page, singlePlayerShown, -1)) return -1;
+    if (on(pageRightArrowX(page)) && kirpich::pageCanStep(page, singlePlayerShown, +1)) return +1;
+    return 0;
+}
 
 // Whether a pixel of the screen is `edit profile`'s to click. The row is the screen's whole width and as high as
 // a row of the menu it opens.
@@ -95,9 +144,9 @@ inline constexpr std::string_view kEditProfileWord   = "edit profile";
 
 // ── The edit profile menu ───────────────────────────────────────────────────────────────────────
 
-// Six lines kEditRowPitch apart: `username`, the heading `user icon`, the three rows under it, and `exit`.
-// The heading stands in the rows' column, and its rows are indented from it with their cursor, as the
-// connection menu's are under their headings.
+// Eight lines kEditRowPitch apart: `username`, the heading `user icon`, the three rows under it, `hide my 1p
+// stats` and its value on the line under it, and `exit`. The heading stands in the rows' column, and its rows are
+// indented from it with their cursor, as the connection menu's are under their headings.
 inline constexpr int kEditRowFirstY    = 32;
 inline constexpr int kEditRowPitch     = 12;
 inline constexpr int kUserIconHeadingY = kEditRowFirstY + kEditRowPitch;
@@ -108,16 +157,34 @@ inline constexpr std::string_view kUserIconHeading = "user icon";
 inline constexpr std::string_view kIconEditorWord  = "icon editor";
 inline constexpr std::string_view kIconLibraryWord = "icon library";
 inline constexpr std::string_view kResetIconWord   = "reset icon";
+inline constexpr std::string_view kHideStatsWord   = "hide my 1p stats";
 inline constexpr std::string_view kExitWord        = "exit";
+
+// The setting's value, `off` or `on`, and the one arrow on the side it can step to, in the columns the game
+// options screen puts a rule's value and arrows in.
+inline constexpr std::string_view kOffWord              = "off";
+inline constexpr std::string_view kOnWord               = "on";
+inline constexpr int              kHideStatsLeftArrowX  = 72;
+inline constexpr int              kHideStatsValueX      = 80;
+inline constexpr int              kHideStatsRightArrowX = 144;
 
 // The heading of a group with no row in it, so it is not drawn. A row that belongs under it brings it back.
 inline constexpr std::string_view kToolsHeading = "tools";
 
-// A row's line. The heading `user icon` takes the line after `username`, so every row past it is a line
-// further down.
+// A row's line. The heading `user icon` takes the line after `username`, and the setting's value the line after
+// `hide my 1p stats`, so every row past each is a line further down.
 [[nodiscard]] constexpr int editRowY(kirpich::EditProfileRow row) noexcept {
-    const int headings = row >= kirpich::EditProfileRow::ICON_EDITOR ? 1 : 0;
-    return kEditRowFirstY + (static_cast<int>(row) + headings) * kEditRowPitch;
+    const int extraLines = (row >= kirpich::EditProfileRow::ICON_EDITOR ? 1 : 0) +
+                           (row > kirpich::EditProfileRow::HIDE_STATS ? 1 : 0);
+    return kEditRowFirstY + (static_cast<int>(row) + extraLines) * kEditRowPitch;
+}
+
+// The line the setting's value stands on, under its row.
+inline constexpr int kHideStatsValueY = editRowY(kirpich::EditProfileRow::HIDE_STATS) + kEditRowPitch;
+
+// How many lines a row takes: the setting's two, every other row one.
+[[nodiscard]] constexpr int editRowLines(kirpich::EditProfileRow row) noexcept {
+    return row == kirpich::EditProfileRow::HIDE_STATS ? 2 : 1;
 }
 
 // How far a row and its cursor stand right of kRowX and kCursorX.
@@ -128,14 +195,16 @@ inline constexpr std::string_view kToolsHeading = "tools";
         case kirpich::EditProfileRow::RESET_ICON:
             return kGroupIndent;
         case kirpich::EditProfileRow::USERNAME:
+        case kirpich::EditProfileRow::HIDE_STATS:
         case kirpich::EditProfileRow::EXIT:
             break;
     }
     return 0;
 }
 
-// The row under a pixel of the screen, or nothing. A row is the screen's whole width and its pitch high, so two
-// rows in a run have nothing between them. The heading's line is no row's.
+// The row under a pixel of the screen, or nothing. A row is the screen's whole width and its pitch high for each
+// line it takes, so two rows in a run have nothing between them; the setting's value is its row's. The heading's
+// line is no row's.
 [[nodiscard]] constexpr std::optional<kirpich::EditProfileRow> editRowAt(int x, int y) noexcept {
     if (x < 0 || x >= kScreenWidth) {
         return std::nullopt;
@@ -143,7 +212,7 @@ inline constexpr std::string_view kToolsHeading = "tools";
     for (int i = 0; i < kirpich::kEditProfileRowCount; ++i) {
         const auto row = static_cast<kirpich::EditProfileRow>(i);
         const int  top = editRowY(row) - (kEditRowPitch - kGlyph) / 2;
-        if (y >= top && y < top + kEditRowPitch) return row;
+        if (y >= top && y < top + editRowLines(row) * kEditRowPitch) return row;
     }
     return std::nullopt;
 }
@@ -188,8 +257,9 @@ inline constexpr int kRequiredPressesSplitX =
 
 // The name screen is the shared one (render/components/name_entry.h), titled kUsernameTitle.
 
-// The content draws over the backdrop.
+// The content draws over the backdrop; the page arrows stand above the glyphs inside it.
 inline constexpr std::int32_t kProfileContentZ = 10;
+inline constexpr std::int32_t kProfileArrowZ   = 30;
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -201,24 +271,36 @@ inline constexpr std::int32_t kProfileContentZ = 10;
 static_assert(kHeadingY + kGlyph <= kIconY, "the heading runs into the icon");
 static_assert(kIconY + kirpich::kProfileIconSide <= kUsernameRowY, "the icon runs into the username");
 static_assert(kUsernameRowY + kGlyph <= kGroupLineY, "the username runs into the group line");
-static_assert(kGroupLineY + kUnderlineDrop + kAllTimeLineOffset.y + 1 <= kScoreRowY,
+static_assert(kGroupLineY + kUnderlineDrop + kAllTimeLineOffset.y + 1 <= kFigureRowFirstY,
               "the group line's underline runs into the score");
-static_assert(kScoreRowY + kGlyph <= kAchievementsRowY, "the score runs into the achievements");
-static_assert(kAchievementsRowY + kGlyph <= kPlayTimeRowY, "the achievements run into the play time");
-static_assert(kPlayTimeRowY + kGlyph <= kEditProfileRowY, "the play time runs into edit profile");
+static_assert(kFigureRowPitch >= kGlyph, "the figures run into each other");
+static_assert(kRecordRowY + kGlyph <= kEditProfileRowY, "the last figure runs into edit profile");
 static_assert(kEditProfileRowY + kGlyph <= kScreenHeight, "edit profile runs off the screen");
 static_assert(kCursorX + 2 * kGlyph <= kRowX, "the cursor has no space between it and its row");
 static_assert(kRowX + static_cast<int>(kEditProfileWord.size()) * kGlyph <= kScreenWidth,
               "the longest row runs off the screen");
 static_assert(kValueEndX <= kScreenWidth, "the values run off the screen");
 
-// The widest value of each row: a full username, a 32-bit score's ten digits, a two-digit count, and a
-// play time up to `999h 59m`. A longer play time is drawn over the end of its label.
+// The widest value of each row: a full username, a 32-bit count's ten digits, the tetrises to eight, a two-digit
+// count of achievements, a play time up to `999h 59m`, and a won-lost record of four digits a side. A longer one
+// is drawn over the end of its label.
 static_assert(clears(kUsernameLabel, static_cast<int>(kirpich::kUsernameLength)),
               "a full username runs into its label");
-static_assert(clears(kScoreLabel, 10), "the longest score runs into its label");
+static_assert(clears(kScoreLabel, 10) && clears(kRoundsLabel, 10) && clears(kLinesLabel, 10) &&
+                  clears(kMatchesLabel, 10) && clears(kWonLabel, 10) && clears(kLostLabel, 10),
+              "the longest count runs into its label");
+static_assert(clears(kTetrisesLabel, 8), "the tetrises, up to eight digits, run into their label");
 static_assert(clears(kAchievementsLabel, 2), "the achievements run into their label");
 static_assert(clears(kPlayTimeLabel, 8), "the play time runs into its label");
+static_assert(clears(kWonLostLabel, 9), "a won-lost record runs into its label");
+
+// The page's word and its arrows inside the screen on every page.
+static_assert(pageLeftArrowX(kirpich::ProfilePage::SINGLE_PLAYER) >= 0 &&
+                  pageRightArrowX(kirpich::ProfilePage::SINGLE_PLAYER) + kGlyph <= kScreenWidth,
+              "the single player page's arrows run off the screen");
+static_assert(pageLeftArrowX(kirpich::ProfilePage::MULTIPLAYER) >= 0 &&
+                  pageRightArrowX(kirpich::ProfilePage::MULTIPLAYER) + kGlyph <= kScreenWidth,
+              "the multiplayer page's arrows run off the screen");
 
 static_assert(kHeadingY + kGlyph <= kEditRowFirstY, "the heading runs into the menu");
 static_assert(kEditRowPitch >= kGlyph, "the menu's rows run into each other");
@@ -229,6 +311,14 @@ static_assert(editRowY(kirpich::EditProfileRow::EXIT) + kGlyph <= kScreenHeight,
               "the menu runs off the screen");
 static_assert(kRowX + kGroupIndent + static_cast<int>(kIconLibraryWord.size()) * kGlyph <= kScreenWidth,
               "the widest row under user icon runs off the screen");
+static_assert(kRowX + static_cast<int>(kHideStatsWord.size()) * kGlyph <= kScreenWidth,
+              "hide my 1p stats runs off the screen");
+static_assert(kHideStatsValueY + kEditRowPitch == editRowY(kirpich::EditProfileRow::EXIT),
+              "the setting's value is not on the line between it and exit");
+static_assert(kHideStatsLeftArrowX + kGlyph <= kHideStatsValueX &&
+                  kHideStatsValueX + static_cast<int>(kOffWord.size()) * kGlyph <= kHideStatsRightArrowX &&
+                  kHideStatsRightArrowX + kGlyph <= kScreenWidth,
+              "the setting's value runs into its arrows");
 static_assert(kRequiredTextY + (kRequiredMaxLines - 1) * kRequiredLineStep + kGlyph <= kRequiredPressesY,
               "the notice's lines run into its presses");
 static_assert(kRequiredPressesY + kGlyph <= kScreenHeight, "the notice's presses run off the screen");

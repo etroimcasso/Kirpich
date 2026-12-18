@@ -45,9 +45,10 @@ TEST(SettingsValue, ClampBringsAScaleIntoRange) {
 // flag, then the audio-fix flag, then the show-stats flag, then the custom-palette flag, then the
 // palette-rotation mode as its own value, then the name-digits flag, then the fullscreen scaling and
 // the fullscreen aspect as their own values, then the DMG look's selection as its own value, its
-// custom tint, ghost and grid flags, its contrast as itself, and its custom shadow and texture flags.
+// custom tint, ghost and grid flags, its contrast as itself, and its custom shadow and texture flags, and
+// then the hide-1P-stats flag.
 TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
-    EXPECT_EQ(kirpich::kSettingsImageBytes, 19u);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, 20u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV1, 3u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, 4u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, 5u);
@@ -58,13 +59,13 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, 10u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV9, 12u);
     EXPECT_EQ(kirpich::kSettingsImageBytesV10, 17u);
-    EXPECT_EQ(kirpich::kSettingsSchemaVersion, 11u)
-        << "the eighteenth and nineteenth bytes are a new format, so they are a new version rather than "
-           "a longer version 10";
+    EXPECT_EQ(kirpich::kSettingsImageBytesV11, 19u);
+    EXPECT_EQ(kirpich::kSettingsSchemaVersion, 12u)
+        << "the twentieth byte is a new format, so it is a new version rather than a longer version 11";
 
     // Each version's length is one more than the one before it up to version 8, which is what makes
-    // each of those migrations a single appended byte. Version 9 adds two, version 10 five, and
-    // version 11 two.
+    // each of those migrations a single appended byte. Version 9 adds two, version 10 five, version
+    // 11 two, and version 12 one.
     EXPECT_EQ(kirpich::kSettingsImageBytesV2, kirpich::kSettingsImageBytesV1 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV3, kirpich::kSettingsImageBytesV2 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV4, kirpich::kSettingsImageBytesV3 + 1);
@@ -74,7 +75,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(kirpich::kSettingsImageBytesV8, kirpich::kSettingsImageBytesV7 + 1);
     EXPECT_EQ(kirpich::kSettingsImageBytesV9, kirpich::kSettingsImageBytesV8 + 2);
     EXPECT_EQ(kirpich::kSettingsImageBytesV10, kirpich::kSettingsImageBytesV9 + 5);
-    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV10 + 2);
+    EXPECT_EQ(kirpich::kSettingsImageBytesV11, kirpich::kSettingsImageBytesV10 + 2);
+    EXPECT_EQ(kirpich::kSettingsImageBytes, kirpich::kSettingsImageBytesV11 + 1);
 
     const auto off = kirpich::encodeSettings(Settings{.fullscreen = false,
                                                       .windowScale = 3,
@@ -114,6 +116,7 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(off[16], 5u) << "the contrast as itself";
     EXPECT_EQ(off[17], 1u) << "the shadow after the contrast";
     EXPECT_EQ(off[18], 1u) << "the texture after the shadow";
+    EXPECT_EQ(off[19], 0u) << "the one-player figures shown";
 
     const auto on = kirpich::encodeSettings(Settings{.fullscreen = true,
                                                      .windowScale = 6,
@@ -133,7 +136,8 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
                                                                         .grid = false,
                                                                         .shadow = false,
                                                                         .texture = false},
-                                                             .contrast = 9}});
+                                                             .contrast = 9},
+                                                     .hideSinglePlayerStats = true});
     EXPECT_EQ(on[0], 1u);
     EXPECT_EQ(on[1], 6u);
     EXPECT_EQ(on[2], 2u);
@@ -153,6 +157,7 @@ TEST(SettingsValue, ImageIsTheFlagThenTheScaleThenTheRampThenTheFiveSwitches) {
     EXPECT_EQ(on[16], 9u);
     EXPECT_EQ(on[17], 0u);
     EXPECT_EQ(on[18], 0u);
+    EXPECT_EQ(on[19], 1u) << "the one-player figures hidden";
 }
 
 // (3) Encode and decode are inverse over every value the screen can produce.
@@ -194,7 +199,9 @@ TEST(SettingsValue, CodecRoundTripsEveryReachableValue) {
                                                                 .grid   = (bits & 4u) != 0,
                                                                 .shadow = (bits & 8u) != 0,
                                                                 .texture = (bits & 16u) != 0},
-                                                    .contrast = static_cast<std::uint8_t>(look % 11)}};
+                                                    .contrast = static_cast<std::uint8_t>(look % 11)},
+                                        // Both values with each DMG selection: 2 and 3 share no factor.
+                                        .hideSinglePlayerStats = (look % 2) != 0};
                                     const auto image = kirpich::encodeSettings(source);
 
                                     Settings decoded{};
@@ -346,10 +353,10 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
     EXPECT_EQ(v2[2], v1[2]);
     EXPECT_EQ(v2[3], std::byte{0});
 
-    // The next steps have the same shape, and the ten compose: a version 1 document reaches
-    // version 11 through all of them, with everything it did carry surviving and everything it
-    // predates coming up as its default - off, fit and square for the fullscreen pair, and the DMG
-    // mode off with its parts on.
+    // The next steps have the same shape, and the eleven compose: a version 1 document reaches
+    // version 12 through all of them, with everything it did carry surviving and everything it
+    // predates coming up as its default - off, fit and square for the fullscreen pair, the DMG
+    // mode off with its parts on, and the one-player figures shown.
     const std::vector<std::byte> v3 = kirpich::migrateSettingsV2ToV3(v2);
 
     ASSERT_EQ(v3.size(), kirpich::kSettingsImageBytesV3);
@@ -438,12 +445,20 @@ TEST(SettingsValue, MigrationsEachAppendOneFlagOff) {
 
     const std::vector<std::byte> v11 = kirpich::migrateSettingsV10ToV11(v10);
 
-    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytes);
+    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytesV11);
     for (std::size_t i = 0; i < kirpich::kSettingsImageBytesV10; ++i) {
         EXPECT_EQ(v11[i], v10[i]) << "byte " << i;
     }
     EXPECT_EQ(v11[17], std::byte{1}) << "its shadow on";
     EXPECT_EQ(v11[18], std::byte{1}) << "its texture on";
+
+    const std::vector<std::byte> v12 = kirpich::migrateSettingsV11ToV12(v11);
+
+    ASSERT_EQ(v12.size(), kirpich::kSettingsImageBytes);
+    for (std::size_t i = 0; i < kirpich::kSettingsImageBytesV11; ++i) {
+        EXPECT_EQ(v12[i], v11[i]) << "byte " << i;
+    }
+    EXPECT_EQ(v12[19], std::byte{0}) << "the one-player figures shown";
 }
 
 // (7b) The newest step on its own, against a version 5 image that carries every switch ON. It has to
@@ -1106,7 +1121,7 @@ TEST(SettingsValue, TheV10ToV11StepAppendsTheShadowAndTheTextureOn) {
 
     const std::vector<std::byte> v11 = kirpich::migrateSettingsV10ToV11(v10);
 
-    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytes);
+    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytesV11);
     for (std::size_t i = 0; i < v10.size(); ++i) {
         EXPECT_EQ(v11[i], v10[i]) << "byte " << i << " belonged to version 10 and must survive";
     }
@@ -1126,6 +1141,40 @@ TEST(SettingsValue, TheV10ToV11StepAppendsTheShadowAndTheTextureOn) {
     EXPECT_TRUE(decoded.dmg.custom.texture);
     EXPECT_EQ(decoded.dmg.contrast, 9);
     EXPECT_EQ(decoded.aspect, kirpich::FullscreenAspect::WIDE);
+}
+
+// (21) The V11 -> V12 step on its own, against a version 11 image with every byte that can be one set to one.
+// It appends the hide-1P-stats flag off and touches nothing else, and the image it makes decodes to the figures
+// shown with the rest as the version 11 image said.
+TEST(SettingsValue, TheV11ToV12StepAppendsHideStatsOff) {
+    const std::vector<std::byte> v11{std::byte{1}, std::byte{6}, std::byte{2}, std::byte{1}, std::byte{1},
+                                     std::byte{1}, std::byte{1}, std::byte{1}, std::byte{4}, std::byte{1},
+                                     std::byte{1}, std::byte{1}, std::byte{2}, std::byte{1}, std::byte{1},
+                                     std::byte{1}, std::byte{9}, std::byte{1}, std::byte{1}};
+    ASSERT_EQ(v11.size(), kirpich::kSettingsImageBytesV11);
+
+    const std::vector<std::byte> v12 = kirpich::migrateSettingsV11ToV12(v11);
+
+    ASSERT_EQ(v12.size(), kirpich::kSettingsImageBytes);
+    for (std::size_t i = 0; i < v11.size(); ++i) {
+        EXPECT_EQ(v12[i], v11[i]) << "byte " << i << " belonged to version 11 and must survive";
+    }
+    EXPECT_EQ(v12[kirpich::kSettingsImageBytesV11], std::byte{0}) << "the one-player figures shown";
+
+    // Started from hidden, so a decode that wrote nothing cannot pass.
+    Settings decoded{.hideSinglePlayerStats = true};
+    const std::span<const std::uint8_t> image(reinterpret_cast<const std::uint8_t*>(v12.data()), v12.size());
+    ASSERT_TRUE(kirpich::decodeSettings(image, decoded));
+    EXPECT_FALSE(decoded.hideSinglePlayerStats);
+    EXPECT_TRUE(decoded.dmg.custom.shadow);
+    EXPECT_TRUE(decoded.dmg.custom.texture);
+    EXPECT_EQ(decoded.dmg.contrast, 9);
+
+    // A version 11 image read short keeps the flag as it was: the byte is not there to say otherwise.
+    Settings shortRead{.hideSinglePlayerStats = true};
+    const std::span<const std::uint8_t> v11Image(reinterpret_cast<const std::uint8_t*>(v11.data()), v11.size());
+    ASSERT_TRUE(kirpich::decodeSettings(v11Image, shortRead));
+    EXPECT_TRUE(shortRead.hideSinglePlayerStats);
 }
 
 }  // namespace

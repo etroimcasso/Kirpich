@@ -77,8 +77,8 @@ struct Match {
     // Two players with profiles, each copy holding the other's as the link leaves it.
     Match(const kirpich::PlayerProfile& masters, const kirpich::PlayerProfile& slaves)
         : master{SerialRole::MASTER, &masters}, slave{SerialRole::SLAVE, &slaves} {
-        master.game.link.opponentProfile = kirpich::linkedProfile(slaves, {});
-        slave.game.link.opponentProfile  = kirpich::linkedProfile(masters, {});
+        master.game.link.opponentProfile = kirpich::linkedProfile(slaves, {}, true);
+        slave.game.link.opponentProfile  = kirpich::linkedProfile(masters, {}, true);
     }
 };
 

@@ -74,7 +74,10 @@ net::MessageMap linkMessages() {
         {LinkMessage::CONFIRM, net::wire(&ConfirmFrame::accepted)},
         {LinkMessage::PROFILE,
          net::wire(&ProfileFrame::name, &ProfileFrame::iconEdited, &ProfileFrame::icon,
-                   &ProfileFrame::score, &ProfileFrame::achievements, &ProfileFrame::playSeconds)},
+                   &ProfileFrame::score, &ProfileFrame::achievements, &ProfileFrame::playSeconds,
+                   &ProfileFrame::onePlayerRounds, &ProfileFrame::onePlayerScore, &ProfileFrame::onePlayerLines,
+                   &ProfileFrame::onePlayerTetrises, &ProfileFrame::matches, &ProfileFrame::matchesWon,
+                   &ProfileFrame::matchesLost, &ProfileFrame::twoPlayerRounds, &ProfileFrame::singlePlayerShown)},
     };
 }
 
@@ -86,6 +89,15 @@ ProfileFrame profileFrame(const LinkedProfile& profile) noexcept {
         .achievements = static_cast<std::uint16_t>(std::min<std::size_t>(
             profile.figures.achievements, std::numeric_limits<std::uint16_t>::max())),
         .playSeconds  = profile.figures.playSeconds,
+        .onePlayerRounds   = profile.figures.onePlayerRounds,
+        .onePlayerScore    = profile.figures.onePlayerScore,
+        .onePlayerLines    = profile.figures.onePlayerLines,
+        .onePlayerTetrises = profile.figures.onePlayerTetrises,
+        .matches           = profile.figures.matches,
+        .matchesWon        = profile.figures.matchesWon,
+        .matchesLost       = profile.figures.matchesLost,
+        .twoPlayerRounds   = profile.figures.twoPlayerRounds,
+        .singlePlayerShown = profile.singlePlayerShown,
     };
     frame.name.fill(' ');
     if (profile.name) {
@@ -101,9 +113,18 @@ LinkedProfile linkedProfileOf(const ProfileFrame& frame) noexcept {
     return {.name       = usernameFromBytes(name),
             .iconEdited = frame.iconEdited,
             .icon       = unpackIcon(frame.icon),
-            .figures    = {.score        = frame.score,
-                           .achievements = frame.achievements,
-                           .playSeconds  = frame.playSeconds}};
+            .figures    = {.score             = frame.score,
+                           .achievements      = frame.achievements,
+                           .playSeconds       = frame.playSeconds,
+                           .onePlayerRounds   = frame.onePlayerRounds,
+                           .onePlayerScore    = frame.onePlayerScore,
+                           .onePlayerLines    = frame.onePlayerLines,
+                           .onePlayerTetrises = frame.onePlayerTetrises,
+                           .matches           = frame.matches,
+                           .matchesWon        = frame.matchesWon,
+                           .matchesLost       = frame.matchesLost,
+                           .twoPlayerRounds   = frame.twoPlayerRounds},
+            .singlePlayerShown = frame.singlePlayerShown};
 }
 
 std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
