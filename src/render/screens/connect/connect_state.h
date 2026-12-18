@@ -1,9 +1,10 @@
 #pragma once
 
 // What the connect screens are currently showing: which row each screen's cursor is on, the two text
-// fields and the number entries, whether the host wants a password, the rules it sets, what the joiner's screen is doing, the
-// host a search has found, the joiner asking to connect, the host this copy dialed, what each of the
-// two has accepted, and the counts the dial's spacing, the host's announce and the waits' dots run on.
+// fields and the number entries, whether the host wants a password, the rules it sets, what the joiner's
+// screen is doing, the host a search has found, the joiner asking to connect, the host this copy dialed,
+// what each of the two has accepted, and the counts the dial's spacing, the host's announce and the waits'
+// dots run on.
 //
 // This is the screens' own state, not the player's: nothing here persists. A cold boot and the reset
 // chord both return it to the values below (GameContext::reset), and opening the connection menu does
@@ -35,14 +36,13 @@ inline constexpr std::uint8_t kPortLimit     = 5;
 inline constexpr std::uint8_t kWinsPlaces    = 3;
 inline constexpr std::uint32_t kHighestPort  = 65535;
 
-// Host Room's page: the most players a room seats, two places; the room's games, two places, 2 to 99,
-// opening at 2; and the wins a room opens at, where Host Game opens at kDefaultWins.
-inline constexpr std::uint8_t  kMaxPlayersPlaces = 2;
-inline constexpr std::uint8_t  kGamesPlaces      = 2;
-inline constexpr std::uint32_t kGamesLow         = 2;
-inline constexpr std::uint32_t kGamesHigh        = 99;
-inline constexpr std::uint32_t kGamesDefault     = 2;
-inline constexpr std::uint8_t  kRoomDefaultWins  = 1;
+// Host Room's page: the most players a room seats, in two places.
+inline constexpr std::uint8_t kMaxPlayersPlaces = 2;
+
+// The GameRules::wins a room hosts with. A room has no wins rule - its Game Rules page holds the ghost piece and
+// the room's kind - and with this value each of its games ends at the first round won (winningTally,
+// systems/two_player_round.h).
+inline constexpr std::uint8_t kRoomDefaultWins = 1;
 
 // The connection menu's rows, top to bottom: under `connect`, direct, search and tournament; under
 // `host`, game, room and tournament; under `user`, profile. Both tournament rows are drawn dimmed and the
@@ -64,13 +64,13 @@ enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
 // `connect`.
 enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 
-// The host's setup screens' rows: open or password, the password field, the port entry, and on Host Room's
-// page alone the max players entry, the room's kind and its games; then `game options`, and `start
-// hosting`.
-enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, MAX_PLAYERS, ROOM, GAMES, OPTIONS, START };
+// The host's setup screens' rows: open or password, the password field, the port entry, on Host Room's page
+// alone the max players entry, and `set game rules`, which opens the Game Rules page.
+enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, MAX_PLAYERS, RULES };
 
-// The game options screen's rows, one a rule of GameRules: the ghost piece, and the wins entry.
-enum class GameOptionsRow : std::uint8_t { GHOST, WINS };
+// The Game Rules page's rows: the ghost piece; the wins entry, on the page Host Game opens alone; the room's
+// kind, on the page Host Room opens alone; and `start hosting`, last.
+enum class GameRulesRow : std::uint8_t { GHOST, WINS, ROOM, START };
 
 // What a joiner's screen, or the host's, is doing, and so what its status line says.
 enum class ConnectStatus : std::uint8_t {
@@ -143,7 +143,7 @@ struct ConnectState {
     ConnectDirectRow directRow  = ConnectDirectRow::ADDRESS;
     ConnectSearchRow searchRow  = ConnectSearchRow::PASSWORD;
     HostSetupRow     hostRow    = HostSetupRow::MODE;
-    GameOptionsRow   optionsRow = GameOptionsRow::GHOST;
+    GameRulesRow     rulesRow   = GameRulesRow::GHOST;
 
     // The joiner's address, kAddressLimit places, and the password: the joiner's on the direct and
     // search screens, the host's own on its setup screen. kPasswordLimit places.
@@ -154,8 +154,8 @@ struct ConnectState {
     // it. Opened at 0 each time the setup screen opens from the menu.
     systems::NumberEntry port{};
 
-    // How many round wins take a match, kWinsLow to kWinsHigh in kWinsPlaces places, entered on the game
-    // options screen. Opened at kDefaultWins with the setup screen; `rules.wins` follows it.
+    // How many round wins take a match, kWinsLow to kWinsHigh in kWinsPlaces places, entered on the Game Rules
+    // page Host Game opens. Opened at kDefaultWins with the setup screen; `rules.wins` follows it there.
     systems::NumberEntry wins{};
 
     // The field or number entry on the cursor's row has been entered - by A or a click - and takes the pad and
@@ -176,14 +176,13 @@ struct ConnectState {
     bool hostingRoom = false;
 
     // Host Room's page: the most players the room seats, kRoomPlayersLow to kRoomPlayersHigh in
-    // kMaxPlayersPlaces places, opened at kRoomPlayersDefault; and its games, kGamesLow to kGamesHigh in
-    // kGamesPlaces places, opened at kGamesDefault and drawn dimmed while the room is endless.
+    // kMaxPlayersPlaces places, opened at kRoomPlayersDefault.
     systems::NumberEntry maxPlayers{};
-    systems::NumberEntry games{};
 
-    // The rules the host sets on the game options screen. Not a setting and not kept between games:
-    // opening the menu and opening the setup screen from it both return the ghost piece to off and the
-    // wins to kDefaultWins. The game takes them when hosting starts (GameFlowState::twoPlayerRules).
+    // The rules the host sets on the Game Rules page. Not a setting and not kept between games: opening the
+    // menu and opening a setup screen from it both return the ghost piece to off, and the wins to kDefaultWins
+    // for a game or kRoomDefaultWins for a room. The game takes them when hosting starts
+    // (GameFlowState::twoPlayerRules).
     GameRules rules{};
 
     ConnectStatus status = ConnectStatus::IDLE;

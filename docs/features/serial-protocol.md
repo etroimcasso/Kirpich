@@ -57,7 +57,7 @@ On the height screen the cartridge starts the round on the master's Start alone,
 
 ### Plugging the cable in is the game's own
 
-The cartridge has no step for finding the other Game Boy: the cable is plugged in or it is not. Over a network the two copies have to find each other first, which takes screens the cartridge never had — the connection menu, the host's setup, game options, waiting and approval screens, and the joiner's four. Pairing a joiner uses four messages of the port's own (HELLO, WELCOME, REFUSED, CONFIRM) before any of the game's bytes cross, and the host clocks the handshake once both players have accepted, so both copies reach the music screen with nobody going back to the title. The design is [`connecting.md`](connecting.md).
+The cartridge has no step for finding the other Game Boy: the cable is plugged in or it is not. Over a network the two copies have to find each other first, which takes screens the cartridge never had — the connection menu, the host's setup pages, Game Rules page, waiting and approval screens, and the joiner's four. Pairing a joiner uses four messages of the port's own (HELLO, WELCOME, REFUSED, CONFIRM) before any of the game's bytes cross, and the host clocks the handshake once both players have accepted, so both copies reach the music screen with nobody going back to the title. The design is [`connecting.md`](connecting.md).
 
 ### A rematch goes straight to the round
 

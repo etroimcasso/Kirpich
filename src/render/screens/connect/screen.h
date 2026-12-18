@@ -6,7 +6,7 @@
 // in.
 //
 //   CONNECT_MENU    The three headed groups of rows and the cursor (MenuRows); both `tournament` rows
-//                   and `room` dimmed.
+//                   dimmed.
 //   CONNECT_DIRECT  The `direct` heading; the `address` label and its field on the three lines under it;
 //                   the `password` label and its field on one line; the `connect` row; the cursor
 //                   before the row it is on; the status line at the bottom.
@@ -14,15 +14,18 @@
 //                   port, its rules, `ghost` reading `on` or `off`, and `wins` and its number; and, once a
 //                   host that wants a
 //                   password is found, the `password` rows and `connect` as on the direct screen.
-//   HOST_SETUP      The `host game` heading; `mode` reading `open` or `password` with an arrow on each
+//   HOST_SETUP      The `host game` heading; `mode` reading `open` or `password` with an arrow on the
 //                   side it can still step to; the `password` label and field, dimmed while open; `port`
-//                   and its number entry; `game options`; `start hosting`; the cursor; the status line at
-//                   the bottom.
+//                   and its number entry; `set game rules` on the last line; the cursor.
+//   HOST_ROOM_SETUP The `host room` heading; Host Game's rows a line apart, `max players` and its number
+//                   entry after the port; `set game rules` on the same last line; the cursor.
 //   HOST_WAITING    The `host game` heading and the status line under it; the address another copy
 //                   dials and the port; and the password while the host wants one, so the host can read
 //                   it to the other player.
-//   GAME_OPTIONS    The `game options` heading; `ghost` reading `off` or `on` with an arrow on the side
-//                   it can step to; `wins` and its number entry under it; the cursor.
+//   GAME_RULES      The `game rules` heading; `ghost` reading `off` or `on` with an arrow on the side
+//                   it can step to; under it `wins` and its number entry from Host Game, or `room`
+//                   reading `endless` from Host Room; `start hosting` on the setup screens' last line;
+//                   the cursor; the status line at the bottom.
 //   HOST_APPROVAL   The `host game` heading; the joiner's username, or `a player` for one with none, with
 //                   its address in parentheses when that is known, over `wants to join`; the joiner's
 //                   card; `a accept  b deny` at the bottom.
@@ -43,9 +46,9 @@
 //
 // An entered field draws with its picked place blinking and an arrow over and under it (TextField,
 // render/components/text_field.h); a place nothing is written in shows an underscore. A number - the port,
-// the wins - draws every place, zeros before it, and entered, its digits selected and its arrows where they
-// act (NumberEntry, render/components/number_entry.h). Every number is decimal. Everything draws through the palette `ramp`; laid out in pixels by layout.h beside
-// this file.
+// max players, the wins - draws every place, zeros before it, and entered, its digits selected and its arrows
+// where they act (NumberEntry, render/components/number_entry.h). Every number is decimal. Everything draws
+// through the palette `ramp`; laid out in pixels by layout.h beside this file.
 
 #include <cstdint>
 #include <optional>

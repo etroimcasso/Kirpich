@@ -36,28 +36,31 @@
 //           soon as it is heard; a host that wants a password shows the password row and `connect`,
 //           and is dialed when the player presses.
 //   game    The host's setup: `mode` reads open or password, `password` is the host's password (dimmed
-//           while open), `port` is the port to listen on, `game options` opens the game options screen,
-//           and `start hosting` opens the waiting screen. Start starts hosting from any row but `game
-//           options`, which it opens, and from inside the port. The port is a number, 0 to 65535 in five
-//           places, at 0 when the screen opens from the menu; 0 has the operating system pick the port, and
-//           any other number is the port listened on. A port that cannot be taken reads cannot host here.
-//   room    Host Room's page: Host Game's rows, with `max players` between the port and `game options` - a
-//           number, 2 to 16 in two places, at 4 when the page opens - then `room`, the room's kind, which reads
-//           endless, and `games`, drawn dimmed; the cursor steps over those two. The page opens its wins at 1.
-//           `start hosting` opens the room's lobby (render/screens/room/room_screens.h). A host whose room has
-//           every seat taken, held or welcomed refuses the next joiner, which reads room is full.
+//           while open), `port` is the port to listen on, and `set game rules` opens the Game Rules page,
+//           where hosting starts. Start opens the Game Rules page from any row, from inside the password and
+//           the port too. The port is a number, 0 to 65535 in five places, at 0 when the screen opens from
+//           the menu; 0 has the operating system pick the port, and any other number is the port listened on.
+//   room    Host Room's page: Host Game's rows, with `max players` after the port - a number, 2 to 16 in two
+//           places, at 4 when the page opens - then `set game rules`. A host whose room has every seat taken,
+//           held or welcomed refuses the next joiner, which reads room is full.
 //   profile The player's own profile, which is no part of connecting: its screens are in
 //           render/screens/profile/profile.h, and B on the first of them returns here.
 //
-// The game options screen holds the rules of the game about to be hosted (state/game_rules.h), one row
-// a rule: `ghost` reads off or on, Left for off and Right for on; `wins` is a number, 1 to 255 in three
-// places, the round wins that take the match, which GameRules::wins follows. Up, Down and Tab walk the
-// two. B returns to the setup screen it was opened from with the cursor on `game options`; nothing else
-// leaves it. Opening a setup screen from the menu returns the ghost piece to off and the wins to four for a
-// game, or one for a room, and starting to host makes the rules the game's (GameFlowState::twoPlayerRules).
+// The Game Rules page holds the rules of what is about to be hosted (state/game_rules.h), a row each, and
+// only those that apply to it, then `start hosting`. From Host Game: `ghost` reads off or on, Left for off
+// and Right for on; `wins` is a number, 1 to 255 in three places, the round wins that take the match, which
+// GameRules::wins follows. From Host Room: `ghost`, and `room`, the room's kind, which reads endless, the one
+// kind there is; the cursor steps over it. Up, Down and Tab walk the rows the cursor stands on, and it opens
+// on `ghost`. `start hosting`, and Start from any row or from inside the wins, listens on the setup screen's
+// port: a game goes to its waiting screen, and a room to its lobby (render/screens/room/room_screens.h). A
+// port that cannot be taken keeps the page, which reads cannot host here. B returns to the setup screen it
+// was opened from with the cursor on `set game rules`. Opening a setup screen from the menu returns the ghost
+// piece to off and the wins to four for a game, or kRoomDefaultWins for a room, and starting to host makes
+// the rules the game's (GameFlowState::twoPlayerRules).
 //
 // The waiting screen shows the host's address, its port and its password while it listens, and
-// announces itself on the local network. B stops hosting and returns to the setup screen.
+// announces itself on the local network. B stops hosting and returns to the Game Rules page, the cursor on
+// `start hosting`.
 //
 // Nobody plays before both players have said yes, the host first:
 //
@@ -83,19 +86,19 @@
 // A text field - the address, a password - is a row the cursor walks past like any other until it is
 // entered: A on its row, or a click in it (ConnectState::fieldEntered). An entered field takes the frame
 // (textFieldFrame, systems/text_field.h; the fields are TextFieldEntry::FREE) and the keyboard.
-// Finishing is the screen's own Start: it dials, or starts hosting. NextField - Tab, or a controller's
+// Finishing is the screen's own Start: it dials, or opens the Game Rules page. NextField - Tab, or a controller's
 // Select - leaves the field and moves the cursor to the next row, wrapping from the last to the first; on a
 // row with nothing entered Up and Down walk the rows, and NextField does too. The field's ways out - Escape,
 // B on the first place, Backspace in an empty field - leave the field with the cursor kept on its row, and a
 // Backspace still held does nothing in it until it is let go; B on the row then leaves the screen. Changing
 // screens leaves the field too.
 //
-// A number - the host's port, the wins - is a row of the same kind, entered by A or a click on its leftmost
+// A number - the host's port, max players, the wins - is a row of the same kind, entered by A or a click on its leftmost
 // digit, or a click on the digit under it, and taking the frame as a number entry (numberEntryFrame,
 // systems/number_entry.h): Up and Down step the picked place, Left and Right move the pick, the digit keys type.
 // A and Start keep its value, B and Escape put back the value it had when it was entered, each leaving it with the
-// cursor on its row, with TINK; Start from inside the port also starts hosting. NextField leaves it for the next
-// row.
+// cursor on its row, with TINK; Start from inside a setup screen's number also opens the Game Rules page, and from
+// inside the wins starts hosting. NextField leaves it for the next row.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -207,30 +210,37 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 }
 
 // Whether the setup screen's cursor can stand on `row`, on Host Room's page (`hostingRoom`) or Host Game's.
-// Max players, the room's kind and its games are Host Room's alone, and the cursor steps over the kind and
-// the games.
+// Max players is Host Room's alone.
 [[nodiscard]] constexpr bool hostSetupRowSelectable(HostSetupRow row, bool hostingRoom) noexcept {
+    return row != HostSetupRow::MAX_PLAYERS || hostingRoom;
+}
+
+// Whether `row` stands on the Game Rules page opened from Host Room's page (`hostingRoom`) or from Host
+// Game's: the wins on Host Game's alone, the room's kind on Host Room's alone.
+[[nodiscard]] constexpr bool gameRulesRowShown(GameRulesRow row, bool hostingRoom) noexcept {
     switch (row) {
-        case HostSetupRow::MAX_PLAYERS:
+        case GameRulesRow::WINS:
+            return !hostingRoom;
+        case GameRulesRow::ROOM:
             return hostingRoom;
-        case HostSetupRow::ROOM:
-        case HostSetupRow::GAMES:
-            return false;
-        case HostSetupRow::MODE:
-        case HostSetupRow::PASSWORD:
-        case HostSetupRow::PORT:
-        case HostSetupRow::OPTIONS:
-        case HostSetupRow::START:
+        case GameRulesRow::GHOST:
+        case GameRulesRow::START:
             break;
     }
     return true;
 }
 
+// Whether the Game Rules page's cursor can stand on `row`: a row the page shows, but the room's kind, which
+// reads endless, the one kind there is, and takes no press.
+[[nodiscard]] constexpr bool gameRulesRowSelectable(GameRulesRow row, bool hostingRoom) noexcept {
+    return row != GameRulesRow::ROOM && gameRulesRowShown(row, hostingRoom);
+}
+
 // Whether a connect screen's text field has been entered in the state `game` is in, and so takes the
 // keyboard: the field or number on the cursor's row - the direct screen's address or password, the search
 // screen's password while a host that wants one is found, the host's setup's password while it wants one,
-// its port or Host Room's max players, or the game options' wins - with ConnectState::fieldEntered set. It is the connect screens' part of textFieldFocused
-// (systems/text_input.h), which the host asks.
+// its port or Host Room's max players, or the Game Rules page's wins - with ConnectState::fieldEntered set.
+// It is the connect screens' part of textFieldFocused (systems/text_input.h), which the host asks.
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 
 // One frame of each screen. Each blinks the shared cursor, counts ConnectState::tick, offers the SLAVE
@@ -241,14 +251,14 @@ void connectDirect(GameContext& game, const ConnectWiring& wiring);
 void connectSearch(GameContext& game, const ConnectWiring& wiring);
 void hostSetup(GameContext& game, const ConnectWiring& wiring);
 void hostWaiting(GameContext& game, const ConnectWiring& wiring);
-void gameOptions(GameContext& game, const ConnectWiring& wiring);
+void gameRules(GameContext& game, const ConnectWiring& wiring);
 void hostApproval(GameContext& game, const ConnectWiring& wiring);
 void joinWaiting(GameContext& game, const ConnectWiring& wiring);
 void joinConfirm(GameContext& game, const ConnectWiring& wiring);
 
 // Install the ten handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP,
 // HOST_ROOM_SETUP (hostSetup, which reads which page it is from ConnectState::hostingRoom), HOST_WAITING,
-// GAME_OPTIONS, HOST_APPROVAL, JOIN_WAITING and JOIN_CONFIRM.
+// GAME_RULES, HOST_APPROVAL, JOIN_WAITING and JOIN_CONFIRM.
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
 
 }  // namespace kirpich::systems

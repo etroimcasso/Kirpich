@@ -59,7 +59,7 @@ using kirpich::ConnectMenuRow;
 using kirpich::ConnectSearchRow;
 using kirpich::ConnectStatus;
 using kirpich::FoundHost;
-using kirpich::GameOptionsRow;
+using kirpich::GameRulesRow;
 using kirpich::GameState;
 using kirpich::HostSetupRow;
 using kirpich::SerialRole;
@@ -143,7 +143,7 @@ void run(GameContext& game, const ConnectWiring& w) {
         case GameState::HOST_SETUP:     sys::hostSetup(game, w); return;
         case GameState::HOST_ROOM_SETUP: sys::hostSetup(game, w); return;
         case GameState::HOST_WAITING:   sys::hostWaiting(game, w); return;
-        case GameState::GAME_OPTIONS:   sys::gameOptions(game, w); return;
+        case GameState::GAME_RULES:   sys::gameRules(game, w); return;
         case GameState::HOST_APPROVAL:  sys::hostApproval(game, w); return;
         case GameState::JOIN_WAITING:   sys::joinWaiting(game, w); return;
         case GameState::JOIN_CONFIRM:   sys::joinConfirm(game, w); return;
@@ -212,9 +212,9 @@ GameContext atHostSetup(const ConnectWiring& w) {
     return game;
 }
 
-GameContext atGameOptions(const ConnectWiring& w) {
+GameContext atGameRules(const ConnectWiring& w) {
     GameContext game     = atHostSetup(w);
-    game.connect.hostRow = HostSetupRow::OPTIONS;
+    game.connect.hostRow = HostSetupRow::RULES;
     frame(game, w, {Action::Confirm});
     return game;
 }
@@ -548,7 +548,7 @@ TEST(ConnectScreens, BackspaceOffAnEnteredFieldDoesNothing) {
     sys::typeIntoTextField(host.connect.password, "pw");
     host.connect.port.value = 80;
     for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::PASSWORD, HostSetupRow::PORT,
-                                   HostSetupRow::OPTIONS, HostSetupRow::START}) {
+                                   HostSetupRow::RULES}) {
         host.connect.hostRow = row;
         host.joypad.pressed  = onKey;
         host.joypad.held     = onKey;
@@ -754,7 +754,7 @@ TEST(ConnectScreens, TextFieldFocusedFollowsTheEnteredField) {
     EXPECT_FALSE(sys::connectFieldFocused(host)) << "locked while open";
     host.connect.hostKeyed = true;
     EXPECT_TRUE(sys::connectFieldFocused(host));
-    for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::OPTIONS, HostSetupRow::START}) {
+    for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::RULES}) {
         host.connect.hostRow = row;
         EXPECT_FALSE(sys::connectFieldFocused(host));
     }
@@ -764,7 +764,7 @@ TEST(ConnectScreens, TextFieldFocusedFollowsTheEnteredField) {
         EXPECT_TRUE(sys::connectFieldFocused(host)) << "the port whatever the mode: " << keyed;
     }
 
-    EXPECT_FALSE(sys::connectFieldFocused(atGameOptions(w)));
+    EXPECT_FALSE(sys::connectFieldFocused(atGameRules(w)));
     EXPECT_FALSE(sys::connectFieldFocused(atMenu()));
 }
 
@@ -789,9 +789,9 @@ TEST(ConnectScreens, AEntersTheFieldOnItsRow) {
     frame(host, w, {Action::Confirm});
     EXPECT_TRUE(sys::connectFieldFocused(host));
     frame(host, w, {Action::LeaveField});
-    host.connect.hostRow = HostSetupRow::OPTIONS;
+    host.connect.hostRow = HostSetupRow::RULES;
     frame(host, w, {Action::Confirm});
-    ASSERT_EQ(host.flow.gameState, GameState::GAME_OPTIONS);
+    ASSERT_EQ(host.flow.gameState, GameState::GAME_RULES);
     frame(host, w, {Action::Back});
     ASSERT_EQ(host.flow.gameState, GameState::HOST_SETUP);
     EXPECT_FALSE(host.connect.fieldEntered);
@@ -1226,37 +1226,44 @@ TEST(ConnectScreens, TheHostsPasswordIsLockedWhileOpen) {
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
 }
 
-// The setup screen's rows in order: the mode, the password, the port, the game options, and start hosting
-// last. Down walks them all, past the port's field, with an end stop at start hosting, and leaves the port as
-// it was; NextField walks them with a wrap.
-TEST(ConnectScreens, TheHostsRowsEndAtStartHosting) {
+// The setup screen's rows in order: the mode, the password, the port, and set game rules last. Down walks them
+// all, past the port's field, with an end stop at set game rules, and leaves the port as it was; NextField walks
+// them with a wrap.
+TEST(ConnectScreens, TheHostsRowsEndAtSetGameRules) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostSetup(w);
-    for (const HostSetupRow row : {HostSetupRow::PASSWORD, HostSetupRow::PORT, HostSetupRow::OPTIONS,
-                                   HostSetupRow::START, HostSetupRow::START}) {
+    for (const HostSetupRow row : {HostSetupRow::PASSWORD, HostSetupRow::PORT, HostSetupRow::RULES,
+                                   HostSetupRow::RULES}) {
         frame(game, w, {Action::MenuDown});
         EXPECT_EQ(game.connect.hostRow, row);
     }
     EXPECT_EQ(game.connect.port.value, 0u) << "Down walks past the port, stepping nothing";
     for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::PASSWORD, HostSetupRow::PORT,
-                                   HostSetupRow::OPTIONS, HostSetupRow::START}) {
+                                   HostSetupRow::RULES}) {
         frame(game, w, {Action::NextField});
         EXPECT_EQ(game.connect.hostRow, row);
     }
 }
 
-// A or Start on the game options row opens the screen, and neither starts hosting.
-TEST(ConnectScreens, TheOptionsRowOpensGameOptions) {
-    for (const Action act : {Action::Confirm, Action::Start}) {
-        Probe       probe;
-        const auto  w        = probe.wiring();
-        GameContext game     = atHostSetup(w);
-        game.connect.hostRow = HostSetupRow::OPTIONS;
-        frame(game, w, {act});
-        EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
-        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
-        EXPECT_EQ(probe.hosted, 0);
+// A on set game rules opens the Game Rules page, and so does Start from any row; neither starts hosting. The
+// page opens on the ghost row with nothing said.
+TEST(ConnectScreens, SetGameRulesOpensTheGameRulesPage) {
+    for (const HostSetupRow from : {HostSetupRow::RULES, HostSetupRow::MODE, HostSetupRow::PORT}) {
+        for (const Action act : {Action::Confirm, Action::Start}) {
+            if (act == Action::Confirm && from != HostSetupRow::RULES) continue;
+            Probe       probe;
+            const auto  w        = probe.wiring();
+            GameContext game     = atHostSetup(w);
+            game.connect.hostRow = from;
+            game.connect.status  = ConnectStatus::CANNOT_HOST;
+            frame(game, w, {act});
+            EXPECT_EQ(game.flow.gameState, GameState::GAME_RULES);
+            EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
+            EXPECT_EQ(game.connect.status, ConnectStatus::IDLE);
+            EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+            EXPECT_EQ(probe.hosted, 0);
+        }
     }
 }
 
@@ -1265,8 +1272,8 @@ TEST(ConnectScreens, TheOptionsRowOpensGameOptions) {
 TEST(ConnectScreens, TheGhostRuleStepsBetweenOffAndOn) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
+    GameContext game = atGameRules(w);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
     EXPECT_FALSE(game.connect.rules.ghost);
 
     frame(game, w, {Action::MenuLeft});
@@ -1282,36 +1289,36 @@ TEST(ConnectScreens, TheGhostRuleStepsBetweenOffAndOn) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
 }
 
-// On the ghost row every press but Left, Right, Down, Tab and B leaves the screen as it was: Up is an end stop,
-// and nothing there is entered or started.
-TEST(ConnectScreens, GameOptionsIgnoresTheOtherPresses) {
+// On the ghost row every press but Left, Right, Down, Tab, Start and B leaves the page as it was: Up is an end
+// stop, and nothing there is entered or started.
+TEST(ConnectScreens, GameRulesIgnoresTheOtherPresses) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
-    for (const Action act : {Action::MenuUp, Action::Confirm, Action::Start, Action::LeaveField}) {
+    GameContext game = atGameRules(w);
+    for (const Action act : {Action::MenuUp, Action::Confirm, Action::LeaveField}) {
         frame(game, w, {act});
-        EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
-        EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
+        EXPECT_EQ(game.flow.gameState, GameState::GAME_RULES);
+        EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
         EXPECT_FALSE(game.connect.rules.ghost);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     }
     EXPECT_EQ(probe.hosted, 0);
 }
 
-// B returns to the setup screen on the row that opened the screen, with the rule, the mode and the
-// password as they were set.
-TEST(ConnectScreens, BackFromGameOptionsKeepsTheSetup) {
+// B returns to the setup screen on the row that opened the page, with the rule, the mode and the password as
+// they were set.
+TEST(ConnectScreens, BackFromGameRulesKeepsTheSetup) {
     Probe       probe;
     const auto  w          = probe.wiring();
     GameContext game       = atHostSetup(w);
     game.connect.hostKeyed = true;
     sys::typeIntoTextField(game.connect.password, "secret");
-    game.connect.hostRow = HostSetupRow::OPTIONS;
+    game.connect.hostRow = HostSetupRow::RULES;
     frame(game, w, {Action::Confirm});
     frame(game, w, {Action::MenuRight});
     frame(game, w, {Action::Back});
     EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::RULES);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     EXPECT_TRUE(game.connect.rules.ghost);
     EXPECT_TRUE(game.connect.hostKeyed);
@@ -1330,13 +1337,13 @@ TEST(ConnectScreens, OpeningHostGameTurnsEveryRuleOff) {
     EXPECT_EQ(game.connect.rules, kirpich::GameRules{});
 }
 
-// Starting to host makes the screen's rules the game's, on or off, over an earlier game's; a port that
-// cannot be taken leaves them. The waiting screen keeps them for the announce.
+// Starting to host makes the page's rules the game's, on or off, over an earlier game's; a port that cannot be
+// taken leaves them. The waiting screen keeps them for the announce.
 TEST(ConnectScreens, StartHostingMakesTheRulesTheGames) {
     Probe      probe;
     const auto w = probe.wiring();
     for (const bool ghost : {true, false}) {
-        GameContext game               = atHostSetup(w);
+        GameContext game               = atGameRules(w);
         game.connect.rules.ghost       = ghost;
         game.flow.twoPlayerRules.ghost = !ghost;
         frame(game, w, {Action::Start});
@@ -1345,14 +1352,15 @@ TEST(ConnectScreens, StartHostingMakesTheRulesTheGames) {
         EXPECT_EQ(game.connect.rules.ghost, ghost);
     }
     probe.hostAnswer         = std::nullopt;
-    GameContext none         = atHostSetup(w);
+    GameContext none         = atGameRules(w);
     none.connect.rules.ghost = true;
     frame(none, w, {Action::Start});
     EXPECT_FALSE(none.flow.twoPlayerRules.ghost);
 }
 
-// Start hosting listens with the password, on the system's pick while the port is blank, and opens the
-// waiting screen; a port that cannot be taken keeps the setup screen and says so.
+// Start hosting on the Game Rules page listens with the password, on the system's pick while the port is blank,
+// and opens the waiting screen; a port that cannot be taken keeps the page and says so. Start from any row of the
+// page hosts too.
 TEST(ConnectScreens, StartHostingOpensTheWaitingScreen) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -1362,6 +1370,10 @@ TEST(ConnectScreens, StartHostingOpensTheWaitingScreen) {
     enterField(game, w);
     frame(game, w, {}, "secret");
     frame(game, w, {Action::Start});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES) << "Start from the password goes on to the rules";
+    EXPECT_EQ(probe.hosted, 0);
+    game.connect.rulesRow = GameRulesRow::START;
+    frame(game, w, {Action::Confirm});
     EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPassword, "secret");
     EXPECT_EQ(probe.hostPort, 0) << "a blank port asks for the system's pick";
@@ -1369,13 +1381,17 @@ TEST(ConnectScreens, StartHostingOpensTheWaitingScreen) {
     EXPECT_EQ(game.connect.hostPort, 52011);
     EXPECT_EQ(game.connect.status, ConnectStatus::WAITING);
 
+    GameContext ghost = atGameRules(w);
+    frame(ghost, w, {Action::Start});
+    EXPECT_EQ(ghost.flow.gameState, GameState::HOST_WAITING) << "Start hosts from the ghost row";
+
     Probe refused;
-    refused.hostAnswer      = std::nullopt;
-    const auto  w2          = refused.wiring();
-    GameContext none        = atHostSetup(w2);
-    none.connect.hostRow    = HostSetupRow::START;
+    refused.hostAnswer    = std::nullopt;
+    const auto  w2        = refused.wiring();
+    GameContext none      = atGameRules(w2);
+    none.connect.rulesRow = GameRulesRow::START;
     frame(none, w2, {Action::Confirm});
-    EXPECT_EQ(none.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(none.flow.gameState, GameState::GAME_RULES);
     EXPECT_EQ(none.connect.status, ConnectStatus::CANNOT_HOST);
 }
 
@@ -1405,13 +1421,15 @@ TEST(ConnectScreens, TheHostsPortTakesDigits) {
     EXPECT_EQ(game.connect.port.value, 47100u) << "Up steps the picked place";
 }
 
-// A typed port is the one the host asks to listen on, Start hosting from inside the entry, and the waiting screen
-// shows the port taken.
+// A typed port is the one the host asks to listen on, Start from inside the entry going on to the Game Rules page
+// and Start there hosting, and the waiting screen shows the port taken.
 TEST(ConnectScreens, ATypedPortIsListenedOn) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostPort(w);
     frame(game, w, {}, "47000");
+    frame(game, w, {Action::Start});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
     frame(game, w, {Action::Start});
     EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPort, 47000);
@@ -1423,7 +1441,7 @@ TEST(ConnectScreens, ATypedPortIsListenedOn) {
 TEST(ConnectScreens, AZeroPortIsTheSystemsPick) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atHostSetup(w);
+    GameContext game = atGameRules(w);
     frame(game, w, {Action::Start});
     EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPort, 0);
@@ -1440,6 +1458,7 @@ TEST(ConnectScreens, ThePortIsHeldToTheHighest) {
     frame(game, w, {Action::MenuUp});
     EXPECT_EQ(game.connect.port.value, 65535u) << "an end stop at the top";
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, w, {Action::Start});
     frame(game, w, {Action::Start});
     EXPECT_EQ(probe.hostPort, 65535);
 }
@@ -1504,7 +1523,7 @@ TEST(ConnectScreens, LeavingThePortKeepsItsRow) {
 }
 
 GameContext atWaiting(const ConnectWiring& w) {
-    GameContext game = atHostSetup(w);
+    GameContext game = atGameRules(w);
     frame(game, w, {Action::Start});
     return game;
 }
@@ -1681,7 +1700,7 @@ TEST(ConnectScreens, AnUnansweredHandshakeIsClockedAgain) {
     EXPECT_EQ(game.link.outgoing.size(), 1u);
 }
 
-// B stops hosting and returns to the setup screen.
+// B stops hosting and returns to the Game Rules page that started it, the cursor on start hosting.
 TEST(ConnectScreens, BackFromWaitingStopsHosting) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -1689,7 +1708,9 @@ TEST(ConnectScreens, BackFromWaitingStopsHosting) {
     probe.stoppedHosting = 0;  // the menu gave the old link up as it opened
     frame(game, w, {Action::Back});
     EXPECT_EQ(probe.stoppedHosting, 1);
-    EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START);
+    EXPECT_EQ(game.connect.status, ConnectStatus::IDLE);
     EXPECT_EQ(game.connect.hostPort, 0);
 }
 
@@ -1701,7 +1722,7 @@ TEST(ConnectScreens, TheInstallerFillsTheNineSlots) {
     sys::installConnectScreens(dispatcher, probe.wiring());
     for (const GameState state : {GameState::CONNECT_MENU, GameState::CONNECT_DIRECT,
                                   GameState::CONNECT_SEARCH, GameState::HOST_SETUP,
-                                  GameState::HOST_WAITING, GameState::GAME_OPTIONS,
+                                  GameState::HOST_WAITING, GameState::GAME_RULES,
                                   GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
                                   GameState::JOIN_CONFIRM}) {
         GameContext game;
@@ -1717,7 +1738,7 @@ TEST(ConnectScreens, TheInstallerFillsTheNineSlots) {
 TEST(ConnectScreens, AClockOnAnyConnectScreenElectsTheRole) {
     for (const GameState state : {GameState::CONNECT_MENU, GameState::CONNECT_DIRECT,
                                   GameState::CONNECT_SEARCH, GameState::HOST_SETUP,
-                                  GameState::HOST_WAITING, GameState::GAME_OPTIONS,
+                                  GameState::HOST_WAITING, GameState::GAME_RULES,
                                   GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
                                   GameState::JOIN_CONFIRM}) {
         GameContext game;
@@ -1855,27 +1876,31 @@ TEST(ConnectScreens, TheWaitingScreenShowsWhereToDial) {
     expectDrawn(content, kirpich::render::Glyphs("waiting", 52, 32, 8, kAtlas, kRamp), "the status");
 }
 
-// The host's setup draws its five rows, the port under the password and start hosting last, with the
-// cursor before the row it is on.
-TEST(ConnectScreens, TheHostSetupDrawsGameOptionsBeforeStartHosting) {
+// The host's setup draws its four rows, the port under the password and set game rules last on the line start
+// hosting had, with the cursor before the row it is on. Nothing else stands on the page: no start hosting, no
+// status line.
+TEST(ConnectScreens, TheHostSetupDrawsSetGameRulesLast) {
     kirpich::ConnectState ui;
     sys::openNumberEntry(ui.port, 0, 0, 65535, kirpich::kPortLimit);
+    ui.status = ConnectStatus::CANNOT_HOST;
     struct At {
         HostSetupRow row;
         int          y;
     };
     for (const At at : {At{HostSetupRow::MODE, 32}, At{HostSetupRow::PASSWORD, 48}, At{HostSetupRow::PORT, 88},
-                        At{HostSetupRow::OPTIONS, 104}, At{HostSetupRow::START, 120}}) {
+                        At{HostSetupRow::RULES, 120}}) {
         ui.hostRow         = at.row;
         const auto content = contentOf(
             kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+        expectDrawn(content, kirpich::render::Glyphs("host game", 44, 16, 8, kAtlas, kRamp), "the heading");
         expectDrawn(content, kirpich::render::Glyphs("mode", 24, 32, 8, kAtlas, kRamp), "mode");
         expectDrawn(content, kirpich::render::Glyphs("port", 24, 88, 8, kAtlas, kRamp), "port");
-        expectDrawn(content, kirpich::render::Glyphs("game options", 24, 104, 8, kAtlas, kRamp),
-                    "game options");
-        expectDrawn(content, kirpich::render::Glyphs("start hosting", 24, 120, 8, kAtlas, kRamp),
-                    "start hosting");
+        expectDrawn(content, kirpich::render::Glyphs("set game rules", 24, 120, 8, kAtlas, kRamp),
+                    "set game rules");
         expectDrawn(content, kirpich::render::Glyphs("-", 8, at.y, 8, kAtlas, kRamp), "the cursor");
+        for (const retropp::Sprite& sprite : content) {
+            EXPECT_LT(sprite.y, 136) << sprite.key.value << ": nothing on the status line";
+        }
     }
 }
 
@@ -1916,18 +1941,19 @@ TEST(ConnectScreens, TheHostsPortEntryDrawsItsDigits) {
     }
 }
 
-// The game options screen draws its heading and the ghost row, the value where the mode's value is and
-// one arrow, on the side the rule can step to.
-TEST(ConnectScreens, GameOptionsDrawsTheGhostRule) {
-    EXPECT_TRUE(kirpich::render::connectScreenShown(GameState::GAME_OPTIONS));
+// The Game Rules page draws its heading and the ghost row, the value where the mode's value is and one arrow, on
+// the side the rule can step to, and start hosting on the setup screens' last line.
+TEST(ConnectScreens, GameRulesDrawsTheGhostRule) {
+    EXPECT_TRUE(kirpich::render::connectScreenShown(GameState::GAME_RULES));
     for (const bool on : {false, true}) {
         kirpich::ConnectState ui;
         ui.rules.ghost     = on;
-        const auto layers  = kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true,
+        const auto layers  = kirpich::render::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true,
                                                             kAtlas, kRamp);
         const auto content = contentOf(layers);
-        expectDrawn(content, kirpich::render::Glyphs("game options", 32, 16, 8, kAtlas, kRamp),
+        expectDrawn(content, kirpich::render::Glyphs("game rules", 40, 16, 8, kAtlas, kRamp),
                     "the heading");
+        expectDrawn(content, kirpich::render::Glyphs("start hosting", 24, 120, 8, kAtlas, kRamp), "start hosting");
         expectDrawn(content, kirpich::render::Glyphs("ghost", 24, 32, 8, kAtlas, kRamp), "the label");
         expectDrawn(content, kirpich::render::Glyphs(on ? "on" : "off", 80, 32, 8, kAtlas, kRamp),
                     "the value");
@@ -2348,15 +2374,15 @@ TEST(ConnectScreens, TheMouseGoesBackFromEveryScreen) {
         EXPECT_EQ(setup.flow.gameState, GameState::CONNECT_MENU);
         EXPECT_EQ(setup.connect.menuRow, ConnectMenuRow::HOST_GAME);
 
-        GameContext options = atGameOptions(w);
+        GameContext options = atGameRules(w);
         frame(options, w, {}, {}, back);
         EXPECT_EQ(options.flow.gameState, GameState::HOST_SETUP);
-        EXPECT_EQ(options.connect.hostRow, HostSetupRow::OPTIONS);
+        EXPECT_EQ(options.connect.hostRow, HostSetupRow::RULES);
 
         GameContext waiting = atWaiting(w);
         const int   stopped = probe.stoppedHosting;
         frame(waiting, w, {}, {}, back);
-        EXPECT_EQ(waiting.flow.gameState, GameState::HOST_SETUP);
+        EXPECT_EQ(waiting.flow.gameState, GameState::GAME_RULES);
         EXPECT_EQ(probe.stoppedHosting, stopped + 1);
 
         GameContext approval = atApproval(w);
@@ -2455,18 +2481,18 @@ TEST(ConnectScreens, TheHostsRowsTakeAClick) {
     frame(game, w, {}, {}, clickAt(60, 66));
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::PASSWORD) << "the cursor stands on it, as the pad's does";
     EXPECT_FALSE(sys::connectFieldFocused(game)) << "dimmed while the mode is open";
-    frame(game, w, {}, {}, moveTo(80, 108));
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    frame(game, w, {}, {}, moveTo(80, 122));
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::RULES);
     frame(game, w, {}, {}, clickAt(100, 92));
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "the port takes the keyboard whatever the mode";
     frame(game, w, {}, {}, moveTo(100, 82));
     EXPECT_TRUE(sys::connectFieldFocused(game));
     EXPECT_FALSE(game.connect.pointedRow.has_value()) << "over its up arrow is over its own row";
-    frame(game, w, {}, {}, moveTo(80, 108));
+    frame(game, w, {}, {}, moveTo(80, 122));
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT) << "the keys still go to the entered port";
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "moving the mouse never leaves it";
-    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(HostSetupRow::OPTIONS))
+    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(HostSetupRow::RULES))
         << "the cursor shows where the next click lands";
     frame(game, w, {}, "7");
     EXPECT_EQ(game.connect.port.value, 700u) << "typed into the port, on the digit the click picked";
@@ -2484,18 +2510,23 @@ TEST(ConnectScreens, TheHostsRowsTakeAClick) {
     EXPECT_FALSE(game.connect.hostKeyed) << "its other value again";
     frame(game, w, {}, {}, clickAt(120, 36));
 
-    frame(game, w, {}, {}, clickAt(60, 108));
-    ASSERT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    frame(game, w, {}, {}, clickAt(60, 122));
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES) << "a click on set game rules";
     frame(game, w, {}, {}, clickAt(60, 36));
     EXPECT_TRUE(game.connect.rules.ghost);
-    frame(game, w, {}, {}, clickAt(60, 60));
+    frame(game, w, {}, {}, clickAt(60, 64));
     EXPECT_TRUE(game.connect.rules.ghost) << "no row is there";
     frame(game, w, {}, {}, clickAt(60, 36));
     EXPECT_FALSE(game.connect.rules.ghost);
     frame(game, w, {Action::Back});
+    ASSERT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(probe.hosted, 0);
 
     frame(game, w, {}, {}, clickAt(60, 124));
-    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    EXPECT_EQ(probe.hosted, 0);
+    frame(game, w, {}, {}, clickAt(60, 124));
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING) << "a click on start hosting";
     EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPassword, "key");
 }
@@ -2544,25 +2575,26 @@ TEST(ConnectScreens, EveryScreenDrawsTheBackArrow) {
 
 // ── The wins ──────────────────────────────────────────────────────────────────────────────────────
 
-// Game Options' second row is the wins: a number entry opened at four, one to 255 in three places, under the ghost
-// row. Down reaches it, A enters it, and the rules the host starts with follow it.
+// The Game Rules page Host Game opens has the wins as its second row: a number entry opened at four, one to 255 in
+// three places, under the ghost row. Down reaches it, A enters it, the rules the host starts with follow it, and
+// Start from inside it keeps its value and hosts.
 TEST(ConnectScreens, TheWinsRowIsANumberEntry) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
+    GameContext game = atGameRules(w);
     sys::NumberEntry opened;
     sys::openNumberEntry(opened, 4, 1, 255, 3);
     EXPECT_EQ(game.connect.wins, opened);
     EXPECT_EQ(game.connect.rules.wins, 4);
 
     frame(game, w, {Action::MenuDown});
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::WINS);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     EXPECT_FALSE(sys::connectFieldFocused(game)) << "the cursor walks onto the row without entering it";
     frame(game, w, {Action::MenuUp});
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
     frame(game, w, {Action::NextField});
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::WINS);
 
     frame(game, w, {Action::Confirm});
     ASSERT_TRUE(sys::connectFieldFocused(game));
@@ -2578,19 +2610,14 @@ TEST(ConnectScreens, TheWinsRowIsANumberEntry) {
     EXPECT_EQ(game.connect.wins.value, 4u) << "B puts back what it held when entered";
     EXPECT_EQ(game.connect.rules.wins, 4);
     EXPECT_FALSE(sys::connectFieldFocused(game));
-    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS) << "and leaves the entry, not the screen";
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_RULES) << "and leaves the entry, not the screen";
 
     frame(game, w, {Action::Confirm});
     frame(game, w, {}, "012");
     EXPECT_EQ(game.connect.wins.value, 12u);
     frame(game, w, {Action::Start});
-    EXPECT_FALSE(sys::connectFieldFocused(game)) << "Start keeps it, and starts nothing here";
-    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
-    EXPECT_EQ(probe.hosted, 0);
-    frame(game, w, {Action::Back});
-    ASSERT_EQ(game.flow.gameState, GameState::HOST_SETUP);
-    game.connect.hostRow = HostSetupRow::START;
-    frame(game, w, {Action::Confirm});
+    EXPECT_FALSE(sys::connectFieldFocused(game)) << "Start keeps it";
+    EXPECT_EQ(probe.hosted, 1) << "and hosts";
     ASSERT_EQ(game.flow.gameState, GameState::HOST_WAITING);
     EXPECT_EQ(game.flow.twoPlayerRules.wins, 12) << "the game is hosted to twelve wins";
 }
@@ -2599,8 +2626,8 @@ TEST(ConnectScreens, TheWinsRowIsANumberEntry) {
 TEST(ConnectScreens, TheWinsAreHeldToTheirRange) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
-    game.connect.optionsRow = GameOptionsRow::WINS;
+    GameContext game = atGameRules(w);
+    game.connect.rulesRow = GameRulesRow::WINS;
     frame(game, w, {Action::Confirm});
     frame(game, w, {}, "000");
     EXPECT_EQ(game.connect.wins.value, 1u);
@@ -2617,7 +2644,7 @@ TEST(ConnectScreens, TheWinsAreHeldToTheirRange) {
 TEST(ConnectScreens, OpeningHostGameReturnsTheWinsToFour) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
+    GameContext game = atGameRules(w);
     game.connect.wins.value = 9;
     frame(game, w, {Action::Back});
     frame(game, w, {Action::Back});
@@ -2634,26 +2661,26 @@ TEST(ConnectScreens, OpeningHostGameReturnsTheWinsToFour) {
 TEST(ConnectScreens, TheWinsRowTakesTheMouse) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
+    GameContext game = atGameRules(w);
     frame(game, w, {}, {}, clickAt(97, 50));
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::WINS);
     ASSERT_TRUE(sys::connectFieldFocused(game));
     EXPECT_EQ(game.connect.wins.place, 2) << "the ones, under the click";
     frame(game, w, {}, {}, clickAt(98, 42));
     EXPECT_EQ(game.connect.wins.value, 5u) << "its up arrow, though it stands on the ghost row's margin";
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::WINS);
     frame(game, w, {}, {}, moveTo(98, 42));
     EXPECT_TRUE(sys::connectFieldFocused(game));
     EXPECT_FALSE(game.connect.pointedRow.has_value()) << "its up arrow is the entry's, though on the ghost row's margin";
     frame(game, w, {}, {}, moveTo(60, 34));
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::WINS);
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "moving the mouse never leaves the entry";
-    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(GameOptionsRow::GHOST));
+    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(GameRulesRow::GHOST));
     EXPECT_FALSE(game.connect.rules.ghost) << "moving onto the ghost row changes nothing";
     frame(game, w, {Action::MenuUp});
     EXPECT_EQ(game.connect.wins.value, 6u) << "the pad still steps the entered wins";
     frame(game, w, {}, {}, clickAt(60, 34));
-    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST) << "a click outside leaves it and acts there";
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST) << "a click outside leaves it and acts there";
     EXPECT_FALSE(sys::connectFieldFocused(game));
     EXPECT_TRUE(game.connect.rules.ghost);
     EXPECT_EQ(game.connect.wins.value, 6u) << "the value stands";
@@ -2663,19 +2690,19 @@ TEST(ConnectScreens, TheWinsRowTakesTheMouse) {
     ASSERT_EQ(game.connect.wins.value, 8u);
     frame(game, w, {}, {}, sys::PointerState{.cursor = {90, 130}, .onScreen = true, .rightClicked = true});
     EXPECT_EQ(game.connect.wins.value, 6u);
-    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_RULES);
     frame(game, w, {}, {}, sys::PointerState{.cursor = {90, 130}, .onScreen = true, .rightClicked = true});
     EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP) << "with nothing entered the right button goes back";
 }
 
-// The game options screen draws the wins row: its label under the ghost row's, the entry in the mode's column, and
-// the cursor before it while it is the cursor's.
-TEST(ConnectScreens, GameOptionsDrawsTheWinsRow) {
+// The Game Rules page Host Game opens draws the wins row: its label under the ghost row's, the entry in the mode's
+// column, and the cursor before it while it is the cursor's. It draws no room row.
+TEST(ConnectScreens, GameRulesDrawsTheWinsRow) {
     kirpich::ConnectState ui;
     sys::openNumberEntry(ui.wins, 4, 1, 255, 3);
-    ui.optionsRow      = GameOptionsRow::WINS;
+    ui.rulesRow      = GameRulesRow::WINS;
     const auto content = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(content, kirpich::render::Glyphs("wins", 24, 48, 8, kAtlas, kRamp), "the label");
     expectDrawn(content, kirpich::render::Glyphs("004", 80, 48, 8, kAtlas, kRamp), "the entry");
     expectDrawn(content, kirpich::render::Glyphs("-", 8, 48, 8, kAtlas, kRamp), "the cursor");
@@ -2683,15 +2710,15 @@ TEST(ConnectScreens, GameOptionsDrawsTheWinsRow) {
 
     ui.fieldEntered    = true;
     const auto focused = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(focused, kirpich::render::SelectedGlyphs("004", 80, 48, 8, kAtlas, kRamp), "entered");
     ASSERT_TRUE(named(focused, "connect-wins-up").has_value());
     EXPECT_EQ(named(focused, "connect-wins-up")->y, 40);
     EXPECT_EQ(named(focused, "connect-wins-right")->x, 104);
 
-    ui.pointedRow      = static_cast<std::uint8_t>(GameOptionsRow::GHOST);
+    ui.pointedRow      = static_cast<std::uint8_t>(GameRulesRow::GHOST);
     const auto pointed = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+        kirpich::render::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
     expectDrawn(pointed, kirpich::render::Glyphs("-", 8, 32, 8, kAtlas, kRamp), "the cursor where the mouse points");
     expectDrawn(pointed, kirpich::render::SelectedGlyphs("004", 80, 48, 8, kAtlas, kRamp), "still entered");
 }
@@ -2731,37 +2758,38 @@ TEST(ConnectScreens, TheSearchScreenListsTheWins) {
     expectDrawn(content, kirpich::render::Glyphs("wins 12", 24, 72, 8, kAtlas, kRamp), "the wins");
 }
 
-// The back arrow leaves Game Options whatever is entered: with the wins entered, a click on it returns to the setup
-// screen, the cursor on `game options`, the wins as they stand. The right button in the entered wins only leaves it.
-TEST(ConnectScreens, TheBackArrowLeavesGameOptionsWithTheWinsEntered) {
+// The back arrow leaves the Game Rules page whatever is entered: with the wins entered, a click on it returns to the
+// setup screen, the cursor on `set game rules`, the wins as they stand. The right button in the entered wins only
+// leaves it.
+TEST(ConnectScreens, TheBackArrowLeavesGameRulesWithTheWinsEntered) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
+    GameContext game = atGameRules(w);
     frame(game, w, {}, {}, clickAt(97, 50));
     frame(game, w, {}, "7");
     ASSERT_TRUE(sys::connectFieldFocused(game));
     frame(game, w, {}, {}, clickAt(8, 8));
     EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::RULES);
     EXPECT_EQ(game.connect.wins.value, 7u);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 
     frame(game, w, {Action::Confirm});
-    ASSERT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
     frame(game, w, {Action::Back});
     EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP) << "B with nothing entered still goes back";
 }
 
-// A click on no row leaves what is entered, its text or value standing: a number on Game Options, a field on Direct.
+// A click on no row leaves what is entered, its text or value standing: a number on Game Rules, a field on Direct.
 TEST(ConnectScreens, AClickOnNoRowLeavesWhatIsEntered) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atGameOptions(w);
+    GameContext game = atGameRules(w);
     frame(game, w, {}, {}, clickAt(97, 50));
     frame(game, w, {}, "7");
     frame(game, w, {}, {}, clickAt(80, 110));
     EXPECT_FALSE(sys::connectFieldFocused(game));
-    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_RULES);
     EXPECT_EQ(game.connect.wins.value, 7u);
 
     GameContext direct = atAddress(w);
@@ -2791,8 +2819,8 @@ std::span<const retropp::Sprite> pictureOf(const GameContext& game, kirpich::ren
 
 }  // namespace
 
-// Room opens Host Room's page: Host Game's rows with max players at four, the wins at one, and the room's own
-// rows; B goes back to the menu with the cursor on room.
+// Room opens Host Room's page: Host Game's rows with max players at four; the room's rules carry kRoomDefaultWins,
+// though no row shows them. B goes back to the menu with the cursor on room.
 TEST(ConnectScreens, TheRoomRowOpensHostRoomsPage) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -2803,9 +2831,8 @@ TEST(ConnectScreens, TheRoomRowOpensHostRoomsPage) {
     EXPECT_EQ(game.connect.maxPlayers.low, 2u);
     EXPECT_EQ(game.connect.maxPlayers.high, 16u);
     EXPECT_EQ(game.connect.maxPlayers.places, 2);
-    EXPECT_EQ(game.connect.wins.value, 1u) << "a room opens its wins at one";
+    EXPECT_EQ(game.connect.rules.wins, kirpich::kRoomDefaultWins);
     EXPECT_EQ(game.connect.rules.wins, 1);
-    EXPECT_EQ(game.connect.games.value, 2u);
 
     frame(game, w, {Action::Back});
     EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
@@ -2813,37 +2840,36 @@ TEST(ConnectScreens, TheRoomRowOpensHostRoomsPage) {
 
     GameContext hostGame = atHostSetup(w);
     EXPECT_FALSE(hostGame.connect.hostingRoom);
-    EXPECT_EQ(hostGame.connect.wins.value, 4u) << "a game still opens at four";
+    EXPECT_EQ(hostGame.connect.rules.wins, 4) << "a game still opens at four";
 }
 
-// The cursor walks mode, password, port, max players, game options and start hosting: the room's kind and its
-// games are stepped over, and Host Game's page has no max players.
-TEST(ConnectScreens, HostRoomsWalkStepsOverTheRoomAndGames) {
+// The cursor walks mode, password, port, max players and set game rules, and Host Game's page has no max players.
+TEST(ConnectScreens, HostRoomsWalkEndsAtSetGameRules) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostRoom(w);
-    const std::array walk{HostSetupRow::PASSWORD, HostSetupRow::PORT, HostSetupRow::MAX_PLAYERS,
-                          HostSetupRow::OPTIONS, HostSetupRow::START};
+    const std::array walk{HostSetupRow::PASSWORD, HostSetupRow::PORT, HostSetupRow::MAX_PLAYERS, HostSetupRow::RULES,
+                          HostSetupRow::RULES};
     for (const HostSetupRow row : walk) {
         frame(game, w, {Action::MenuDown});
         EXPECT_EQ(game.connect.hostRow, row);
     }
     frame(game, w, {Action::MenuUp});
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
-    frame(game, w, {Action::MenuUp});
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::MAX_PLAYERS) << "over games and room";
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::MAX_PLAYERS);
     frame(game, w, {Action::NextField});
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS) << "Tab steps over them too";
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::RULES);
+    frame(game, w, {Action::NextField});
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::MODE) << "Tab wraps";
 
-    GameContext hostGame       = atHostSetup(w);
-    hostGame.connect.hostRow   = HostSetupRow::PORT;
+    GameContext hostGame     = atHostSetup(w);
+    hostGame.connect.hostRow = HostSetupRow::PORT;
     frame(hostGame, w, {Action::MenuDown});
-    EXPECT_EQ(hostGame.connect.hostRow, HostSetupRow::OPTIONS) << "Host Game has no max players";
+    EXPECT_EQ(hostGame.connect.hostRow, HostSetupRow::RULES) << "Host Game has no max players";
 
     EXPECT_FALSE(sys::hostSetupRowSelectable(HostSetupRow::MAX_PLAYERS, false));
     EXPECT_TRUE(sys::hostSetupRowSelectable(HostSetupRow::MAX_PLAYERS, true));
-    EXPECT_FALSE(sys::hostSetupRowSelectable(HostSetupRow::ROOM, true));
-    EXPECT_FALSE(sys::hostSetupRowSelectable(HostSetupRow::GAMES, true));
+    EXPECT_TRUE(sys::hostSetupRowSelectable(HostSetupRow::RULES, true));
+    EXPECT_TRUE(sys::hostSetupRowSelectable(HostSetupRow::RULES, false));
 }
 
 // Max players is a number entry: entered by A, stepped by the pad and held to 2 to 16.
@@ -2865,14 +2891,52 @@ TEST(ConnectScreens, MaxPlayersIsANumber) {
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::MAX_PLAYERS);
 }
 
-// Start hosting on Host Room's page hosts a room with the password, the port and max players, and goes to the
-// room's lobby as the room's host, seated.
+// The Game Rules page Host Room opens: the ghost row, then the room's kind, which the cursor steps over, then start
+// hosting. There is no wins row, and the wins entry takes nothing there.
+TEST(ConnectScreens, HostRoomsGameRulesHaveTheRoomAndNoWins) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostRoom(w);
+    game.connect.hostRow = HostSetupRow::RULES;
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START) << "over the room's kind";
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
+    frame(game, w, {Action::NextField});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START) << "Tab steps over it too";
+    frame(game, w, {Action::NextField});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
+
+    game.connect.rulesRow     = GameRulesRow::WINS;
+    game.connect.fieldEntered = true;
+    EXPECT_FALSE(sys::connectFieldFocused(game)) << "no wins on a room's page";
+
+    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::WINS, false));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::WINS, true));
+    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::ROOM, true));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::ROOM, false));
+    EXPECT_FALSE(sys::gameRulesRowSelectable(GameRulesRow::ROOM, true));
+    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::WINS, false));
+    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::START, true));
+}
+
+// Start hosting on the Game Rules page Host Room opens hosts a room with the password, the port and max players, and
+// goes to the room's lobby as the room's host, seated, with the room's rules. A port that cannot be taken keeps the
+// page and says so.
 TEST(ConnectScreens, StartHostingARoomOpensTheLobby) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostRoom(w);
     game.connect.maxPlayers.value = 9;
-    game.connect.hostRow          = HostSetupRow::START;
+    game.connect.hostRow          = HostSetupRow::RULES;
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    EXPECT_EQ(probe.roomsHosted, 0) << "set game rules hosts nothing";
+    frame(game, w, {Action::MenuRight});
+    game.connect.rulesRow = GameRulesRow::START;
     frame(game, w, {Action::Confirm});
     EXPECT_EQ(probe.roomsHosted, 1);
     EXPECT_EQ(probe.hosted, 0);
@@ -2882,33 +2946,34 @@ TEST(ConnectScreens, StartHostingARoomOpensTheLobby) {
     EXPECT_TRUE(game.room.inRoom);
     EXPECT_TRUE(game.room.hosting);
     EXPECT_EQ(game.room.maxPlayers, 9);
-    EXPECT_EQ(game.flow.twoPlayerRules.wins, 1);
+    EXPECT_EQ(game.flow.twoPlayerRules, (kirpich::GameRules{.ghost = true, .wins = kirpich::kRoomDefaultWins}));
     EXPECT_EQ(game.connect.hostPort, 52011);
 
     Probe refused;
     refused.hostAnswer = std::nullopt;
     const auto  rw     = refused.wiring();
     GameContext again  = atHostRoom(rw);
-    again.connect.hostRow = HostSetupRow::START;
+    again.connect.hostRow = HostSetupRow::RULES;
     frame(again, rw, {Action::Confirm});
-    EXPECT_EQ(again.flow.gameState, GameState::HOST_ROOM_SETUP);
+    frame(again, rw, {Action::Start});
+    EXPECT_EQ(again.flow.gameState, GameState::GAME_RULES);
     EXPECT_EQ(again.connect.status, ConnectStatus::CANNOT_HOST);
 }
 
-// Game options opened from Host Room's page returns to it.
-TEST(ConnectScreens, GameOptionsReturnsToThePageThatOpenedIt) {
+// The Game Rules page opened from Host Room's page returns to it, the cursor on set game rules.
+TEST(ConnectScreens, GameRulesReturnsToThePageThatOpenedIt) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostRoom(w);
-    game.connect.hostRow = HostSetupRow::OPTIONS;
+    game.connect.hostRow = HostSetupRow::RULES;
     frame(game, w, {Action::Confirm});
-    ASSERT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
     frame(game, w, {Action::Back});
     EXPECT_EQ(game.flow.gameState, GameState::HOST_ROOM_SETUP);
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::RULES);
 }
 
-// The mouse finds Host Room's rows on their lines; the room's kind and its games take no click.
+// The mouse finds Host Room's rows on their lines, and the Game Rules page's room row takes no click.
 TEST(ConnectScreens, HostRoomsPageTakesTheMouse) {
     Probe       probe;
     const auto  w     = probe.wiring();
@@ -2921,37 +2986,67 @@ TEST(ConnectScreens, HostRoomsPageTakesTheMouse) {
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "a click enters the number";
 
     GameContext still = atHostRoom(w);
-    frame(still, w, {}, {}, click(92));
     frame(still, w, {}, {}, click(104));
-    EXPECT_EQ(still.connect.hostRow, HostSetupRow::MODE) << "the room's kind and its games are not the cursor's";
+    EXPECT_EQ(still.connect.hostRow, HostSetupRow::MODE) << "no row between max players and set game rules";
+    EXPECT_EQ(still.flow.gameState, GameState::HOST_ROOM_SETUP);
 
-    GameContext options = atHostRoom(w);
-    frame(options, w, {}, {}, click(116));
-    EXPECT_EQ(options.flow.gameState, GameState::GAME_OPTIONS);
+    GameContext rules = atHostRoom(w);
+    frame(rules, w, {}, {}, click(122));
+    ASSERT_EQ(rules.flow.gameState, GameState::GAME_RULES);
+    frame(rules, w, {}, {}, click(50));
+    EXPECT_EQ(rules.connect.rulesRow, GameRulesRow::GHOST) << "the room's kind is not the cursor's";
+    EXPECT_FALSE(rules.connect.rules.ghost);
+    frame(rules, w, {}, {}, click(122));
+    EXPECT_EQ(rules.flow.gameState, GameState::ROOM_LOBBY) << "a click on start hosting";
 }
 
-// Host Room's page as M1 draws it: nine lines at a pitch of 12 from 32, max players' number at x 128, the room
-// reading endless, the games dimmed.
-TEST(ConnectScreens, HostRoomsPageDrawsItsNineLines) {
+// Host Room's page as drawn: mode, password, its field, port and max players at a pitch of 12 from 32, max players'
+// number at x 128, and set game rules at 120. No room, games, wins or start hosting.
+TEST(ConnectScreens, HostRoomsPageDrawsItsSixLines) {
     namespace r = kirpich::render;
-    Probe                  probe;
-    const auto             w    = probe.wiring();
-    GameContext            game = atHostRoom(w);
-    r::Layers              keep;
-    const auto             content = pictureOf(game, keep);
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostRoom(w);
+    r::Layers   keep;
+    const auto  content = pictureOf(game, keep);
     expectDrawn(content, r::Glyphs("host room", 44, 16, 8, kAtlas, kRamp), "the heading");
     expectDrawn(content, r::Glyphs("mode", 24, 32, 8, kAtlas, kRamp), "mode");
     expectDrawn(content, r::DimGlyphs("password", 24, 44, 8, kAtlas, kRamp), "the password, dimmed while open");
     expectDrawn(content, r::Glyphs("port", 24, 68, 8, kAtlas, kRamp), "port");
     expectDrawn(content, r::Glyphs("max players", 24, 80, 8, kAtlas, kRamp), "max players");
     expectDrawn(content, r::Glyphs("04", 128, 80, 8, kAtlas, kRamp), "four players");
-    expectDrawn(content, r::Glyphs("room", 24, 92, 8, kAtlas, kRamp), "room");
-    expectDrawn(content, r::Glyphs("endless", 80, 92, 8, kAtlas, kRamp), "endless");
-    expectDrawn(content, r::DimGlyphs("games", 24, 104, 8, kAtlas, kRamp), "games, dimmed");
-    expectDrawn(content, r::DimGlyphs("02", 80, 104, 8, kAtlas, kRamp), "two games, dimmed");
-    expectDrawn(content, r::Glyphs("game options", 24, 116, 8, kAtlas, kRamp), "game options");
-    expectDrawn(content, r::Glyphs("start hosting", 24, 128, 8, kAtlas, kRamp), "start hosting");
+    expectDrawn(content, r::Glyphs("set game rules", 24, 120, 8, kAtlas, kRamp), "set game rules");
     expectDrawn(content, r::Glyphs("-", 8, 32, 8, kAtlas, kRamp), "the cursor on mode");
+    for (const retropp::Sprite& sprite : content) {
+        EXPECT_TRUE(sprite.y <= 80 || sprite.y == 120)
+            << sprite.key.value << " at " << sprite.y << ": nothing after max players but set game rules";
+    }
+}
+
+// The Game Rules page Host Room opens, as drawn: the heading, ghost and its value at 32, room reading endless at 48
+// with no arrow, and start hosting at 120. No wins.
+TEST(ConnectScreens, HostRoomsGameRulesDrawTheRoom) {
+    namespace r = kirpich::render;
+    kirpich::ConnectState ui;
+    ui.hostingRoom     = true;
+    sys::openNumberEntry(ui.wins, 4, 1, 255, 3);
+    const auto content = contentOf(
+        r::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(content, r::Glyphs("game rules", 40, 16, 8, kAtlas, kRamp), "the heading");
+    expectDrawn(content, r::Glyphs("ghost", 24, 32, 8, kAtlas, kRamp), "ghost");
+    expectDrawn(content, r::Glyphs("off", 80, 32, 8, kAtlas, kRamp), "its value");
+    expectDrawn(content, r::Glyphs("room", 24, 48, 8, kAtlas, kRamp), "room");
+    expectDrawn(content, r::Glyphs("endless", 80, 48, 8, kAtlas, kRamp), "endless");
+    expectDrawn(content, r::Glyphs("start hosting", 24, 120, 8, kAtlas, kRamp), "start hosting");
+    for (const retropp::Sprite& sprite : content) {
+        EXPECT_NE(sprite.y, 48 - 8) << sprite.key.value << ": no arrow over the room's line";
+        if (sprite.y == 48) {
+            EXPECT_TRUE(sprite.x < 72 || (sprite.x >= 80 && sprite.x < 136)) << sprite.key.value << ": no arrow beside it";
+        }
+    }
+    for (const retropp::Sprite& sprite : content) {
+        EXPECT_LT(sprite.y, 136) << sprite.key.value << ": nothing on the status line with nothing to say";
+    }
 }
 
 // A found room shows its count under the wins; a found game shows none.

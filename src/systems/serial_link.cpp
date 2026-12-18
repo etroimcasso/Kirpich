@@ -36,7 +36,7 @@ void handshake(GameContext& game, std::uint8_t byte) {
         case GameState::HOST_SETUP:
         case GameState::HOST_ROOM_SETUP:
         case GameState::HOST_WAITING:
-        case GameState::GAME_OPTIONS:
+        case GameState::GAME_RULES:
         case GameState::HOST_APPROVAL:
         case GameState::JOIN_WAITING:
         case GameState::JOIN_CONFIRM:

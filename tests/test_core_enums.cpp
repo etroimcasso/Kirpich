@@ -186,7 +186,7 @@ constexpr std::array<GameState, 52> kAllPortGameStates{{
     GameState::LINK_DROPPED,           GameState::CONNECT_MENU,
     GameState::CONNECT_DIRECT,         GameState::CONNECT_SEARCH,
     GameState::HOST_SETUP,             GameState::HOST_WAITING,
-    GameState::GAME_OPTIONS,           GameState::HOST_APPROVAL,
+    GameState::GAME_RULES,           GameState::HOST_APPROVAL,
     GameState::JOIN_WAITING,           GameState::JOIN_CONFIRM,
     GameState::PROFILE,                GameState::EDIT_PROFILE,
     GameState::ICON_EDITOR,            GameState::ICON_LIBRARY,

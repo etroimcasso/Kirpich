@@ -22,8 +22,8 @@
 //   EDIT_PROFILE       The `edit profile` heading over `username`, then the heading `user icon` over
 //                      `icon editor`, `icon library` and `reset icon`, the last dimmed while there is no
 //                      icon to reset, then `hide my 1p stats` and on the line under it its value, `off` or
-//                      `on`, with an arrow on the side it can step to (Arrow), in the columns the game options
-//                      screen puts a rule's, then `exit`, with the cursor before the row it is on, and the back
+//                      `on`, with an arrow on the side it can step to (Arrow), in the columns the Game Rules
+//                      page puts a rule's, then `exit`, with the cursor before the row it is on, and the back
 //                      arrow as the profile has it. While it asks to reset the icon, the shared
 //                      YesNoQuestion (`profile-question`) instead.
 //   USERNAME_REQUIRED  The notice: its two sentences, centered (NoticeLines), over the presses that answer

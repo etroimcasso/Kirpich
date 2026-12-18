@@ -44,26 +44,27 @@ inline constexpr std::string_view kTournamentWord = "tournament";
 inline constexpr std::string_view kProfileWord    = "profile";
 
 // The screens' headings: the joiner's two, which its waiting and confirm screens keep from the screen it
-// dialed from; the one the host's setup, waiting and approval screens share; and the game options
-// screen's.
-inline constexpr std::string_view kDirectHeading = "direct";
-inline constexpr std::string_view kSearchHeading = "search";
-inline constexpr std::string_view kHostGameHeading = "host game";
-inline constexpr std::string_view kHostRoomHeading = "host room";
-inline constexpr std::string_view kGameOptionsHeading = "game options";
+// dialed from; the one Host Game's setup, waiting and approval screens share; Host Room's page's; and the
+// Game Rules page's.
+inline constexpr std::string_view kDirectHeading    = "direct";
+inline constexpr std::string_view kSearchHeading    = "search";
+inline constexpr std::string_view kHostGameHeading  = "host game";
+inline constexpr std::string_view kHostRoomHeading  = "host room";
+inline constexpr std::string_view kGameRulesHeading = "game rules";
 
-// The rows' labels and the mode's two values.
+// The rows' labels and the mode's two values. A setup screen's last row is `set game rules`, which opens the
+// Game Rules page; that page's last row is `start hosting`, on the same line.
 inline constexpr std::string_view kAddressLabel  = "address";
 inline constexpr std::string_view kPasswordLabel = "password";
 inline constexpr std::string_view kConnectLabel  = "connect";
 inline constexpr std::string_view kModeLabel     = "mode";
 inline constexpr std::string_view kOpenValue     = "open";
 inline constexpr std::string_view kPasswordValue = "password";
-inline constexpr std::string_view kOptionsWord   = "game options";
+inline constexpr std::string_view kSetGameRules  = "set game rules";
 inline constexpr std::string_view kStartHosting  = "start hosting";
 
-// The ghost rule's label and its two values, on the game options screen and, with a space between, on
-// the search screen under a found host's port. The settings screen's ghost row reads the same word.
+// The ghost rule's label and its two values, on the Game Rules page and, with a space between, on the search
+// screen under a found host's port. The settings screen's ghost row reads the same word.
 inline constexpr std::string_view kGhostLabel = "ghost";
 inline constexpr std::string_view kOffValue   = "off";
 inline constexpr std::string_view kOnValue    = "on";
@@ -72,16 +73,15 @@ inline constexpr std::string_view kOnValue    = "on";
 // on the host's setup screen.
 inline constexpr std::string_view kPortLabel = "port";
 
-// The wins rule's label: before its entry on the game options screen, and before the number on the search
-// screen under a found host's rules and on the confirm screen's rules line.
+// The wins rule's label: before its entry on the Game Rules page Host Game opens, and before the number on
+// the search screen under a found host's rules and on the confirm screen's rules line.
 inline constexpr std::string_view kWinsLabel = "wins";
 
-// Host Room's page: the max players label, the room's label and its kind, and the games label. The room's
-// label also stands before the count on the search screen.
+// Host Room's max players label; the room's label and its kind, on the Game Rules page Host Room opens. The
+// room's label also stands before the count on the search screen.
 inline constexpr std::string_view kMaxPlayersLabel = "max players";
 inline constexpr std::string_view kRoomLabel       = "room";
 inline constexpr std::string_view kEndlessValue    = "endless";
-inline constexpr std::string_view kGamesLabel      = "games";
 
 // A room's count against its maximum, as the search screen and the confirm screen show it: 3 of 8.
 inline constexpr std::string_view kOfWord = "of";
@@ -279,25 +279,24 @@ inline constexpr int kFoundWinsY  = kFoundRulesY + kGlyph;
 inline constexpr int kFoundRoomY  = kFoundWinsY + kGlyph;  // a room's count, while the host hosts one
 
 // The host's setup: the mode row with its selector, the password label and line, the port row with its
-// label and entry on one line, `game options`, and `start hosting`. The mode's value and the port's entry
-// stand in one column, at kModeValueX.
-inline constexpr int kModeRowY        = 32;
-inline constexpr int kModeLeftArrowX  = 72;
-inline constexpr int kModeValueX      = 80;
-inline constexpr int kModeRightArrowX = 144;
+// label and entry on one line, and `set game rules` on the last line, kLastRowY, which the Game Rules page's
+// `start hosting` shares. The mode's value and the port's entry stand in one column, at kModeValueX.
+inline constexpr int kModeRowY           = 32;
+inline constexpr int kModeLeftArrowX     = 72;
+inline constexpr int kModeValueX         = 80;
+inline constexpr int kModeRightArrowX    = 144;
 inline constexpr int kHostPasswordLabelY = 48;
 inline constexpr int kHostPasswordFieldY = 64;
 inline constexpr int kPortRowY           = 88;
 inline constexpr int kPortFieldX         = kModeValueX;
-inline constexpr int kOptionsRowY        = 104;
-inline constexpr int kStartHostingY      = 120;
+inline constexpr int kLastRowY           = 120;
 
 // How far above and below its glyphs a one-line row of the host's screens reaches for the mouse.
 inline constexpr int kRowMargin = 4;
 
-// Host Room's page: Host Game's rows with max players, room and games between the port and game options,
-// nine lines kRoomRowPitch apart from the mode row, the password's field on a line of its own. The values
-// stand in the mode's column, but max players' entry at kMaxPlayersEntryX, after its longer label. An
+// Host Room's page: Host Game's rows with max players after the port, the five lines down to it kRoomRowPitch
+// apart from the mode row, the password's field on a line of its own, and `set game rules` on kLastRowY. The
+// values stand in the mode's column, but max players' entry at kMaxPlayersEntryX, after its longer label. An
 // entered number's arrows stand over the neighboring lines.
 inline constexpr int kRoomRowPitch     = 12;
 inline constexpr int kMaxPlayersEntryX = 128;
@@ -305,16 +304,16 @@ inline constexpr int kMaxPlayersEntryX = 128;
 // The line a row of the host's setup screen stands on: Host Game's, or Host Room's page's.
 [[nodiscard]] constexpr int hostRowY(kirpich::HostSetupRow row, bool hostingRoom) noexcept {
     using kirpich::HostSetupRow;
+    if (row == HostSetupRow::RULES) {
+        return kLastRowY;
+    }
     if (!hostingRoom) {
         switch (row) {
-            case HostSetupRow::MODE:     return kModeRowY;
-            case HostSetupRow::PASSWORD: return kHostPasswordLabelY;
-            case HostSetupRow::PORT:     return kPortRowY;
-            case HostSetupRow::OPTIONS:  return kOptionsRowY;
-            case HostSetupRow::START:    return kStartHostingY;
-            case HostSetupRow::MAX_PLAYERS:
-            case HostSetupRow::ROOM:
-            case HostSetupRow::GAMES:    return kPortRowY;  // not on Host Game's screen
+            case HostSetupRow::MODE:        return kModeRowY;
+            case HostSetupRow::PASSWORD:    return kHostPasswordLabelY;
+            case HostSetupRow::PORT:        return kPortRowY;
+            case HostSetupRow::MAX_PLAYERS: return kPortRowY;  // not on Host Game's screen
+            case HostSetupRow::RULES:       return kLastRowY;
         }
         return kModeRowY;
     }
@@ -328,59 +327,70 @@ inline constexpr int kMaxPlayersEntryX = 128;
     return hostingRoom ? hostRowY(kirpich::HostSetupRow::PASSWORD, true) + kRoomRowPitch : kHostPasswordFieldY;
 }
 
-// The port entry, max players' and the games', each on its row's line.
+// The port entry and max players', each on its row's line.
 [[nodiscard]] constexpr NumberEntryLayout portEntry(bool hostingRoom) noexcept {
     return {.x = kPortFieldX, .y = hostRowY(kirpich::HostSetupRow::PORT, hostingRoom)};
 }
 [[nodiscard]] constexpr NumberEntryLayout maxPlayersEntry() noexcept {
     return {.x = kMaxPlayersEntryX, .y = hostRowY(kirpich::HostSetupRow::MAX_PLAYERS, true)};
 }
-[[nodiscard]] constexpr NumberEntryLayout gamesEntry() noexcept {
-    return {.x = kModeValueX, .y = hostRowY(kirpich::HostSetupRow::GAMES, true)};
-}
 
 // The host's setup rows as the mouse finds them, each the screen's whole width: Host Game's, or Host Room's
-// page's with its three more. The password's reaches down over its field, the rest are one line; on Host
-// Room's page, whose lines stand closer, each reaches halfway to its neighbors.
+// page's with max players. The password's reaches down over its field, the rest are one line; on Host Room's
+// page, whose lines stand closer, each above `set game rules` reaches halfway to its neighbors.
 [[nodiscard]] constexpr std::optional<kirpich::HostSetupRow> hostSetupRowAt(int x, int y, bool hostingRoom = false) noexcept {
     using kirpich::HostSetupRow;
     if (x < 0 || x >= kScreenWidth) {
         return std::nullopt;
     }
     const int margin = hostingRoom ? (kRoomRowPitch - kGlyph) / 2 : kRowMargin;
-    const auto line  = [y, margin](int rowY) { return y >= rowY - margin && y < rowY + kGlyph + margin; };
+    const auto line  = [y](int rowY, int reach) { return y >= rowY - reach && y < rowY + kGlyph + reach; };
     const int passwordY = hostRowY(HostSetupRow::PASSWORD, hostingRoom);
     if (y >= passwordY - margin && y < hostPasswordFieldY(hostingRoom) + kGlyph + margin) {
         return HostSetupRow::PASSWORD;
     }
-    for (int i = 0; i <= static_cast<int>(HostSetupRow::START); ++i) {
-        const auto row = static_cast<HostSetupRow>(i);
-        const bool onPage = hostingRoom || (row != HostSetupRow::MAX_PLAYERS && row != HostSetupRow::ROOM &&
-                                            row != HostSetupRow::GAMES);
-        if (onPage && row != HostSetupRow::PASSWORD && line(hostRowY(row, hostingRoom))) return row;
+    for (int i = 0; i <= static_cast<int>(HostSetupRow::RULES); ++i) {
+        const auto row    = static_cast<HostSetupRow>(i);
+        const bool onPage = hostingRoom || row != HostSetupRow::MAX_PLAYERS;
+        const int  reach  = row == HostSetupRow::RULES ? kRowMargin : margin;
+        if (onPage && row != HostSetupRow::PASSWORD && line(hostRowY(row, hostingRoom), reach)) return row;
     }
     return std::nullopt;
 }
 
-// The game options screen: the ghost row stands on the mode row's line, its value and arrows where the
-// mode's are, so the two host screens' selectors line up; the wins row below it, its entry in the same
-// column.
-inline constexpr int kGhostRowY = kModeRowY;
-inline constexpr int kWinsRowY  = 48;
+// The Game Rules page: a rule a line, kRulesRowPitch apart from the mode row's line, so the ghost row's value
+// and arrows stand where the setup screen's mode has them; the wins row (Host Game's) or the room's row (Host
+// Room's) on the line under it, its entry or its kind in the same column; and `start hosting` on kLastRowY.
+inline constexpr int kRulesRowPitch = 16;
+
+// The line a row of the Game Rules page stands on.
+[[nodiscard]] constexpr int gameRulesRowY(kirpich::GameRulesRow row) noexcept {
+    using kirpich::GameRulesRow;
+    switch (row) {
+        case GameRulesRow::GHOST: return kModeRowY;
+        case GameRulesRow::WINS:
+        case GameRulesRow::ROOM:  return kModeRowY + kRulesRowPitch;
+        case GameRulesRow::START: return kLastRowY;
+    }
+    return kModeRowY;
+}
 
 // The wins entry: its kWinsPlaces digits on the wins row's line.
 [[nodiscard]] constexpr NumberEntryLayout winsEntry() noexcept {
-    return {.x = kModeValueX, .y = kWinsRowY};
+    return {.x = kModeValueX, .y = gameRulesRowY(kirpich::GameRulesRow::WINS)};
 }
 
-// The game options rows as the mouse finds them, each the screen's whole width and one line.
-[[nodiscard]] constexpr std::optional<kirpich::GameOptionsRow> gameOptionsRowAt(int x, int y) noexcept {
+// The Game Rules rows as the mouse finds them, each the screen's whole width and one line: the wins row on
+// the page Host Game opens, the room's row on the page Host Room opens.
+[[nodiscard]] constexpr std::optional<kirpich::GameRulesRow> gameRulesRowAt(int x, int y, bool hostingRoom) noexcept {
+    using kirpich::GameRulesRow;
     const auto line = [y](int rowY) { return y >= rowY - kRowMargin && y < rowY + kGlyph + kRowMargin; };
     if (x < 0 || x >= kScreenWidth) {
         return std::nullopt;
     }
-    if (line(kGhostRowY)) return kirpich::GameOptionsRow::GHOST;
-    if (line(kWinsRowY)) return kirpich::GameOptionsRow::WINS;
+    if (line(gameRulesRowY(GameRulesRow::GHOST))) return GameRulesRow::GHOST;
+    if (line(gameRulesRowY(GameRulesRow::WINS))) return hostingRoom ? GameRulesRow::ROOM : GameRulesRow::WINS;
+    if (line(gameRulesRowY(GameRulesRow::START))) return GameRulesRow::START;
     return std::nullopt;
 }
 
@@ -467,7 +477,7 @@ static_assert(menuRowY(kirpich::ConnectMenuRow::HOST_TOURNAMENT) + kGlyph <= kUs
 static_assert(menuRowY(kirpich::ConnectMenuRow::PROFILE) + kGlyph <= kScreenHeight,
               "the user rows run off the screen");
 static_assert(kCursorX + kGlyph <= kLabelX, "the cursor runs into a label");
-static_assert(kLabelX + static_cast<int>(kStartHosting.size()) * kGlyph <= kScreenWidth,
+static_assert(kLabelX + static_cast<int>(kSetGameRules.size()) * kGlyph <= kScreenWidth,
               "the longest label runs off the screen");
 static_assert(kAddressLabelY + kGlyph <= kAddressFieldY - kTextFieldArrowRise,
               "the address label runs into the arrow over the first line");
@@ -504,42 +514,55 @@ static_assert(kLabelX + static_cast<int>(kPortLabel.size()) * kGlyph <= kPortFie
               "the port label runs into its entry's left arrow");
 static_assert(kPortFieldX + (kirpich::kPortLimit + 1) * kNumberEntryGlyph <= kScreenWidth - kFieldMargin,
               "the port's right arrow runs into the right margin");
-static_assert(kPortRowY + kNumberEntryArrowRise + kGlyph <= kOptionsRowY,
-              "the port's arrow runs into game options");
-static_assert(kGhostRowY + kGlyph <= kWinsRowY - kNumberEntryArrowRise,
+static_assert(kPortRowY + kNumberEntryArrowRise + kGlyph <= kLastRowY,
+              "the port's arrow runs into set game rules");
+static_assert(gameRulesRowY(kirpich::GameRulesRow::GHOST) + kGlyph <=
+                  gameRulesRowY(kirpich::GameRulesRow::WINS) - kNumberEntryArrowRise,
               "the wins entry's up arrow runs into the ghost row");
 static_assert(kLabelX + static_cast<int>(kWinsLabel.size()) * kGlyph <= kModeValueX - kNumberEntryGlyph,
               "the wins label runs into its entry's left arrow");
 static_assert(kModeValueX + (kirpich::kWinsPlaces + 1) * kNumberEntryGlyph <= kScreenWidth,
               "the wins entry's right arrow runs off the screen");
-static_assert(kWinsRowY + kNumberEntryArrowRise + kGlyph <= kStatusBottomY,
-              "the wins entry's down arrow runs into the status line");
-static_assert(kOptionsWord.size() <= kStartHosting.size(), "start hosting is the longest label");
+static_assert(winsEntry().y + kNumberEntryArrowRise + kGlyph <= kLastRowY,
+              "the wins entry's down arrow runs into start hosting");
+static_assert(kStartHosting.size() <= kSetGameRules.size() && kMaxPlayersLabel.size() <= kSetGameRules.size(),
+              "set game rules is the longest label");
 static_assert(hostRowY(kirpich::HostSetupRow::MODE, true) == 32 && hostRowY(kirpich::HostSetupRow::PORT, true) == 68 &&
                   hostRowY(kirpich::HostSetupRow::MAX_PLAYERS, true) == 80 &&
-                  hostRowY(kirpich::HostSetupRow::START, true) == 128 && hostPasswordFieldY(true) == 56,
-              "Host Room's page is nine lines at a pitch of 12 from 32");
+                  hostRowY(kirpich::HostSetupRow::RULES, true) == 120 && hostPasswordFieldY(true) == 56,
+              "Host Room's page is mode, password, its field, port and max players at a pitch of 12 from 32, and set "
+              "game rules at 120");
 static_assert(kRoomRowPitch >= kGlyph + 2, "Host Room's lines run into each other");
-static_assert(hostRowY(kirpich::HostSetupRow::START, true) + kGlyph <= kStatusBottomY,
-              "start hosting runs into the status line on Host Room's page");
+static_assert(maxPlayersEntry().y + kNumberEntryArrowRise + kGlyph <= kLastRowY - kRowMargin,
+              "max players' down arrow runs into set game rules");
 static_assert(kLabelX + static_cast<int>(kMaxPlayersLabel.size()) * kGlyph <= kMaxPlayersEntryX - kNumberEntryGlyph,
               "max players runs into its entry's left arrow");
 static_assert(kMaxPlayersEntryX + (kirpich::kMaxPlayersPlaces + 1) * kNumberEntryGlyph <= kScreenWidth,
               "max players' right arrow runs off the screen");
 static_assert(kModeValueX + static_cast<int>(kEndlessValue.size()) * kGlyph <= kModeRightArrowX,
               "the room's kind runs into its right arrow");
-static_assert(hostSetupRowAt(kLabelX, hostRowY(kirpich::HostSetupRow::GAMES, true), true) ==
-                      kirpich::HostSetupRow::GAMES &&
+static_assert(kLabelX + static_cast<int>(kRoomLabel.size()) * kGlyph <= kModeLeftArrowX,
+              "the room's label runs into its kind's left arrow");
+static_assert(hostSetupRowAt(kLabelX, hostRowY(kirpich::HostSetupRow::MAX_PLAYERS, true), true) ==
+                      kirpich::HostSetupRow::MAX_PLAYERS &&
                   hostSetupRowAt(kLabelX, hostPasswordFieldY(true), true) == kirpich::HostSetupRow::PASSWORD &&
+                  hostSetupRowAt(kLabelX, kLastRowY, true) == kirpich::HostSetupRow::RULES &&
+                  hostSetupRowAt(kLabelX, kLastRowY) == kirpich::HostSetupRow::RULES &&
                   hostSetupRowAt(kLabelX, hostRowY(kirpich::HostSetupRow::PORT, false)) == kirpich::HostSetupRow::PORT,
-              "the mouse finds Host Room's rows on their lines");
+              "the mouse finds the setup screens' rows on their lines");
+static_assert(gameRulesRowAt(kLabelX, gameRulesRowY(kirpich::GameRulesRow::WINS), false) ==
+                      kirpich::GameRulesRow::WINS &&
+                  gameRulesRowAt(kLabelX, gameRulesRowY(kirpich::GameRulesRow::ROOM), true) ==
+                      kirpich::GameRulesRow::ROOM &&
+                  gameRulesRowAt(kLabelX, kLastRowY, false) == kirpich::GameRulesRow::START,
+              "the mouse finds the Game Rules rows on their lines");
 static_assert(kFoundRoomY + kGlyph <= kPasswordLabelY, "a found room's line runs into the password label");
-static_assert(kOptionsRowY + kGlyph <= kStartHostingY, "game options runs into start hosting");
 static_assert(kLabelX + static_cast<int>(kGhostLabel.size()) * kGlyph <= kModeLeftArrowX,
               "the ghost label runs into its arrow");
 static_assert(kOffValue.size() <= kPasswordValue.size() && kOnValue.size() <= kPasswordValue.size(),
               "a rule's value runs into its right arrow");
-static_assert(kStartHostingY + kGlyph <= kStatusBottomY, "start hosting runs into the status line");
+static_assert(kLastRowY + kGlyph + kRowMargin <= kStatusBottomY,
+              "set game rules and start hosting run into the status line");
 static_assert(kStatusTopY + kGlyph <= kOwnAddressLabelY, "the status runs into the address label");
 static_assert(kOwnPasswordY + kGlyph <= kScreenHeight, "the host's password runs off the screen");
 static_assert(kScreenHeadingY + kGlyph <= kNoticeTextY, "the heading runs into a notice");
