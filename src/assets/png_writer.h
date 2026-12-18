@@ -34,8 +34,8 @@ struct PngColor {
 // Encode an indexed, non-interlaced PNG, eight bits a sample, from row-major indices: the palette's colors in a
 // PLTE chunk and their alphas in a tRNS chunk, then the indices in stored deflate blocks as writeGreyscalePng
 // writes them. There must be exactly `width * height` indices, each below `palette.size()`. The engine's loader
-// reads the samples back as the palette indices they are. The shoulders the big winner wears are saved with it
-// (src/assets/shoulders.h).
+// reads the samples back as the palette indices they are. The pictures made for the big winner are saved with it
+// (src/assets/winner_pictures.h).
 [[nodiscard]] std::vector<std::uint8_t> writeIndexedPng(const std::vector<std::uint8_t>& indices, int width,
                                                         int height, std::span<const PngColor> palette);
 

@@ -101,7 +101,8 @@ inline constexpr int kSpriteSizePx   = 8;
 // last entry made see-through, which is the hardware's own rule.
 //
 // The entries `hidden` names are left out, whatever they hold: the big winner's head while a player's icon
-// stands in for it (winnerHeadObjects, render/two_player_names.h).
+// stands in for it, and Mario's raised hands while their picture does (winnerHeadObjects, winnerHandObjects,
+// render/two_player_names.h).
 void composeSprites(const EngineState& engine, const OamSourceTable& sources, TileSheet sheet,
                     std::uint16_t tick, const TileAtlas& atlas,
                     std::vector<retropp::Sprite>& sprites, std::uint8_t ramp = kDefaultShadeRamp,

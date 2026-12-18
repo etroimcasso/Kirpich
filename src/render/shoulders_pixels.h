@@ -14,7 +14,7 @@
 //   - rows 3-7 are the face's rows 11-15, with the face's dark shade drawn in the light one;
 //   - then every pixel the character's art below names takes that value.
 //
-// src/assets/shoulders.h writes the two pictures beside the extracted sheets whenever they are missing, and
+// src/assets/winner_pictures.h writes the two pictures beside the extracted sheets whenever they are missing, and
 // uploadTileAtlas loads them from there.
 
 #include <array>

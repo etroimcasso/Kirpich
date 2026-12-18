@@ -1,5 +1,5 @@
 // The shoulders the big winner of a victory screen wears under a player's own icon: the picture made from a face
-// (src/render/shoulders_pixels.h), the file it is saved as (src/assets/shoulders.h), the mark the icon library's
+// (src/render/shoulders_pixels.h), the file it is saved as (src/assets/winner_pictures.h), the mark the icon library's
 // faces carry (src/render/icon_library.h), and the sprite the frame draws (WinnerShoulders,
 // src/render/two_player_names.h).
 //
@@ -18,7 +18,7 @@
 #include <kirpich/serial_role.h>
 #include <kirpich/sprite_id.h>
 
-#include "assets/shoulders.h"
+#include "assets/winner_pictures.h"
 #include "render/icon_library.h"
 #include "render/shoulders_pixels.h"
 #include "render/sprites.h"  // composeSprites, oamEntrySprite, kSpriteScreenOffsetX
@@ -140,7 +140,7 @@ TEST(WinnerShoulders, MarioAndLuigiAreDrawnApart) {
 TEST(WinnerShoulders, TheFileReadsBackAsThePicture) {
     render::ShouldersPixels pixels = render::shouldersFromFace(stairFace(), render::Shoulders::LUIGI);
     pixels[0]                      = kirpich::kTransparentPixel;
-    const std::vector<std::uint8_t> png = kirpich::assets::shouldersPng(pixels);
+    const std::vector<std::uint8_t> png = kirpich::assets::winnerPicturePng(pixels, render::kShouldersWidth, render::kShouldersHeight);
 
     const retropp::LoadedImage image = retropp::loadPngFromMemory(png);
     ASSERT_EQ(image.width, 16);
@@ -174,7 +174,7 @@ TEST(WinnerShoulders, TheLibrarysFacesWearNone) {
 // ── The sprite ──────────────────────────────────────────────────────────────────────────────────────
 
 // Standing, the shoulders are under the icon's lower half and over every object, Mario's on the master's copy and
-// Luigi's on the slave's; with the arms up they go under the big winner's objects.
+// Luigi's on the slave's; with the arms up Mario's go under the big winner's objects, and Luigi wears none.
 TEST(WinnerShoulders, TheyStandUnderTheIcon) {
     const render::TileAtlas atlas = standInAtlas();
     for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
@@ -200,6 +200,10 @@ TEST(WinnerShoulders, TheyStandUnderTheIcon) {
         ASSERT_TRUE(pose == SpriteId::JUMPING_LARGE_MARIO_2 || pose == SpriteId::JUMPING_LARGE_LUIGI_2)
             << "the arms are up";
         const render::Sprites armsUp = render::WinnerShoulders(game, withIcon(true), true, atlas, kRamp);
+        if (!mario) {
+            EXPECT_TRUE(armsUp.empty()) << "Luigi wears none with his arms up";
+            continue;
+        }
         ASSERT_EQ(armsUp.size(), 1u);
         EXPECT_EQ(armsUp[0].y, 49 + drop + 8);
         EXPECT_EQ(armsUp[0].z, render::kWinnerUnderArmsZ);

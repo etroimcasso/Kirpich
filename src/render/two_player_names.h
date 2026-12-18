@@ -142,9 +142,36 @@ inline constexpr int kShouldersBelowIcon = 8;
 // is, one 16 x 8 sprite at the icon's x and kShouldersBelowIcon under its top, through the same palette as
 // the icon. They are drawn whenever the icon is, unless `wearsShoulders` is false - the icon is one of the
 // game's own faces, which carry their own (iconWearsShoulders, render/icon_library.h) - or their picture is
-// not loaded (TileAtlas::marioShoulders, TileAtlas::luigiShoulders). Standing, they are at kWinnerShouldersZ;
-// with the arms up, at kWinnerUnderArmsZ. Keyed `2p-shoulders-winner-<y>`, so they arrive with the icon.
+// not loaded (TileAtlas::marioShoulders, TileAtlas::luigiShoulders), or the winner is Luigi with his arms up,
+// who wears none. Standing, they are at kWinnerShouldersZ; with Mario's arms up, at kWinnerUnderArmsZ. Keyed
+// `2p-shoulders-winner-<y>`, so they arrive with the icon.
 [[nodiscard]] Sprites WinnerShoulders(const systems::GameContext& game, const systems::TwoPlayerSide& own,
                                       bool wearsShoulders, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The big Mario's two raised hands (render/raised_hand_pixels.h), drawn in place of the hand's own objects
+// while his arms are up beside an icon that wears shoulders: the 16 x 8 picture on the second row of the
+// body's tiles at its left edge, and the same picture mirrored beside it, through the same palette as the
+// icon. Each is at the depth of the object it stands for, so the icon is over it and the shoulders under.
+// Nothing with the arms down, on Luigi, when `wearsShoulders` is false, or when the picture is not loaded
+// (TileAtlas::marioRaisedHand). Keyed `2p-hand-winner-left-<y>` and `2p-hand-winner-right-<y>`, so they
+// arrive with the body.
+[[nodiscard]] Sprites WinnerRaisedHands(const systems::GameContext& game, const systems::TwoPlayerSide& own,
+                                        bool wearsShoulders, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The lower part of the big Luigi's two raised arms (render/raised_arm_pixels.h), drawn where the head's lower
+// tiles were while his arms are up beside an icon that wears shoulders: the 8 x 8 picture at the place of the
+// left half's tile, and the same picture mirrored at the right half's, through the same palette as the icon.
+// Each is at the depth of the object it stands for, so the icon is over it. Nothing with the arms down, on
+// Mario, when `wearsShoulders` is false, or when the picture is not loaded (TileAtlas::luigiRaisedArm). Keyed
+// `2p-arm-winner-left-<y>` and `2p-arm-winner-right-<y>`, so they arrive with the body.
+[[nodiscard]] Sprites WinnerRaisedArms(const systems::GameContext& game, const systems::TwoPlayerSide& own,
+                                       bool wearsShoulders, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The object buffer's entries that draw the big Mario's raised hands - the outer tile of the second row in
+// each of its two halves - while WinnerRaisedHands draws them (the same conditions), and nothing otherwise.
+// The host leaves them out of the frame's objects with winnerHeadObjects' entries.
+[[nodiscard]] std::vector<std::size_t> winnerHandObjects(const systems::GameContext& game,
+                                                         const systems::TwoPlayerSide& own,
+                                                         bool wearsShoulders, const TileAtlas& atlas);
 
 }  // namespace kirpich::render

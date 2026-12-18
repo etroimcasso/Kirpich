@@ -14,7 +14,9 @@
 #include "data/sprites.h"  // getSprite
 #include "render/components/glyphs.h"
 #include "render/components/profile_icon.h"
-#include "render/shoulders_pixels.h"  // Shoulders, kShouldersWidth, kShouldersHeight
+#include "render/raised_arm_pixels.h"   // kRaisedArmSide
+#include "render/raised_hand_pixels.h"  // kRaisedHandWidth, kRaisedHandHeight
+#include "render/shoulders_pixels.h"    // Shoulders, kShouldersWidth, kShouldersHeight
 #include "state/engine_state.h"
 #include "systems/two_player_round.h"  // kMatchWonTally
 
@@ -50,6 +52,12 @@ constexpr bool headAt(SpriteId id) {
 static_assert(headAt(SpriteId::JUMPING_LARGE_MARIO_1) && headAt(SpriteId::JUMPING_LARGE_MARIO_2) &&
                   headAt(SpriteId::JUMPING_LARGE_LUIGI_1) && headAt(SpriteId::JUMPING_LARGE_LUIGI_2),
               "the head is the second and fourth part of every pose");
+
+// The raised hand's tile in Mario's arms-up pose: the third part, the outer tile of the second row.
+constexpr std::size_t kWinnerHandObject = 2;
+static_assert(getSprite(SpriteId::JUMPING_LARGE_MARIO_2).parts[kWinnerHandObject].x == 0 &&
+                  getSprite(SpriteId::JUMPING_LARGE_MARIO_2).parts[kWinnerHandObject].y == kSpriteSizePx,
+              "the raised hand is the third part of Mario's arms-up pose");
 
 static_assert(getSprite(SpriteId::JUMPING_LARGE_MARIO_2).parts.size() * 2 == kBigWinnerObjects &&
                   getSprite(SpriteId::JUMPING_LARGE_LUIGI_1).parts.size() * 2 == kBigWinnerObjects &&
@@ -269,7 +277,7 @@ std::vector<std::size_t> winnerHeadObjects(const systems::GameContext& game, con
 Sprites WinnerShoulders(const systems::GameContext& game, const systems::TwoPlayerSide& own, bool wearsShoulders,
                         const TileAtlas& atlas, std::uint8_t ramp) {
     const std::optional<WinnerHead> head = winnerHead(game, own);
-    if (!head || !wearsShoulders) {
+    if (!head || !wearsShoulders || (head->body.who == Shoulders::LUIGI && head->body.armsUp)) {
         return {};
     }
     const std::optional<retropp::AtlasId>& sheet =
@@ -288,6 +296,79 @@ Sprites WinnerShoulders(const systems::GameContext& game, const systems::TwoPlay
         .tile    = 0,
         .palette = palettesFor(atlas, ramp).content,
     }};
+}
+
+namespace {
+
+// Whether the big Mario's raised hands are drawn from their picture this frame.
+bool raisedHandsDrawn(const std::optional<WinnerHead>& head, bool wearsShoulders, const TileAtlas& atlas) {
+    return head && wearsShoulders && head->body.who == Shoulders::MARIO && head->body.armsUp &&
+           atlas.marioRaisedHand.has_value();
+}
+
+}  // namespace
+
+Sprites WinnerRaisedHands(const systems::GameContext& game, const systems::TwoPlayerSide& own, bool wearsShoulders,
+                          const TileAtlas& atlas, std::uint8_t ramp) {
+    const std::optional<WinnerHead> head = winnerHead(game, own);
+    if (!raisedHandsDrawn(head, wearsShoulders, atlas)) {
+        return {};
+    }
+    // The icon's place is the head's column, one tile in from the body's left edge, and headDrop below the top
+    // of the body's tiles.
+    const int         left = head->x - kSpriteSizePx;
+    const int         y    = head->y - head->body.headDrop + kSpriteSizePx;
+    const std::size_t half = kBigWinnerObjects / 2;
+    const auto        hand = [&](std::string_view side, int x, std::size_t object, bool mirrored) {
+        return retropp::Sprite{
+            .key     = retropp::ObjectKey{"2p-hand-winner-" + std::string{side} + "-" + std::to_string(y)},
+            .x       = x,
+            .y       = y,
+            .z       = kObjectCount - 1 - static_cast<std::int32_t>(object),
+            .size    = {kRaisedHandWidth, kRaisedHandHeight},
+            .atlas   = *atlas.marioRaisedHand,
+            .tile    = 0,
+            .palette = palettesFor(atlas, ramp).content,
+            .flipX   = mirrored,
+        };
+    };
+    return {hand("left", left, kWinnerHandObject, false),
+            hand("right", left + kRaisedHandWidth, half + kWinnerHandObject, true)};
+}
+
+std::vector<std::size_t> winnerHandObjects(const systems::GameContext& game, const systems::TwoPlayerSide& own,
+                                           bool wearsShoulders, const TileAtlas& atlas) {
+    if (!raisedHandsDrawn(winnerHead(game, own), wearsShoulders, atlas)) {
+        return {};
+    }
+    return {kWinnerHandObject, kBigWinnerObjects / 2 + kWinnerHandObject};
+}
+
+Sprites WinnerRaisedArms(const systems::GameContext& game, const systems::TwoPlayerSide& own, bool wearsShoulders,
+                         const TileAtlas& atlas, std::uint8_t ramp) {
+    const std::optional<WinnerHead> head = winnerHead(game, own);
+    if (!head || !wearsShoulders || head->body.who != Shoulders::LUIGI || !head->body.armsUp ||
+        !atlas.luigiRaisedArm) {
+        return {};
+    }
+    // The head's lower tile in each half: under the icon's column, and the one beside it.
+    const std::size_t lower = kWinnerHeadObject + 2;
+    const std::size_t half  = kBigWinnerObjects / 2;
+    const int         y     = head->y - head->body.headDrop + kSpriteSizePx;
+    const auto        arm   = [&](std::string_view side, int x, std::size_t object, bool mirrored) {
+        return retropp::Sprite{
+            .key     = retropp::ObjectKey{"2p-arm-winner-" + std::string{side} + "-" + std::to_string(y)},
+            .x       = x,
+            .y       = y,
+            .z       = kObjectCount - 1 - static_cast<std::int32_t>(object),
+            .size    = {kRaisedArmSide, kRaisedArmSide},
+            .atlas   = *atlas.luigiRaisedArm,
+            .tile    = 0,
+            .palette = palettesFor(atlas, ramp).content,
+            .flipX   = mirrored,
+        };
+    };
+    return {arm("left", head->x, lower, false), arm("right", head->x + kRaisedArmSide, half + lower, true)};
 }
 
 }  // namespace kirpich::render
