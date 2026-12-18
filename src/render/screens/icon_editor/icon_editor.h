@@ -64,7 +64,7 @@
 //            a clear or a revert; up to kIconHistoryDepth of them can be taken back.
 //   redo     puts back the last step undone, and returns to the canvas. Drawing after an undo leaves nothing to
 //            redo.
-//   clear    makes every pixel of the canvas transparent, asking first. The menu stays up.
+//   clear    makes every pixel of the canvas transparent, asking first, and returns to the canvas, which shows it.
 //   save     makes the canvas the player's icon and saves the profile. The menu stays up.
 //   revert   puts back the icon last saved, or what the editor opened on, asking first. The menu stays up.
 //   exit     returns to the edit profile menu, asking first while the canvas is not saved.

@@ -303,7 +303,12 @@ void questionFrame(GameContext& game) {
     if (result == QuestionResult::YES) {
         if (ui.question == IconEditorQuestion::CLEAR) {
             recordStep(ui, ui.canvas);
-            ui.canvas = blankProfileIcon();
+            ui.canvas   = blankProfileIcon();
+            // The menu comes down with the question, so the canvas shows what was cleared.
+            ui.question = IconEditorQuestion::NONE;
+            closeYesNoQuestion(game, ui.answerYes);
+            closeMenu(game);
+            return;
         } else if (ui.question == IconEditorQuestion::REVERT) {
             recordStep(ui, ui.canvas);
             ui.canvas = ui.saved;

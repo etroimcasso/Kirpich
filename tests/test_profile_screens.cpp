@@ -722,6 +722,34 @@ TEST(ProfileScreens, TheRightButtonLeavesTheNotice) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 }
 
+// The left button on `a continue` does what A does and on `b back` what B does; the two part in the middle of the
+// space between them, and a click anywhere else does nothing.
+TEST(ProfileScreens, TheMouseTakesTheNoticesPresses) {
+    for (const int x : {8, 40, 95}) {
+        GameContext game = atNotice();
+        frame(game, {}, {}, {}, {.cursor = {x, 134}, .onScreen = true, .clicked = true});
+        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED) << x;
+        EXPECT_TRUE(game.profileScreen.naming) << x;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN) << x;
+    }
+    for (const int x : {96, 120, 159}) {
+        GameContext game = atNotice();
+        frame(game, {}, {}, {}, {.cursor = {x, 134}, .onScreen = true, .clicked = true});
+        EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN) << x;
+        EXPECT_FALSE(game.profileScreen.naming) << x;
+    }
+    for (const sys::PointerState mouse :
+         {sys::PointerState{.cursor = {80, 64}, .onScreen = true, .clicked = true},
+          sys::PointerState{.cursor = {40, 129}, .onScreen = true, .clicked = true},
+          sys::PointerState{.cursor = {40, 134}, .onScreen = true, .moved = true}}) {
+        GameContext game = atNotice();
+        frame(game, {}, {}, {}, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
+        EXPECT_FALSE(game.profileScreen.naming);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+}
+
 TEST(ProfileScreens, TheNoticeGoesOnToTheNameScreen) {
     for (const Action press : {Action::Confirm, Action::Start}) {
         Player      player;

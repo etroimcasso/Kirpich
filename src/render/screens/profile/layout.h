@@ -169,6 +169,23 @@ inline constexpr int kRequiredMaxLines = 7;
 inline constexpr std::string_view kRequiredPresses  = "a continue  b back";
 inline constexpr int              kRequiredPressesY = 132;
 
+// The press under a pixel of the presses' line, true for `a continue` and false for `b back`, or nothing off
+// it. The line is the screen's whole width and a glyph's margin above and below it; the two presses part in the
+// middle of the space between them.
+inline constexpr std::string_view kRequiredContinue = "a continue";
+inline constexpr int kRequiredPressesSplitX =
+    (kScreenWidth - static_cast<int>(kRequiredPresses.size()) * kGlyph) / 2 +
+    static_cast<int>(kRequiredContinue.size()) * kGlyph + kGlyph;
+
+[[nodiscard]] constexpr std::optional<bool> requiredPressAt(int x, int y) noexcept {
+    constexpr int kMargin = 2;
+    if (x < 0 || x >= kScreenWidth || y < kRequiredPressesY - kMargin ||
+        y >= kRequiredPressesY + kGlyph + kMargin) {
+        return std::nullopt;
+    }
+    return x < kRequiredPressesSplitX;
+}
+
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
 
 // The username's one line of places, centered, on the line the rotation editor's name stands on. A
@@ -223,6 +240,9 @@ static_assert(kRowX + kGroupIndent + static_cast<int>(kIconLibraryWord.size()) *
 static_assert(kRequiredTextY + (kRequiredMaxLines - 1) * kRequiredLineStep + kGlyph <= kRequiredPressesY,
               "the notice's lines run into its presses");
 static_assert(kRequiredPressesY + kGlyph <= kScreenHeight, "the notice's presses run off the screen");
+static_assert(kRequiredPresses.starts_with(kRequiredContinue) &&
+                  kRequiredPresses.substr(kRequiredContinue.size(), 2) == "  ",
+              "the presses' split is not the space between them");
 static_assert(static_cast<int>(kRequiredPresses.size()) <= kNoticeWidth,
               "the notice's presses run into its margins");
 static_assert(systems::kBackButtonHeight <= kHeadingY, "the back arrow's corner reaches the headings");

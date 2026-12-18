@@ -184,7 +184,7 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 |---|---|---|
 | `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
 | `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), and on `exit` returns to the profile; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
-| `USERNAME_REQUIRED` | the notice that a username is required | A or Start raises the name screen; B, or the mouse's right button, returns to the title screen ([below](#a-username-is-required)) |
+| `USERNAME_REQUIRED` | the notice that a username is required | A or Start, or the mouse's left button on `a continue`, raises the name screen; B, the left button on `b back` or the right button returns to the title screen ([below](#a-username-is-required)) |
 | `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
 | `ICON_LIBRARY` | a grid of icons, brackets around one | [below](#the-icon-library) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
@@ -239,7 +239,7 @@ kirpich::systems::installTitleScreenHandlers(dispatcher, kirpich::systems::start
 
 Start is the one place that asks. One-player play never does, and neither does two-player Start with another copy already linked. A build that binds no query opens the menu.
 
-The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A finished username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Backing out, or finishing with every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players.
+The notice is two sentences and the presses that answer it. A or Start raises [the name screen](#the-name-screen) over it. A finished username is saved and opens the connection menu, the cursor on `direct`, as two-player Start would have. Backing out, or finishing with every place a space, returns to the notice. B on the notice returns to the title screen, its cursor still on two players. The mouse's left button takes the presses as they stand: on `a continue` it does what A does, and on `b back` what B does. `requiredPressAt(x, y)` (`layout.h`) is the hit test — the presses' line across the screen's width, parted in the middle of the space between the two — and the right button anywhere returns to the title screen too.
 
 A username can be cleared again from the edit profile menu. The next two-player Start then asks for one.
 
@@ -377,7 +377,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 |---|---|
 | `undo` | takes back the last step, and returns to the canvas, which shows it |
 | `redo` | puts back the last step undone, and returns to the canvas |
-| `clear` | asks, then makes every pixel of the canvas transparent. The menu stays up. Dimmed while every pixel already is |
+| `clear` | asks, then makes every pixel of the canvas transparent and returns to the canvas, which shows it. Dimmed while every pixel already is |
 | `save` | makes the canvas the player's icon, sets `iconEdited`, and calls the wiring's `save`. The menu stays up |
 | `revert` | asks, then puts back the icon last saved, or what the editor opened on. The menu stays up |
 | `exit` | returns to the edit profile menu, on `icon editor`, asking first while the canvas is not saved |
@@ -389,7 +389,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 
 A step is a whole stroke, from the press to the letting go, a clear or a revert; one that changes nothing is not a step. `IconEditorState::history` holds the canvas from before each, `kIconHistoryDepth` (256) at most, the oldest dropped for the newest, and `undone` holds the ones taken back. Drawing after an undo empties `undone`. A save is not a step, so one made before it can still be undone, and the canvas then counts as not saved. `undo` and `redo` are dimmed with no step that way.
 
-The three questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it: `revert` and `exit` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed.
+The three questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it: `revert` and `exit` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed; `yes` to `clear` returns to the canvas.
 
 ```cpp
 struct IconEditorWiring {

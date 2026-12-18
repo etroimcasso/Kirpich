@@ -23,8 +23,9 @@
 //                      profile, as B does from any row. The mouse puts the cursor on the row it moves onto,
 //                      its left button chooses that row, as A does, and a click on the back arrow and the
 //                      right button anywhere return to the profile. Moving it cues nothing.
-//   USERNAME_REQUIRED  The notice that a username is required. A or Start raises the name screen, and B
-//                      returns to the title screen, as the mouse's right button does.
+//   USERNAME_REQUIRED  The notice that a username is required. A or Start raises the name screen, as the mouse's
+//                      left button on `a continue` does; B returns to the title screen, as the left button on
+//                      `b back` and the right button anywhere do (requiredPressAt, layout.h).
 //
 // The name screen is a mode of EDIT_PROFILE and of USERNAME_REQUIRED (ProfileScreenState::naming). It is
 // one text field (systems/text_field.h) of eight places on kNameWheel, walked TextFieldEntry::IN_ORDER, so

@@ -870,8 +870,8 @@ TEST(IconEditor, SaveMakesTheCanvasTheIconAndStays) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
 }
 
-// `clear` asks first; "no" and B leave the canvas, and "yes" makes every pixel transparent as one step, the menu
-// still up.
+// `clear` asks first; "no" and B leave the canvas, and "yes" makes every pixel transparent as one step and returns
+// to the canvas.
 TEST(IconEditor, ClearAsksAndYesMakesEveryPixelTransparent) {
     Player      player;
     const auto  w    = player.wiring();
@@ -895,12 +895,16 @@ TEST(IconEditor, ClearAsksAndYesMakesEveryPixelTransparent) {
     frame(game, w, {Action::Confirm});
     EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
     EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon());
-    EXPECT_TRUE(game.iconEditor.menuOpen) << "the menu stays up";
-    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::CLEAR);
+    EXPECT_FALSE(game.iconEditor.menuOpen) << "back on the canvas";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::CLEAR) << "the menu reopens where it was left";
     EXPECT_EQ(game.iconEditor.history.size(), steps + 1) << "one step";
     EXPECT_TRUE(player.saved.empty()) << "nothing is saved";
     EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
 
+    frame(game, w, {Action::Start});
+    ASSERT_TRUE(game.iconEditor.menuOpen);
     game.iconEditor.menuRow = IconMenuRow::UNDO;
     frame(game, w, {Action::Confirm});
     EXPECT_EQ(game.iconEditor.canvas, drawn) << "undone";
@@ -935,7 +939,7 @@ TEST(IconEditor, TheMouseClearsTheCanvas) {
     clickAt(60, 68);
     clickAt(120, 90);
     EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon()) << "yes";
-    EXPECT_TRUE(game.iconEditor.menuOpen);
+    EXPECT_FALSE(game.iconEditor.menuOpen) << "back on the canvas";
 }
 
 TEST(IconEditor, WithNothingUnsavedSaveAndRevertDoNothing) {
