@@ -12,13 +12,16 @@
 //   TWO_PLAYER_VICTORY     the victory screen's animation, until the master leaves it
 //   TWO_PLAYER_DEFEAT      the defeat screen's animation, until the master leaves it
 //   INIT_2P_GAME_3         both sides meet at a barrier again; the match goes on with the next round,
-//                          or, when a side has reached four wins, starts again from the height screen
+//                          or, when a side's tally has won it, starts again from the height screen
 //
 // A drawn round - both sides ended in the same exchange - raises no tally, and its screen hides the
-// crying loser. The match is first to four wins, shown as five stamps: the screen promotes a tally of
-// four to five, and the screen of a match that has been won runs for a fixed count of beats and then
-// leaves by itself. Below five, the master's Start leaves (only the master's screen shows PUSH START),
-// and the slave leaves when it reads the master's start code.
+// crying loser. A match is first to the host's wins (GameRules::wins, read from GameFlowState::twoPlayerRules)
+// and is won at winningTally (systems/two_player_round.h). At four wins it is the cartridge's: the screen
+// promotes a tally of four to five, a stamp a win, four stamps at five. To fewer wins a stamp a win; past four
+// the row holds the face in its first box and the tally's digits after it (ResultTallies,
+// render/two_player_names.h). The screen of a match that has been won runs for a fixed count of beats and then
+// leaves by itself. Below it, the master's Start leaves (only the master's screen shows PUSH START), and the
+// slave leaves when it reads the master's start code.
 //
 // The screens are the cartridge's own: the first background map drawn from the two banner strips, each
 // side's name and wins, and the characters as scene sprites. A side's name is its player's username where

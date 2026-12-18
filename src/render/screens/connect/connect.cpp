@@ -21,6 +21,7 @@
 #include "systems/link_discovery.h"   // kAnnounceEveryTicks
 #include "systems/serial_link.h"      // startHandshake
 #include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
+#include "systems/number_entry.h"
 #include "systems/text_field.h"
 #include "systems/title_screens.h"    // launchMultiplayer
 
@@ -35,7 +36,7 @@ constexpr int kMenuRows        = static_cast<int>(ConnectMenuRow::SETTINGS) + 1;
 constexpr int kDirectRows      = static_cast<int>(ConnectDirectRow::CONNECT) + 1;
 constexpr int kSearchRows      = static_cast<int>(ConnectSearchRow::CONNECT) + 1;
 constexpr int kHostSetupRows   = static_cast<int>(HostSetupRow::START) + 1;
-constexpr int kGameOptionsRows = static_cast<int>(GameOptionsRow::GHOST) + 1;
+constexpr int kGameOptionsRows = static_cast<int>(GameOptionsRow::WINS) + 1;
 constexpr int kTicksPerSecond  = 60;
 
 bool pressed(const GameContext& game, Action action) {
@@ -50,6 +51,7 @@ void moveTo(GameContext& game, GameState state) {
     game.screens.cursorVisible = true;
     game.flow.timer1           = kScreenBlinkFrames;
     game.connect.fieldEntered  = false;
+    game.connect.pointedRow.reset();
     game.flow.gameState        = state;
 }
 
@@ -78,19 +80,13 @@ bool goesBack(const GameContext& game) {
 
 // ── The mouse on a screen's rows ──────────────────────────────────────────────────────────────────
 
-// The cursor to the row the mouse is over, as every screen with field rows does it (pointAtRow, systems/field_row.h).
-template <typename Row>
-bool mouseOnRow(GameContext& game, Row& row, std::optional<Row> over) {
-    return pointAtRow(game, row, over, connectFieldFocused(game));
-}
-
 bool keyedHostFound(const ConnectState& ui) { return ui.found && ui.found->keyed; }
 
 // ── The fields ────────────────────────────────────────────────────────────────────────────────────
 
 // The field on the row the cursor stands on, on the screen `state` is, or nothing: the direct screen's address
 // and password, the search screen's password once a host that wants one is found, the setup screen's password
-// while its mode is password, and its port.
+// while its mode is password.
 const TextField* rowField(const ConnectState& ui, GameState state) {
     switch (state) {
         case GameState::CONNECT_DIRECT:
@@ -100,9 +96,7 @@ const TextField* rowField(const ConnectState& ui, GameState state) {
         case GameState::CONNECT_SEARCH:
             return keyedHostFound(ui) && ui.searchRow == ConnectSearchRow::PASSWORD ? &ui.password : nullptr;
         case GameState::HOST_SETUP:
-            return ui.hostRow == HostSetupRow::PORT                       ? &ui.port
-                   : ui.hostRow == HostSetupRow::PASSWORD && ui.hostKeyed ? &ui.password
-                                                                          : nullptr;
+            return ui.hostRow == HostSetupRow::PASSWORD && ui.hostKeyed ? &ui.password : nullptr;
         default:
             return nullptr;
     }
@@ -117,6 +111,74 @@ TextField* enteredField(GameContext& game) {
     return game.connect.fieldEntered ? rowField(game.connect, game.flow.gameState) : nullptr;
 }
 
+// The number entry on the row the cursor stands on, on the screen `state` is, or nothing: the host's port on its
+// setup screen and the wins on the game options screen.
+const NumberEntry* rowEntry(const ConnectState& ui, GameState state) {
+    switch (state) {
+        case GameState::HOST_SETUP:
+            return ui.hostRow == HostSetupRow::PORT ? &ui.port : nullptr;
+        case GameState::GAME_OPTIONS:
+            return ui.optionsRow == GameOptionsRow::WINS ? &ui.wins : nullptr;
+        default:
+            return nullptr;
+    }
+}
+
+NumberEntry* rowEntry(ConnectState& ui, GameState state) {
+    return const_cast<NumberEntry*>(rowEntry(std::as_const(ui), state));
+}
+
+// The number entry that has been entered, or nothing.
+NumberEntry* enteredEntry(GameContext& game) {
+    return game.connect.fieldEntered ? rowEntry(game.connect, game.flow.gameState) : nullptr;
+}
+
+// Where the number entry of the screen `state` is stands.
+render::NumberEntryLayout entryLayout(GameState state) {
+    return state == GameState::GAME_OPTIONS ? layout::winsEntry() : layout::portEntry();
+}
+
+// Where the text field on the cursor's row stands, on the screen `state` is.
+render::TextFieldLayout rowFieldLayout(const ConnectState& ui, GameState state) {
+    switch (state) {
+        case GameState::CONNECT_DIRECT:
+            return layout::fieldAt(ui.directRow == ConnectDirectRow::ADDRESS ? layout::kAddressFieldY
+                                                                             : layout::kPasswordFieldY);
+        case GameState::HOST_SETUP:
+            return layout::fieldAt(layout::kHostPasswordFieldY);
+        default:
+            return layout::fieldAt(layout::kPasswordFieldY);
+    }
+}
+
+// Whether the mouse is over what has been entered: a field's places or its picked place's arrows, or a number's
+// digits or arrows. Those arrows can stand on a neighboring row's line.
+bool mouseOnEntered(GameContext& game) {
+    const retropp::Vec2i at = game.joypad.pointer.cursor;
+    if (const NumberEntry* entry = enteredEntry(game)) {
+        return render::numberEntryHit(entryLayout(game.flow.gameState), *entry, at.x, at.y).has_value();
+    }
+    if (const TextField* field = enteredField(game)) {
+        const render::TextFieldLayout fieldAt = rowFieldLayout(game.connect, game.flow.gameState);
+        return render::textFieldPlaceAt(fieldAt, field->limit, at.x, at.y).has_value() ||
+               render::textFieldArrowAt(fieldAt, field->place, at.x, at.y) != 0;
+    }
+    return false;
+}
+
+// The cursor to the row the mouse is over, as every screen with field rows does it (pointAtRow, systems/field_row.h):
+// with something entered, the cursor is drawn where the next click lands and the entry stays entered. Over what is
+// entered is over its own row. A click on no row leaves what is entered, its text or value standing.
+template <typename Row>
+bool mouseOnRow(GameContext& game, Row& row, std::optional<Row> over) {
+    if (mouseOnEntered(game)) {
+        over = row;
+    } else if (!over && game.joypad.pointer.onScreen && game.joypad.pointer.clicked) {
+        game.connect.fieldEntered = false;
+    }
+    return pointAtRow(game, row, game.connect.pointedRow, over, connectFieldFocused(game));
+}
+
 // A or a click enters the field on the cursor's row (enterFieldRow, systems/field_row.h).
 void enterField(GameContext& game) { enterFieldRow(game, game.connect.fieldEntered); }
 
@@ -126,7 +188,20 @@ void leaveField(GameContext& game, TextField& field) { leaveFieldRow(game, game.
 // A right click in an entered field leaves it, the cursor kept on its row. The back arrow is no step back but the way
 // off the screen, and leaves it whatever is entered. Answers whether the right click left a field.
 bool rightClickLeavesField(GameContext& game) {
-    return rightClickLeavesFieldRow(game, game.connect.fieldEntered, enteredField(game));
+    return rightClickLeavesFieldRow(game, game.connect.fieldEntered, enteredField(game)) ||
+           rightClickLeavesEntryRow(game, game.connect.fieldEntered, enteredEntry(game));
+}
+
+// A frame on the entered number entry (numberEntryFrame): A or Start keeps its value and B or Escape puts it back,
+// either leaving it with the cursor on its row; Tab goes on to the next row. Answers the frame's result.
+NumberEntryResult entryFrame(GameContext& game, NumberEntry& entry) {
+    const NumberEntryResult result = numberEntryFrame(game, entry);
+    if (result == NumberEntryResult::KEPT || result == NumberEntryResult::RESTORED) {
+        leaveEntryRow(game, game.connect.fieldEntered);
+    } else if (result == NumberEntryResult::NEXT_FIELD) {
+        game.connect.fieldEntered = false;
+    }
+    return result;
 }
 
 // A click on a row of a screen with fields: on a field it enters it and puts the pick under the click, or turns
@@ -286,7 +361,8 @@ void openHostSetup(GameContext& game) {
     ConnectState& ui = game.connect;
     ui.hostKeyed     = false;
     openTextField(ui.password, kPasswordLimit);
-    openTextField(ui.port, kPortLimit, kPortWheel);
+    openNumberEntry(ui.port, 0, 0, kHighestPort, kPortLimit);
+    openNumberEntry(ui.wins, kDefaultWins, kWinsLow, kWinsHigh, kWinsPlaces);
     ui.rules   = {};
     ui.hostRow = HostSetupRow::MODE;
     ui.status  = ConnectStatus::IDLE;
@@ -468,33 +544,13 @@ bool searchPointerFrame(GameContext& game, const ConnectWiring& wiring) {
 
 // ── Host ──────────────────────────────────────────────────────────────────────────────────────────
 
-// The port the host's field asks for. Empty is 0, the operating system's pick, and so is a typed 0, which is what a
-// listen does with it. A run of digits up to 65535 is that port. Anything else - a space between digits, a number
-// past 65535 - is no port.
-std::optional<std::uint16_t> hostPortValue(const TextField& port) {
-    const std::string_view value = textFieldValue(port);
-    std::uint32_t          number = 0;
-    for (const char c : value) {
-        if (c < '0' || c > '9') {
-            return std::nullopt;
-        }
-        number = number * 10 + static_cast<std::uint32_t>(c - '0');
-    }
-    if (number > UINT16_MAX) {
-        return std::nullopt;
-    }
-    return static_cast<std::uint16_t>(number);
-}
-
+// Listen on the port the entry holds - 0 asks the operating system to pick one - with the rules the game options
+// screen set.
 void startHosting(GameContext& game, const ConnectWiring& wiring) {
-    ConnectState& ui = game.connect;
-    const std::optional<std::uint16_t> port = hostPortValue(ui.port);
-    if (!port) {
-        ui.status = ConnectStatus::BAD_PORT;
-        return;
-    }
+    ConnectState&                    ui = game.connect;
     const std::optional<HostStarted> started =
-        wiring.host ? wiring.host(textFieldValue(ui.password), *port) : std::nullopt;
+        wiring.host ? wiring.host(textFieldValue(ui.password), static_cast<std::uint16_t>(ui.port.value))
+                    : std::nullopt;
     if (!started) {
         ui.status = ConnectStatus::CANNOT_HOST;
         return;
@@ -527,6 +583,19 @@ void openGameOptions(GameContext& game) {
     enter(game, GameState::GAME_OPTIONS);
 }
 
+// The mouse on the game options screen. The right button in the entered wins puts its value back and leaves it; a
+// click on the back arrow, or the right button with nothing entered, goes back to the setup screen whatever is
+// entered. A click on the entered wins is the wins', a click on its row enters it, and a click on the ghost row gives
+// the rule its other value. Returns whether one of its buttons was the frame's.
+bool optionsPointerFrame(GameContext& game);
+
+// Back to the setup screen, the cursor on `game options`, whatever is entered.
+void leaveGameOptions(GameContext& game) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.connect.hostRow = HostSetupRow::OPTIONS;
+    enter(game, GameState::HOST_SETUP);
+}
+
 // Left is off, Right is on. A press on the value already held is an end stop.
 void setGhostRule(GameContext& game, bool on) {
     if (game.connect.rules.ghost == on) {
@@ -536,7 +605,8 @@ void setGhostRule(GameContext& game, bool on) {
     cue(game, SquareSfxId::TINK);
 }
 
-// The mouse on the host's setup screen, as directPointerFrame. A click on `mode` gives it its other value.
+// The mouse on the host's setup screen, as directPointerFrame. A click on the entered port is the port's, a click on
+// its row enters it, and a click on `mode` gives the mode its other value.
 bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
     ConnectState&       ui    = game.connect;
     const PointerState& mouse = game.joypad.pointer;
@@ -547,14 +617,21 @@ bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
         returnToConnectMenu(game, ConnectMenuRow::HOST_GAME);
         return true;
     }
+    if (clickEnteredEntry(game, enteredEntry(game), layout::portEntry())) {
+        ui.pointedRow.reset();
+        return true;
+    }
     const HostSetupRow was = ui.hostRow;
     if (!mouseOnRow(game, ui.hostRow, layout::hostSetupRowAt(mouse.cursor.x, mouse.cursor.y))) {
         return false;
     }
-    const render::TextFieldLayout field = ui.hostRow == HostSetupRow::PORT
-                                              ? layout::portField()
-                                              : layout::fieldAt(layout::kHostPasswordFieldY);
-    if (clickRow(game, was == ui.hostRow, field)) {
+    if (ui.hostRow == HostSetupRow::PORT) {
+        if (!(ui.fieldEntered && was == HostSetupRow::PORT)) {
+            clickEntryRow(game, ui.fieldEntered, ui.port, layout::portEntry());
+        }
+        return true;
+    }
+    if (clickRow(game, was == ui.hostRow, layout::fieldAt(layout::kHostPasswordFieldY))) {
         return false;
     }
     switch (ui.hostRow) {
@@ -571,6 +648,33 @@ bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
             break;
     }
     startHosting(game, wiring);
+    return true;
+}
+
+bool optionsPointerFrame(GameContext& game) {
+    ConnectState&       ui    = game.connect;
+    const PointerState& mouse = game.joypad.pointer;
+    if (rightClickLeavesField(game)) {
+        return true;
+    }
+    if (mouseGoesBack(mouse)) {
+        leaveGameOptions(game);
+        return true;
+    }
+    if (clickEnteredEntry(game, enteredEntry(game), layout::winsEntry())) {
+        ui.pointedRow.reset();
+        return true;
+    }
+    const GameOptionsRow was = ui.optionsRow;
+    if (!mouseOnRow(game, ui.optionsRow, layout::gameOptionsRowAt(mouse.cursor.x, mouse.cursor.y))) {
+        return false;
+    }
+    if (ui.optionsRow == GameOptionsRow::GHOST) {
+        ui.fieldEntered = false;
+        setGhostRule(game, !ui.rules.ghost);  // a click gives the rule its other value
+    } else if (!(ui.fieldEntered && was == GameOptionsRow::WINS)) {
+        clickEntryRow(game, ui.fieldEntered, ui.wins, layout::winsEntry());
+    }
     return true;
 }
 
@@ -595,7 +699,8 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row) {
 }
 
 bool connectFieldFocused(const GameContext& game) noexcept {
-    return game.connect.fieldEntered && rowField(game.connect, game.flow.gameState) != nullptr;
+    return game.connect.fieldEntered && (rowField(game.connect, game.flow.gameState) != nullptr ||
+                                         rowEntry(game.connect, game.flow.gameState) != nullptr);
 }
 
 void connectMenu(GameContext& game, const ConnectWiring& wiring) {
@@ -746,6 +851,20 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
                 return;
         }
     }
+    if (NumberEntry* entry = enteredEntry(game)) {
+        const bool start = pressed(game, Action::Start);
+        switch (entryFrame(game, *entry)) {
+            case NumberEntryResult::KEPT:
+                if (start) startHosting(game, wiring);  // Start still hosts from the port
+                return;
+            case NumberEntryResult::NEXT_FIELD:
+                nextRow(game, ui.hostRow, kHostSetupRows);
+                return;
+            case NumberEntryResult::EDITING:
+            case NumberEntryResult::RESTORED:
+                return;
+        }
+    }
     if (pressed(game, Action::Start)) {
         if (ui.hostRow == HostSetupRow::OPTIONS) {
             openGameOptions(game);
@@ -764,6 +883,8 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
         setHostKeyed(game, true);
     } else if (pressed(game, Action::Confirm) && rowField(ui, game.flow.gameState)) {
         enterField(game);
+    } else if (pressed(game, Action::Confirm) && ui.hostRow == HostSetupRow::PORT) {
+        enterEntryRow(game, ui.fieldEntered, ui.port);
     } else if (ui.hostRow == HostSetupRow::OPTIONS && pressed(game, Action::Confirm)) {
         openGameOptions(game);
     } else if (ui.hostRow == HostSetupRow::START && pressed(game, Action::Confirm)) {
@@ -828,23 +949,29 @@ void hostWaiting(GameContext& game, const ConnectWiring& wiring) {
 
 void gameOptions(GameContext& game, const ConnectWiring&) {
     beginFrame(game);
-    ConnectState&       ui    = game.connect;
-    const PointerState& mouse = game.joypad.pointer;
-    if (mouseOnRow(game, ui.optionsRow, layout::gameOptionsRowAt(mouse.cursor.x, mouse.cursor.y))) {
-        setGhostRule(game, !ui.rules.ghost);  // a click gives the rule its other value
+    ConnectState& ui = game.connect;
+    if (optionsPointerFrame(game)) {
+        // the mouse took the frame
+    } else if (NumberEntry* entry = enteredEntry(game)) {
+        if (entryFrame(game, *entry) == NumberEntryResult::NEXT_FIELD) {
+            nextRow(game, ui.optionsRow, kGameOptionsRows);
+        }
     } else if (pressed(game, Action::MenuUp)) {
         walkRow(game, ui.optionsRow, kGameOptionsRows, -1);
     } else if (pressed(game, Action::MenuDown)) {
         walkRow(game, ui.optionsRow, kGameOptionsRows, +1);
+    } else if (pressed(game, Action::NextField)) {
+        nextRow(game, ui.optionsRow, kGameOptionsRows);
     } else if (ui.optionsRow == GameOptionsRow::GHOST && pressed(game, Action::MenuLeft)) {
         setGhostRule(game, false);
     } else if (ui.optionsRow == GameOptionsRow::GHOST && pressed(game, Action::MenuRight)) {
         setGhostRule(game, true);
-    } else if (goesBack(game)) {
-        cue(game, SquareSfxId::CHANGE_SCREEN);
-        ui.hostRow = HostSetupRow::OPTIONS;
-        enter(game, GameState::HOST_SETUP);
+    } else if (ui.optionsRow == GameOptionsRow::WINS && pressed(game, Action::Confirm)) {
+        enterEntryRow(game, ui.fieldEntered, ui.wins);
+    } else if (pressed(game, Action::Back)) {
+        leaveGameOptions(game);
     }
+    ui.rules.wins = static_cast<std::uint8_t>(ui.wins.value);
 }
 
 void hostApproval(GameContext& game, const ConnectWiring& wiring) {

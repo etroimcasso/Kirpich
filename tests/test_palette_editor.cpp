@@ -890,8 +890,9 @@ TEST(PaletteEditor, TheBackArrow) {
     EXPECT_TRUE(game.paletteEditor.mouseHere) << "the mouse is here as the screen opens";
 }
 
-// Moving the mouse onto a row puts the cursor there, and onto a shade's value the channel, shown at once; while
-// a value is entered it moves nothing.
+// Moving the mouse onto a row puts the cursor there, and onto a shade's value the channel, shown at once. With a value
+// entered, moving the mouse never closes it: the cursor is drawn on the row and channel the mouse is over, where the
+// next click lands, and the pad goes on stepping the entered value.
 TEST(PaletteEditor, MovingTheMousePutsTheCursorOnTheRow) {
     Probe   probe;
     Session s(probe);
@@ -910,10 +911,41 @@ TEST(PaletteEditor, MovingTheMousePutsTheCursorOnTheRow) {
     s.moveTo(30, 100);
     s.step({Action::Confirm});
     ASSERT_TRUE(s.ui().entering.has_value());
-    s.moveTo(90, 120);
-    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3) << "not while a value is entered";
-    EXPECT_EQ(s.ui().channel, ColorChannel::RED);
+    s.moveTo(26, 104);  // the hundreds' digit
     EXPECT_TRUE(s.ui().entering.has_value());
+    s.moveTo(26, 96);  // its up arrow, on the line of the row above
+    EXPECT_TRUE(s.ui().entering.has_value()) << "over the value's arrow";
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+
+    EXPECT_FALSE(s.ui().pointedRow.has_value()) << "over the value's own arrow";
+
+    probe.events.clear();
+    s.moveTo(90, 120);
+    EXPECT_TRUE(s.ui().entering.has_value()) << "moving the mouse never closes the value";
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+    EXPECT_EQ(s.ui().channel, ColorChannel::RED);
+    EXPECT_EQ(s.ui().pointedRow, PaletteEditorRow::SHADE_4) << "where the next click lands";
+    EXPECT_EQ(s.ui().pointedChannel, ColorChannel::BLUE);
+    EXPECT_TRUE(probe.events.empty());
+    EXPECT_EQ(s.sound(), SquareSfxId::NONE);
+    EXPECT_TRUE(named(spritesOf(draw(s.ui(), probe.palettes, true)), glyphKey(80, 120)))
+        << "the cursor is drawn before shade 4's blue";
+
+    const int red = kirpich::channelValue(probe.palettes.working, 2, ColorChannel::RED);
+    s.step({Action::MenuUp});
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 2, ColorChannel::RED), std::min(red + 100, 255))
+        << "the pad still steps the entered value";
+
+    s.moveTo(60, 106);
+    EXPECT_EQ(s.ui().pointedRow, PaletteEditorRow::SHADE_3) << "another channel of its own row";
+    EXPECT_EQ(s.ui().pointedChannel, ColorChannel::GREEN);
+    s.moveTo(26, 104);
+    EXPECT_FALSE(s.ui().pointedRow.has_value()) << "back on the value";
+    s.moveTo(30, 122);
+    s.clickAt(30, 122);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_4) << "a click outside closes the value and acts there";
+    ASSERT_TRUE(s.ui().entering.has_value());
+    EXPECT_FALSE(s.ui().pointedRow.has_value());
 }
 
 // A left click acts where it lands: on an action as A does, on the preset's arrows a step, on a shade's value

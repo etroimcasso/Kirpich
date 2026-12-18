@@ -125,7 +125,7 @@ The counts only two-player has arrive after `endRound` has closed the round bloc
 
 - `recordTwoPlayerOutcome` counts the round's result — won, lost or drawn, a win or a loss split by whether it came from the lines or a top-out — and the side this copy played, and counts the round toward the match.
 - `recordGarbageSent` and `recordGarbageReceived` add an attack's rows and count the attack.
-- `recordMatchEnd` counts a match a side won (`ourWins` at five is a win), lets its round count compete for `longestMatchRounds`, and closes the match block. `recordMatchAbandoned` counts one that ended early and closes the block.
+- `recordMatchEnd` counts a match a side won (`ourWins` at `winningTally(twoPlayerRules)` is a win: five in a match to four, the rule's number otherwise), lets its round count compete for `longestMatchRounds`, and closes the match block. `recordMatchAbandoned` counts one that ended early and closes the block.
 
 `recordLinkDropped` counts the other copy leaving a game both had accepted, whether or not a match is open. `foldTwoPlayerCounts` adds one set of two-player counts into another — every count adds, saturating, and `longestMatchRounds` takes the larger.
 
@@ -357,7 +357,7 @@ An absent document is an ordinary first run and leaves the tables empty. A corru
 | `pauseRound` / `resumeRound` | `handleStartSelect` (`src/systems/gameplay.cpp`), the one-player path; `applyTwoPlayerPause` (the same file), on both copies of a two-player round |
 | `recordTwoPlayerOutcome` | the round-end barrier in `twoPlayerRoundEnd` (`src/systems/two_player_victory.cpp`) |
 | `recordGarbageSent` / `recordGarbageReceived` | the attack's compose and its apply in `src/systems/two_player_round.cpp` |
-| `recordMatchEnd` | the rematch barrier in `twoPlayerRematch`, at a tally of five |
+| `recordMatchEnd` | the rematch barrier in `twoPlayerRematch`, once a tally has won the match (`matchWon`) |
 | `recordMatchAbandoned` | `peerLeft`; `closePlay` in `src/main.cpp` |
 | `recordLinkDropped` | `peerLeft` |
 | `recordDrop`, `recordPiece` | `lockPieceIntoBackground` (`src/systems/piece.cpp`), the same site |

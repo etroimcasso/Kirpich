@@ -155,11 +155,13 @@ TEST(LinkTransport, TheRulesAndTheLeavingCross) {
 
     from.flow.twoPlayerHeart       = 1;
     from.flow.twoPlayerRules.ghost = true;
+    from.flow.twoPlayerRules.wins  = 9;
     from.link.sendRules            = true;
     master.send(from);
     EXPECT_FALSE(from.link.sendRules);
     ASSERT_TRUE(drainUntil(slave, to, [&to] { return to.flow.twoPlayerHeart == 1; }));
     EXPECT_TRUE(to.flow.twoPlayerRules.ghost);
+    EXPECT_EQ(to.flow.twoPlayerRules.wins, 9) << "the rules frame carries the wins";
 
     // The next round's rules replace these, each on its own.
     from.flow.twoPlayerRules.ghost = false;
@@ -390,7 +392,9 @@ TEST(LinkTransport, TheWelcomeCarriesTheHostsRules) {
         LinkTransport          joiner;
         GameContext            h = hostCopy(false, "");
         GameContext            j = atTitle();
+        const std::uint8_t     wins = ghost ? 7 : 255;
         h.flow.twoPlayerRules.ghost = ghost;
+        h.flow.twoPlayerRules.wins  = wins;
         j.flow.twoPlayerRules.ghost = !ghost;
         ASSERT_EQ(host.openInProcess(pair, false, false), retropp::net::Status::Ok);
         ASSERT_EQ(joiner.openInProcess(pair, true, false), retropp::net::Status::Ok);
@@ -398,22 +402,26 @@ TEST(LinkTransport, TheWelcomeCarriesTheHostsRules) {
         ASSERT_TRUE(approveAndLink(host, h, joiner, j));
         EXPECT_EQ(j.flow.twoPlayerRules.ghost, ghost);
         EXPECT_EQ(h.flow.twoPlayerRules.ghost, ghost);
+        EXPECT_EQ(j.flow.twoPlayerRules.wins, wins) << "the welcome carries the wins";
     }
 }
 
-// The two messages that carry the rules are two bytes of fields each, behind the engine's header, and the
-// joiner's yes is one. A profile is 115: eight of name, a flag, 96 of icon and ten of figures.
+// The two messages that carry the rules are three bytes of fields each, behind the engine's header - the wins the
+// third - and the joiner's yes is one. A profile is 115: eight of name, a flag, 96 of icon and ten of figures.
 TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
-    EXPECT_EQ(decltype(retropp::net::wire(&sys::RulesFrame::heart, &sys::RulesFrame::ghost))::kSize, 2u);
-    EXPECT_EQ(decltype(retropp::net::wire(&sys::WelcomeFrame::version, &sys::WelcomeFrame::ghost))::kSize,
-              2u);
+    EXPECT_EQ(decltype(retropp::net::wire(&sys::RulesFrame::heart, &sys::RulesFrame::ghost,
+                                          &sys::RulesFrame::wins))::kSize,
+              3u);
+    EXPECT_EQ(decltype(retropp::net::wire(&sys::WelcomeFrame::version, &sys::WelcomeFrame::ghost,
+                                          &sys::WelcomeFrame::wins))::kSize,
+              3u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::ConfirmFrame::accepted))::kSize, 1u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::ProfileFrame::name, &sys::ProfileFrame::iconEdited,
                                           &sys::ProfileFrame::icon, &sys::ProfileFrame::score,
                                           &sys::ProfileFrame::achievements,
                                           &sys::ProfileFrame::playSeconds))::kSize,
               115u);
-    EXPECT_EQ(sys::kLinkWireVersion, 7);
+    EXPECT_EQ(sys::kLinkWireVersion, 8);
 }
 
 // Each copy has the other's whole profile while the host's player is still deciding: the joiner's is there

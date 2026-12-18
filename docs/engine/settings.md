@@ -837,7 +837,7 @@ Ahead of the buttons, while no question is up and Select is not held:
 
 | The mouse | Does |
 |---|---|
-| moves onto a row (`paletteEditorRowAt`) | puts the cursor there, shown at once; on a shade row over a value's column (`channelAt`: its three digits and the gap before them) the channel too. Not while a value is entered |
+| moves onto a row (`paletteEditorRowAt`) | puts the cursor there, shown at once; on a shade row over a value's column (`channelAt`: its three digits and the gap before them) the channel too. With a value entered, the value stays entered and the pad and the keyboard go on writing in it: the cursor is drawn before the row and channel under the mouse (`PaletteEditorState::pointedRow`, `pointedChannel`), where the next click lands — nowhere while the mouse is on the value itself, its digits and its arrows, which can stand on the line of the row beside it |
 | left button on the back arrow | leaves, as B does |
 | right button | with a value entered, puts it back and closes it, as B does; with none, leaves |
 | left button on a row | moves the cursor there, then: on the preset's arrows (`presetArrowAt`) steps the preset; on an action row acts as A does; on a shade's value enters it |

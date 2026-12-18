@@ -1351,9 +1351,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
                                                paletteIndex));
             }
             if (kirpich::render::twoPlayerResultShown(game)) {
-                add(kirpich::render::ResultNames(sides, game.multiplayer, tiles, paletteIndex));
-                add(kirpich::render::ResultIcons(sides, game.multiplayer, masterIcon, slaveIcon, tiles,
+                const kirpich::GameRules& rules = game.flow.twoPlayerRules;
+                add(kirpich::render::ResultNames(sides, game.multiplayer, rules, tiles, paletteIndex));
+                add(kirpich::render::ResultIcons(sides, game.multiplayer, rules, masterIcon, slaveIcon, tiles,
                                                  paletteIndex));
+                add(kirpich::render::ResultTallies(game.multiplayer, rules, tiles, paletteIndex));
                 const bool wearsShoulders = kirpich::render::iconWearsShoulders(library, profile.icon);
                 add(kirpich::render::WinnerShoulders(game, ownIsMaster ? sides.master : sides.slave,
                                                      wearsShoulders, tiles, paletteIndex));

@@ -152,7 +152,7 @@ void onBoardArrived(GameContext& game, const BoardFrame& frame);
 void onPieceListArrived(GameContext& game, const PieceListFrame& frame);
 
 // The round's rules have arrived on the slave: the heart rule and the game's rules become the slave's
-// own, and the gravity is taken from the heart rule again as the round init took it - nothing has moved
+// own, a wins of zero read as kWinsLow, and the gravity is taken from the heart rule again as the round init took it - nothing has moved
 // yet, so the change cannot be seen. Ignored on the master.
 void onRulesArrived(GameContext& game, const RulesFrame& frame);
 

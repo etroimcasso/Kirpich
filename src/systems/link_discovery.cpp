@@ -11,12 +11,13 @@ namespace net = retropp::net;
 
 namespace {
 
-constexpr std::string_view kAnnounceHeader = "KIRPICH1";
+constexpr std::string_view kAnnounceHeader = "KIRPICH2";
 
 constexpr std::size_t kPortAt  = 8;
 constexpr std::size_t kKeyedAt = 10;
 constexpr std::size_t kTagAt   = 11;
 constexpr std::size_t kRulesAt = 15;
+constexpr std::size_t kWinsAt  = 16;
 
 // The rules byte's bits, one a rule.
 constexpr unsigned kGhostBit = 0x01;
@@ -38,6 +39,7 @@ std::array<std::byte, kAnnounceSize> writeAnnounce(const Announce& announce) {
         bytes[kTagAt + i] = static_cast<std::byte>((announce.tag >> (8U * i)) & 0xFFU);
     }
     bytes[kRulesAt] = static_cast<std::byte>(announce.rules.ghost ? kGhostBit : 0U);
+    bytes[kWinsAt]  = static_cast<std::byte>(announce.rules.wins);
     return bytes;
 }
 
@@ -58,6 +60,7 @@ std::optional<Announce> readAnnounce(std::span<const std::byte> bytes) {
         announce.tag |= std::to_integer<std::uint32_t>(bytes[kTagAt + i]) << (8U * i);
     }
     announce.rules.ghost = (std::to_integer<unsigned>(bytes[kRulesAt]) & kGhostBit) != 0;
+    announce.rules.wins  = std::max(std::to_integer<std::uint8_t>(bytes[kWinsAt]), kWinsLow);
     return announce;
 }
 

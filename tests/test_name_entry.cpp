@@ -283,8 +283,16 @@ TEST(NameEntry, HoveringMovesTheCursorButEntersNothing) {
     EXPECT_FALSE(s.entry.entered) << "a hover never enters the field";
 
     s.frame({Action::Confirm});
-    s.hover(kChoiceMidX, confirmY());
-    EXPECT_EQ(s.entry.row, NameEntryRow::FIELD) << "the entered field keeps the cursor";
+    s.hover(kChoiceMidX, cancelY());
+    EXPECT_EQ(s.entry.row, NameEntryRow::FIELD) << "the keys still go to the entered field";
+    EXPECT_TRUE(s.entry.entered) << "moving the mouse never leaves the field";
+    EXPECT_EQ(s.entry.pointed, static_cast<std::uint8_t>(NameEntryRow::CANCEL)) << "where the next click lands";
+    EXPECT_TRUE(drawn(contentOf(s.entry), Glyphs("-", 36, 107, 8, kAtlas, kRamp)))
+        << "the cursor is drawn there";
+    s.frame({}, {}, "z");
+    EXPECT_EQ(s.entry.field.text[0], 'z') << "and the field still takes what is typed";
+    s.hover(kFieldRowX, kFieldRowY);
+    EXPECT_FALSE(s.entry.pointed.has_value()) << "back on the field, nothing is pointed at";
     EXPECT_TRUE(s.entry.entered);
 }
 
@@ -413,4 +421,14 @@ TEST(NameEntry, EachRowIsTheScreensWidthAndTheChoicesMeet) {
     EXPECT_EQ(nameEntryRowAt(159, top + 11), NameEntryRow::CANCEL);
     EXPECT_EQ(nameEntryRowAt(159, top + 22), std::nullopt);
     EXPECT_EQ(nameEntryRowAt(160, top), std::nullopt);
+}
+
+// A click on no row leaves the entered field, what is written standing, and cancels nothing.
+TEST(NameEntry, AClickOnNoRowLeavesTheField) {
+    Screen s;
+    s.frame({Action::Confirm});
+    ASSERT_TRUE(s.entry.entered);
+    EXPECT_EQ(s.click(80, 30), NameEntryResult::EDITING);
+    EXPECT_FALSE(s.entry.entered);
+    EXPECT_EQ(s.entry.field.text[0], 'a');
 }

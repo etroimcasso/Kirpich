@@ -138,8 +138,7 @@ void toFirstRound(Match& m) {
 void playRound(Match& m, Copy& winner) {
     winner.game.multiplayer.linesGoalReached = true;
     ASSERT_TRUE(runUntil(m, [&m] { return onResultScreen(m.master.game) && onResultScreen(m.slave.game); }));
-    const bool won = m.master.game.multiplayer.ourWins == sys::kMatchWonTally ||
-                     m.master.game.multiplayer.theirWins == sys::kMatchWonTally;
+    const bool won = sys::matchWon(m.master.game.multiplayer, m.master.game.flow.twoPlayerRules);
     if (!won) {
         masterPresses(m, Action::Start);
         ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::TWO_PLAYER_GAME); }));

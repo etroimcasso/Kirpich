@@ -270,6 +270,17 @@ TEST(StatsTwoPlayer, GarbageAndMatchesAreCounted) {
     EXPECT_EQ(counts(lost, 0).matchesLost, 1u);
     EXPECT_EQ(counts(lost, 0).longestMatchRounds, 4u);
 
+    GameContext seven = inMatch(SerialRole::MASTER, 0);
+    seven.flow.twoPlayerRules.wins = 7;
+    seven.multiplayer.ourWins      = 7;
+    sys::recordMatchEnd(seven);
+    EXPECT_EQ(counts(seven, 0).matchesWon, 1u) << "won at the rule's tally";
+    GameContext fiveOfSeven = inMatch(SerialRole::MASTER, 0);
+    fiveOfSeven.flow.twoPlayerRules.wins = 7;
+    fiveOfSeven.multiplayer.ourWins      = 5;
+    sys::recordMatchEnd(fiveOfSeven);
+    EXPECT_EQ(counts(fiveOfSeven, 0).matchesLost, 1u) << "five wins nothing in a match to seven";
+
     GameContext left = inMatch(SerialRole::SLAVE, 1);
     sys::recordMatchAbandoned(left);
     EXPECT_EQ(counts(left, 1).matches, 1u);

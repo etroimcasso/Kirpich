@@ -69,8 +69,9 @@ inline constexpr std::size_t kStatVariants = 6;
 
 // How many sets of rules a two-player round can be played under, and which set a round's rules name.
 // A set is one bit per rule: bit 0 the heart rule (the master's own setting,
-// GameFlowState::twoPlayerHeart), bit 1 the ghost piece (GameRules::ghost). A further rule is the next
-// bit, and doubles the count. Sets 0 and 1 - no rules, and heart alone - are the two tables the
+// GameFlowState::twoPlayerHeart), bit 1 the ghost piece (GameRules::ghost). A further rule that changes how
+// a round is played is the next bit, and doubles the count. The wins that take a match change how long a
+// match is, not how a round is played, so they name no set. Sets 0 and 1 - no rules, and heart alone - are the two tables the
 // stats-2p document's version 1 holds, in that order, which is what lets its migration keep every
 // figure where it is (src/state/stats_persistence.h).
 inline constexpr std::size_t kTwoPlayerRuleSets = 4;
@@ -80,7 +81,7 @@ inline constexpr std::size_t kTwoPlayerRuleSets = 4;
 }
 
 static_assert(twoPlayerRuleSet(true, GameRules{.ghost = true}) + 1 == kTwoPlayerRuleSets,
-              "every combination of the rules has a set");
+              "every combination of the heart and ghost rules has a set");
 
 // Which set of tables a fold reads. Heart rounds keep their own tables (typeAHeart / typeBHeart /
 // typeCHeart, and the twoPlayer table's heart sets below), so a rollup either reads the cartridge
@@ -169,8 +170,8 @@ struct TwoPlayerSlice {
     friend constexpr bool operator==(const TwoPlayerSlice&, const TwoPlayerSlice&) = default;
 };
 
-// The match being played right now. Opened by its first round's start and closed when a side reaches
-// four wins or the match is abandoned. It is what the match's counts find their slice by once the
+// The match being played right now. Opened by its first round's start and closed when a side's tally wins
+// it or the match is abandoned. It is what the match's counts find their slice by once the
 // round block below has been cleared at the end of each round: the start height, the heart rule and
 // the host's rules stay the same for every round of a match, so the match's first round decides its
 // slice.

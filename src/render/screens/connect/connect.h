@@ -14,18 +14,21 @@
 // row starts from a closed one.
 //
 // Every screen takes the mouse. Moving it onto a row the cursor can stand on puts the cursor there, cueing nothing,
-// and its left button does what A does on that row - on a field's row it enters the field; on `mode` and on `ghost`
-// it gives the row its other value. The back arrow at the top left (systems/back_button.h) leaves the screen as B
+// and its left button does what A does on that row - on a field's or a number's row it enters it; on `mode` and on
+// `ghost` it gives the row its other value. The back arrow at the top left (systems/back_button.h) leaves the screen as B
 // does, from the menu to the title screen, whatever is entered. The right button anywhere goes back one step, as B
-// does: out of an entered field, the cursor kept on its row, and with nothing entered off the screen as the arrow
-// does. On a notice that asks, the left button on either half of the presses' line
+// does: out of an entered field, the cursor kept on its row, out of an entered number with its value put back, and
+// with nothing entered off the screen as the arrow does. On a notice that asks, the left button on either half of the presses' line
 // gives that half's answer, and going back is a no.
 //
-// A field that has been entered keeps the cursor until a click, so a nudge of the mouse does not send what is being
-// typed to another field. A click in a field enters it and puts the pick on the place under it, or on the first
-// after the text (pickTextFieldPlace), and a click on one of the picked place's arrows, once the field is entered,
-// turns it. A click on any other row leaves the field. Going back with the mouse leaves the screen whatever the
-// field holds.
+// Moving the mouse never leaves a text field or a number that has been entered: it goes on taking the keys, and the
+// cursor is drawn on the row under the mouse to show where the next click lands (ConnectState::pointedRow, pointAtRow
+// in systems/field_row.h). Over what is entered - its places or digits and their arrows, which can stand on the next
+// row's line - is over its own row. A click in a field enters it and puts the pick on the place under it, or on the
+// first after the text (pickTextFieldPlace), and a click on one of the picked place's arrows, once the field is
+// entered, turns it. A click on a number's row enters it on the digit under the click, and a click on its arrows
+// steps it or moves its pick (clickNumberEntry, systems/number_entry.h). A click anywhere else leaves what was
+// entered and acts there, on no row too. Going back with the mouse leaves the screen whatever is entered.
 //
 //   direct  The joiner types the host's address as `host:port` and, for a host that wants one, the
 //           password; `connect` dials. Start dials from any row.
@@ -35,17 +38,18 @@
 //   game    The host's setup: `mode` reads open or password, `password` is the host's password (dimmed
 //           while open), `port` is the port to listen on, `game options` opens the game options screen,
 //           and `start hosting` opens the waiting screen. Start starts hosting from any row but `game
-//           options`, which it opens. The port field is empty when the screen opens from the menu; empty
-//           or 0, the operating system picks the port, and a number up to 65535 is the port listened on.
-//           Anything else reads bad port and keeps the screen, and a port that cannot be taken reads
-//           cannot host here.
+//           options`, which it opens, and from inside the port. The port is a number, 0 to 65535 in five
+//           places, at 0 when the screen opens from the menu; 0 has the operating system pick the port, and
+//           any other number is the port listened on. A port that cannot be taken reads cannot host here.
 //   profile The player's own profile, which is no part of connecting: its screens are in
 //           render/screens/profile/profile.h, and B on the first of them returns here.
 //
 // The game options screen holds the rules of the game about to be hosted (state/game_rules.h), one row
-// a rule: `ghost` reads off or on, Left for off and Right for on. B returns to the setup screen with the
-// cursor on `game options`; no other press leaves it. Opening the setup screen from the menu returns
-// every rule to off, and starting to host makes them the game's (GameFlowState::twoPlayerRules).
+// a rule: `ghost` reads off or on, Left for off and Right for on; `wins` is a number, 1 to 255 in three
+// places, the round wins that take the match, which GameRules::wins follows. Up, Down and Tab walk the
+// two. B returns to the setup screen with the cursor on `game options`; nothing else leaves it. Opening
+// the setup screen from the menu returns the ghost piece to off and the wins to four, and starting to host
+// makes the rules the game's (GameFlowState::twoPlayerRules).
 //
 // The waiting screen shows the host's address, its port and its password while it listens, and
 // announces itself on the local network. B stops hosting and returns to the setup screen.
@@ -69,15 +73,22 @@
 //
 // B returns from every other screen to the one that opened it.
 //
-// A text field - the address, a password, the host's port - is a row the cursor walks past like any other
-// until it is entered: A on its row, or a click in it (ConnectState::fieldEntered). An entered field takes
-// the frame (textFieldFrame, systems/text_field.h; the fields are TextFieldEntry::FREE) and the keyboard.
+// A text field - the address, a password - is a row the cursor walks past like any other until it is
+// entered: A on its row, or a click in it (ConnectState::fieldEntered). An entered field takes the frame
+// (textFieldFrame, systems/text_field.h; the fields are TextFieldEntry::FREE) and the keyboard.
 // Finishing is the screen's own Start: it dials, or starts hosting. NextField - Tab, or a controller's
 // Select - leaves the field and moves the cursor to the next row, wrapping from the last to the first; on a
 // row with nothing entered Up and Down walk the rows, and NextField does too. The field's ways out - Escape,
 // B on the first place, Backspace in an empty field - leave the field with the cursor kept on its row, and a
 // Backspace still held does nothing in it until it is let go; B on the row then leaves the screen. Changing
 // screens leaves the field too.
+//
+// A number - the host's port, the wins - is a row of the same kind, entered by A or a click on its leftmost
+// digit, or a click on the digit under it, and taking the frame as a number entry (numberEntryFrame,
+// systems/number_entry.h): Up and Down step the picked place, Left and Right move the pick, the digit keys type.
+// A and Start keep its value, B and Escape put back the value it had when it was entered, each leaving it with the
+// cursor on its row, with TINK; Start from inside the port also starts hosting. NextField leaves it for the next
+// row.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -185,9 +196,9 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 }
 
 // Whether a connect screen's text field has been entered in the state `game` is in, and so takes the
-// keyboard: the field on the cursor's row - the direct screen's address or password, the search screen's
-// password while a host that wants one is found, the host's setup's password while it wants one, or its
-// port - with ConnectState::fieldEntered set. It is the connect screens' part of textFieldFocused
+// keyboard: the field or number on the cursor's row - the direct screen's address or password, the search
+// screen's password while a host that wants one is found, the host's setup's password while it wants one or
+// its port, or the game options' wins - with ConnectState::fieldEntered set. It is the connect screens' part of textFieldFocused
 // (systems/text_input.h), which the host asks.
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 

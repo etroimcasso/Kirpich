@@ -19,8 +19,10 @@
 //                  - Escape, B on the first place, Backspace in an empty field - leave the field, the cursor kept on
 //                  its row. Tab or Select leaves it for `confirm`.
 //
-// The mouse: moving it onto a row puts the cursor there, but not while the field is entered. Its left button on the
-// field enters it and acts there as on any field (clickTextField); on a choice it takes it. A right click in the
+// The mouse: moving it onto a row puts the cursor there; with the field entered, the field stays entered and the
+// cursor is drawn on the row under the mouse, where the next click lands (NameEntry::pointed). Its left button on the
+// field enters it and acts there as on any field (clickTextField); on a choice it takes it; on no row it leaves an
+// entered field, what is written standing. A right click in the
 // entered field leaves it; anywhere else, and a click on the back arrow at the top left (systems/back_button.h),
 // cancels.
 //
@@ -28,6 +30,7 @@
 // follows is the screen's.
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "systems/text_field.h"
@@ -45,6 +48,10 @@ struct NameEntry {
 
     // The cursor is in the field rather than on its row.
     bool entered = false;
+
+    // While the field is entered, the row the mouse has moved onto - where the next click lands - which the cursor is
+    // drawn on; nothing while the mouse is on the field (pointAtRow, systems/field_row.h).
+    std::optional<std::uint8_t> pointed{};
 
     // The mouse is over the picture, so the back arrow is drawn (mouseHereNow, systems/back_button.h).
     bool mouseHere = false;

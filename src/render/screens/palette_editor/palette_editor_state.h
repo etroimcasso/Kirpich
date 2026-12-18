@@ -82,6 +82,11 @@ struct PaletteEditorState {
     // The mouse is over the picture, so the back arrow is drawn (systems/back_button.h).
     bool mouseHere = false;
 
+    // While a value is entered, the row and the channel the mouse has moved onto - where its next click lands - which
+    // the cursor is drawn before; nothing while the mouse is on the entered value. The value stays entered.
+    std::optional<PaletteEditorRow> pointedRow{};
+    ColorChannel                    pointedChannel = ColorChannel::RED;
+
     void reset() { *this = PaletteEditorState{}; }
 
     friend constexpr bool operator==(const PaletteEditorState&,

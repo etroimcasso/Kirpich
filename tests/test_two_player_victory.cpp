@@ -618,3 +618,77 @@ TEST(TwoPlayerVictory, TheInstallerFillsTheSixSlots) {
     rematch.engine.oam[5].y  = 9;
     EXPECT_EQ(run(rematch).engine.oam[5].y, 0);
 }
+
+// A match to another number of wins: never promoted, won at the rule's tally - with the won match's music, its
+// line and the leave on the beats - and played on below it.
+TEST(TwoPlayerVictory, AMatchIsWonAtTheRulesTally) {
+    GameContext one = atResult(SerialRole::MASTER, 0, 0, true);
+    one.flow.twoPlayerRules.wins = 1;
+    sys::initTwoPlayerVictory(one);
+    EXPECT_EQ(one.multiplayer.ourWins, 1) << "won at one";
+    EXPECT_EQ(one.audioCues.music, MusicId::MULTIPLAYER_VICTORY);
+    EXPECT_EQ(at(one, 5, 5), kirpich::kMarioWinsText[0]) << "the won match's line";
+    EXPECT_EQ(stampsAlong(one, 15, 0x8F), 1);
+
+    GameContext fourth = atResult(SerialRole::MASTER, 3, 0, true);
+    fourth.flow.twoPlayerRules.wins = 7;
+    sys::initTwoPlayerVictory(fourth);
+    EXPECT_EQ(fourth.multiplayer.ourWins, 4) << "four is not promoted in a match to seven";
+    EXPECT_EQ(fourth.audioCues.music, MusicId::ROUND_OVER);
+    EXPECT_NE(at(fourth, 5, 5), kirpich::kMarioWinsText[0]);
+
+    GameContext fifth = atResult(SerialRole::MASTER, 4, 0, true);
+    fifth.flow.twoPlayerRules.wins = 5;
+    sys::initTwoPlayerVictory(fifth);
+    EXPECT_EQ(fifth.multiplayer.ourWins, 5);
+    EXPECT_EQ(fifth.audioCues.music, MusicId::MULTIPLAYER_VICTORY);
+
+    GameContext won = atResult(SerialRole::SLAVE, 2, 6, false);
+    won.flow.twoPlayerRules.wins = 7;
+    sys::initTwoPlayerDefeat(won);
+    EXPECT_EQ(won.multiplayer.theirWins, 7);
+    EXPECT_EQ(won.audioCues.music, MusicId::MULTIPLAYER_VICTORY);
+
+    GameContext master = atResult(SerialRole::MASTER, 6, 0, true);
+    master.flow.twoPlayerRules.wins = 7;
+    sys::initTwoPlayerVictory(master);
+    master.flow.timer1          = 0;
+    master.flow.coarseCountdown = 3;
+    press(master, {Action::Start});
+    sys::twoPlayerVictoryScreen(master);
+    EXPECT_EQ(master.flow.gameState, GameState::TWO_PLAYER_VICTORY) << "Start does not leave a won match";
+}
+
+// Past four wins the strip holds the side's face in its first box and nothing in the rest - the tally's digits are
+// the frame's - and no face before the side has won a round.
+TEST(TwoPlayerVictory, PastFourWinsTheStripHoldsOneFace) {
+    GameContext three = atResult(SerialRole::MASTER, 2, 0, true);
+    three.flow.twoPlayerRules.wins = 7;
+    sys::initTwoPlayerVictory(three);
+    EXPECT_EQ(stampsAlong(three, 15, 0x8F), 1);
+    EXPECT_EQ(at(three, 15, 10), at(three, 1, 13)) << "the second box is left blank";
+    EXPECT_EQ(stampsAlong(three, 1, 0x93), 0) << "a side with no wins has no face";
+
+    for (const std::uint8_t wins : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}, std::uint8_t{4}}) {
+        GameContext game = atResult(SerialRole::MASTER, 0, 0, true);
+        game.flow.twoPlayerRules.wins = wins;
+        sys::initTwoPlayerVictory(game);
+        EXPECT_EQ(stampsAlong(game, 15, 0x8F), 1) << "a stamp a win, to four wins or fewer";
+    }
+}
+
+// The rematch starts a new match after one won at the rule's tally, and plays on below it.
+TEST(TwoPlayerVictory, TheRematchReadsTheRulesTally) {
+    for (const std::uint8_t ours : {std::uint8_t{5}, std::uint8_t{7}}) {
+        Pair p = linkedPair();
+        for (GameContext* g : {&p.master, &p.slave}) {
+            g->flow.gameState            = GameState::INIT_2P_GAME_3;
+            g->flow.timer1               = 0;
+            g->flow.twoPlayerRules.wins  = 7;
+            g->multiplayer.protocolState = kirpich::SerialState::ACKNOWLEDGE;
+            g->multiplayer.ourWins       = ours;
+        }
+        throughBarrier(p, GameState::INIT_2P_GAME_3, sys::twoPlayerRematch);
+        EXPECT_EQ(p.master.multiplayer.subsequentRound, ours != 7) << +ours;
+    }
+}

@@ -62,7 +62,10 @@ TwoPlayerSide side(std::string_view name, bool ownIcon = false) {
 }
 
 // The glyph a lowercase letter draws with.
-int glyph(char c) { return static_cast<int>(kirpich::CharTile::LETTER_A) + (c - 'a'); }
+int glyph(char c) {
+    return c >= '0' && c <= '9' ? static_cast<int>(kirpich::CharTile::DIGIT_0) + (c - '0')
+                                : static_cast<int>(kirpich::CharTile::LETTER_A) + (c - 'a');
+}
 
 // `sprites` from `first` on are `text`, a glyph every eight pixels from (x, y), through `palette`.
 void expectRun(const Sprites& sprites, std::size_t first, std::string_view text, int x, int y,
@@ -260,7 +263,7 @@ TEST(TwoPlayerNames, AResultScreenNamesBothPlayersAndTheWinner) {
     multiplayer.role    = SerialRole::MASTER;
     multiplayer.ourWins = 5;
 
-    const Sprites names = render::ResultNames(sides, multiplayer, atlas, kRamp);
+    const Sprites names = render::ResultNames(sides, multiplayer, kirpich::GameRules{}, atlas, kRamp);
     ASSERT_EQ(names.size(), 4u + 6u + 6u);
     expectRun(names, 0, "dana", 8, 16, kInk);
     expectRun(names, 4, "block", 8, 120, kInk);
@@ -276,7 +279,7 @@ TEST(TwoPlayerNames, TheOtherCopyHasThePlatesTheOtherWayRound) {
     multiplayer.role      = SerialRole::SLAVE;
     multiplayer.theirWins = 5;
 
-    const Sprites names = render::ResultNames(sides, multiplayer, atlas, kRamp);
+    const Sprites names = render::ResultNames(sides, multiplayer, kirpich::GameRules{}, atlas, kRamp);
     ASSERT_EQ(names.size(), 16u);
     expectRun(names, 0, "block", 8, 8, kInk);
     expectRun(names, 5, "y", 8, 16, kInk);
@@ -289,10 +292,10 @@ TEST(TwoPlayerNames, AResultScreenDrawsNothingForASideWithNoUsername) {
     MultiplayerState        multiplayer;
     multiplayer.role    = SerialRole::MASTER;
     multiplayer.ourWins = 5;
-    EXPECT_TRUE(render::ResultNames(TwoPlayerSides{}, multiplayer, atlas, kRamp).empty());
+    EXPECT_TRUE(render::ResultNames(TwoPlayerSides{}, multiplayer, kirpich::GameRules{}, atlas, kRamp).empty());
 
     multiplayer.ourWins = 3;
-    EXPECT_EQ(render::ResultNames({.master = side("dana")}, multiplayer, atlas, kRamp).size(), 4u)
+    EXPECT_EQ(render::ResultNames({.master = side("dana")}, multiplayer, kirpich::GameRules{}, atlas, kRamp).size(), 4u)
         << "no winner is named below a tally of five";
 }
 
@@ -307,7 +310,7 @@ TEST(TwoPlayerNames, EachWonRoundsBoxHoldsTheWinnersIcon) {
     const TwoPlayerSides both{.master = side("a", true), .slave = side("b", true)};
 
     const Sprites icons =
-        render::ResultIcons(both, multiplayer, uploaded(7), uploaded(8), atlas, kRamp);
+        render::ResultIcons(both, multiplayer, kirpich::GameRules{}, uploaded(7), uploaded(8), atlas, kRamp);
     ASSERT_EQ(icons.size(), 2u + 4u) << "a won match's five is four boxes";
     for (std::size_t i = 0; i < icons.size(); ++i) {
         const bool top = i < 2;
@@ -318,7 +321,7 @@ TEST(TwoPlayerNames, EachWonRoundsBoxHoldsTheWinnersIcon) {
 
     multiplayer.role = SerialRole::SLAVE;
     const Sprites slaves = render::ResultIcons({.master = side("a"), .slave = side("b", true)}, multiplayer,
-                                               uploaded(7), uploaded(8), atlas, kRamp);
+                                               kirpich::GameRules{}, uploaded(7), uploaded(8), atlas, kRamp);
     ASSERT_EQ(slaves.size(), 4u) << "the master's two are the face stamps";
     EXPECT_EQ(slaves[0].atlas, uploaded(8).id);
     EXPECT_EQ(slaves[0].y, 120);
@@ -390,4 +393,82 @@ TEST(TwoPlayerNames, AResultScreenIsTheLinkCableArtInTwoPlayerPlay) {
     game.display.sheet             = kirpich::TileSheet::MULTIPLAYER_BURAN;
     game.multiplayer.isMultiplayer = false;
     EXPECT_FALSE(render::twoPlayerResultShown(game)) << "the launch scene loads it too";
+}
+
+// How many face stamps a side's row holds: a win a stamp to four wins or fewer, four at a match to four's five, and
+// past four wins one face once a round is won.
+TEST(TwoPlayerNames, TheStampsFollowTheRules) {
+    using kirpich::GameRules;
+    using kirpich::systems::resultStamps;
+    EXPECT_EQ(resultStamps(5, GameRules{}), 4);
+    EXPECT_EQ(resultStamps(3, GameRules{}), 3);
+    EXPECT_EQ(resultStamps(1, GameRules{.wins = 1}), 1);
+    EXPECT_EQ(resultStamps(3, GameRules{.wins = 3}), 3);
+    EXPECT_EQ(resultStamps(0, GameRules{.wins = 7}), 0);
+    EXPECT_EQ(resultStamps(1, GameRules{.wins = 7}), 1);
+    EXPECT_EQ(resultStamps(7, GameRules{.wins = 7}), 1);
+    EXPECT_EQ(resultStamps(255, GameRules{.wins = 255}), 1);
+}
+
+// Past four wins each side's tally stands as digits, one a box from the second box on, centered in it: this side's
+// on the bottom row, the other's on top. Nothing to four wins or fewer, and nothing at a tally of zero.
+TEST(TwoPlayerNames, PastFourWinsTheTallyIsDigits) {
+    const render::TileAtlas atlas = standInAtlas();
+    MultiplayerState        multiplayer;
+    multiplayer.role      = SerialRole::MASTER;
+    multiplayer.ourWins   = 3;
+    multiplayer.theirWins = 12;
+
+    const Sprites tallies = render::ResultTallies(multiplayer, kirpich::GameRules{.wins = 7}, atlas, kRamp);
+    ASSERT_EQ(tallies.size(), 3u);
+    expectRun(tallies, 0, "1", 84, 12, kInk);
+    expectRun(tallies, 1, "2", 108, 12, kInk);
+    expectRun(tallies, 2, "3", 84, 124, kInk);
+    EXPECT_EQ(tallies[0].key.value, "2p-tally-top-0");
+    EXPECT_EQ(tallies[1].key.value, "2p-tally-top-1");
+    EXPECT_EQ(tallies[2].key.value, "2p-tally-bottom-0");
+
+    multiplayer.ourWins   = 255;
+    multiplayer.theirWins = 0;
+    const Sprites most = render::ResultTallies(multiplayer, kirpich::GameRules{.wins = 255}, atlas, kRamp);
+    ASSERT_EQ(most.size(), 3u) << "nothing for a tally of zero";
+    expectRun(most, 0, "2", 84, 124, kInk);
+    expectRun(most, 1, "5", 108, 124, kInk);
+    expectRun(most, 2, "5", 132, 124, kInk);
+
+    multiplayer.ourWins = 3;
+    EXPECT_TRUE(render::ResultTallies(multiplayer, kirpich::GameRules{}, atlas, kRamp).empty());
+    EXPECT_TRUE(render::ResultTallies(multiplayer, kirpich::GameRules{.wins = 3}, atlas, kRamp).empty());
+
+    multiplayer.role = SerialRole::SLAVE;
+    const Sprites slaves = render::ResultTallies(multiplayer, kirpich::GameRules{.wins = 5}, atlas, kRamp);
+    ASSERT_EQ(slaves.size(), 1u);
+    expectRun(slaves, 0, "3", 84, 124, kInk);
+}
+
+// Past four wins a player with an icon of their own has it in the first box alone, the tally's digits after it.
+TEST(TwoPlayerNames, PastFourWinsTheIconStandsInTheFirstBox) {
+    const render::TileAtlas atlas = standInAtlas();
+    MultiplayerState        multiplayer;
+    multiplayer.role      = SerialRole::MASTER;
+    multiplayer.ourWins   = 6;
+    multiplayer.theirWins = 0;
+    const Sprites icons = render::ResultIcons({.master = side("a", true), .slave = side("b", true)}, multiplayer,
+                                              kirpich::GameRules{.wins = 9}, uploaded(7), uploaded(8), atlas, kRamp);
+    ASSERT_EQ(icons.size(), 1u) << "none for the side with no wins";
+    EXPECT_EQ(icons[0].x, 56);
+    EXPECT_EQ(icons[0].y, 120);
+    EXPECT_EQ(icons[0].key.value, "2p-stamp-bottom-0");
+}
+
+// Past four wins the winner is named before WINS! at the rule's tally, and not at five.
+TEST(TwoPlayerNames, TheWinnerIsNamedAtTheRulesTally) {
+    const render::TileAtlas atlas = standInAtlas();
+    MultiplayerState        multiplayer;
+    multiplayer.role    = SerialRole::MASTER;
+    multiplayer.ourWins = 5;
+    const TwoPlayerSides sides{.master = side("dana")};
+    EXPECT_EQ(render::ResultNames(sides, multiplayer, kirpich::GameRules{.wins = 7}, atlas, kRamp).size(), 4u);
+    multiplayer.ourWins = 7;
+    EXPECT_EQ(render::ResultNames(sides, multiplayer, kirpich::GameRules{.wins = 7}, atlas, kRamp).size(), 8u);
 }

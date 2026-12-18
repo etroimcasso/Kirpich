@@ -262,7 +262,7 @@ The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `Profile
 | typing | in the entered field, lands at the place and moves on. The eighth character does not confirm |
 | Backspace | in the entered field, clears; in an empty field, leaves it for its row |
 | Escape | on a row, cancels; in the field, leaves it for its row |
-| moving the mouse onto a row | puts the cursor there, but not while the field is entered |
+| moving the mouse onto a row | puts the cursor there; with the field entered, the field stays entered and the cursor is drawn on that row, where the next click lands |
 | a click on the field | enters it and picks the place under the click; past what is written, the first place after it. Once entered, a click on the picked place's up or down arrow turns the character there |
 | a click on `confirm` or `cancel` | takes it, from the field too |
 | the mouse's right button | in the entered field, leaves it for its row; otherwise cancels |

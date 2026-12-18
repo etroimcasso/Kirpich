@@ -43,7 +43,9 @@
 #include "systems/link_discovery.h"
 #include "systems/serial_link.h"
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
+#include "systems/number_entry.h"
 #include "systems/text_field.h"
+#include "systems/text_input.h"
 #include "two_player_test_support.h"  // standInProfile
 
 namespace {
@@ -528,7 +530,7 @@ TEST(ConnectScreens, BackspaceOffAnEnteredFieldDoesNothing) {
     GameContext host    = atHostSetup(w);
     host.connect.hostKeyed = true;
     sys::typeIntoTextField(host.connect.password, "pw");
-    sys::typeIntoTextField(host.connect.port, "80");
+    host.connect.port.value = 80;
     for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::PASSWORD, HostSetupRow::PORT,
                                    HostSetupRow::OPTIONS, HostSetupRow::START}) {
         host.connect.hostRow = row;
@@ -540,7 +542,7 @@ TEST(ConnectScreens, BackspaceOffAnEnteredFieldDoesNothing) {
         EXPECT_EQ(host.flow.gameState, GameState::HOST_SETUP);
     }
     EXPECT_EQ(sys::textFieldValue(host.connect.password), "pw");
-    EXPECT_EQ(sys::textFieldValue(host.connect.port), "80");
+    EXPECT_EQ(host.connect.port.value, 80u);
     GameContext direct       = atDirect(w);
     direct.connect.directRow = ConnectDirectRow::CONNECT;
     direct.joypad.pressed    = onKey;
@@ -1220,7 +1222,7 @@ TEST(ConnectScreens, TheHostsRowsEndAtStartHosting) {
         frame(game, w, {Action::MenuDown});
         EXPECT_EQ(game.connect.hostRow, row);
     }
-    EXPECT_TRUE(sys::textFieldValue(game.connect.port).empty()) << "Down walks past the port, turning nothing";
+    EXPECT_EQ(game.connect.port.value, 0u) << "Down walks past the port, stepping nothing";
     for (const HostSetupRow row : {HostSetupRow::MODE, HostSetupRow::PASSWORD, HostSetupRow::PORT,
                                    HostSetupRow::OPTIONS, HostSetupRow::START}) {
         frame(game, w, {Action::NextField});
@@ -1264,13 +1266,13 @@ TEST(ConnectScreens, TheGhostRuleStepsBetweenOffAndOn) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
 }
 
-// The screen has one row and one way out: every press but Left, Right and B leaves it as it was.
+// On the ghost row every press but Left, Right, Down, Tab and B leaves the screen as it was: Up is an end stop,
+// and nothing there is entered or started.
 TEST(ConnectScreens, GameOptionsIgnoresTheOtherPresses) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atGameOptions(w);
-    for (const Action act : {Action::MenuUp, Action::MenuDown, Action::Confirm, Action::Start,
-                             Action::NextField, Action::LeaveField}) {
+    for (const Action act : {Action::MenuUp, Action::Confirm, Action::Start, Action::LeaveField}) {
         frame(game, w, {act});
         EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
         EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
@@ -1371,17 +1373,24 @@ GameContext atHostPort(const ConnectWiring& w) {
     return game;
 }
 
-// The port takes the keyboard's digits; a letter is dropped.
+// The port is a number entry, 0 to 65535 in five places, opened at 0 on its first place: it takes the keyboard's
+// digits, each replacing the picked place's and moving the pick on, and drops a letter.
 TEST(ConnectScreens, TheHostsPortTakesDigits) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostPort(w);
-    frame(game, w, {}, "8a0");
-    EXPECT_EQ(sys::textFieldValue(game.connect.port), "80");
-    EXPECT_EQ(game.connect.port.limit, kirpich::kPortLimit);
+    EXPECT_EQ(game.connect.port.places, kirpich::kPortLimit);
+    EXPECT_EQ(game.connect.port.high, 65535u);
+    frame(game, w, {}, "4a7");
+    EXPECT_EQ(game.connect.port.value, 47000u);
+    EXPECT_EQ(game.connect.port.place, 2);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.port.value, 47100u) << "Up steps the picked place";
 }
 
-// A typed port is the one the host asks to listen on, and the waiting screen shows the port taken.
+// A typed port is the one the host asks to listen on, Start hosting from inside the entry, and the waiting screen
+// shows the port taken.
 TEST(ConnectScreens, ATypedPortIsListenedOn) {
     Probe       probe;
     const auto  w    = probe.wiring();
@@ -1394,89 +1403,88 @@ TEST(ConnectScreens, ATypedPortIsListenedOn) {
     EXPECT_EQ(game.connect.hostPort, 52011) << "what the listen took, not what was typed";
 }
 
-// A typed 0 asks for the system's pick, as a blank port does.
-TEST(ConnectScreens, ATypedZeroIsTheSystemsPick) {
+// The port as it opens, 00000, asks for the system's pick.
+TEST(ConnectScreens, AZeroPortIsTheSystemsPick) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext game = atHostPort(w);
-    frame(game, w, {}, "0");
+    GameContext game = atHostSetup(w);
     frame(game, w, {Action::Start});
+    EXPECT_EQ(probe.hosted, 1);
     EXPECT_EQ(probe.hostPort, 0);
     EXPECT_EQ(game.flow.gameState, GameState::HOST_WAITING);
 }
 
-// A value that is not a port - past 65535, or a space between digits - reads bad port, keeps the screen
-// and the field, and is never listened on.
-TEST(ConnectScreens, AValueThatIsNotAPortReadsBadPort) {
-    for (const std::string_view typed : {"70000", "65536", "1 2"}) {
-        Probe       probe;
-        const auto  w    = probe.wiring();
-        GameContext game = atHostPort(w);
-        frame(game, w, {}, typed);
-        EXPECT_EQ(sys::textFieldValue(game.connect.port), typed);
-        frame(game, w, {Action::Start});
-        EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP) << typed;
-        EXPECT_EQ(game.connect.status, ConnectStatus::BAD_PORT) << typed;
-        EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT) << typed;
-        EXPECT_EQ(probe.hosted, 0) << typed;
-    }
+// No value the entry holds is past the highest port: a typed number past it is held to 65535, which is listened on.
+TEST(ConnectScreens, ThePortIsHeldToTheHighest) {
     Probe       probe;
     const auto  w    = probe.wiring();
-    GameContext top  = atHostPort(w);
-    frame(top, w, {}, "65535");
-    frame(top, w, {Action::Start});
-    EXPECT_EQ(probe.hostPort, 65535) << "the highest port is one";
+    GameContext game = atHostPort(w);
+    frame(game, w, {}, "7");
+    EXPECT_EQ(game.connect.port.value, 65535u) << "70000 is held to the highest";
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.port.value, 65535u) << "an end stop at the top";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(probe.hostPort, 65535);
 }
 
-// The port is not kept between games: opening the setup screen from the menu empties it.
-TEST(ConnectScreens, OpeningHostGameEmptiesThePort) {
+// The port is not kept between games: opening the setup screen from the menu returns it to 0.
+TEST(ConnectScreens, OpeningHostGameReturnsThePortToZero) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostPort(w);
     frame(game, w, {}, "47000");
-    frame(game, w, {Action::LeaveField});
-    ASSERT_EQ(game.connect.hostRow, HostSetupRow::PORT);
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.connect.port.value, 47000u);
     frame(game, w, {Action::Back});
     ASSERT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
     frame(game, w, {Action::Confirm});
     ASSERT_EQ(game.flow.gameState, GameState::HOST_SETUP);
-    EXPECT_TRUE(sys::textFieldValue(game.connect.port).empty());
-    EXPECT_EQ(game.connect.port.wheel, sys::kPortWheel);
+    sys::NumberEntry opened;
+    sys::openNumberEntry(opened, 0, 0, 65535, kirpich::kPortLimit);
+    EXPECT_EQ(game.connect.port, opened);
 }
 
-// Leaving the port keeps the cursor on it, the screen still up and the port kept: Escape over text, B on the
-// first place, Backspace in the empty field. A Backspace held to clear the port and entering it again at once
-// clears nothing more until the key is let go.
+// Leaving the port keeps the cursor on it and the screen up: A keeps what was entered, with TINK; Escape and B put
+// back what it held when it was entered, with TINK; the right button does as B does. Entering it again opens it
+// where the pick was left.
 TEST(ConnectScreens, LeavingThePortKeepsItsRow) {
     Probe      probe;
     const auto w = probe.wiring();
 
-    GameContext escape = atHostPort(w);
-    frame(escape, w, {}, "4700");
-    frame(escape, w, {Action::LeaveField});
-    EXPECT_EQ(escape.connect.hostRow, HostSetupRow::PORT);
-    EXPECT_FALSE(sys::connectFieldFocused(escape));
-    EXPECT_EQ(escape.flow.gameState, GameState::HOST_SETUP);
-    EXPECT_EQ(escape.audioCues.square, SquareSfxId::TINK);
-    EXPECT_EQ(sys::textFieldValue(escape.connect.port), "4700");
+    GameContext kept = atHostPort(w);
+    frame(kept, w, {}, "4700");
+    frame(kept, w, {Action::Confirm});
+    EXPECT_EQ(kept.connect.hostRow, HostSetupRow::PORT);
+    EXPECT_FALSE(sys::connectFieldFocused(kept));
+    EXPECT_EQ(kept.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(kept.audioCues.square, SquareSfxId::TINK);
+    EXPECT_EQ(kept.connect.port.value, 47000u);
+    enterField(kept, w);
+    EXPECT_EQ(kept.connect.port.place, 0) << "entered again on its first place";
 
-    GameContext b = atHostPort(w);
-    frame(b, w, {Action::Back});
-    EXPECT_EQ(b.connect.hostRow, HostSetupRow::PORT);
-    EXPECT_FALSE(sys::connectFieldFocused(b));
-    EXPECT_EQ(b.flow.gameState, GameState::HOST_SETUP);
+    for (const Action out : {Action::LeaveField, Action::Back}) {
+        GameContext game = atHostPort(w);
+        frame(game, w, {}, "4700");
+        frame(game, w, {out});
+        EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
+        EXPECT_FALSE(sys::connectFieldFocused(game));
+        EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+        EXPECT_EQ(game.connect.port.value, 0u) << "put back";
+    }
 
-    GameContext held = atHostPort(w);
-    frame(held, w, {}, "80");
-    frame(held, w, {}, "\b");
-    frame(held, w, {}, "\b");
-    frame(held, w, {}, "\b");
-    ASSERT_FALSE(sys::connectFieldFocused(held));
-    enterField(held, w);
-    frame(held, w, {}, "4");
-    frame(held, w, {}, "\b");
-    EXPECT_EQ(sys::textFieldValue(held.connect.port), "4") << "the held key's Backspace is dropped";
-    EXPECT_TRUE(sys::connectFieldFocused(held));
+    GameContext right = atHostPort(w);
+    frame(right, w, {}, "4700");
+    frame(right, w, {}, {}, sys::PointerState{.cursor = {120, 130}, .onScreen = true, .rightClicked = true});
+    EXPECT_EQ(right.flow.gameState, GameState::HOST_SETUP) << "the right button leaves the entry, not the screen";
+    EXPECT_FALSE(sys::connectFieldFocused(right));
+    EXPECT_EQ(right.connect.port.value, 0u);
+
+    GameContext backspace = atHostPort(w);
+    frame(backspace, w, {}, "47\b");
+    EXPECT_EQ(backspace.connect.port.value, 47000u) << "Backspace is dropped";
+    EXPECT_TRUE(sys::connectFieldFocused(backspace));
 }
 
 GameContext atWaiting(const ConnectWiring& w) {
@@ -1836,7 +1844,7 @@ TEST(ConnectScreens, TheWaitingScreenShowsWhereToDial) {
 // cursor before the row it is on.
 TEST(ConnectScreens, TheHostSetupDrawsGameOptionsBeforeStartHosting) {
     kirpich::ConnectState ui;
-    sys::openTextField(ui.port, kirpich::kPortLimit, sys::kPortWheel);
+    sys::openNumberEntry(ui.port, 0, 0, 65535, kirpich::kPortLimit);
     struct At {
         HostSetupRow row;
         int          y;
@@ -1856,43 +1864,41 @@ TEST(ConnectScreens, TheHostSetupDrawsGameOptionsBeforeStartHosting) {
     }
 }
 
-// The host's port field: five places from x 80 on the port row's line, each an underscore while blank, never
-// dimmed; while the cursor is on it the picked place is drawn selected with its arrows over and under it.
-TEST(ConnectScreens, TheHostsPortFieldDrawsItsPlaces) {
+// The host's port entry: five digits from x 80 on the port row's line, plain while it is not entered; entered, the
+// digits are drawn selected with an arrow over and under the picked digit and either side where the pick can move.
+TEST(ConnectScreens, TheHostsPortEntryDrawsItsDigits) {
     kirpich::ConnectState ui;
-    sys::openTextField(ui.port, kirpich::kPortLimit, sys::kPortWheel);
+    sys::openNumberEntry(ui.port, 0, 0, 65535, kirpich::kPortLimit);
     ui.hostRow         = HostSetupRow::MODE;
-    const auto blank   = contentOf(
+    const auto zero    = contentOf(
         kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
-    expectDrawn(blank, kirpich::render::Glyphs("_____", 80, 88, 8, kAtlas, kRamp), "five underscores");
-    EXPECT_FALSE(named(blank, "connect-field-port-up").has_value()) << "no arrows off the row";
-    for (const retropp::Sprite& s : blank) {
-        if (s.y == 88) EXPECT_LE(s.x + 8, 144) << s.key.value << " runs into the right margin";
-    }
+    expectDrawn(zero, kirpich::render::Glyphs("00000", 80, 88, 8, kAtlas, kRamp), "five zeros");
+    EXPECT_FALSE(named(zero, "connect-port-up").has_value()) << "no arrows off the entry";
 
-    sys::typeIntoTextField(ui.port, "47");
+    ui.port.value        = 47;
     ui.hostRow           = HostSetupRow::PORT;
     const auto notInside = contentOf(
         kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
-    expectDrawn(notInside, kirpich::render::Glyphs("47", 80, 88, 8, kAtlas, kRamp), "the cursor on the row only");
-    EXPECT_FALSE(named(notInside, "connect-field-port-up").has_value());
+    expectDrawn(notInside, kirpich::render::Glyphs("00047", 80, 88, 8, kAtlas, kRamp), "the cursor on the row only");
+    EXPECT_FALSE(named(notInside, "connect-port-up").has_value());
 
     ui.fieldEntered    = true;
+    ui.port.place      = 3;
     const auto focused = contentOf(
         kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
-    expectDrawn(focused, kirpich::render::SelectedGlyphs("47", 80, 88, 8, kAtlas, kRamp), "the port's digits");
-    const auto up = named(focused, "connect-field-port-up");
+    expectDrawn(focused, kirpich::render::SelectedGlyphs("00047", 80, 88, 8, kAtlas, kRamp), "the port's digits");
+    const auto up = named(focused, "connect-port-up");
     ASSERT_TRUE(up.has_value());
-    EXPECT_EQ(up->x, 96) << "over the picked place, the third";
+    EXPECT_EQ(up->x, 104) << "over the picked place, the fourth";
     EXPECT_EQ(up->y, 80);
-    const auto down = named(focused, "connect-field-port-down");
+    const auto down = named(focused, "connect-port-down");
     ASSERT_TRUE(down.has_value());
     EXPECT_EQ(down->y, 96);
-
-    ui.status          = ConnectStatus::BAD_PORT;
-    const auto refused = contentOf(
-        kirpich::render::ConnectScreen(ui, GameState::HOST_SETUP, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
-    expectDrawn(refused, kirpich::render::Glyphs("bad port", 48, 136, 8, kAtlas, kRamp), "the status");
+    EXPECT_EQ(named(focused, "connect-port-left")->x, 72);
+    EXPECT_EQ(named(focused, "connect-port-right")->x, 120);
+    for (const retropp::Sprite& s : focused) {
+        if (s.y == 88) EXPECT_LE(s.x + 8, 144) << s.key.value << " runs into the right margin";
+    }
 }
 
 // The game options screen draws its heading and the ghost row, the value where the mode's value is and
@@ -2162,10 +2168,13 @@ TEST(ConnectScreens, TheConfirmScreenShowsTheHostAndItsRules) {
     ui.joinedHost = kirpich::addressPlaces("192.168.1.42");
     ui.joinedPort = 52011;
     EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = true}),
-              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules:", "ghost",
+              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules:", "ghost | wins 4",
                     "a accept  b deny"}));
     EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = false}),
-              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules: none",
+              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules:", "wins 4",
+                    "a accept  b deny"}));
+    EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = true, .wins = 255}),
+              (Text{"direct", "host", "192.168.1.42", "port 52011", "connected", "game rules:", "ghost | wins 255",
                     "a accept  b deny"}));
 }
 
@@ -2187,7 +2196,7 @@ TEST(ConnectScreens, TheLongestHostFitsTheConfirmScreen) {
     EXPECT_LE(lowest + 8, 92);
     EXPECT_EQ(screenText(ui, GameState::JOIN_CONFIRM, {.ghost = true}),
               (Text{"direct", "host", "0000:0000:0000:0", "000:0000:ffff:19", "port 65535", "connected",
-                    "game rules:", "ghost", "a accept  b deny"}));
+                    "game rules:", "ghost | wins 4", "a accept  b deny"}));
 }
 
 // A passage wraps on words and starts a line of its own, and a word longer than a line is cut to fit.
@@ -2431,8 +2440,19 @@ TEST(ConnectScreens, TheHostsRowsTakeAClick) {
     frame(game, w, {}, {}, clickAt(100, 92));
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT);
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "the port takes the keyboard whatever the mode";
+    frame(game, w, {}, {}, moveTo(100, 82));
+    EXPECT_TRUE(sys::connectFieldFocused(game));
+    EXPECT_FALSE(game.connect.pointedRow.has_value()) << "over its up arrow is over its own row";
     frame(game, w, {}, {}, moveTo(80, 108));
-    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT) << "a field keeps the cursor until a click";
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::PORT) << "the keys still go to the entered port";
+    EXPECT_TRUE(sys::connectFieldFocused(game)) << "moving the mouse never leaves it";
+    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(HostSetupRow::OPTIONS))
+        << "the cursor shows where the next click lands";
+    frame(game, w, {}, "7");
+    EXPECT_EQ(game.connect.port.value, 700u) << "typed into the port, on the digit the click picked";
+    frame(game, w, {}, {}, clickAt(100, 92));
+    ASSERT_TRUE(sys::connectFieldFocused(game));
+    EXPECT_FALSE(game.connect.pointedRow.has_value());
 
     frame(game, w, {}, {}, clickAt(120, 36));
     EXPECT_TRUE(game.connect.hostKeyed);
@@ -2500,4 +2520,234 @@ TEST(ConnectScreens, EveryScreenDrawsTheBackArrow) {
         EXPECT_FALSE(arrow({}, static_cast<GameState>(s))) << s;
     }
     EXPECT_FALSE(arrow({.mouseHere = true, .joinConfirmed = true}, GameState::JOIN_CONFIRM));
+}
+
+// ── The wins ──────────────────────────────────────────────────────────────────────────────────────
+
+// Game Options' second row is the wins: a number entry opened at four, one to 255 in three places, under the ghost
+// row. Down reaches it, A enters it, and the rules the host starts with follow it.
+TEST(ConnectScreens, TheWinsRowIsANumberEntry) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    sys::NumberEntry opened;
+    sys::openNumberEntry(opened, 4, 1, 255, 3);
+    EXPECT_EQ(game.connect.wins, opened);
+    EXPECT_EQ(game.connect.rules.wins, 4);
+
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_FALSE(sys::connectFieldFocused(game)) << "the cursor walks onto the row without entering it";
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST);
+    frame(game, w, {Action::NextField});
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+
+    frame(game, w, {Action::Confirm});
+    ASSERT_TRUE(sys::connectFieldFocused(game));
+    EXPECT_TRUE(sys::textFieldFocused(game)) << "the digit keys type";
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.wins.value, 5u);
+    EXPECT_EQ(game.connect.rules.wins, 5) << "the rules follow every change";
+    frame(game, w, {}, "7");
+    EXPECT_EQ(game.connect.wins.value, 7u);
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(game.connect.wins.value, 4u) << "B puts back what it held when entered";
+    EXPECT_EQ(game.connect.rules.wins, 4);
+    EXPECT_FALSE(sys::connectFieldFocused(game));
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS) << "and leaves the entry, not the screen";
+
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {}, "012");
+    EXPECT_EQ(game.connect.wins.value, 12u);
+    frame(game, w, {Action::Start});
+    EXPECT_FALSE(sys::connectFieldFocused(game)) << "Start keeps it, and starts nothing here";
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    EXPECT_EQ(probe.hosted, 0);
+    frame(game, w, {Action::Back});
+    ASSERT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    game.connect.hostRow = HostSetupRow::START;
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::HOST_WAITING);
+    EXPECT_EQ(game.flow.twoPlayerRules.wins, 12) << "the game is hosted to twelve wins";
+}
+
+// No number of wins is outside one to 255: a typed zero is held to one, and 255 is an end stop.
+TEST(ConnectScreens, TheWinsAreHeldToTheirRange) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    game.connect.optionsRow = GameOptionsRow::WINS;
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {}, "000");
+    EXPECT_EQ(game.connect.wins.value, 1u);
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {}, "9");
+    EXPECT_EQ(game.connect.wins.value, 255u);
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.wins.value, 255u);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+}
+
+// Opening the setup screen from the menu returns the wins to four.
+TEST(ConnectScreens, OpeningHostGameReturnsTheWinsToFour) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    game.connect.wins.value = 9;
+    frame(game, w, {Action::Back});
+    frame(game, w, {Action::Back});
+    ASSERT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(game.connect.wins.value, 4u);
+    EXPECT_EQ(game.connect.rules, kirpich::GameRules{});
+}
+
+// The mouse on the wins row: a click enters it and picks the digit under it, a click on its arrows steps it, the
+// mouse over it keeps it entered, and moving onto the ghost row leaves it with its value and takes the cursor there.
+// The right button puts the value back.
+TEST(ConnectScreens, TheWinsRowTakesTheMouse) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    frame(game, w, {}, {}, clickAt(97, 50));
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    ASSERT_TRUE(sys::connectFieldFocused(game));
+    EXPECT_EQ(game.connect.wins.place, 2) << "the ones, under the click";
+    frame(game, w, {}, {}, clickAt(98, 42));
+    EXPECT_EQ(game.connect.wins.value, 5u) << "its up arrow, though it stands on the ghost row's margin";
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    frame(game, w, {}, {}, moveTo(98, 42));
+    EXPECT_TRUE(sys::connectFieldFocused(game));
+    EXPECT_FALSE(game.connect.pointedRow.has_value()) << "its up arrow is the entry's, though on the ghost row's margin";
+    frame(game, w, {}, {}, moveTo(60, 34));
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::WINS);
+    EXPECT_TRUE(sys::connectFieldFocused(game)) << "moving the mouse never leaves the entry";
+    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(GameOptionsRow::GHOST));
+    EXPECT_FALSE(game.connect.rules.ghost) << "moving onto the ghost row changes nothing";
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.wins.value, 6u) << "the pad still steps the entered wins";
+    frame(game, w, {}, {}, clickAt(60, 34));
+    EXPECT_EQ(game.connect.optionsRow, GameOptionsRow::GHOST) << "a click outside leaves it and acts there";
+    EXPECT_FALSE(sys::connectFieldFocused(game));
+    EXPECT_TRUE(game.connect.rules.ghost);
+    EXPECT_EQ(game.connect.wins.value, 6u) << "the value stands";
+
+    frame(game, w, {}, {}, clickAt(97, 50));
+    frame(game, w, {}, "8");
+    ASSERT_EQ(game.connect.wins.value, 8u);
+    frame(game, w, {}, {}, sys::PointerState{.cursor = {90, 130}, .onScreen = true, .rightClicked = true});
+    EXPECT_EQ(game.connect.wins.value, 6u);
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    frame(game, w, {}, {}, sys::PointerState{.cursor = {90, 130}, .onScreen = true, .rightClicked = true});
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP) << "with nothing entered the right button goes back";
+}
+
+// The game options screen draws the wins row: its label under the ghost row's, the entry in the mode's column, and
+// the cursor before it while it is the cursor's.
+TEST(ConnectScreens, GameOptionsDrawsTheWinsRow) {
+    kirpich::ConnectState ui;
+    sys::openNumberEntry(ui.wins, 4, 1, 255, 3);
+    ui.optionsRow      = GameOptionsRow::WINS;
+    const auto content = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(content, kirpich::render::Glyphs("wins", 24, 48, 8, kAtlas, kRamp), "the label");
+    expectDrawn(content, kirpich::render::Glyphs("004", 80, 48, 8, kAtlas, kRamp), "the entry");
+    expectDrawn(content, kirpich::render::Glyphs("-", 8, 48, 8, kAtlas, kRamp), "the cursor");
+    EXPECT_FALSE(named(content, "connect-wins-up").has_value());
+
+    ui.fieldEntered    = true;
+    const auto focused = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(focused, kirpich::render::SelectedGlyphs("004", 80, 48, 8, kAtlas, kRamp), "entered");
+    ASSERT_TRUE(named(focused, "connect-wins-up").has_value());
+    EXPECT_EQ(named(focused, "connect-wins-up")->y, 40);
+    EXPECT_EQ(named(focused, "connect-wins-right")->x, 104);
+
+    ui.pointedRow      = static_cast<std::uint8_t>(GameOptionsRow::GHOST);
+    const auto pointed = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::GAME_OPTIONS, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(pointed, kirpich::render::Glyphs("-", 8, 32, 8, kAtlas, kRamp), "the cursor where the mouse points");
+    expectDrawn(pointed, kirpich::render::SelectedGlyphs("004", 80, 48, 8, kAtlas, kRamp), "still entered");
+}
+
+// An entered text field stays entered while the mouse moves: the cursor is drawn on the row under the mouse, where
+// the next click lands, the keys go on writing in the field, and only a click outside it leaves it.
+TEST(ConnectScreens, AnEnteredFieldStaysEnteredAsTheMouseMoves) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atAddress(w);
+    frame(game, w, {}, "10.0.0.2");
+    frame(game, w, {}, {}, moveTo(40, 130));
+    EXPECT_EQ(game.connect.directRow, ConnectDirectRow::ADDRESS);
+    EXPECT_TRUE(sys::connectFieldFocused(game));
+    EXPECT_EQ(game.connect.pointedRow, static_cast<std::uint8_t>(ConnectDirectRow::CONNECT));
+    frame(game, w, {}, ":4000");
+    EXPECT_EQ(sys::textFieldValue(game.connect.address), "10.0.0.2:4000");
+    const auto content = contentOf(kirpich::render::ConnectScreen(game.connect, GameState::CONNECT_DIRECT, {}, {},
+                                                                  std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(content, kirpich::render::Glyphs("-", 8, 128, 8, kAtlas, kRamp), "the cursor on connect");
+
+    frame(game, w, {}, {}, moveTo(40, 50));
+    EXPECT_FALSE(game.connect.pointedRow.has_value()) << "back over the field";
+    frame(game, w, {}, {}, clickAt(40, 130));
+    EXPECT_FALSE(sys::connectFieldFocused(game)) << "a click outside leaves it";
+    ASSERT_EQ(probe.dials.size(), 1u) << "and acts where it landed";
+}
+
+// The search screen lists a found host's wins under its rules.
+TEST(ConnectScreens, TheSearchScreenListsTheWins) {
+    kirpich::ConnectState ui;
+    ui.found        = found("10.0.0.9", 4000, false);
+    ui.found->rules = {.ghost = true, .wins = 12};
+    const auto content = contentOf(
+        kirpich::render::ConnectScreen(ui, GameState::CONNECT_SEARCH, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    expectDrawn(content, kirpich::render::Glyphs("ghost on", 24, 64, 8, kAtlas, kRamp), "the rules");
+    expectDrawn(content, kirpich::render::Glyphs("wins 12", 24, 72, 8, kAtlas, kRamp), "the wins");
+}
+
+// The back arrow leaves Game Options whatever is entered: with the wins entered, a click on it returns to the setup
+// screen, the cursor on `game options`, the wins as they stand. The right button in the entered wins only leaves it.
+TEST(ConnectScreens, TheBackArrowLeavesGameOptionsWithTheWinsEntered) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    frame(game, w, {}, {}, clickAt(97, 50));
+    frame(game, w, {}, "7");
+    ASSERT_TRUE(sys::connectFieldFocused(game));
+    frame(game, w, {}, {}, clickAt(8, 8));
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP);
+    EXPECT_EQ(game.connect.hostRow, HostSetupRow::OPTIONS);
+    EXPECT_EQ(game.connect.wins.value, 7u);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    frame(game, w, {Action::Back});
+    EXPECT_EQ(game.flow.gameState, GameState::HOST_SETUP) << "B with nothing entered still goes back";
+}
+
+// A click on no row leaves what is entered, its text or value standing: a number on Game Options, a field on Direct.
+TEST(ConnectScreens, AClickOnNoRowLeavesWhatIsEntered) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atGameOptions(w);
+    frame(game, w, {}, {}, clickAt(97, 50));
+    frame(game, w, {}, "7");
+    frame(game, w, {}, {}, clickAt(80, 110));
+    EXPECT_FALSE(sys::connectFieldFocused(game));
+    EXPECT_EQ(game.flow.gameState, GameState::GAME_OPTIONS);
+    EXPECT_EQ(game.connect.wins.value, 7u);
+
+    GameContext direct = atAddress(w);
+    frame(direct, w, {}, "abc");
+    frame(direct, w, {}, {}, clickAt(80, 20));
+    EXPECT_FALSE(sys::connectFieldFocused(direct));
+    EXPECT_EQ(sys::textFieldValue(direct.connect.address), "abc");
+    EXPECT_EQ(direct.flow.gameState, GameState::CONNECT_DIRECT);
 }

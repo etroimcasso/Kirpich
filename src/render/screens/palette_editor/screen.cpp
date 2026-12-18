@@ -133,15 +133,17 @@ Sprites ShadeRow(std::size_t shade, const kirpich::PaletteEditorState& ui,
     return out;
 }
 
-// The row cursor: before a label on the four upper rows, before the channel's value on a shade row.
-// Not drawn while a value is entered.
+// The row cursor: before a label on the four upper rows, before the channel's value on a shade row. While a value
+// is entered it is drawn only where the mouse points, at the row and channel its next click lands on.
 Sprites RowCursor(const kirpich::PaletteEditorState& ui, bool blinkOn, const TileAtlas& atlas,
                   std::uint8_t ramp) {
-    if (ui.entering || !blinkOn) {
+    if (!blinkOn || (ui.entering && !ui.pointedRow)) {
         return {};
     }
-    const int x = kirpich::shadeOf(ui.row) ? valueX(ui.channel) - kValueCursorGap : kActionCursorX;
-    return Glyphs("-", x, rowY(ui.row), kGlyph, atlas, ramp);
+    const PaletteEditorRow row     = ui.entering ? *ui.pointedRow : ui.row;
+    const ColorChannel     channel = ui.entering ? ui.pointedChannel : ui.channel;
+    const int x = kirpich::shadeOf(row) ? valueX(channel) - kValueCursorGap : kActionCursorX;
+    return Glyphs("-", x, rowY(row), kGlyph, atlas, ramp);
 }
 
 // The working palette's four colors, abutting down the right of the shade rows.

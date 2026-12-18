@@ -8,11 +8,13 @@
 // to 127.0.0.1, every kAnnounceEveryTicks ticks while it waits. A host and a searcher on one machine
 // never contend for a port, and the copy on the loopback hears the host beside it.
 //
-// The announce is sixteen bytes: "KIRPICH1", then the port the host's link listens on (two bytes,
+// The announce is twenty bytes: "KIRPICH2", then the port the host's link listens on (two bytes,
 // least significant first), whether it wants a password (one byte, 0 or 1), the tag that tells one
-// copy's announces from another's (four bytes, least significant first), and the rules of the game it
-// hosts (one byte: bit 0 is GameRules::ghost, the rest zero). Anything else arriving on the port -
-// another length, another header - is passed over.
+// copy's announces from another's (four bytes, least significant first), the rules of the game it
+// hosts (one byte: bit 0 is GameRules::ghost, the rest zero), the round wins that take its match
+// (one byte, GameRules::wins), and three bytes written as zero and read as nothing. Anything else
+// arriving on the port - another length, another header, an announce from a copy before this one - is
+// passed over.
 //
 // The bytes are pure functions (writeAnnounce, readAnnounce); LinkDiscovery holds the sockets. The
 // connect screens reach it through their wiring (render/screens/connect/connect.h), never directly.
@@ -33,7 +35,7 @@ namespace kirpich::systems {
 inline constexpr std::uint16_t kDiscoveryPort = 47629;
 
 // The announce's length on the wire.
-inline constexpr std::size_t kAnnounceSize = 16;
+inline constexpr std::size_t kAnnounceSize = 20;
 
 // How often a waiting host announces, in ticks.
 inline constexpr std::uint32_t kAnnounceEveryTicks = 30;
@@ -48,12 +50,12 @@ struct Announce {
     friend bool operator==(const Announce&, const Announce&) = default;
 };
 
-// The announce as its sixteen bytes.
+// The announce as its twenty bytes.
 [[nodiscard]] std::array<std::byte, kAnnounceSize> writeAnnounce(const Announce& announce);
 
 // The announce `bytes` carries, or nothing when they are not kAnnounceSize long or do not begin with
-// the header. A keyed byte other than 0 reads as keyed, and a rules bit that names no rule
-// is ignored.
+// the header. A keyed byte other than 0 reads as keyed, a rules bit that names no rule is ignored, a wins
+// of zero reads as kWinsLow, and the last three bytes are not read.
 [[nodiscard]] std::optional<Announce> readAnnounce(std::span<const std::byte> bytes);
 
 // The two datagram sockets. Holds nothing until listen or announce opens one; stop closes both.

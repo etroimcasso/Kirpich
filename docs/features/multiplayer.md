@@ -5,7 +5,7 @@
 
 ## Concept
 
-Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds wins the match. Each player sees the other's field beside their own, and the other's stack as the game's own gauge, pauses together when either of them pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
+Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds — or as many as the host set — wins the match. Each player sees the other's field beside their own, and the other's stack as the game's own gauge, pauses together when either of them pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
 
 The requests behind it: *"make sure you understand the game's original serial protocol for connections, because that needs to be implemented and sent over the network"*; *"for 2 player mode, I want it to be like modern tetris, so basically a second instance of the game field running next to yours, showing your opponent's play"*; and *"we do the original as the base, and add the opponent board on top"*. So the round and the match are the game's own, byte for byte over the link ([`serial-protocol.md`](serial-protocol.md)), and the opponent's field is drawn beside it from a message of its own, without changing a byte of the game's protocol.
 
@@ -83,7 +83,9 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 - **The shadow steps aside for the pause**, as it does in a one-player round.
 - **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.
 
-Each round and match is recorded under its rules, so the statistics tell a game with the ghost piece on from one without it ([`statistics.md`](statistics.md)).
+The second is **Wins**, how many round wins take the match, four by default: *"Wins is a game setting for all modes"*. At four the match is the game's own, its fourth win shown as five; any other number, one to 255, is won at that number, and the result screens show a tally past four as digits ([`victory-defeat-screens.md`](victory-defeat-screens.md)). It crosses as the ghost piece does, in the welcome and in every round's rules message.
+
+Each round and match is recorded under the ghost rule, so the statistics tell a game with the ghost piece on from one without it ([`statistics.md`](statistics.md)). The wins name no table of their own: they decide how long a match is, not how a round is played, and a match is counted won or lost by whichever side reached them.
 
 Heart is not one of these rules. It is the master's own title-screen setting, read as each round is laid, as on the cartridge.
 
@@ -128,7 +130,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The host's wiring | `src/main.cpp` |
 | Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp` |
 
-A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
+A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to the wins the host set, four unless it set another number; at four it is the game's own, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 
 ## Open questions / future work
 

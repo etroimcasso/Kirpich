@@ -5,6 +5,7 @@
 #include "render/components/back_button.h"
 #include "render/components/glyphs.h"
 #include "render/components/sprite_layer.h"
+#include "systems/field_row.h"  // drawnRow
 
 namespace kirpich::render {
 
@@ -16,14 +17,16 @@ Sprites Choice(std::string_view text, NameEntryRow row, const TileAtlas& atlas, 
     return Glyphs(text, kNameEntryChoiceX, nameEntryChoiceY(row), kNameEntryGlyph, atlas, ramp);
 }
 
-// The cursor before the row it is on. In the entered field the field's own pick blinks instead.
+// The cursor before the row it is on. In the entered field the field's own pick blinks instead, and the cursor is
+// drawn only on the row the mouse points at, where its next click lands.
 Sprites Cursor(const kirpich::systems::NameEntry& entry, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
-    if (!blinkOn || entry.entered) {
+    if (!blinkOn || (entry.entered && !entry.pointed)) {
         return {};
     }
-    const bool onField = entry.row == NameEntryRow::FIELD;
+    const NameEntryRow row     = kirpich::systems::drawnRow(entry.row, entry.pointed, entry.entered);
+    const bool         onField = row == NameEntryRow::FIELD;
     const int  x = (onField ? nameEntryFieldLayout(entry.field.limit).x : kNameEntryChoiceX) - kNameEntryCursorGap;
-    const int  y = onField ? kNameEntryFieldY : nameEntryChoiceY(entry.row);
+    const int  y = onField ? kNameEntryFieldY : nameEntryChoiceY(row);
     return Glyphs(kNameEntryCursor, x, y, kNameEntryGlyph, atlas, ramp);
 }
 

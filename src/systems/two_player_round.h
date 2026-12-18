@@ -25,6 +25,8 @@
 #include <span>
 
 #include "data/misc.h"  // OamObject
+#include "state/game_rules.h"
+#include "state/multiplayer_state.h"
 #include "systems/game_context.h"
 #include "systems/stats.h"             // NowNanos
 #include "systems/two_player_setup.h"  // TwoPlayerWiring, MusicQuery
@@ -48,9 +50,17 @@ inline constexpr std::uint8_t kGaugeTile        = 0xB6;
 // A stack this many rows high plays the danger music (tetris.asm:1750).
 inline constexpr std::uint8_t kDangerHeight = 12;
 
-// A match is first to four round wins, shown as five: the victory screen promotes a tally of four to
-// five, and a tally of five has won the match.
-inline constexpr std::uint8_t kMatchWonTally = 5;
+// The tally that has won a match played to `rules`: GameRules::wins, except at four, where the match is
+// the cartridge's - first to four round wins, shown as five: the victory screen promotes a tally of four
+// to five, and a tally of five has won the match.
+[[nodiscard]] constexpr std::uint8_t winningTally(const GameRules& rules) noexcept {
+    return rules.wins == kDefaultWins ? kDefaultWins + 1 : rules.wins;
+}
+
+// Whether either side's tally has won the match played to `rules`.
+[[nodiscard]] constexpr bool matchWon(const MultiplayerState& multiplayer, const GameRules& rules) noexcept {
+    return multiplayer.ourWins == winningTally(rules) || multiplayer.theirWins == winningTally(rules);
+}
 
 // Call_725 (tetris.asm:1064-1071): copy stored objects into the object buffer from entry `first` on.
 void copyObjects(GameContext& game, std::size_t first, std::span<const OamObject> objects);

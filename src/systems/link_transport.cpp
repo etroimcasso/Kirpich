@@ -63,10 +63,10 @@ net::MessageMap linkMessages() {
         {LinkMessage::SHIFT, net::wire(&ShiftFrame::byte)},
         {LinkMessage::BOARD, net::wire(&BoardFrame::cells)},
         {LinkMessage::PIECE_LIST, net::wire(&PieceListFrame::pieces)},
-        {LinkMessage::RULES, net::wire(&RulesFrame::heart, &RulesFrame::ghost)},
+        {LinkMessage::RULES, net::wire(&RulesFrame::heart, &RulesFrame::ghost, &RulesFrame::wins)},
         {LinkMessage::LEFT, net::wire(&LeftFrame::reason)},
         {LinkMessage::HELLO, net::wire(&HelloFrame::password, &HelloFrame::version)},
-        {LinkMessage::WELCOME, net::wire(&WelcomeFrame::version, &WelcomeFrame::ghost)},
+        {LinkMessage::WELCOME, net::wire(&WelcomeFrame::version, &WelcomeFrame::ghost, &WelcomeFrame::wins)},
         {LinkMessage::REFUSED, net::wire(&RefusedFrame::reason)},
         {LinkMessage::FIELD, net::wire(&FieldFrame::cells, &FieldFrame::pieceY, &FieldFrame::pieceX,
                                        &FieldFrame::pieceTile, &FieldFrame::pieceXflip)},
@@ -217,7 +217,8 @@ void LinkTransport::approve(GameContext& game) {
         return;  // gone since the last drain; the next one lets it go
     }
     expectDeclared(
-        joiner.send(LinkMessage::WELCOME, WelcomeFrame{.ghost = game.flow.twoPlayerRules.ghost}));
+        joiner.send(LinkMessage::WELCOME, WelcomeFrame{.ghost = game.flow.twoPlayerRules.ghost,
+                                                       .wins  = game.flow.twoPlayerRules.wins}));
     accepted_     = true;
     wasConnected_ = true;  // so a joiner that goes before the next drain is read as gone by it
     peer_         = knocking_;
@@ -319,6 +320,7 @@ void LinkTransport::pairAsJoiner(GameContext& game) {
         host.arrived<WelcomeFrame>(LinkMessage::WELCOME);
     if (!welcomes.empty()) {
         game.flow.twoPlayerRules.ghost = welcomes.front().value.ghost;
+        game.flow.twoPlayerRules.wins  = std::max(welcomes.front().value.wins, kWinsLow);
 
         accepted_ = true;
         peer_     = pending_;
@@ -478,7 +480,8 @@ void LinkTransport::send(GameContext& game) {
         if (state.sendRules) {
             expectDeclared(to.send(LinkMessage::RULES,
                                    RulesFrame{.heart = game.flow.twoPlayerHeart,
-                                              .ghost = game.flow.twoPlayerRules.ghost}));
+                                              .ghost = game.flow.twoPlayerRules.ghost,
+                                              .wins  = game.flow.twoPlayerRules.wins}));
         }
         if (state.sendPause) {
             const net::Status sent = to.send(

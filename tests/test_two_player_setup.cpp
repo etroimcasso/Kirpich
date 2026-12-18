@@ -123,6 +123,11 @@ TEST(TwoPlayerSetup, TheSlaveTakesTheRoundsRules) {
     EXPECT_TRUE(slave.flow.twoPlayerRules.ghost);
     sys::onRulesArrived(slave, {.heart = 1, .ghost = false});
     EXPECT_FALSE(slave.flow.twoPlayerRules.ghost);
+    EXPECT_EQ(slave.flow.twoPlayerRules.wins, kirpich::kDefaultWins);
+    sys::onRulesArrived(slave, {.heart = 1, .ghost = false, .wins = 12});
+    EXPECT_EQ(slave.flow.twoPlayerRules.wins, 12);
+    sys::onRulesArrived(slave, {.heart = 1, .ghost = false, .wins = 0});
+    EXPECT_EQ(slave.flow.twoPlayerRules.wins, kirpich::kWinsLow) << "no match is won at zero";
 
     GameContext master;
     master.multiplayer.role = SerialRole::MASTER;

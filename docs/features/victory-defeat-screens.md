@@ -5,7 +5,7 @@
 
 ## Concept
 
-After every two-player round each copy shows who took it: the winner jumping, the loser crying, and a stamp for every round each player has won so far. When a player reaches four wins the screen shows five stamps and their name WINS!, the loser sinks into the ground in a cloud of smoke, and after a short while a new match starts from the height screen. Below four, the master presses Start to play the next round.
+After every two-player round each copy shows who took it: the winner jumping, the loser crying, and each player's rounds won so far. When a player wins the match - four wins in the game's own match, or as many as the host set - the screen shows their name WINS!, the loser sinks into the ground in a cloud of smoke, and after a short while a new match starts from the height screen. Until then, the master presses Start to play the next round.
 
 The screens are the game's own, drawn as it draws them. What is new on them is the player's own: their [username](player-profile.md) in place of MARIO or LUIGI, and their icon, where they have one, in place of the face on each stamp and on the jumping winner. Two-player play as a whole is [`multiplayer.md`](multiplayer.md).
 
@@ -33,7 +33,11 @@ The head's art carries the shoulders, and the icon covered them, so the winner w
 
 ### Four wins are shown as five
 
-The match is first to four, but the screen promotes a tally of four to five before it draws, so a won match shows four stamps and the WINS! text and the tally reads five. The game's routine that does this has other branches, reading an advantage and a deuce that nothing in the game ever sets; those branches are not ported, and the promotion is.
+The game's own match is first to four, but the screen promotes a tally of four to five before it draws, so a won match shows four stamps and the WINS! text and the tally reads five. The game's routine that does this has other branches, reading an advantage and a deuce that nothing in the game ever sets; those branches are not ported, and the promotion is. It happens only in a match to four wins: a match to any other number is won at that number.
+
+### Past four wins, a face and the tally's digits
+
+A host sets the wins that take a match, 1 to 255 ([`connecting.md`](connecting.md)), and the strip beside each plate has four boxes. To four wins or fewer each won round is a stamp, as the game draws them. Past four the strip could not count them, so it holds the player's face, or their icon, in the first box, and the tally in the boxes after it, a digit a box: *"form A is the better one, so we can have a max of [face][9][9][9]"*. A player who has not won a round yet has an empty strip. The digits are drawn in the font's ink, centered in each box.
 
 ### PUSH START only on the master
 
@@ -59,6 +63,7 @@ If both players topped out, or both finished their lines, in the same exchange, 
 | The win texts, PUSH START | `kMarioWinsText`, `kLuigiWinsText`, `kPushStartObjects` (`src/data/misc.h`) |
 | The names' places, and which side is whose | `src/systems/two_player_names.{h,cpp}` |
 | A username on the screens, and an icon on the stamps and the winner | `ResultNames`, `ResultIcons`, `WinnerIcon` and `twoPlayerResultShown` (`src/render/two_player_names.{h,cpp}`) |
+| The tally that wins, and the strip past four wins | `winningTally` and `matchWon` (`src/systems/two_player_round.h`); `resultStamps` (`src/systems/two_player_names.cpp`); `ResultTallies` and `kTallyInset` (`src/render/two_player_names.{h,cpp}`) |
 | The winner's shoulders | `WinnerShoulders` and the depths beside it (`src/render/two_player_names.{h,cpp}`); the pictures, `src/render/shoulders_pixels.{h,cpp}` and `src/assets/winner_pictures.{h,cpp}` |
 | Mario's raised hands | `WinnerRaisedHands` and `winnerHandObjects` (`src/render/two_player_names.{h,cpp}`); the picture, `src/render/raised_hand_pixels.{h,cpp}` |
 | Luigi's raised arms | `WinnerRaisedArms` (`src/render/two_player_names.{h,cpp}`); the picture, `src/render/raised_arm_pixels.{h,cpp}` and `src/render/sheet_tile.{h,cpp}` |

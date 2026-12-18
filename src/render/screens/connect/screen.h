@@ -11,23 +11,26 @@
 //                   the `password` label and its field on one line; the `connect` row; the cursor
 //                   before the row it is on; the status line at the bottom.
 //   CONNECT_SEARCH  The `search` heading and the status line under it; the found host's address, its
-//                   port and its rules, `ghost` reading `on` or `off`; and, once a host that wants a
+//                   port, its rules, `ghost` reading `on` or `off`, and `wins` and its number; and, once a
+//                   host that wants a
 //                   password is found, the `password` rows and `connect` as on the direct screen.
 //   HOST_SETUP      The `host game` heading; `mode` reading `open` or `password` with an arrow on each
-//                   side it can still step to; the `password` label and field, dimmed while open;
-//                   `game options`; `start hosting`; the cursor; the status line at the bottom.
+//                   side it can still step to; the `password` label and field, dimmed while open; `port`
+//                   and its number entry; `game options`; `start hosting`; the cursor; the status line at
+//                   the bottom.
 //   HOST_WAITING    The `host game` heading and the status line under it; the address another copy
 //                   dials and the port; and the password while the host wants one, so the host can read
 //                   it to the other player.
 //   GAME_OPTIONS    The `game options` heading; `ghost` reading `off` or `on` with an arrow on the side
-//                   it can step to; the cursor.
+//                   it can step to; `wins` and its number entry under it; the cursor.
 //   HOST_APPROVAL   The `host game` heading; the joiner's username, or `a player` for one with none, with
 //                   its address in parentheses when that is known, over `wants to join`; the joiner's
 //                   card; `a accept  b deny` at the bottom.
 //   JOIN_WAITING    The heading of the screen the joiner dialed from; `awaiting approval from host` over
 //                   the host's address and port, with the dots after the port; the host's card.
-//   JOIN_CONFIRM    The same heading; `host`, its address and port, and `connected`; `game rules:` and
-//                   the rules that are on, or `none`; the host's card; `a accept  b deny` at the bottom.
+//   JOIN_CONFIRM    The same heading; `host`, its address and port, and `connected`; `game rules:`, and
+//                   on the line under it the ghost piece while it is on and the wins, `ghost | wins 4`; the
+//                   host's card; `a accept  b deny` at the bottom.
 //
 // Every one of them has the back arrow (BackButton) at the top left while the mouse is here, but for
 // JOIN_CONFIRM once this copy has accepted the game, when there is no going back.
@@ -38,9 +41,10 @@
 // Mario's: the roles they take. A status line whose screen is waiting on the network has its dots after it
 // (StatusLine).
 //
-// The field the cursor is on draws with its picked place blinking and an arrow over and under it
-// (TextField, render/components/text_field.h); a place nothing is written in shows an underscore. Every
-// number is decimal. Everything draws through the palette `ramp`; laid out in pixels by layout.h beside
+// An entered field draws with its picked place blinking and an arrow over and under it (TextField,
+// render/components/text_field.h); a place nothing is written in shows an underscore. A number - the port,
+// the wins - draws every place, zeros before it, and entered, its digits selected and its arrows where they
+// act (NumberEntry, render/components/number_entry.h). Every number is decimal. Everything draws through the palette `ramp`; laid out in pixels by layout.h beside
 // this file.
 
 #include <cstdint>

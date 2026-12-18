@@ -27,8 +27,8 @@
 //
 // The mouse: the back arrow is at the top left while the mouse is over the picture, and a click on it
 // leaves as B does, as does the right button while no value is entered. Moving the mouse onto a row puts
-// the cursor there, and on a shade row onto a channel's value the channel, except while a value is
-// entered. A left click on a row moves the cursor there and acts as A does - an action acts, a shade's value
+// the cursor there, and on a shade row onto a channel's value the channel; with a value entered, that
+// keeps the value and closes it, unless the mouse is over the value itself, its digits or its arrows. A left click on a row moves the cursor there and acts as A does - an action acts, a shade's value
 // is entered - and on the preset's arrows steps the preset. On an entered value a click on its arrows steps
 // it or moves its place and a click on a digit picks that place; a click anywhere else keeps it and then
 // acts where it landed. The right button puts an entered value back and closes it. Nothing in the held

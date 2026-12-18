@@ -13,12 +13,14 @@
 #include "render/components/box_border.h"
 #include "render/components/glyphs.h"
 #include "render/components/notice_lines.h"
+#include "render/components/number_entry.h"
 #include "render/components/player_card.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
 #include "render/screens/connect/status_line.h"
+#include "systems/field_row.h"  // drawnRow
 #include "systems/text_field.h"
 
 namespace kirpich::render {
@@ -31,6 +33,7 @@ using kirpich::ConnectDirectRow;
 using kirpich::ConnectSearchRow;
 using kirpich::ConnectState;
 using kirpich::GameState;
+using kirpich::GameOptionsRow;
 using kirpich::HostSetupRow;
 using kirpich::LinkedProfile;
 using kirpich::SerialRole;
@@ -69,6 +72,11 @@ public:
                TextFieldLook look, bool blinkOn) {
         add(TextField(key, field, layout, look, blinkOn, atlas_, ramp_));
     }
+    void entry(std::string_view key, const kirpich::systems::NumberEntry& entry, NumberEntryLayout layout,
+               bool entered) {
+        add(NumberEntry(key, entry, layout, entered ? NumberEntryLook::FOCUSED : NumberEntryLook::PLAIN, atlas_,
+                        ramp_));
+    }
     void arrow(std::string key, int x, int y, ArrowDirection direction) {
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));
     }
@@ -90,19 +98,21 @@ std::string rulesLine(const kirpich::GameRules& rules) {
     return std::string{kGhostLabel} + " " + std::string{onOff(rules.ghost)};
 }
 
+// The wins rule on one line: its label and its number.
+std::string winsLine(const kirpich::GameRules& rules) {
+    return std::string{kWinsLabel} + " " + std::to_string(rules.wins);
+}
+
 std::string portLine(std::uint16_t port) { return std::string{kPortLabel} + " " + std::to_string(port); }
 
-// A game's rules on one line: the label, then the rules that are on with the separator between, or
-// `none`.
+// A game's rules on one line, under kGameRulesLabel: the ghost piece while it is on, then the wins, with the
+// separator between.
 std::string gameRulesLine(const kirpich::GameRules& rules) {
-    std::string on;
-    const auto  add = [&on](bool isOn, std::string_view label) {
-        if (!isOn) return;
-        if (!on.empty()) on += kRuleSeparator;
-        on += label;
-    };
-    add(rules.ghost, kGhostLabel);
-    return std::string{kGameRulesLabel} + " " + (on.empty() ? std::string{kNoRulesWord} : on);
+    std::string line;
+    if (rules.ghost) {
+        line.append(kGhostLabel).append(kRuleSeparator);
+    }
+    return line + winsLine(rules);
 }
 
 // An address as a notice shows it, cut to the two lines a notice gives it.
@@ -146,9 +156,10 @@ void directPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.field("connect-field-address", ui.address, fieldAt(kAddressFieldY),
             fieldLook(ui.fieldEntered && ui.directRow == ConnectDirectRow::ADDRESS), blinkOn);
     passwordRows(p, ui, ui.fieldEntered && ui.directRow == ConnectDirectRow::PASSWORD, blinkOn);
-    const int cursorY = ui.directRow == ConnectDirectRow::ADDRESS    ? kAddressLabelY
-                        : ui.directRow == ConnectDirectRow::PASSWORD ? kPasswordLabelY
-                                                                     : kConnectRowY;
+    const ConnectDirectRow cursorRow = kirpich::systems::drawnRow(ui.directRow, ui.pointedRow, ui.fieldEntered);
+    const int cursorY = cursorRow == ConnectDirectRow::ADDRESS    ? kAddressLabelY
+                        : cursorRow == ConnectDirectRow::PASSWORD ? kPasswordLabelY
+                                                                  : kConnectRowY;
     p.cursor(blinkOn, cursorY);
     p.status(ui, kStatusBottomY);
 }
@@ -162,11 +173,13 @@ void searchPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.words(kirpich::foundHostName(*ui.found), kLabelX, kFoundHostY);
     p.words(portLine(ui.found->port), kLabelX, kFoundPortY);
     p.words(rulesLine(ui.found->rules), kLabelX, kFoundRulesY);
+    p.words(winsLine(ui.found->rules), kLabelX, kFoundWinsY);
     if (!ui.found->keyed) {
         return;
     }
     passwordRows(p, ui, ui.fieldEntered && ui.searchRow == ConnectSearchRow::PASSWORD, blinkOn);
-    p.cursor(blinkOn, ui.searchRow == ConnectSearchRow::PASSWORD ? kPasswordLabelY : kConnectRowY);
+    const ConnectSearchRow cursorRow = kirpich::systems::drawnRow(ui.searchRow, ui.pointedRow, ui.fieldEntered);
+    p.cursor(blinkOn, cursorRow == ConnectSearchRow::PASSWORD ? kPasswordLabelY : kConnectRowY);
 }
 
 void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
@@ -192,16 +205,16 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
 
     // The port row takes a press whatever the mode, so it is never dimmed.
     p.words(kPortLabel, kLabelX, kPortRowY);
-    p.field("connect-field-port", ui.port, portField(), fieldLook(ui.fieldEntered && ui.hostRow == HostSetupRow::PORT),
-            blinkOn);
+    p.entry("connect-port", ui.port, portEntry(), ui.fieldEntered && ui.hostRow == HostSetupRow::PORT);
 
     p.words(kOptionsWord, kLabelX, kOptionsRowY);
     p.words(kStartHosting, kLabelX, kStartHostingY);
-    const int cursorY = ui.hostRow == HostSetupRow::MODE       ? kModeRowY
-                        : ui.hostRow == HostSetupRow::PASSWORD ? kHostPasswordLabelY
-                        : ui.hostRow == HostSetupRow::PORT     ? kPortRowY
-                        : ui.hostRow == HostSetupRow::OPTIONS  ? kOptionsRowY
-                                                               : kStartHostingY;
+    const HostSetupRow cursorRow = kirpich::systems::drawnRow(ui.hostRow, ui.pointedRow, ui.fieldEntered);
+    const int cursorY = cursorRow == HostSetupRow::MODE       ? kModeRowY
+                        : cursorRow == HostSetupRow::PASSWORD ? kHostPasswordLabelY
+                        : cursorRow == HostSetupRow::PORT     ? kPortRowY
+                        : cursorRow == HostSetupRow::OPTIONS  ? kOptionsRowY
+                                                              : kStartHostingY;
     p.cursor(blinkOn, cursorY);
     p.status(ui, kStatusBottomY);
 }
@@ -227,7 +240,10 @@ void gameOptionsPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     } else {
         p.arrow("connect-ghost-right", kModeRightArrowX, kGhostRowY, ArrowDirection::RIGHT);
     }
-    p.cursor(blinkOn, kGhostRowY);
+    p.words(kWinsLabel, kLabelX, kWinsRowY);
+    p.entry("connect-wins", ui.wins, winsEntry(), ui.fieldEntered && ui.optionsRow == GameOptionsRow::WINS);
+    const GameOptionsRow cursorRow = kirpich::systems::drawnRow(ui.optionsRow, ui.pointedRow, ui.fieldEntered);
+    p.cursor(blinkOn, cursorRow == GameOptionsRow::WINS ? kWinsRowY : kGhostRowY);
 }
 
 void hostApprovalPicture(Picture& p, const ConnectState& ui, const std::optional<LinkedProfile>& joiner,
@@ -254,7 +270,7 @@ void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameR
     const std::string gameRules = gameRulesLine(rules);
     p.heading(dialerHeading(ui));
     p.notice(std::array{kHostWord, noticeAddress(ui.joinedHost), std::string_view{port}, kConnectedWord,
-                        std::string_view{gameRules}});
+                        kGameRulesLabel, std::string_view{gameRules}});
     p.card(host, SerialRole::MASTER, hostIcon);
     p.presses();
 }

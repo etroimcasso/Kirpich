@@ -18,7 +18,7 @@
 #include "render/raised_hand_pixels.h"  // kRaisedHandWidth, kRaisedHandHeight
 #include "render/shoulders_pixels.h"    // Shoulders, kShouldersWidth, kShouldersHeight
 #include "state/engine_state.h"
-#include "systems/two_player_round.h"  // kMatchWonTally
+#include "systems/two_player_round.h"  // winningTally
 
 namespace kirpich::render {
 
@@ -152,15 +152,38 @@ Sprites plateName(const systems::TwoPlayerSide& side, std::size_t row, const Til
 
 // A side's icon in each box it has won, along the row whose first box's inside starts at `row`.
 Sprites stampIcons(std::string_view keyStem, const systems::TwoPlayerSide& side, std::uint8_t wins,
-                   std::size_t row, const IconSheet& sheet, const TileAtlas& atlas, std::uint8_t ramp) {
+                   const GameRules& rules, std::size_t row, const IconSheet& sheet, const TileAtlas& atlas,
+                   std::uint8_t ramp) {
     Sprites out;
     if (!side.ownIcon) {
         return out;
     }
-    for (std::size_t i = 0; i < systems::resultStamps(wins); ++i) {
+    for (std::size_t i = 0; i < systems::resultStamps(wins, rules); ++i) {
         const std::size_t col = systems::kResultStampsCol + systems::kResultStampPitch * i;
         add(out, ProfileIcon(std::string{keyStem} + std::to_string(i), static_cast<int>(col) * kSpriteSizePx,
                              static_cast<int>(row) * kSpriteSizePx, sheet, atlas, ramp));
+    }
+    return out;
+}
+
+// A side's tally as digits, one a box from the second box on, each centered in its box's inside, along the
+// row whose first box's inside starts at `row`. Nothing at a tally of zero.
+Sprites tallyDigits(std::string_view keyStem, std::uint8_t wins, std::size_t row, const TileAtlas& atlas,
+                    std::uint8_t ramp) {
+    Sprites out;
+    if (wins == 0) {
+        return out;
+    }
+    const std::string digits = std::to_string(wins);
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        const std::size_t col = systems::kResultStampsCol + systems::kResultStampPitch * (1 + i);
+        Sprites           digit =
+            Glyphs(std::string_view{digits}.substr(i, 1), static_cast<int>(col) * kSpriteSizePx + kTallyInset,
+                   static_cast<int>(row) * kSpriteSizePx + kTallyInset, kSpriteSizePx, atlas, ramp);
+        for (retropp::Sprite& sprite : digit) {
+            sprite.key = retropp::ObjectKey{std::string{keyStem} + std::to_string(i)};
+        }
+        add(out, digit);
     }
     return out;
 }
@@ -222,7 +245,7 @@ Regions StackedTitlePlates(const systems::TwoPlayerSides& sides, const TileAtlas
 }
 
 Sprites ResultNames(const systems::TwoPlayerSides& sides, const MultiplayerState& multiplayer,
-                    const TileAtlas& atlas, std::uint8_t ramp) {
+                    const GameRules& rules, const TileAtlas& atlas, std::uint8_t ramp) {
     const bool                    master = multiplayer.role == SerialRole::MASTER;
     const systems::TwoPlayerSide& ours   = master ? sides.master : sides.slave;
     const systems::TwoPlayerSide& theirs = master ? sides.slave : sides.master;
@@ -230,9 +253,10 @@ Sprites ResultNames(const systems::TwoPlayerSides& sides, const MultiplayerState
     Sprites out = plateName(theirs, systems::kResultTopNameRow, atlas, ramp);
     add(out, plateName(ours, systems::kResultBottomNameRow, atlas, ramp));
 
-    const systems::TwoPlayerSide* winner = multiplayer.ourWins == systems::kMatchWonTally     ? &ours
-                                           : multiplayer.theirWins == systems::kMatchWonTally ? &theirs
-                                                                                              : nullptr;
+    const std::uint8_t            won    = systems::winningTally(rules);
+    const systems::TwoPlayerSide* winner = multiplayer.ourWins == won     ? &ours
+                                           : multiplayer.theirWins == won ? &theirs
+                                                                          : nullptr;
     if (winner != nullptr && winner->name) {
         add(out, Glyphs(usernameText(*winner->name), kWinsNameX, kWinsNameY, kSpriteSizePx, atlas, ramp));
     }
@@ -240,13 +264,23 @@ Sprites ResultNames(const systems::TwoPlayerSides& sides, const MultiplayerState
 }
 
 Sprites ResultIcons(const systems::TwoPlayerSides& sides, const MultiplayerState& multiplayer,
-                    const IconSheet& masterSheet, const IconSheet& slaveSheet, const TileAtlas& atlas,
-                    std::uint8_t ramp) {
+                    const GameRules& rules, const IconSheet& masterSheet, const IconSheet& slaveSheet,
+                    const TileAtlas& atlas, std::uint8_t ramp) {
     const bool master = multiplayer.role == SerialRole::MASTER;
-    Sprites    out    = stampIcons("2p-stamp-top-", master ? sides.slave : sides.master, multiplayer.theirWins,
+    Sprites    out    = stampIcons("2p-stamp-top-", master ? sides.slave : sides.master, multiplayer.theirWins, rules,
                                    systems::kResultTopStampsRow, master ? slaveSheet : masterSheet, atlas, ramp);
-    add(out, stampIcons("2p-stamp-bottom-", master ? sides.master : sides.slave, multiplayer.ourWins,
+    add(out, stampIcons("2p-stamp-bottom-", master ? sides.master : sides.slave, multiplayer.ourWins, rules,
                         systems::kResultBottomStampsRow, master ? masterSheet : slaveSheet, atlas, ramp));
+    return out;
+}
+
+Sprites ResultTallies(const MultiplayerState& multiplayer, const GameRules& rules, const TileAtlas& atlas,
+                      std::uint8_t ramp) {
+    if (rules.wins <= kDefaultWins) {
+        return {};
+    }
+    Sprites out = tallyDigits("2p-tally-top-", multiplayer.theirWins, systems::kResultTopStampsRow, atlas, ramp);
+    add(out, tallyDigits("2p-tally-bottom-", multiplayer.ourWins, systems::kResultBottomStampsRow, atlas, ramp));
     return out;
 }
 

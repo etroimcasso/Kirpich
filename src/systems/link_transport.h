@@ -21,7 +21,7 @@
 // byte a master shifts out, and a SHIFT is the byte the other side's shift register held, sent back as
 // the reply. Two carry the round start's bulk transfer whole: BOARD is the master's ten rows of starting
 // garbage, and PIECE_LIST is the 256 pieces both sides play. RULES carries the round's heart rule and
-// the game's rules from the master, which sends them at the end of the tick that laid the round. LEFT
+// the game's rules - the ghost piece and the wins that take a match - from the master, which sends them at the end of the tick that laid the round. LEFT
 // says this copy is leaving the link though the connection stays up - its reset sends it. They cross
 // only with the accepted peer.
 //
@@ -31,7 +31,7 @@
 // round is on screen.
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// LEFT, REFUSED, CONFIRM or PAUSE is four bytes, a RULES or WELCOME five, a HELLO 20, a PROFILE 86, a
+// LEFT, REFUSED, CONFIRM or PAUSE is four bytes, a RULES or WELCOME six, a HELLO 20, a PROFILE 86, a
 // BOARD 103, a FIELD 199 and a PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving a game
@@ -64,6 +64,7 @@
 #include <string_view>
 #include <vector>
 
+#include "state/game_rules.h"  // kDefaultWins
 #include "render/screens/connect/connect_state.h"  // kPasswordLimit
 #include "retropp/messages.h"
 #include "state/player_profile.h"  // LinkedProfile, kUsernameLength, kProfileIconBytes
@@ -88,7 +89,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 7;
+inline constexpr std::uint8_t kLinkWireVersion = 8;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -119,8 +120,9 @@ struct PieceListFrame {
     std::array<std::uint8_t, kPieceListEntries> pieces{};  // each entry's piece byte, in play order
 };
 struct RulesFrame {
-    std::uint8_t heart = 0;      // the round's heart rule, GameFlowState::twoPlayerHeart
-    bool         ghost = false;  // the game's rule, GameFlowState::twoPlayerRules
+    std::uint8_t heart = 0;             // the round's heart rule, GameFlowState::twoPlayerHeart
+    bool         ghost = false;         // the game's rules, GameFlowState::twoPlayerRules: the ghost piece
+    std::uint8_t wins  = kDefaultWins;  // and the round wins that take a match
 };
 struct LeftFrame {
     std::uint8_t reason = 0;  // kLeftByReset
@@ -131,7 +133,8 @@ struct HelloFrame {
 };
 struct WelcomeFrame {
     std::uint8_t version = kLinkWireVersion;
-    bool         ghost   = false;  // the game's rule, the host's GameFlowState::twoPlayerRules
+    bool         ghost   = false;         // the game's rules, the host's GameFlowState::twoPlayerRules: the
+    std::uint8_t wins    = kDefaultWins;  // ghost piece and the round wins that take a match
 };
 struct RefusedFrame {
     std::uint8_t reason = 0;  // kRefusedPassword, kRefusedVersion, kRefusedBusy or kRefusedDeclined

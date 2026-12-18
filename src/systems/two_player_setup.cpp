@@ -1,5 +1,6 @@
 #include "systems/two_player_setup.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -648,6 +649,7 @@ void onRulesArrived(GameContext& game, const RulesFrame& frame) {
     }
     game.flow.twoPlayerHeart       = frame.heart;
     game.flow.twoPlayerRules.ghost = frame.ghost;
+    game.flow.twoPlayerRules.wins  = std::max(frame.wins, kWinsLow);
     setTwoPlayerGravity(game.flow);
 }
 

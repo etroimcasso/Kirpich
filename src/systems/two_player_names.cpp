@@ -5,7 +5,7 @@
 
 #include "data/tilemaps.h"   // kMultiplayerDifficultyTilemap
 #include "systems/screen.h"  // writeMapText
-#include "systems/two_player_round.h"  // kMatchWonTally
+#include "systems/two_player_round.h"  // winningTally
 
 namespace kirpich::systems {
 
@@ -84,8 +84,11 @@ void writeHeightScreenNames(BackgroundMap& map, const TwoPlayerSides& sides) {
     }
 }
 
-std::uint8_t resultStamps(std::uint8_t wins) noexcept {
-    return wins == kMatchWonTally ? kMatchWonTally - 1 : wins;
+std::uint8_t resultStamps(std::uint8_t wins, const GameRules& rules) noexcept {
+    if (rules.wins > kDefaultWins) {
+        return wins == 0 ? 0 : 1;
+    }
+    return wins == winningTally(rules) && rules.wins == kDefaultWins ? kDefaultWins : wins;
 }
 
 }  // namespace kirpich::systems

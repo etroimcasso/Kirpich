@@ -309,7 +309,7 @@ A mouse that has never moved is reported over the picture at the corner, (0, 0).
 
 ### A field among rows
 
-A text field that stands among a screen's rows is a row like any other until it is entered, on every screen that has one: the connect screens' address, passwords and port, and the name screen's name. How such a row behaves is `src/systems/field_row.h`; the screen keeps whether its field is entered as a value of its own state and hands it in with the field.
+A text field or a number entry that stands among a screen's rows is a row like any other until it is entered, on every screen that has one: the connect screens' address and passwords and the name screen's name are text fields, the host's port and the game's wins number entries. How such a row behaves is `src/systems/field_row.h`; the screen keeps whether its field is entered as a value of its own state and hands it in with the field.
 
 ```cpp
 void enterFieldRow(GameContext&, bool& entered);                             // A or a click: in, with TINK
@@ -317,10 +317,25 @@ void leaveFieldRow(GameContext&, bool& entered, TextField&);                 // 
 bool rightClickLeavesFieldRow(GameContext&, bool& entered, TextField* field); // the right button's step back
 void clickFieldRow(GameContext&, bool& entered, TextField&, const render::TextFieldLayout&, bool sameRow);
 template <typename Row>
-bool pointAtRow(GameContext&, Row& row, std::optional<Row> over, bool entered); // the mouse onto a row
+bool pointAtRow(GameContext&, Row& row, std::optional<std::uint8_t>& pointed, std::optional<Row> over,
+                bool entered);                                              // the mouse onto a row
+template <typename Row>
+Row drawnRow(Row row, std::optional<std::uint8_t> pointed, bool entered) noexcept;   // where the cursor is drawn
 ```
 
-The cursor walks past a field's row. A, or a click on the field, enters it, and only then do the pad and the keyboard write in it; the host declares text input only while a field is entered. The field's ways out — Escape, B on the first place, Backspace in an empty field — and a right click leave it with the cursor kept on its row (`leaveFieldRow`, `rightClickLeavesFieldRow`). `pointAtRow` puts the cursor on the row the mouse moves onto, but not while a field is entered, so a nudge of the mouse does not take the cursor from what is being typed; a click moves it whatever is entered. `clickFieldRow` enters the field and picks the place under the click, or turns the picked place by one of its arrows when the field was already entered and the cursor already on its row.
+The cursor walks past a field's row. A, or a click on the field, enters it, and only then do the pad and the keyboard write in it; the host declares text input only while a field is entered. The field's ways out — Escape, B on the first place, Backspace in an empty field — and a right click leave it with the cursor kept on its row (`leaveFieldRow`, `rightClickLeavesFieldRow`). `pointAtRow` puts the cursor on the row the mouse moves onto. With a field entered, moving never leaves it: `row` stays the entered one, which the keys go on writing in, and `pointed` holds the row under the mouse, where the next click lands, which `drawnRow` draws the cursor on. A click moves `row` whatever is entered, and the screen then leaves what was entered unless the click was on it. A screen whose entered field's arrows reach onto a neighbor's line hands its own row as `over` while the mouse is on them. `clickFieldRow` enters the field and picks the place under the click, or turns the picked place by one of its arrows when the field was already entered and the cursor already on its row.
+
+A number entry's row has calls of its own beside them:
+
+```cpp
+void enterEntryRow(GameContext&, bool& entered, NumberEntry&);    // A: in on its first digit, the value B puts back recorded
+void leaveEntryRow(GameContext&, bool& entered);                  // out, the value standing, the cursor kept on the row
+bool rightClickLeavesEntryRow(GameContext&, bool& entered, NumberEntry* entry);  // the value put back, and out
+bool clickEnteredEntry(GameContext&, NumberEntry* entry, const render::NumberEntryLayout&);  // its arrows and digits
+void clickEntryRow(GameContext&, bool& entered, NumberEntry&, const render::NumberEntryLayout&);  // in, on the clicked digit
+```
+
+An entered number stays entered as the mouse moves, as a field does. A screen asks `clickEnteredEntry` before it moves the cursor, because an arrow can stand on the line of the row beside it. The right button's step back out of an entered number puts its value back, as B does.
 
 ### A name screen
 
@@ -358,7 +373,7 @@ switch (nameEntryFrame(game, ui.name)) {
 
 The field is a row among the two choices, as [above](#a-field-among-rows). On a row, Up and Down walk the field, `confirm` and `cancel`, stopping at either end; Tab or Select moves on, from `cancel` round to the field; A on the field enters it and on a choice takes it; Start confirms from any row; B and Escape cancel. In the entered field the field's own frame runs ([input.md](input.md#a-text-field)) — Up and Down turn the place, Left and Right step through the name — and finishing it confirms; its ways out leave it for its row, and Tab or Select leaves it for `confirm`. A move, entering and leaving cue TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
 
-The mouse: moving it onto a row puts the cursor there, but not while the field is entered. Its left button on the field enters it and acts there; on a choice it takes it, from the field too. A right click in the entered field leaves it; anywhere else, and the back arrow, it cancels. `nameEntryRowAt` is the hit test: each row the screen's width, the field's from its up arrow's top to its down arrow's bottom. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
+The mouse: moving it onto a row puts the cursor there; with the field entered the field stays entered and the cursor is drawn on the row under the mouse, where the next click lands (`NameEntry::pointed`). Its left button on the field enters it and acts there; on a choice it takes it, from the field too. A right click in the entered field leaves it; anywhere else, and the back arrow, it cancels. `nameEntryRowAt` is the hit test: each row the screen's width, the field's from its up arrow's top to its down arrow's bottom. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
 
 The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — where `nameEntryFieldLayout` puts a field of its length, centered on `kNameEntryFieldY` with an underscore in each empty place, `FOCUSED` with its arrows while it is entered and `PLAIN` otherwise, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart. The cursor `-` stands `kNameEntryCursorGap` to the left of the row it is on — the field's first place or a choice — while `blinkOn`, and not while the field is entered, where the field's own pick blinks. Every name screen is laid out the same way; a screen supplies only the title and the field's length.
 
