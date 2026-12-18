@@ -83,6 +83,8 @@
 #include "render/screens/display_settings/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "render/screens/dmg_screen/screen.h"
+#include "render/screens/first_launch/first_launch.h"
+#include "render/screens/first_launch/screen.h"
 #include "render/screens/icon_editor/icon_editor.h"
 #include "render/screens/icon_editor/screen.h"
 #include "render/screens/icon_library/icon_library.h"
@@ -270,6 +272,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // default-constructed store finds once the config is published; naming it here is what lets the
     // config below be built complete and published once.
     retropp::SaveStore saves = retropp::SaveStore::atPath(retropp::userDataDir(identity));
+    // Asked before anything is written: a store with neither the settings nor the statistics in it has never
+    // seen a run, and the player is asked how they prefer their game before the copyright screen.
+    const bool firstLaunch = kirpich::systems::isFirstLaunch(saves);
     kirpich::Settings  settings;
     kirpich::loadSettings(saves, settings);
     kirpich::Controls controls = kirpich::kDefaultControls;
@@ -603,6 +608,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installSettingsHandlers(dispatcher, settingsWiring);
 
+    // The question a first launch asks before the copyright screen. The preset it applies is put into effect
+    // and written out through the same wiring as every settings change.
+    kirpich::systems::installFirstLaunch(dispatcher, settingsWiring);
+
     // The screens the first settings page opens: the window's two settings, and the palette. They
     // edit the same settings through the same wiring, so a change made on either is applied and
     // written out exactly as one made anywhere else. The Palette screen also reaches the player's
@@ -835,6 +844,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // loaded — and it leaves the game at the copyright screen with the two menu selections the
     // following screens read.
     kirpich::systems::bootGame(game, saves);
+
+    // A first launch asks its question first; the answer goes on to the copyright screen the boot left.
+    if (firstLaunch) {
+        kirpich::systems::openFirstLaunch(game);
+    }
 
     // The session's own clock starts once the saved totals are in place, so this run's time is added
     // to them rather than measured from the clock's origin.
@@ -1069,6 +1083,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::AchievementNotice(
                 kirpich::systems::achievementOnNotice(game), tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The first-launch question is built the same way: its words, its three choices and the cursor.
+        if (kirpich::render::firstLaunchShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::FirstLaunchScreen(game.firstLaunch, game.screens.cursorVisible,
+                                                               tiles, paletteIndex);
             submit(screen);
             return;
         }

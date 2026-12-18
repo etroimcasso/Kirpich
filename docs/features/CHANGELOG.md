@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-17
 
+- **First-launch preset** ⬜ → 🟡 — a first launch asks **How Do You Prefer Your Game?** before the copyright screen, and **Purist**, **Original** or **Enhanced** sets the enhancements and DMG mode once. The cursor starts on **Original**.
 - **Connecting** ✅ → ✅ — a text field is entered with A or a click: Up and Down walk past a field's row, and the keyboard types only once the field is entered. Leaving a field keeps the cursor on its row. A right click in a field leaves the field, not the screen.
 - **Serial protocol** ✅ → ✅ — A starts the round from the height screen, as Start does and as A confirms the music on the screen before.
 - **Multiplayer** ✅ → ✅ — the reset chord hangs up: the other copy shows **Connection Dropped**, and two-player Start on either copy opens the connection menu rather than starting a new game straight away.

@@ -5,6 +5,8 @@ The player's display choices, the screens that edit them, and the color ramps th
 | Piece | Where |
 |---|---|
 | The values and their save document | `src/state/settings.h` / `.cpp` |
+| The three presets a first launch offers | `src/state/settings_preset.h` / `.cpp` |
+| The first-launch question | `src/render/screens/first_launch/` — its state, its logic, its layout and its screen function |
 | How the picture fills the screen, from the settings and the picture that is up | `src/render/display_fill.h` |
 | The DMG look, and the evaluation grid it needs, from the settings | `src/render/dmg_mode.h` — see [dmg-mode.md](dmg-mode.md) |
 | The player's custom palettes and their document | `src/state/custom_palettes.h` / `.cpp` |
@@ -457,7 +459,7 @@ A label starts at `kLabelCol` (3). On a row that opens a screen it runs to the r
 
 Every string goes through `writeMapText` (`src/systems/screen.h`), which encodes through the character map and writes nothing at all for text it cannot spell. The font is one case, digits, and about ten punctuation glyphs — **no colon, slash, question mark or arrow**. Check any new string against `include/kirpich/char_tile.h` before committing to it.
 
-The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore and a vertical bar from the port's extras sheet, and leaves a cell empty for anything else.
+The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar and a question mark from the port's extras sheet, and leaves a cell empty for anything else.
 
 ## The color ramps
 
@@ -1295,6 +1297,84 @@ An option's body is wrapped by hand to the twenty-cell screen, in the font's voc
 
 Option arrows are `carouselArrows(ui, ramp, atlas, optionCount)`, appended to the composed sprites the way the page arrow is. The up arrow sits **above** the shown option's title — the title belongs to the option, so an arrow inside what the option owns would read as the description scrolling — and the down arrow below the description; with one option neither is drawn.
 
+## The first-launch preset
+
+A first launch asks the player how they prefer their game before the copyright screen, and applies the answer to their settings once. The question is the `FIRST_LAUNCH` state; the preset it applies is a function of the settings alone.
+
+```cpp
+// src/state/settings_preset.h
+enum class SettingsPreset : std::uint8_t { PURIST = 0, ORIGINAL = 1, ENHANCED = 2 };
+inline constexpr int kSettingsPresetCount = 3;
+
+void applySettingsPreset(Settings& settings, SettingsPreset preset) noexcept;
+```
+
+`applySettingsPreset` sets the five enhancement flags — `ghostPiece`, `newModes`, `fixAudio`, `showStats` and `nameDigits` — and `dmg.enabled`, and leaves every other value as it is, the DMG look's own parts and contrast included:
+
+| Preset | The five enhancements | `dmg.enabled` |
+|---|---|---|
+| `PURIST` | off | `ALL` |
+| `ORIGINAL` | off | `OFF` |
+| `ENHANCED` | on | `OFF` |
+
+`ORIGINAL` is what a default-constructed `Settings` already holds. Nothing records which preset was taken: once applied, the values are the player's like any others, and the settings screen changes them as it changes any.
+
+### When it is asked
+
+```cpp
+// src/render/screens/first_launch/first_launch.h
+bool isFirstLaunch(const retropp::SaveStore& store);
+void openFirstLaunch(GameContext& game);
+void firstLaunchScreen(GameContext& game, const SettingsWiring& wiring);
+void installFirstLaunch(GameStateDispatcher& dispatcher, SettingsWiring wiring);
+```
+
+`isFirstLaunch` holds when the store has neither the `settings` document nor the `stats` document. The statistics are written at the end of every run, so a player who has run the game before has them even if they never changed a setting, and is not asked. The host asks it before anything is written, opens the question after the boot, and installs the handler with the settings wiring every screen here shares:
+
+```cpp
+const bool firstLaunch = kirpich::systems::isFirstLaunch(saves);   // before loadSettings
+// …
+kirpich::systems::installFirstLaunch(dispatcher, settingsWiring);
+// …
+kirpich::systems::bootGame(game, saves);
+if (firstLaunch) {
+    kirpich::systems::openFirstLaunch(game);
+}
+```
+
+`openFirstLaunch` puts the cursor on `ORIGINAL`, shows it, arms the blink and sets `FIRST_LAUNCH`; it cues nothing. Every other launch goes from the boot to the copyright screen as before.
+
+### Input
+
+The cursor opens on `original`, so a player who presses A or Start without reading gets the game as the cartridge plays it. Up and Down move it between `purist`, `original` and `enhanced`, stopping at either end; a move cues the menu tick and an end stop says nothing. A or Start applies the choice's preset to `*wiring.settings`, hands the result to `wiring.apply` and then `wiring.save`, cues the screen change and sets `INIT_COPYRIGHT`. The mouse puts the cursor on the choice it moves onto and its left button chooses that choice, as A does; `choiceAt(x, y)` (`layout.h`) is the hit test, each choice the screen's whole width and `kChoicePitch` high. B and the right button do nothing, because there is no screen behind this one. The screen's own state is `GameContext::firstLaunch`, a `FirstLaunchState` holding the choice the cursor is on.
+
+A run that ends on the question saves nothing from it and keeps the defaults, which are `ORIGINAL`'s values. Its statistics are written as the run ends, so the next launch is not a first launch.
+
+### The picture
+
+```cpp
+// src/render/screens/first_launch/screen.h
+bool   firstLaunchShown(GameState state) noexcept;
+Layers FirstLaunchScreen(const FirstLaunchState& ui, bool blinkOn, const TileAtlas& atlas,
+                         std::uint8_t ramp);
+```
+
+Two layers: the backdrop (`first-launch-backdrop`), and a sprite layer (`first-launch`) holding the statement, the question, the three choices and the cursor. The statement and the question are `NoticeLines`, centered, twenty characters to a line and `kLineStep` apart: the statement in five lines from `kStatementY`, the question in two from `kQuestionY`. The choices stand left-aligned at `kChoiceX`, which centers the longest, from `kChoiceY` and `kChoicePitch` apart, and the cursor `-` stands `kCursorGap` to their left while `blinkOn`. Every word and position is in `src/render/screens/first_launch/layout.h`, whose `static_assert`s keep the question clear of the choices and every choice on the screen. The host draws it whenever `firstLaunchShown(gameState)` holds:
+
+```cpp
+if (kirpich::render::firstLaunchShown(game.flow.gameState)) {
+    retropp::FrameDrawState screen;
+    screen.layers = kirpich::render::FirstLaunchScreen(game.firstLaunch, game.screens.cursorVisible,
+                                                       tiles, paletteIndex);
+    submit(screen);
+    return;
+}
+```
+
+The question's `?` is the extras sheet's question mark (`kQuestionGlyphCell`), which `Glyphs` draws for that character.
+
+**To change what a preset sets,** edit `applySettingsPreset`; `tests/test_first_launch.cpp` pins each preset's values and that every other setting is left alone. **To change the words,** edit `kStatement`, `kQuestion` or `kChoiceWords` in `layout.h`, and `kStatementLines` if the statement wraps to a different number of lines — `FirstLaunch.TheWordsWrapToTheLinesTheLayoutLeavesThem` holds the two together. **To add a preset,** add an enumerator after `ENHANCED` and tie `kSettingsPresetCount` to it, give it a word in `kChoiceWords` and its values in `applySettingsPreset`; the layout's checks fail if the column no longer fits on the screen.
+
 ## Applying a change
 
 `apply` is the host's, because what a setting means is the host's business. In this port:
@@ -1367,7 +1447,7 @@ The fill reaches the renderer at four points, and is never set per frame:
                    .scale       = startupFill.scale,
                    .pixelAspect = startupFill.aspect},
   ```
-- **On every change made in the game**, through `applySettings` above: the Display screen's rows and the fullscreen shortcut both call it.
+- **On every change made in the game**, through `applySettings` above: the Display screen's rows, the fullscreen shortcut and the first-launch question's answer all call it.
 - **When fullscreen changes outside the game**, below.
 - **When the picture changes**, as two-player play starts and ends. The end of the tick sets the new picture and calls `applyWindow`, whose viewport and window size go into force together with the next tick's frame, and the next tick starts by calling `applyFill`, so the old picture's last frame keeps its own fill.
 

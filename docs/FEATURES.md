@@ -112,6 +112,7 @@ Game logic.
 | Integer-scale output | ✅ | [`features/fullscreen-scaling.md`](features/fullscreen-scaling.md) — a window at a whole multiple from `1x` to `8x`, and fullscreen at the largest that fits, at `integer` |
 | Free-aspect output | ✅ | [`features/fullscreen-scaling.md`](features/fullscreen-scaling.md) — fullscreen at the largest scale that fits, whole or not, at `fit`, with the picture's pixels `square` or `wide` |
 | DMG mode | ✅ | [`features/dmg-mode.md`](features/dmg-mode.md) — the original handheld's screen over the whole picture: its green, its ghosting, its dot grid, each pixel's shadow and the room's light on the unlit panel, as one post-process stage; `off`, `all` or `custom` parts, and a contrast wheel; off by default. Set from the DMG screen below the Display screen, which shows the look over the whole screen while it is set; the palette held to the handheld's green while the tint is drawn |
+| First-launch preset | 🟡 | [`features/first-launch-preset.md`](features/first-launch-preset.md) — a first launch asks how the player prefers their game before the copyright screen: **Purist** (every enhancement off, DMG mode on), **Original** (every enhancement off, DMG mode off) or **Enhanced** (every enhancement on, DMG mode off), the cursor starting on Original. It sets the settings once; every one stays the player's to change |
 
 ## Entry and integration
 

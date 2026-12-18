@@ -127,6 +127,7 @@ enum class GameState : uint8_t {
     ICON_EDITOR             = 0x6E,  // The pixel editor that draws the profile's icon
     ICON_LIBRARY            = 0x6F,  // A grid of icons to take as the profile's, in place of drawing one
     USERNAME_REQUIRED       = 0x70,  // The notice two-player Start shows while no username is set; its name screen is a mode of this state
+    FIRST_LAUNCH            = 0x71,  // A first launch's question: purist, original or enhanced, ahead of the copyright screen
 };
 
 }  // namespace kirpich
