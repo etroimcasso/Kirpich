@@ -13,7 +13,7 @@ check and the first-start prompt — see [assets.md](assets.md).
 | `src/data/tile_graphics.h` | `TileGraphic`, `TileGraphicFormat`, `bytesPerTile`, and the `kTileGraphics` table | Hand-written (the types); the table is included from the generated file. |
 | `src/data/generated/tile_graphics_data.inc` | The four extraction rows | **Generated — do not hand-edit.** |
 | `src/assets/extract.h` / `.cpp` | `extractFromRom`, `decodeTileGraphic`, `sha1Hex` | Hand-written. |
-| `src/assets/png_writer.h` / `.cpp` | `writeGreyscalePng` | Hand-written. Only `extract.cpp` consumes it. |
+| `src/assets/png_writer.h` / `.cpp` | `writeGreyscalePng`, `writeIndexedPng`, `PngColor` | Hand-written. `extract.cpp` writes the four graphics with the first; `src/assets/winner_pictures.cpp` writes the winner's shoulders, raised hand and raised arm with the second ([player-profile.md](player-profile.md#the-winners-shoulders)). |
 | `tests/fixtures/tile_graphics_expected.h` | The rows plus dimensions and content hashes, for the test sweep | **Generated — do not hand-edit.** |
 
 The data table is in `namespace kirpich`; the extraction functions are in
@@ -57,6 +57,10 @@ The pieces it is built from are public and individually testable:
 - `writeGreyscalePng(indices, width, height, bitDepth)` serializes index samples to a greyscale
   PNG (bit depth 1 or 2, non-interlaced, uncompressed deflate blocks — the files are a few KiB, so
   compression buys nothing). The samples round-trip unscaled through the engine's loader.
+- `writeIndexedPng(indices, width, height, palette)` serializes indices to an indexed PNG, eight
+  bits a sample, with `palette`'s colors in its PLTE chunk and their alphas in its tRNS chunk, in
+  the same uncompressed blocks. Every index must be below `palette.size()`, and the engine's loader
+  reads each back as the index it is.
 
 The extraction table itself:
 

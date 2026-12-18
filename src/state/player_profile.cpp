@@ -17,17 +17,31 @@ constexpr std::uint8_t kIconHelpSeenFlag = 0x02;
 constexpr std::size_t kNameOffset = 1;
 constexpr std::size_t kIconOffset = kNameOffset + kUsernameLength;
 
-// The icon's packing: two bits a pixel, the first pixel of a byte in its low two.
+// The icon's packing: the shades two bits a pixel, the first pixel of a byte in its low two, then the
+// transparent pixels a bit each, the first pixel of a byte in its low bit.
 constexpr std::size_t  kBitsPerPixel  = 2;
 constexpr std::size_t  kPixelsPerByte = 8 / kBitsPerPixel;
 constexpr std::uint8_t kPixelMask     = 0x03;
+constexpr std::size_t  kPixelsPerTransparentByte = 8;
 
-static_assert(kProfileImageBytes == 73);
-static_assert(kProfileIconPixels % kPixelsPerByte == 0, "the icon ends on a whole byte");
+// A schema 1 image: the flags, the username and the shades alone.
+constexpr std::size_t kProfileV1ImageBytes = 1 + kUsernameLength + kProfileIconShadeBytes;
+
+static_assert(kProfileImageBytes == 105);
+static_assert(kProfileV1ImageBytes == 73);
+static_assert(kProfileIconPixels % kPixelsPerTransparentByte == 0, "the icon ends on a whole byte");
 static_assert(kLightestShade == kPixelMask, "two bits hold every shade");
 
 constexpr std::size_t shiftOf(std::size_t pixel) noexcept {
     return (pixel % kPixelsPerByte) * kBitsPerPixel;
+}
+
+constexpr std::size_t transparentByteOf(std::size_t pixel) noexcept {
+    return kProfileIconShadeBytes + pixel / kPixelsPerTransparentByte;
+}
+
+constexpr std::uint8_t transparentBitOf(std::size_t pixel) noexcept {
+    return static_cast<std::uint8_t>(1U << (pixel % kPixelsPerTransparentByte));
 }
 
 // A stored username byte as a character: a lowercase letter, a digit, a period, a hyphen or a space as
@@ -61,8 +75,12 @@ std::optional<Username> usernameFromBytes(
 std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon& icon) noexcept {
     std::array<std::uint8_t, kProfileIconBytes> packed{};
     for (std::size_t i = 0; i < icon.size(); ++i) {
+        if (icon[i] > kLightestShade) {
+            packed[transparentByteOf(i)] = static_cast<std::uint8_t>(packed[transparentByteOf(i)] | transparentBitOf(i));
+            continue;
+        }
         std::uint8_t& byte = packed[i / kPixelsPerByte];
-        byte = static_cast<std::uint8_t>(byte | ((icon[i] & kPixelMask) << shiftOf(i)));
+        byte = static_cast<std::uint8_t>(byte | (icon[i] << shiftOf(i)));
     }
     return packed;
 }
@@ -70,9 +88,30 @@ std::array<std::uint8_t, kProfileIconBytes> packIcon(const ProfileIcon& icon) no
 ProfileIcon unpackIcon(const std::array<std::uint8_t, kProfileIconBytes>& packed) noexcept {
     ProfileIcon icon{};
     for (std::size_t i = 0; i < icon.size(); ++i) {
-        icon[i] = static_cast<std::uint8_t>((packed[i / kPixelsPerByte] >> shiftOf(i)) & kPixelMask);
+        icon[i] = (packed[transparentByteOf(i)] & transparentBitOf(i)) != 0
+                      ? kTransparentPixel
+                      : static_cast<std::uint8_t>((packed[i / kPixelsPerByte] >> shiftOf(i)) & kPixelMask);
     }
     return icon;
+}
+
+std::vector<std::byte> migrateProfileV1ToV2(std::vector<std::byte> payload) {
+    if (payload.size() != kProfileV1ImageBytes) {
+        return payload;
+    }
+    // An icon that is not the player's own was never shown, so it becomes the blank one; one that is keeps
+    // every pixel it had.
+    const bool ownIcon = (std::to_integer<std::uint8_t>(payload[0]) & kIconEditedFlag) != 0;
+    if (!ownIcon) {
+        const auto blank = packIcon(blankProfileIcon());
+        payload.resize(kIconOffset);
+        for (const std::uint8_t byte : blank) {
+            payload.push_back(static_cast<std::byte>(byte));
+        }
+        return payload;
+    }
+    payload.resize(kProfileImageBytes, std::byte{0});
+    return payload;
 }
 
 LinkedProfile linkedProfile(const PlayerProfile& profile, const ProfileFigures& figures) noexcept {
@@ -117,6 +156,7 @@ bool saveProfile(const PlayerProfile& profile, retropp::SaveStore& store) {
 
 bool loadProfile(retropp::SaveStore& store, PlayerProfile& profile) {
     store.setCurrentVersion(kProfileSchemaVersion);
+    store.registerMigration(1, migrateProfileV1ToV2);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {

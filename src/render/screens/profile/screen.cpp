@@ -97,13 +97,15 @@ retropp::DrawLayer Profile(const ProfileScreenState& ui, const PlayerProfile& pl
         });
 }
 
-retropp::DrawLayer EditMenu(EditProfileRow row, const PlayerProfile& player, bool blinkOn,
+retropp::DrawLayer EditMenu(const ProfileScreenState& ui, const PlayerProfile& player, bool blinkOn,
                             const TileAtlas& atlas, std::uint8_t ramp) {
+    const EditProfileRow row = ui.editRow;
     const int resetX = kRowX + editRowIndent(EditProfileRow::RESET_ICON);
     const int resetY = editRowY(EditProfileRow::RESET_ICON);
     return SpriteLayer(
         "profile", kProfileContentZ,
         {
+            BackButton(ui.mouseHere, atlas, ramp),
             Heading(kEditProfileHeading, atlas, ramp),
             MenuRow(kUsernameWord, EditProfileRow::USERNAME, atlas, ramp),
             Row(kUserIconHeading, kUserIconHeadingY, atlas, ramp),
@@ -155,7 +157,7 @@ Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const Player
         : state == GameState::USERNAME_REQUIRED ? Notice(atlas, ramp)
         : ui.askingReset ? YesNoQuestion("profile-question", kResetIconWord, kResetFirstLine,
                                          kResetSecondLine, ui.answerYes, blinkOn, atlas, ramp)
-                         : EditMenu(ui.editRow, player, blinkOn, atlas, ramp),
+                         : EditMenu(ui, player, blinkOn, atlas, ramp),
     };
 }
 

@@ -48,9 +48,9 @@ inline constexpr std::size_t kSidebarItemCount = static_cast<std::size_t>(Sideba
     return static_cast<IconTool>(item);
 }
 
-// The Start menu's rows, top to bottom: UNDO and REDO under the heading `edit`, SAVE, REVERT and EXIT under
-// `file`, and CONTROLS under `help`.
-enum class IconMenuRow : std::uint8_t { UNDO, REDO, SAVE, REVERT, EXIT, CONTROLS };
+// The Start menu's rows, top to bottom: UNDO, REDO and CLEAR under the heading `edit`, SAVE, REVERT and EXIT
+// under `file`, and CONTROLS under `help`.
+enum class IconMenuRow : std::uint8_t { UNDO, REDO, CLEAR, SAVE, REVERT, EXIT, CONTROLS };
 
 inline constexpr std::size_t kIconMenuRowCount = static_cast<std::size_t>(IconMenuRow::CONTROLS) + 1;
 
@@ -67,8 +67,9 @@ inline constexpr std::size_t kIconHistoryDepth = 256;
 // What the heading's line offers the mouse: the menu at the left, and a step either way over the sidebar.
 enum class HeaderButton : std::uint8_t { MENU, UNDO, REDO };
 
-// Which question the menu is asking, if any. Each guards what is on the canvas and not saved.
-enum class IconEditorQuestion : std::uint8_t { NONE, REVERT, EXIT };
+// Which question the menu is asking, if any. REVERT and EXIT guard what is on the canvas and not saved; CLEAR
+// guards what is on the canvas.
+enum class IconEditorQuestion : std::uint8_t { NONE, CLEAR, REVERT, EXIT };
 
 // One pixel of the canvas, 0-15 each way from the top left.
 struct CanvasCell {
@@ -85,14 +86,14 @@ struct IconEditorState {
     ProfileIcon saved  = blankProfileIcon();
 
     // The canvas as it was before each step that changed it, oldest first and kIconHistoryDepth at most, and as it
-    // was before each step taken back since. A step is a whole stroke, from the press to the letting go, or a
-    // revert; one that changes nothing is not a step. A new one empties `undone`.
+    // was before each step taken back since. A step is a whole stroke, from the press to the letting go, a clear or
+    // a revert; one that changes nothing is not a step. A new one empties `undone`.
     std::vector<ProfileIcon> history{};
     std::vector<ProfileIcon> undone{};
 
-    // The cursor the pad and the mouse both move, the shade it carries - 0 the darkest - and the tool a press
-    // applies there. The shade is the cursor's: moving it and changing tools leave it alone, and the
-    // eyedropper picks it up off the canvas.
+    // The cursor the pad and the mouse both move, the shade it carries - 0 the darkest, or kTransparentPixel -
+    // and the tool a press applies there. The shade is the cursor's: moving it and changing tools leave it
+    // alone, and the eyedropper picks it up off the canvas.
     CanvasCell   cursor{};
     std::uint8_t shade = 0;
     IconTool     tool  = IconTool::PENCIL;

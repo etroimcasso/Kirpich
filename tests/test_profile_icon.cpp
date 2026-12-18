@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -44,12 +45,30 @@ retropp::LoadedImage faceSheet() {
 
 TEST(ProfileIcon, EachSolidCellIsItsOwnShadeThroughout) {
     const auto sheet = kirpich::render::solidCellSheet();
-    ASSERT_EQ(sheet.size(), 256u);
+    ASSERT_EQ(sheet.size(), 320u) << "five cells of 8 x 8";
     for (int y = 0; y < 8; ++y) {
         for (int x = 0; x < 32; ++x) {
-            EXPECT_EQ(sheet[static_cast<std::size_t>(y * 32 + x)], x / 8) << x << "," << y;
+            EXPECT_EQ(sheet[static_cast<std::size_t>(y * 40 + x)], x / 8) << x << "," << y;
         }
     }
+}
+
+// The transparent pixel's cell: squares of four, index 0 at the top left and index 1 beside it, which its own
+// palette draws grey and white.
+TEST(ProfileIcon, TheTransparentCellIsCheckered) {
+    const auto sheet = kirpich::render::solidCellSheet();
+    EXPECT_EQ(kirpich::render::kTransparentCell, kirpich::kTransparentPixel) << "a pixel's number is its cell";
+    const auto pixel = [&](int x, int y) { return sheet[static_cast<std::size_t>(y * 40 + 32 + x)]; };
+    EXPECT_EQ(pixel(0, 0), 0);
+    EXPECT_EQ(pixel(3, 3), 0);
+    EXPECT_EQ(pixel(4, 0), 1);
+    EXPECT_EQ(pixel(0, 4), 1);
+    EXPECT_EQ(pixel(4, 4), 0);
+    EXPECT_EQ(pixel(7, 7), 0);
+
+    using kirpich::render::kCheckerColors;
+    EXPECT_EQ(kCheckerColors[0], (retropp::Rgba8{.r = 192, .g = 192, .b = 192, .a = 255})) << "grey";
+    EXPECT_EQ(kCheckerColors[1], (retropp::Rgba8{.r = 255, .g = 255, .b = 255, .a = 255})) << "white";
 }
 
 TEST(ProfileIcon, IsOneSpriteOverItsSheetInTheViewersShades) {
@@ -90,7 +109,8 @@ TEST(ProfileIcon, AnIndexPastTheLightestShadeReadsAsTheLightest) {
     for (std::uint8_t& index : sheet.indices) index = 9;
     const auto face = faceFromSheet(sheet, kirpich::kMarioFaceObjects);
     ASSERT_TRUE(face.has_value());
-    EXPECT_EQ(*face, kirpich::blankProfileIcon());
+    EXPECT_TRUE(std::all_of(face->begin(), face->end(), [](std::uint8_t p) { return p == kirpich::kLightestShade; }))
+        << "a face has no transparent pixels";
 }
 
 TEST(ProfileIcon, AnImageThatCannotHoldTheFaceGivesNone) {

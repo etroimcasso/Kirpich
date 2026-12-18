@@ -88,7 +88,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 6;
+inline constexpr std::uint8_t kLinkWireVersion = 7;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;

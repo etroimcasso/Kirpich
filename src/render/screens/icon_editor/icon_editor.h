@@ -11,7 +11,8 @@
 //
 //   Up, Down, Left, Right   move the cursor a pixel, on the key repeat, stopping at the edges
 //   A                       applies the tool at the cursor; held, at every pixel the cursor moves to
-//   B                       turns the cursor's shade to the next lighter, and from the lightest to the darkest
+//   B                       turns the cursor's shade to the next lighter, from the lightest to transparent,
+//                           and from transparent to the darkest
 //   Select                  gives the focus to the sidebar
 //   Start, Escape           open the menu
 //
@@ -55,14 +56,15 @@
 // A stroke begins only with a press on the canvas. A button or the mouse already down when the cursor reaches
 // the canvas draws nothing until it is pressed there.
 //
-// The menu takes the screen: `undo` and `redo` under the heading `edit`, `save`, `revert` and `exit` under
+// The menu takes the screen: `undo`, `redo` and `clear` under the heading `edit`, `save`, `revert` and `exit` under
 // `file`, and `controls` under `help`. It opens on the row it was left on, the first time on `undo`. Up and Down walk the rows, stopping at
 // either end; A or Start takes the row; B and Escape return to the canvas.
 //
-//   undo     takes back the last step and returns to the canvas, which shows it. A step is a whole stroke, a fill
-//            or a revert; up to kIconHistoryDepth of them can be taken back.
+//   undo     takes back the last step and returns to the canvas, which shows it. A step is a whole stroke, a fill,
+//            a clear or a revert; up to kIconHistoryDepth of them can be taken back.
 //   redo     puts back the last step undone, and returns to the canvas. Drawing after an undo leaves nothing to
 //            redo.
+//   clear    makes every pixel of the canvas transparent, asking first. The menu stays up.
 //   save     makes the canvas the player's icon and saves the profile. The menu stays up.
 //   revert   puts back the icon last saved, or what the editor opened on, asking first. The menu stays up.
 //   exit     returns to the edit profile menu, asking first while the canvas is not saved.
@@ -73,8 +75,9 @@
 // closes it, by the pad, the keyboard or the mouse's left button, onto the canvas, and the profile is saved so that it is not shown again.
 //
 // A save is no step and leaves the steps alone, so one before it can be undone. A row with nothing to do - `undo`
-// and `redo` with no step that way, `save` and `revert` with nothing unsaved - is an end stop. The questions are the
-// shared yesNoQuestionFrame (systems/yes_no_question.h): "no" and B return to the menu with nothing changed.
+// and `redo` with no step that way, `clear` with every pixel already transparent, `save` and `revert` with nothing
+// unsaved - is an end stop. The questions are the shared yesNoQuestionFrame (systems/yes_no_question.h), which the
+// pad, the keyboard and the mouse all answer: "no" and B return to the menu with nothing changed.
 //
 // Input is one dispatch table per mode, so what a button does is data a reader sees in one place. The
 // screen's own state is GameContext::iconEditor.
@@ -116,8 +119,8 @@ void openIconEditor(GameContext& game, const IconEditorWiring& wiring);
 // heading's asterisk all ask this.
 [[nodiscard]] bool iconUnsaved(const IconEditorState& ui) noexcept;
 
-// Whether a menu row would do anything: `undo` and `redo` while there is a step that way, `save` and `revert`
-// while the canvas is not saved, `exit` and `controls` always. The menu's press and its dimmed words both ask this.
+// Whether a menu row would do anything: `undo` and `redo` while there is a step that way, `clear` while a pixel of
+// the canvas is not transparent, `save` and `revert` while the canvas is not saved, `exit` and `controls` always. The menu's press and its dimmed words both ask this.
 [[nodiscard]] bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept;
 
 // Apply `tool` at one pixel of `icon`. The pencil and the fill lay `shade` down; the eyedropper takes the pixel's

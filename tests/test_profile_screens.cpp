@@ -476,6 +476,25 @@ TEST(ProfileScreens, TheEditMenuTakesAClick) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 }
 
+// The edit profile menu has the profile's back arrow: drawn while the mouse is over the picture, and a click on it
+// returns to the profile as B does, the row under the cursor left alone.
+TEST(ProfileScreens, TheEditMenusBackArrowIsTheMouses) {
+    Player        player;
+    ProfileWiring w     = player.wiring();
+    const auto    arrow = [](const GameContext& game) {
+        return named(contentOf(game.profileScreen, game.flow.gameState), "back-button").has_value();
+    };
+    GameContext game = atEditProfile(EditProfileRow::ICON_LIBRARY);
+    EXPECT_FALSE(arrow(game)) << "no mouse";
+    frame(game, w, {}, {}, mouseAt(60));
+    EXPECT_TRUE(arrow(game));
+    frame(game, w, {}, {}, {.cursor = {6, 6}, .onScreen = true, .clicked = true});
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_FALSE(player.profile.iconEdited) << "no row was taken";
+    EXPECT_TRUE(player.saved.empty());
+}
+
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
 
 TEST(ProfileScreens, TheNameScreenOpensHoldingTheUsername) {

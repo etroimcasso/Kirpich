@@ -77,6 +77,7 @@ retropp::DrawLayer Menu(const IconEditorState& ui, bool blinkOn, const TileAtlas
             Glyphs(kEditWord, kMenuGroupX, kEditGroupY, kGlyph, atlas, ramp),
             MenuRow(kUndoWord, IconMenuRow::UNDO, ui, atlas, ramp),
             MenuRow(kRedoWord, IconMenuRow::REDO, ui, atlas, ramp),
+            MenuRow(kClearWord, IconMenuRow::CLEAR, ui, atlas, ramp),
             Glyphs(kFileWord, kMenuGroupX, kFileGroupY, kGlyph, atlas, ramp),
             MenuRow(kSaveWord, IconMenuRow::SAVE, ui, atlas, ramp),
             MenuRow(kRevertWord, IconMenuRow::REVERT, ui, atlas, ramp),
@@ -106,9 +107,12 @@ Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas
     if (ui.question != IconEditorQuestion::NONE) {
         return {
             std::move(backdrop),
-            YesNoQuestion("icon-editor-question",
-                          ui.question == IconEditorQuestion::REVERT ? kRevertWord : kExitWord,
-                          kQuestionFirstLine, kQuestionSecondLine, ui.answerYes, blinkOn, atlas, ramp),
+            ui.question == IconEditorQuestion::CLEAR
+                ? YesNoQuestion("icon-editor-question", kClearWord, kClearFirstLine, kClearSecondLine,
+                                ui.answerYes, blinkOn, atlas, ramp)
+                : YesNoQuestion("icon-editor-question",
+                                ui.question == IconEditorQuestion::REVERT ? kRevertWord : kExitWord,
+                                kQuestionFirstLine, kQuestionSecondLine, ui.answerYes, blinkOn, atlas, ramp),
         };
     }
     if (ui.menuOpen) {

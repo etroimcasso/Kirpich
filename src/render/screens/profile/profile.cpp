@@ -137,11 +137,15 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
 }
 
 // The mouse on the menu. Moving it onto a row puts the cursor there, shown at once. Returns whether one of its
-// buttons was the frame's: the left one on a row, or the right one anywhere.
+// buttons was the frame's: the left one on the back arrow or a row, or the right one anywhere.
 bool editPointerFrame(GameContext& game, const ProfileWiring& wiring) {
     const PointerState& mouse = game.joypad.pointer;
     if (!mouse.onScreen) {
         return false;
+    }
+    if (mouseGoesBack(mouse)) {
+        leaveEditMenu(game, wiring);
+        return true;
     }
     const std::optional<EditProfileRow> row = render::profile::editRowAt(mouse.cursor.x, mouse.cursor.y);
     if (row && (mouse.moved || mouse.clicked)) {
@@ -150,10 +154,6 @@ bool editPointerFrame(GameContext& game, const ProfileWiring& wiring) {
     }
     if (mouse.clicked && row) {
         chooseRow(game, wiring);
-        return true;
-    }
-    if (mouse.rightClicked) {
-        leaveEditMenu(game, wiring);
         return true;
     }
     return false;

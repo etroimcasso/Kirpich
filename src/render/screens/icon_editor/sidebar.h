@@ -24,7 +24,8 @@ namespace kirpich::render {
 [[nodiscard]] Regions PaletteDots(const TileAtlas& atlas);
 
 // The pencil's tip, what the dropper holds and the paint the bucket pours, in the shade the cursor carries as the canvas shows it,
-// whichever tool is in use: rectangles named `icon-paint-0` to `icon-paint-9`.
+// whichever tool is in use: rectangles named `icon-paint-0` to `icon-paint-9`. While the cursor carries transparent
+// they are the canvas's grey and white instead, a pixel each and alternating, named `icon-paint-<n>-<x>-<y>`.
 [[nodiscard]] Regions ToolPaint(const kirpich::IconEditorState& ui, const TileAtlas& atlas);
 
 // The brackets around the item the sidebar's cursor is on (SelectionCorners), named `icon-marker`, in the

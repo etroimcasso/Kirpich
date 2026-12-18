@@ -137,4 +137,32 @@ std::vector<std::uint8_t> writeGreyscalePng(const std::vector<std::uint8_t>& ind
     return png;
 }
 
+std::vector<std::uint8_t> writeIndexedPng(const std::vector<std::uint8_t>& indices, int width, int height,
+                                          std::span<const PngColor> palette) {
+    std::vector<std::uint8_t> png = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+
+    std::vector<std::uint8_t> ihdr;
+    appendBE32(ihdr, static_cast<std::uint32_t>(width));
+    appendBE32(ihdr, static_cast<std::uint32_t>(height));
+    ihdr.push_back(8);  // eight bits a sample
+    ihdr.push_back(3);  // colour type 3: indexed
+    ihdr.push_back(0);  // compression: deflate
+    ihdr.push_back(0);  // filter method 0
+    ihdr.push_back(0);  // no interlace
+    appendChunk(png, "IHDR", ihdr);
+
+    std::vector<std::uint8_t> plte;
+    std::vector<std::uint8_t> trns;
+    for (const PngColor& color : palette) {
+        plte.insert(plte.end(), {color.r, color.g, color.b});
+        trns.push_back(color.a);
+    }
+    appendChunk(png, "PLTE", plte);
+    appendChunk(png, "tRNS", trns);
+
+    appendChunk(png, "IDAT", zlibStored(packScanlines(indices, width, height, 8)));
+    appendChunk(png, "IEND", {});
+    return png;
+}
+
 }  // namespace kirpich::assets

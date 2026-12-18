@@ -8,6 +8,7 @@
 #include "render/components/selection_corners.h"
 #include "render/screens/icon_editor/layout.h"
 #include "render/screens/icon_editor/tool_icon.h"
+#include "render/solid_cells.h"  // kCheckerGrey, kCheckerWhite
 #include "systems/palette_walk.h"  // paletteChoiceText
 
 namespace kirpich::render {
@@ -72,6 +73,22 @@ Regions PaletteDots(const TileAtlas& atlas) {
 }
 
 Regions ToolPaint(const kirpich::IconEditorState& ui, const TileAtlas& atlas) {
+    // Transparent is shown as the canvas shows it: grey and white, here a pixel at a time, since the parts are
+    // too small for the canvas's squares.
+    if (ui.shade > kirpich::kLightestShade) {
+        Regions out;
+        for (std::size_t i = 0; i < kPaintSpans.size(); ++i) {
+            const PaintSpan& span = kPaintSpans[i];
+            for (int y = span.y; y < span.y + span.h; ++y) {
+                for (int x = span.x; x < span.x + span.w; ++x) {
+                    out.push_back(Filled("icon-paint-" + std::to_string(i) + "-" + std::to_string(x) + "-" +
+                                             std::to_string(y),
+                                         span.item, x, y, 1, 1, (x + y) % 2 == 0 ? kCheckerGrey : kCheckerWhite));
+                }
+            }
+        }
+        return out;
+    }
     const retropp::Rgba8 shade = canvasShades(atlas)[ui.shade];
 
     Regions out;

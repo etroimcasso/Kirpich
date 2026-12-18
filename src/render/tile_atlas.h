@@ -31,6 +31,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include <retropp/image.h>     // AtlasId
 #include <retropp/palette.h>   // PaletteId, Rgba8
@@ -147,10 +148,33 @@ struct TileAtlas {
     // through the font palettes. Uploaded from source, not from an extracted sheet.
     retropp::AtlasId glyphExtras{};
 
-    // Four flat cells, cell `i` filled with index `i` (render/solid_cells.h): a grid of single shades, the
-    // icon editor's canvas, is drawn from it. Uploaded from source with no see-through index, so every
-    // shade shows, the lightest included.
+    // Four flat cells, cell `i` filled with index `i`, and a checkered one for a transparent pixel
+    // (render/solid_cells.h): a grid of single shades, the icon editor's canvas, is drawn from it. Uploaded from
+    // source with no see-through index, so every shade shows, the lightest included.
     retropp::AtlasId solid{};
+
+    // The palette the canvas's checkered cell is drawn through: grey and white (kCheckerColors,
+    // render/solid_cells.h), the same whatever palette the canvas is shown in. Uploaded once and never changed.
+    retropp::PaletteId transparentChecker{};
+
+    // The shoulders the big winner of a victory screen wears under a player's own icon
+    // (render/shoulders_pixels.h): Mario's in both poses, Luigi's standing, and Luigi's with his arms up. Each is
+    // loaded from the picture src/assets/winner_pictures.h makes beside the extracted sheets, with
+    // kTransparentPixel its one hole. Nothing when the picture is missing or will not load, and then the winner
+    // wears none in the poses it is for.
+    std::optional<retropp::AtlasId> marioShoulders{};
+    std::optional<retropp::AtlasId> luigiShoulders{};
+    std::optional<retropp::AtlasId> luigiArmsUpShoulders{};
+
+    // The hand the big Mario raises beside a player's own icon (render/raised_hand_pixels.h), loaded the same
+    // way from the picture made beside the sheets. Nothing when the picture is missing or will not load, and
+    // then the hand's own object is drawn.
+    std::optional<retropp::AtlasId> marioRaisedHand{};
+
+    // The lower part of the arm the big Luigi raises beside a player's own icon (render/raised_arm_pixels.h),
+    // loaded the same way. Nothing when the picture is missing or will not load, and then that part of the
+    // arm is not drawn.
+    std::optional<retropp::AtlasId> luigiRaisedArm{};
 
     // One set per shade ramp, all uploaded at startup. Switching ramps is choosing between them, the
     // same way choosing a tile sheet is: nothing is uploaded or released when a player changes one.
@@ -231,8 +255,10 @@ inline constexpr retropp::Rgba8 kShadeLight    = kShadeRamps[kDefaultShadeRamp].
 inline constexpr retropp::Rgba8 kShadeLightest = kShadeRamps[kDefaultShadeRamp].lightest;
 
 // Upload every sheet, the glyphs the font lacks, the solid cells, every ramp's palettes, the two live sets
-// and the canvas palette. Call once, after the assets are present. Throws whatever the engine's loaders
-// throw when a file is missing or will not decode.
+// and the canvas palette, and load the four pictures made for the big winner (src/assets/winner_pictures.h).
+// Call once, after the assets are present. Throws whatever the engine's loaders throw when a sheet is missing
+// or will not decode; one of those four pictures that is missing or will not decode is logged as a warning and
+// left out.
 [[nodiscard]] TileAtlas uploadTileAtlas(retropp::Renderer& renderer);
 
 // A resolved cell: everything a TileCell needs to name a picture.

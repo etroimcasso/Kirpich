@@ -14,8 +14,9 @@
 //                      is here.
 //   EDIT_PROFILE       The `edit profile` heading over `username`, then the heading `user icon` over
 //                      `icon editor`, `icon library` and `reset icon`, the last dimmed while there is no
-//                      icon to reset, then `exit`, with the cursor before the row it is on. While it asks
-//                      to reset the icon, the shared YesNoQuestion (`profile-question`) instead.
+//                      icon to reset, then `exit`, with the cursor before the row it is on, and the back
+//                      arrow as the profile has it. While it asks to reset the icon, the shared
+//                      YesNoQuestion (`profile-question`) instead.
 //   USERNAME_REQUIRED  The notice: its two sentences, centered (NoticeLines), over the presses that answer
 //                      it. It has no heading and no cursor.
 //

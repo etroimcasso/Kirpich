@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <retropp/save_store.h>
 
@@ -48,13 +49,27 @@ Username nameOf(std::string_view text) {
 }
 
 // A profile with every field away from its default, and an icon no row or column of which repeats
-// another's order, so a pixel written to the wrong place is seen.
+// another's order, so a pixel written to the wrong place is seen. Its pixels take all four shades and
+// transparent.
 PlayerProfile seeded() {
     PlayerProfile p{.name = nameOf("a1.b-2z"), .iconEdited = true};
     for (std::size_t i = 0; i < kProfileIconPixels; ++i) {
-        p.icon[i] = static_cast<std::uint8_t>((i * 7 + i / 16) % 4);
+        p.icon[i] = static_cast<std::uint8_t>((i * 7 + i / 16) % 5);
     }
     return p;
+}
+
+// `image` as the store holds a payload.
+std::vector<std::byte> bytesOf(std::span<const std::uint8_t> image) {
+    std::vector<std::byte> out;
+    for (const std::uint8_t b : image) out.push_back(static_cast<std::byte>(b));
+    return out;
+}
+
+// A schema 1 image: the flags, the name, and the shades two bits a pixel with nothing transparent.
+std::vector<std::byte> versionOneImage(const PlayerProfile& p) {
+    const auto image = kirpich::encodeProfile(p);
+    return bytesOf(std::span(image).first(73));
 }
 
 // A store directory of the test's own, empty at the start and gone at the end.
@@ -83,8 +98,9 @@ TEST(PlayerProfile, ANewProfileHasNoNameAndNoIcon) {
     EXPECT_EQ(p.name, std::nullopt) << "not set, rather than set to nothing";
     EXPECT_FALSE(p.iconEdited);
     EXPECT_EQ(p.icon.size(), 256u);
-    EXPECT_TRUE(std::all_of(p.icon.begin(), p.icon.end(), [](std::uint8_t s) { return s == 3; }))
-        << "every pixel the lightest shade";
+    EXPECT_TRUE(std::all_of(p.icon.begin(), p.icon.end(), [](std::uint8_t s) { return s == 4; }))
+        << "every pixel transparent";
+    EXPECT_EQ(kirpich::kTransparentPixel, 4u) << "one past the lightest shade";
 }
 
 TEST(PlayerProfile, AUsernameReadsUpToItsLastCharacter) {
@@ -114,25 +130,31 @@ TEST(PlayerProfile, EightSpacesAreNoUsername) {
 
 // ── The document ────────────────────────────────────────────────────────────────────────────────
 
-// The flag, the name, then the icon with a byte's first pixel in its low two bits. Asserted at named
-// offsets, so a moved field or a reversed packing is caught.
+// The flag, the name, then the icon's shades with a byte's first pixel in its low two bits, then its transparent
+// pixels with a byte's first pixel in its low bit. Asserted at named offsets, so a moved field or a reversed
+// packing is caught.
 TEST(PlayerProfile, TheImageIsTheFlagTheNameAndThePackedIcon) {
     PlayerProfile p{.name = nameOf("z-9"), .iconEdited = true};
     p.icon.fill(0);
     p.icon[0]   = 1;  // byte 9, bits 0-1
     p.icon[1]   = 2;  // byte 9, bits 2-3
+    p.icon[2]   = 4;  // transparent: byte 9, bits 4-5 clear, and byte 73, bit 2
     p.icon[3]   = 3;  // byte 9, bits 6-7
     p.icon[16]  = 2;  // the second row's first pixel: byte 13
     p.icon[255] = 1;  // the last pixel: byte 72, bits 6-7
+    p.icon[254] = 4;  // byte 104, bit 6
 
     const auto image = kirpich::encodeProfile(p);
-    ASSERT_EQ(image.size(), 73u);
+    ASSERT_EQ(image.size(), 105u);
     EXPECT_EQ(image[0], 1u);
     EXPECT_EQ(std::string(image.begin() + 1, image.begin() + 9), "z-9     ");
     EXPECT_EQ(image[9], 0b11'00'10'01u);
     EXPECT_EQ(image[10], 0u);
     EXPECT_EQ(image[13], 0b00'00'00'10u);
     EXPECT_EQ(image[72], 0b01'00'00'00u);
+    EXPECT_EQ(image[73], 0b0000'0100u);
+    EXPECT_EQ(image[74], 0u);
+    EXPECT_EQ(image[104], 0b0100'0000u);
 
     p.iconEdited = false;
     EXPECT_EQ(kirpich::encodeProfile(p)[0], 0u);
@@ -212,21 +234,89 @@ TEST(PlayerProfile, ACorruptDocumentLeavesTheDefaultsAndTheFile) {
 
 // ── The packed icon, the name's bytes, and the profile as it is sent ────────────────────────────
 
-// Four pixels a byte, the first in the low two bits.
+// Four shades a byte, the first in the low two bits; then eight transparent pixels a byte, the first in the low
+// bit.
 TEST(PlayerProfile, AnIconPacksFourPixelsToAByteLowBitsFirst) {
     kirpich::ProfileIcon icon{};
     icon[0]   = 1;
     icon[1]   = 2;
     icon[3]   = 3;
+    icon[9]   = 4;
     icon[16]  = 2;
     icon[255] = 1;
-    std::array<std::uint8_t, 64> packed{};
+    std::array<std::uint8_t, 96> packed{};
     packed[0]  = 0b11'00'10'01;
     packed[4]  = 0b00'00'00'10;
     packed[63] = 0b01'00'00'00;
+    packed[65] = 0b0000'0010;  // pixel 9: the second byte of the transparent pixels, bit 1
     EXPECT_EQ(kirpich::packIcon(icon), packed);
     EXPECT_EQ(kirpich::unpackIcon(packed), icon);
     EXPECT_EQ(kirpich::unpackIcon(kirpich::packIcon(seeded().icon)), seeded().icon);
+    EXPECT_EQ(kirpich::unpackIcon(kirpich::packIcon(kirpich::blankProfileIcon())), kirpich::blankProfileIcon());
+}
+
+// A pixel past the lightest shade has no shade to keep, so it is transparent once packed.
+TEST(PlayerProfile, APixelPastTheShadesPacksAsTransparent) {
+    kirpich::ProfileIcon icon{};
+    icon[5] = 9;
+    EXPECT_EQ(kirpich::unpackIcon(kirpich::packIcon(icon))[5], kirpich::kTransparentPixel);
+}
+
+// ── A document from before transparent pixels ──────────────────────────────────────────────────
+
+// An icon of the player's own keeps every pixel it had, and has none transparent.
+TEST(PlayerProfile, AnOldDocumentsOwnIconKeepsItsPixels) {
+    PlayerProfile old{.name = nameOf("luigi"), .iconEdited = true, .iconHelpSeen = true};
+    for (std::size_t i = 0; i < kProfileIconPixels; ++i) {
+        old.icon[i] = static_cast<std::uint8_t>((i * 3 + i / 16) % 4);
+    }
+    const std::vector<std::byte> raised = kirpich::migrateProfileV1ToV2(versionOneImage(old));
+    ASSERT_EQ(raised.size(), kProfileImageBytes);
+
+    std::vector<std::uint8_t> image;
+    for (const std::byte b : raised) image.push_back(std::to_integer<std::uint8_t>(b));
+    PlayerProfile loaded;
+    ASSERT_TRUE(kirpich::decodeProfile(image, loaded));
+    EXPECT_EQ(loaded, old);
+}
+
+// An icon that was not the player's own was never shown; it becomes the blank one, so the editor opens on a
+// transparent canvas. The name and the flags are kept.
+TEST(PlayerProfile, AnOldDocumentsUnusedIconBecomesTransparent) {
+    PlayerProfile old{.name = nameOf("dana"), .iconEdited = false, .iconHelpSeen = true};
+    old.icon.fill(kirpich::kLightestShade);
+    const std::vector<std::byte> raised = kirpich::migrateProfileV1ToV2(versionOneImage(old));
+    ASSERT_EQ(raised.size(), kProfileImageBytes);
+
+    std::vector<std::uint8_t> image;
+    for (const std::byte b : raised) image.push_back(std::to_integer<std::uint8_t>(b));
+    PlayerProfile loaded;
+    ASSERT_TRUE(kirpich::decodeProfile(image, loaded));
+    EXPECT_EQ(loaded.name, old.name);
+    EXPECT_FALSE(loaded.iconEdited);
+    EXPECT_TRUE(loaded.iconHelpSeen);
+    EXPECT_EQ(loaded.icon, kirpich::blankProfileIcon());
+}
+
+// The step is for a schema 1 image alone; anything else passes through for the decoder to refuse.
+TEST(PlayerProfile, TheOldDocumentStepLeavesOtherLengthsAlone) {
+    const std::vector<std::byte> odd(40, std::byte{7});
+    EXPECT_EQ(kirpich::migrateProfileV1ToV2(odd), odd);
+}
+
+// A schema 1 document in the store loads at schema 2.
+TEST(PlayerProfile, TheStoreRaisesAnOldDocument) {
+    const StoreDir dir("kirpich_profile_store_v1");
+    auto           store = retropp::SaveStore::atPath(dir.path());
+    PlayerProfile  old{.name = nameOf("old"), .iconEdited = true};
+    old.icon.fill(2);
+    const std::vector<std::byte> v1 = versionOneImage(old);
+    store.setCurrentVersion(1);
+    ASSERT_TRUE(store.write("profile", 1, v1));
+
+    PlayerProfile loaded;
+    ASSERT_TRUE(kirpich::loadProfile(store, loaded));
+    EXPECT_EQ(loaded, old);
 }
 
 TEST(PlayerProfile, AUsernameReadFromBytesIsOneTheGameCanDraw) {

@@ -8,6 +8,7 @@ add_library(kirpich-lib STATIC
     assets/first_start.cpp
     assets/extract.cpp
     assets/png_writer.cpp
+    assets/winner_pictures.cpp
     data/charmap.cpp
     data/gravity.cpp
     data/scoring.cpp
@@ -74,6 +75,10 @@ add_library(kirpich-lib STATIC
     render/icon_sheet.cpp
     render/icon_library.cpp
     render/face_pixels.cpp
+    render/raised_arm_pixels.cpp
+    render/raised_hand_pixels.cpp
+    render/sheet_tile.cpp
+    render/shoulders_pixels.cpp
     render/background.cpp
     render/components/arrow.cpp
     render/components/backdrop.cpp

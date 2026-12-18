@@ -13,7 +13,9 @@
 // The icons and the names go among the frame's sprites. The stacked title's plates are regions of the
 // background layer, so they cover the screen's pattern and the names stand over them.
 
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "render/icon_sheet.h"
 #include "render/sprites.h"  // kSpriteSizePx
@@ -103,14 +105,21 @@ inline constexpr int kWinsNameY   = static_cast<int>(systems::kWinsTextRow) * kS
                                   const IconSheet& masterSheet, const IconSheet& slaveSheet,
                                   const TileAtlas& atlas, std::uint8_t ramp);
 
-// The depth the winner's icon is drawn at: over every object, whose depths run from 0 to one less than this
-// (render/sprites.h).
-inline constexpr std::int32_t kWinnerIconZ = 40;
+// The depths the big winner's shoulders and icon are drawn at. The objects' depths run from 0 to one less than
+// kWinnerShouldersZ (render/sprites.h), the big winner's own the top sixteen of them, kWinnerUnderArmsZ + 1 up.
+// While the winner stands its shoulders are over every object and its icon over those; while it jumps with its
+// arms up the shoulders are under every object of its, so the raised arms are drawn over them.
+inline constexpr std::int32_t kWinnerShouldersZ = 40;
+inline constexpr std::int32_t kWinnerIconZ      = kWinnerShouldersZ + 1;
+inline constexpr std::int32_t kWinnerUnderArmsZ = 23;
 
 // How far below the top of the big winner's head tiles the icon stands, by whose body it is on. Mario's head
-// is drawn lower in its tiles than Luigi's, and the icon's foot meets the shoulders of each.
-inline constexpr int kMarioHeadDrop = 2;
+// is drawn lower in its tiles than Luigi's.
+inline constexpr int kMarioHeadDrop = 4;
 inline constexpr int kLuigiHeadDrop = 0;
+
+// How far below the top of the icon the shoulders stand: their top half under its bottom half.
+inline constexpr int kShouldersBelowIcon = 8;
 
 // This player's icon for a head on the big winner of a victory screen, only with an icon of their own. It
 // stands where the game's own object for the head is this frame, so it jumps with the body and goes when the
@@ -119,5 +128,51 @@ inline constexpr int kLuigiHeadDrop = 0;
 // than easing there.
 [[nodiscard]] Sprites WinnerIcon(const systems::GameContext& game, const systems::TwoPlayerSide& own,
                                  const IconSheet& ownSheet, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The object buffer's entries that draw the big winner's head - the upper and lower head tile of each of its
+// two halves - while this player's icon is drawn in its place (WinnerIcon, the same conditions and an uploaded
+// sheet), and nothing otherwise. The host leaves them out of the frame's objects (composeSprites,
+// render/sprites.h), so the cartridge's head does not show through the icon's transparent pixels. The same four
+// entries on Mario's victory screen and Luigi's.
+[[nodiscard]] std::vector<std::size_t> winnerHeadObjects(const systems::GameContext& game,
+                                                         const systems::TwoPlayerSide& own,
+                                                         const IconSheet&             ownSheet);
+
+// The shoulders under that icon (render/shoulders_pixels.h): Mario's or Luigi's by whose body the big winner
+// is, and Luigi's arms-up picture while his arms are up, one 16 x 8 sprite at the icon's x and
+// kShouldersBelowIcon under its top, through the same palette as the icon. They are drawn whenever the icon
+// is, unless `wearsShoulders` is false - the icon is one of the game's own faces, which carry their own
+// (iconWearsShoulders, render/icon_library.h) - or the pose's picture is not loaded (TileAtlas::marioShoulders,
+// TileAtlas::luigiShoulders, TileAtlas::luigiArmsUpShoulders). Standing, they are at kWinnerShouldersZ; with the
+// arms up, at kWinnerUnderArmsZ. Keyed `2p-shoulders-winner-<y>`, so they arrive with the icon.
+[[nodiscard]] Sprites WinnerShoulders(const systems::GameContext& game, const systems::TwoPlayerSide& own,
+                                      bool wearsShoulders, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The big Mario's two raised hands (render/raised_hand_pixels.h), drawn in place of the hand's own objects
+// while his arms are up beside an icon that wears shoulders: the 16 x 8 picture on the second row of the
+// body's tiles at its left edge, and the same picture mirrored beside it, through the same palette as the
+// icon. Each is at the depth of the object it stands for, so the icon is over it and the shoulders under.
+// Nothing with the arms down, on Luigi, when `wearsShoulders` is false, or when the picture is not loaded
+// (TileAtlas::marioRaisedHand). Keyed `2p-hand-winner-left-<y>` and `2p-hand-winner-right-<y>`, so they
+// arrive with the body.
+[[nodiscard]] Sprites WinnerRaisedHands(const systems::GameContext& game, const systems::TwoPlayerSide& own,
+                                        bool wearsShoulders, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The lower part of the big Luigi's two raised arms (render/raised_arm_pixels.h), drawn where the head's lower
+// tiles were while his arms are up beside an icon that wears shoulders: the 8 x 8 picture at the place of the
+// left half's tile, and the same picture mirrored at the right half's, through the same palette as the icon.
+// Each is at the depth of the object it stands for, so the icon is over it and the shoulders under. Nothing
+// with the arms down, on Mario, when `wearsShoulders` is false, or when the picture is not loaded
+// (TileAtlas::luigiRaisedArm). Keyed `2p-arm-winner-left-<y>` and `2p-arm-winner-right-<y>`, so they arrive
+// with the body.
+[[nodiscard]] Sprites WinnerRaisedArms(const systems::GameContext& game, const systems::TwoPlayerSide& own,
+                                       bool wearsShoulders, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The object buffer's entries that draw the big Mario's raised hands - the outer tile of the second row in
+// each of its two halves - while WinnerRaisedHands draws them (the same conditions), and nothing otherwise.
+// The host leaves them out of the frame's objects with winnerHeadObjects' entries.
+[[nodiscard]] std::vector<std::size_t> winnerHandObjects(const systems::GameContext& game,
+                                                         const systems::TwoPlayerSide& own,
+                                                         bool wearsShoulders, const TileAtlas& atlas);
 
 }  // namespace kirpich::render

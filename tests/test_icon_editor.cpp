@@ -26,6 +26,7 @@
 #include "render/components/glyphs.h"
 #include "render/components/selection_corners.h"
 #include "render/components/yes_no_question.h"
+#include "render/solid_cells.h"  // kCheckerGrey
 #include "render/glyph_extras.h"
 #include "render/palettes.h"
 #include "render/screens/icon_editor/icon_editor.h"
@@ -69,8 +70,9 @@ std::size_t at(int x, int y) { return static_cast<std::size_t>(y * 16 + x); }
 
 // A face for an undrawn icon to open on: a light canvas with one dark pixel.
 ProfileIcon face() {
-    ProfileIcon icon = blankProfileIcon();
-    icon[at(3, 3)]   = 1;
+    ProfileIcon icon{};
+    icon.fill(kirpich::kLightestShade);
+    icon[at(3, 3)] = 1;
     return icon;
 }
 
@@ -264,7 +266,7 @@ TEST(IconEditor, AHeldADrawsALine) {
     for (int x = 0; x < 4; ++x) EXPECT_EQ(game.iconEditor.canvas[at(x, 0)], 0) << x;
     frame(game, {});  // let go
     frame(game, {}, {Action::MenuRight});
-    EXPECT_EQ(game.iconEditor.canvas[at(4, 0)], 3) << "the stroke ended with the button";
+    EXPECT_EQ(game.iconEditor.canvas[at(4, 0)], kirpich::kTransparentPixel) << "the stroke ended with the button";
 }
 
 // A press and a direction on one frame both count: the cursor moves, and the press lands where it went.
@@ -272,7 +274,23 @@ TEST(IconEditor, APressWhileMovingIsNotLost) {
     GameContext game = opened({});
     frame(game, {}, {Action::MenuRight, Action::Confirm});
     EXPECT_EQ(game.iconEditor.canvas[at(1, 0)], 0);
-    EXPECT_EQ(game.iconEditor.canvas[at(0, 0)], 3);
+    EXPECT_EQ(game.iconEditor.canvas[at(0, 0)], kirpich::kTransparentPixel);
+}
+
+// A canvas opened with nothing to start from is transparent all over, and transparent is laid down like a shade.
+TEST(IconEditor, ABlankCanvasIsTransparentAndTransparentDraws) {
+    GameContext game = opened({});
+    EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon());
+    EXPECT_TRUE(std::all_of(game.iconEditor.canvas.begin(), game.iconEditor.canvas.end(),
+                            [](std::uint8_t p) { return p == kirpich::kTransparentPixel; }));
+
+    frame(game, {}, {Action::Confirm});
+    frame(game, {});
+    EXPECT_EQ(game.iconEditor.canvas[at(0, 0)], 0);
+    for (int i = 0; i < 4; ++i) frame(game, {}, {Action::Back});
+    ASSERT_EQ(game.iconEditor.shade, kirpich::kTransparentPixel);
+    frame(game, {}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas[at(0, 0)], kirpich::kTransparentPixel) << "erased back to transparent";
 }
 
 // The A that chose `icon editor` is still down on the editor's first frames, and draws nothing.
@@ -284,9 +302,10 @@ TEST(IconEditor, AnAHeldFromBeforeDrawsNothing) {
     EXPECT_FALSE(sys::iconUnsaved(game.iconEditor));
 }
 
+// The lightest gives way to transparent, and transparent to the darkest.
 TEST(IconEditor, BTurnsTheShadeAndMovingKeepsIt) {
     GameContext game = opened({});
-    for (const int shade : {1, 2, 3, 0, 1}) {
+    for (const int shade : {1, 2, 3, 4, 0, 1}) {
         frame(game, {}, {Action::Back});
         EXPECT_EQ(game.iconEditor.shade, shade);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
@@ -366,9 +385,9 @@ TEST(IconEditor, TheFillStopsAtCorners) {
 
 TEST(IconEditor, TheFillReachesEveryEdgeAndSkipsItsOwnShade) {
     ProfileIcon icon = blankProfileIcon();
-    std::uint8_t shade = 3;
+    std::uint8_t shade = kirpich::kTransparentPixel;
     sys::applyIconTool(icon, IconTool::FILL, {8, 8}, shade);
-    EXPECT_EQ(icon, blankProfileIcon()) << "already that shade";
+    EXPECT_EQ(icon, blankProfileIcon()) << "already transparent";
     shade = 1;
     sys::applyIconTool(icon, IconTool::FILL, {8, 8}, shade);
     EXPECT_TRUE(std::all_of(icon.begin(), icon.end(), [](std::uint8_t s) { return s == 1; }));
@@ -578,7 +597,7 @@ TEST(IconEditor, AStrokeKeepsTheFocus) {
 
 TEST(IconEditor, ARightClickTurnsTheShade) {
     GameContext game = opened({});
-    for (const int shade : {1, 2, 3, 0}) {
+    for (const int shade : {1, 2, 3, 4, 0}) {
         PointerState right = over(4, 4);
         right.rightClicked = true;
         mouse(game, {}, right);
@@ -819,7 +838,7 @@ TEST(IconEditor, TheMenuWalksItsRowsAndStops) {
     frame(game, {}, {Action::MenuUp});
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::UNDO);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    for (const IconMenuRow row : {IconMenuRow::REDO, IconMenuRow::SAVE, IconMenuRow::REVERT,
+    for (const IconMenuRow row : {IconMenuRow::REDO, IconMenuRow::CLEAR, IconMenuRow::SAVE, IconMenuRow::REVERT,
                                   IconMenuRow::EXIT, IconMenuRow::CONTROLS, IconMenuRow::CONTROLS}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.iconEditor.menuRow, row);
@@ -849,6 +868,74 @@ TEST(IconEditor, SaveMakesTheCanvasTheIconAndStays) {
     EXPECT_TRUE(game.iconEditor.menuOpen);
     EXPECT_FALSE(sys::iconUnsaved(game.iconEditor));
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+}
+
+// `clear` asks first; "no" and B leave the canvas, and "yes" makes every pixel transparent as one step, the menu
+// still up.
+TEST(IconEditor, ClearAsksAndYesMakesEveryPixelTransparent) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atMenu(w, IconMenuRow::CLEAR);
+    const ProfileIcon drawn = game.iconEditor.canvas;
+    ASSERT_NE(drawn, blankProfileIcon());
+    ASSERT_TRUE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
+
+    for (const Action no : {Action::Confirm, Action::Back}) {
+        frame(game, w, {Action::Confirm});
+        EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::CLEAR);
+        EXPECT_FALSE(game.iconEditor.answerYes) << "it opens on no";
+        frame(game, w, {no});
+        EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+        EXPECT_EQ(game.iconEditor.canvas, drawn);
+        EXPECT_TRUE(game.iconEditor.menuOpen);
+    }
+    const std::size_t steps = game.iconEditor.history.size();
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+    EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon());
+    EXPECT_TRUE(game.iconEditor.menuOpen) << "the menu stays up";
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::CLEAR);
+    EXPECT_EQ(game.iconEditor.history.size(), steps + 1) << "one step";
+    EXPECT_TRUE(player.saved.empty()) << "nothing is saved";
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
+
+    game.iconEditor.menuRow = IconMenuRow::UNDO;
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas, drawn) << "undone";
+}
+
+// With every pixel already transparent `clear` is an end stop: no question and no cue.
+TEST(IconEditor, ClearOnATransparentCanvasDoesNothing) {
+    GameContext game = atMenu({}, IconMenuRow::CLEAR, false);
+    ASSERT_EQ(game.iconEditor.canvas, blankProfileIcon());
+    frame(game, {}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
+    game.iconEditor.canvas[17] = 3;
+    EXPECT_TRUE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor)) << "one pixel is enough";
+}
+
+// The mouse takes `clear` and answers its question as it does the others'.
+TEST(IconEditor, TheMouseClearsTheCanvas) {
+    Player      player;
+    const auto  w       = player.wiring();
+    GameContext game    = atMenu(w, IconMenuRow::UNDO);
+    const auto  clickAt = [&](int x, int y, bool right = false) {
+        mouse(game, w, {.cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right});
+    };
+    const ProfileIcon drawn = game.iconEditor.canvas;
+    clickAt(60, 68);
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::CLEAR);
+    clickAt(60, 90, true);
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE) << "the right button is no";
+    EXPECT_EQ(game.iconEditor.canvas, drawn);
+    clickAt(60, 68);
+    clickAt(120, 90);
+    EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon()) << "yes";
+    EXPECT_TRUE(game.iconEditor.menuOpen);
 }
 
 TEST(IconEditor, WithNothingUnsavedSaveAndRevertDoNothing) {
@@ -972,7 +1059,7 @@ TEST(IconEditor, DrawingAfterAnUndoLeavesNothingToRedo) {
 
 TEST(IconEditor, AStrokeThatChangesNothingIsNoStep) {
     GameContext game      = opened({});
-    game.iconEditor.shade = 3;  // the lightest, on a blank canvas
+    game.iconEditor.shade = kirpich::kTransparentPixel;  // transparent, on a blank canvas
     frame(game, {}, {Action::Confirm});
     frame(game, {}, {Action::MenuRight}, {Action::Confirm});
     EXPECT_TRUE(game.iconEditor.history.empty());
@@ -1117,8 +1204,8 @@ TEST(IconEditor, TheMenuFollowsTheMouse) {
         int         y;
         IconMenuRow row;
     };
-    for (const Row& at : {Row{42, IconMenuRow::UNDO}, Row{53, IconMenuRow::REDO}, Row{80, IconMenuRow::SAVE},
-                          Row{101, IconMenuRow::REVERT}, Row{102, IconMenuRow::EXIT},
+    for (const Row& at : {Row{42, IconMenuRow::UNDO}, Row{53, IconMenuRow::REDO}, Row{74, IconMenuRow::CLEAR},
+                          Row{88, IconMenuRow::SAVE}, Row{109, IconMenuRow::REVERT}, Row{110, IconMenuRow::EXIT},
                           Row{137, IconMenuRow::CONTROLS}}) {
         for (const int x : {0, 159}) {
             mouse(game, {}, {.cursor = {x, at.y}, .onScreen = true});
@@ -1130,7 +1217,7 @@ TEST(IconEditor, TheMenuFollowsTheMouse) {
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
     mouse(game, {}, {.cursor = {159, 137}, .onScreen = true});
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT) << "a still mouse";
-    mouse(game, {}, {.cursor = {80, 74}, .onScreen = true, .held = true, .clicked = true});
+    mouse(game, {}, {.cursor = {80, 80}, .onScreen = true, .held = true, .clicked = true});
     EXPECT_TRUE(game.iconEditor.menuOpen) << "a heading is no row";
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
 }
@@ -1142,7 +1229,7 @@ TEST(IconEditor, AClickTakesAMenuRow) {
     const auto  clickAt = [&](int x, int y, bool right = false) {
         mouse(game, w, {.cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right});
     };
-    clickAt(60, 85);
+    clickAt(60, 92);
     EXPECT_EQ(player.saved.size(), 1u) << "save";
     clickAt(60, 45);
     EXPECT_FALSE(game.iconEditor.menuOpen) << "undo";
@@ -1150,13 +1237,13 @@ TEST(IconEditor, AClickTakesAMenuRow) {
 
     for (const bool right : {false, true}) {
         frame(game, w, {Action::Start});
-        right ? clickAt(60, 85, true) : clickAt(6, 6);
+        right ? clickAt(60, 92, true) : clickAt(6, 6);
         EXPECT_FALSE(game.iconEditor.menuOpen) << (right ? "the right button" : "the back arrow");
     }
     EXPECT_EQ(player.saved.size(), 1u);
 
     frame(game, w, {Action::Start});
-    clickAt(60, 107);
+    clickAt(60, 114);
     EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::EXIT);
     clickAt(120, 90);
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << "yes";
@@ -1200,6 +1287,7 @@ kirpich::render::TileAtlas makeAtlas() {
     atlas.glyphExtras = static_cast<retropp::AtlasId>(55);
     atlas.solid       = static_cast<retropp::AtlasId>(66);
     atlas.preview     = static_cast<retropp::PaletteId>(9000);
+    atlas.transparentChecker = static_cast<retropp::PaletteId>(9100);
     atlas.previewShades = kirpich::render::kShadeRamps[8];
     atlas.palettes[kRamp].fontSprite    = static_cast<retropp::PaletteId>(4003);
     atlas.palettes[kRamp].fontSpriteDim = static_cast<retropp::PaletteId>(7003);
@@ -1270,17 +1358,24 @@ TEST(IconEditor, TheCanvasIsAFlatTileAPixelInItsOwnPalette) {
     for (std::size_t i = 0; i < 256; ++i) {
         EXPECT_EQ(tiles.cells[i].tile, ui.canvas[i]) << i;
         EXPECT_EQ(tiles.cells[i].atlas, kAtlas.solid);
-        EXPECT_EQ(tiles.cells[i].palette, kAtlas.preview);
+        const bool transparent = ui.canvas[i] == kirpich::kTransparentPixel;
+        EXPECT_EQ(tiles.cells[i].palette, transparent ? kAtlas.transparentChecker : kAtlas.preview)
+            << i << ": a transparent pixel is the checkerboard, grey and white in every palette";
     }
+    EXPECT_EQ(tiles.cells[at(0, 0)].palette, kAtlas.preview);
+    EXPECT_EQ(tiles.cells[at(1, 0)].palette, kAtlas.transparentChecker) << "a blank pixel";
     EXPECT_LT(canvas.z, layers[2].z);
 }
 
-// The outer ring is the shade the cursor carries and the inner one the palette's far end.
+// The outer ring is the shade the cursor carries and the inner one the palette's far end; carrying transparent,
+// the outer ring is the checkerboard's grey.
 TEST(IconEditor, TheCursorCarriesItsShade) {
     const ShadeRamp&                    ramp = kAtlas.previewShades;
-    const std::array<retropp::Rgba8, 4> outer{ramp.darkest, ramp.dark, ramp.light, ramp.lightest};
-    const std::array<retropp::Rgba8, 4> inner{ramp.lightest, ramp.lightest, ramp.darkest, ramp.darkest};
-    for (std::uint8_t shade = 0; shade < 4; ++shade) {
+    const std::array<retropp::Rgba8, 5> outer{ramp.darkest, ramp.dark, ramp.light, ramp.lightest,
+                                              kirpich::render::kCheckerGrey};
+    const std::array<retropp::Rgba8, 5> inner{ramp.lightest, ramp.lightest, ramp.darkest, ramp.darkest,
+                                              ramp.darkest};
+    for (std::uint8_t shade = 0; shade < 5; ++shade) {
         const auto regions = cursorOf(screenOf({.cursor = {2, 3}, .shade = shade}));
         ASSERT_EQ(regions.size(), 8u);
         const auto* top   = regionNamed(regions, "icon-cursor-outer-t");
@@ -1346,7 +1441,7 @@ TEST(IconEditor, ALineSetsTheToolsApartFromTheOptions) {
 // the end of the canvas's palette far from that pixel's shade.
 TEST(IconEditor, TheGridRulesEveryPixelInAContrastingShade) {
     IconEditorState ui;
-    for (std::size_t i = 0; i < 4; ++i) ui.canvas[i] = static_cast<std::uint8_t>(i);
+    for (std::size_t i = 0; i < 5; ++i) ui.canvas[i] = static_cast<std::uint8_t>(i);
     EXPECT_EQ(screenOf(ui).size(), 3u) << "nothing while it is off";
     ui.grid           = true;
     const auto layers = screenOf(ui);
@@ -1359,7 +1454,8 @@ TEST(IconEditor, TheGridRulesEveryPixelInAContrastingShade) {
     EXPECT_LT(grid.alpha, 1.0f);
     ASSERT_EQ(tiles.cells.size(), 256u);
     const int first = static_cast<int>(kAtlas.preview);
-    const std::array<int, 4> ink{first + 3, first + 3, first, first};
+    // Transparent, shown in the two light shades, is ruled in the darkest as they are.
+    const std::array<int, 5> ink{first + 3, first + 3, first, first, first};
     for (std::size_t i = 0; i < 256; ++i) {
         EXPECT_EQ(tiles.cells[i].atlas, kAtlas.glyphExtras);
         EXPECT_EQ(tiles.cells[i].tile, kirpich::render::kGridTileCell);
@@ -1410,6 +1506,34 @@ TEST(IconEditor, ThePencilsTipAndThePaintAreTheShadeInHand) {
     }
 }
 
+// Carrying transparent, the same parts are the canvas's grey and white, a pixel each and alternating, so the
+// tools show what a press would lay down.
+TEST(IconEditor, TheToolsShowTransparentAsTheCanvasDoes) {
+    const auto regions = screenOf({.shade = kirpich::kTransparentPixel}, false)[2].regions;
+    std::size_t paint = 0;
+    std::size_t grey  = 0;
+    for (const retropp::Region& r : regions) {
+        if (!std::string_view{r.key.value}.starts_with("icon-paint-")) continue;
+        ++paint;
+        const retropp::Rgba8 fill = r.effects[0].fill;
+        EXPECT_TRUE(fill == kirpich::render::kCheckerGrey || fill == kirpich::render::kCheckerWhite) << r.key.value;
+        if (fill == kirpich::render::kCheckerGrey) ++grey;
+    }
+    EXPECT_EQ(paint, 36u) << "every pixel of the ten parts";
+    EXPECT_GT(grey, 0u);
+    EXPECT_LT(grey, paint) << "both colors";
+
+    // The pencil's tip starts at its first pixel, (139, 27): an even sum of its place in the icon, (3, 11), so grey.
+    const auto* tip = regionNamed(regions, "icon-paint-0-3-11");
+    ASSERT_NE(tip, nullptr);
+    EXPECT_EQ(tip->shape.points[0].x, 139);
+    EXPECT_EQ(tip->shape.points[0].y, 27);
+    EXPECT_EQ(tip->effects[0].fill, kirpich::render::kCheckerGrey);
+    const auto* next = regionNamed(regions, "icon-paint-0-4-11");
+    ASSERT_NE(next, nullptr);
+    EXPECT_EQ(next->effects[0].fill, kirpich::render::kCheckerWhite);
+}
+
 // Every icon's four sprites name the four quarters of its own art.
 TEST(IconEditor, EachToolIconIsItsOwnPicture) {
     const auto sheet = kirpich::render::glyphExtraSheet();
@@ -1452,14 +1576,15 @@ TEST(IconEditor, TheMenuDimsWhatHasNothingToDo) {
     EXPECT_TRUE(drawn(content, Glyphs("edit", 24, 32, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, DimGlyphs("undo", 40, 43, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, DimGlyphs("redo", 40, 54, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("file", 24, 70, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("save", 40, 81, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("revert", 40, 92, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("exit", 40, 103, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("help", 24, 119, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("controls", 40, 130, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 92, 8, kAtlas, kRamp))) << "the cursor";
-    EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 24, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("clear", 40, 65, 8, kAtlas, kRamp))) << "every pixel transparent";
+    EXPECT_TRUE(drawn(content, Glyphs("file", 24, 78, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("save", 40, 89, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("revert", 40, 100, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("exit", 40, 111, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("help", 24, 124, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("controls", 40, 135, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 100, 8, kAtlas, kRamp))) << "the cursor";
+    EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 24, 100, 8, kAtlas, kRamp)));
 
     ui.canvas[0] = 0;
     ui.history   = {blankProfileIcon()};
@@ -1467,8 +1592,9 @@ TEST(IconEditor, TheMenuDimsWhatHasNothingToDo) {
     content      = spritesOf(screenOf(ui)[1]);
     EXPECT_TRUE(drawn(content, Glyphs("undo", 40, 43, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("redo", 40, 54, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("save", 40, 81, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("revert", 40, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("clear", 40, 65, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("save", 40, 89, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("revert", 40, 100, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("*", 124, 16, 8, kAtlas, kRamp)));
 }
 
@@ -1489,6 +1615,17 @@ TEST(IconEditor, EachQuestionIsTitledWithItsRow) {
         EXPECT_EQ(content.size(), expected.size());
         EXPECT_TRUE(drawn(content, expected)) << asked.title;
     }
+}
+
+// `clear`'s question is the shared one, titled with its row and saying what it does.
+TEST(IconEditor, TheClearQuestionSaysWhatItDoes) {
+    const auto layers = screenOf({.menuOpen = true, .question = IconEditorQuestion::CLEAR, .answerYes = false});
+    ASSERT_EQ(layers.size(), 2u);
+    const auto content  = spritesOf(layers[1]);
+    const auto expected = spritesOf(kirpich::render::YesNoQuestion("expected", "clear", "erase", "the canvas", false,
+                                                                   true, kAtlas, kRamp));
+    EXPECT_EQ(content.size(), expected.size());
+    EXPECT_TRUE(drawn(content, expected));
 }
 
 // The page takes the screen. The shoulders carry the names printed on the pad in hand, and what closes the page

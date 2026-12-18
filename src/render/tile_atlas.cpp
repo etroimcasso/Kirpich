@@ -1,14 +1,19 @@
 #include "render/tile_atlas.h"
 
 #include <array>
+#include <exception>
 #include <span>
 
 #include <retropp/geometry.h>  // AssetDimensions
 #include <retropp/image.h>     // ContentKind
+#include <spdlog/spdlog.h>
 
 #include <kirpich/char_tile.h>
 
 #include "render/glyph_extras.h"
+#include "render/raised_arm_pixels.h"   // kRaisedArmSide
+#include "render/raised_hand_pixels.h"  // kRaisedHandWidth, kRaisedHandHeight
+#include "render/shoulders_pixels.h"    // kShouldersWidth, kShouldersHeight
 #include "render/solid_cells.h"
 
 namespace kirpich::render {
@@ -179,7 +184,7 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
                                          kGlyphExtraHoles)
                             .atlasId;
 
-    // The flat cells, from their index plane in source, with no index a hole.
+    // The flat cells and the checkered one, from their index plane in source, with no index a hole.
     const auto solid = solidCellSheet();
     atlas.solid      = renderer
                       .uploadAtlas(solid.data(), kSolidSheetWidth, kSolidSheetHeight,
@@ -188,6 +193,64 @@ TileAtlas uploadTileAtlas(retropp::Renderer& renderer) {
                                    retropp::ReadOrder::LeftRightThenDown, kSolidCellCount,
                                    retropp::TransparentIndices::None)
                       .atlasId;
+    atlas.transparentChecker = renderer.uploadPalette(colors(kCheckerColors));
+
+    // The shoulders, from the pictures made beside the sheets (src/assets/winner_pictures.h). The game runs without
+    // them, so a picture that is missing or will not decode costs the winner its shoulders in that pose and
+    // nothing more. Each is one 16 x 8 picture, and a transparent pixel is its one hole.
+    constexpr retropp::AssetDimensions kShouldersSize{.width = kShouldersWidth, .height = kShouldersHeight};
+    try {
+        atlas.marioShoulders = renderer
+                                   .loadAtlas("assets/gfx/default/mario-shoulders.png", kShouldersSize,
+                                              retropp::ContentKind::Single, retropp::ReadOrder::LeftRightThenDown,
+                                              0, retropp::TransparentIndices::of({kirpich::kTransparentPixel}))
+                                   .atlasId;
+    } catch (const std::exception& error) {
+        spdlog::warn("Mario's shoulders are not loaded: {}", error.what());
+    }
+    try {
+        atlas.luigiShoulders = renderer
+                                   .loadAtlas("assets/gfx/default/luigi-shoulders.png", kShouldersSize,
+                                              retropp::ContentKind::Single, retropp::ReadOrder::LeftRightThenDown,
+                                              0, retropp::TransparentIndices::of({kirpich::kTransparentPixel}))
+                                   .atlasId;
+    } catch (const std::exception& error) {
+        spdlog::warn("Luigi's shoulders are not loaded: {}", error.what());
+    }
+    try {
+        atlas.luigiArmsUpShoulders = renderer
+                                         .loadAtlas("assets/gfx/default/luigi-shoulders-arms-up.png",
+                                                    kShouldersSize, retropp::ContentKind::Single,
+                                                    retropp::ReadOrder::LeftRightThenDown, 0,
+                                                    retropp::TransparentIndices::of({kirpich::kTransparentPixel}))
+                                         .atlasId;
+    } catch (const std::exception& error) {
+        spdlog::warn("Luigi's arms-up shoulders are not loaded: {}", error.what());
+    }
+
+    // Mario's raised hand, made and loaded the same way. Without it the hand's own object is drawn.
+    constexpr retropp::AssetDimensions kRaisedHandSize{.width = kRaisedHandWidth, .height = kRaisedHandHeight};
+    try {
+        atlas.marioRaisedHand = renderer
+                                    .loadAtlas("assets/gfx/default/mario-raised-hand.png", kRaisedHandSize,
+                                               retropp::ContentKind::Single, retropp::ReadOrder::LeftRightThenDown,
+                                               0, retropp::TransparentIndices::of({kirpich::kTransparentPixel}))
+                                    .atlasId;
+    } catch (const std::exception& error) {
+        spdlog::warn("Mario's raised hand is not loaded: {}", error.what());
+    }
+
+    // Luigi's raised arm, the same. Without it that part of the arm is not drawn.
+    constexpr retropp::AssetDimensions kRaisedArmSize{.width = kRaisedArmSide, .height = kRaisedArmSide};
+    try {
+        atlas.luigiRaisedArm = renderer
+                                   .loadAtlas("assets/gfx/default/luigi-raised-arm.png", kRaisedArmSize,
+                                              retropp::ContentKind::Single, retropp::ReadOrder::LeftRightThenDown,
+                                              0, retropp::TransparentIndices::of({kirpich::kTransparentPixel}))
+                                   .atlasId;
+    } catch (const std::exception& error) {
+        spdlog::warn("Luigi's raised arm is not loaded: {}", error.what());
+    }
 
     // One set of palettes per shade ramp, all uploaded here. A ramp only changes what the four shades
     // are, so each set is built the same way from its own four colours, and choosing a ramp later is

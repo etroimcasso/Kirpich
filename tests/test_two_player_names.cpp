@@ -334,14 +334,14 @@ TEST(TwoPlayerNames, TheWinnersIconIsTheirHead) {
         game.multiplayer.isMultiplayer = true;
         game.flow.gameState            = GameState::INIT_2P_VICTORY;
         sys::initTwoPlayerVictory(game);
-        const int drop = role == SerialRole::MASTER ? 2 : 0;
+        const int drop = role == SerialRole::MASTER ? 4 : 0;
 
         const Sprites standing = render::WinnerIcon(game, side("a", true), uploaded(7), atlas, kRamp);
         ASSERT_EQ(standing.size(), 1u);
         EXPECT_EQ(standing[0].atlas, uploaded(7).id);
         EXPECT_EQ(standing[0].x, 89);
         EXPECT_EQ(standing[0].y, 65 + drop);
-        EXPECT_EQ(standing[0].z, 40) << "over every object";
+        EXPECT_EQ(standing[0].z, 41) << "over every object and over the shoulders";
 
         game.flow.timer1 = 0;
         game.flow.timer2 = 1;

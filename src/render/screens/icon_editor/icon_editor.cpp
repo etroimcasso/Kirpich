@@ -247,6 +247,9 @@ void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
         case IconMenuRow::REDO:
             if (redo(ui)) closeMenu(game);
             return;
+        case IconMenuRow::CLEAR:
+            ask(game, IconEditorQuestion::CLEAR);
+            return;
         case IconMenuRow::SAVE:
             saveIcon(game, wiring);
             return;
@@ -298,7 +301,10 @@ void questionFrame(GameContext& game) {
         return;
     }
     if (result == QuestionResult::YES) {
-        if (ui.question == IconEditorQuestion::REVERT) {
+        if (ui.question == IconEditorQuestion::CLEAR) {
+            recordStep(ui, ui.canvas);
+            ui.canvas = blankProfileIcon();
+        } else if (ui.question == IconEditorQuestion::REVERT) {
             recordStep(ui, ui.canvas);
             ui.canvas = ui.saved;
         } else {
@@ -319,9 +325,9 @@ void giveFocus(GameContext& game, IconEditorFocus focus) {
     showCursor(game);
 }
 
-// The cursor's shade to the next lighter, and from the lightest to the darkest.
+// The cursor's shade to the next lighter, from the lightest to transparent, and from transparent to the darkest.
 void turnShade(IconEditorState& ui) {
-    ui.shade = ui.shade == kLightestShade ? std::uint8_t{0} : static_cast<std::uint8_t>(ui.shade + 1);
+    ui.shade = ui.shade >= kTransparentPixel ? std::uint8_t{0} : static_cast<std::uint8_t>(ui.shade + 1);
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────
@@ -596,6 +602,8 @@ bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept {
             return !ui.history.empty();
         case IconMenuRow::REDO:
             return !ui.undone.empty();
+        case IconMenuRow::CLEAR:
+            return ui.canvas != blankProfileIcon();
         case IconMenuRow::SAVE:
         case IconMenuRow::REVERT:
             return iconUnsaved(ui);
