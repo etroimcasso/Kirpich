@@ -40,7 +40,7 @@ inline constexpr std::uint32_t kHighestPort  = 65535;
 inline constexpr std::uint8_t kMaxPlayersPlaces = 2;
 
 // The GameRules::wins a room hosts with. A room has no wins rule - its Game Rules page holds the ghost piece and
-// the room's kind - and with this value each of its games ends at the first round won (winningTally,
+// the room's mode - and with this value each of its games ends at the first round won (winningTally,
 // systems/two_player_round.h).
 inline constexpr std::uint8_t kRoomDefaultWins = 1;
 
@@ -69,8 +69,8 @@ enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, MAX_PLAYERS, RULES };
 
 // The Game Rules page's rows: the ghost piece; the wins entry, on the page Host Game opens alone; the room's
-// kind, on the page Host Room opens alone; and `start hosting`, last.
-enum class GameRulesRow : std::uint8_t { GHOST, WINS, ROOM, START };
+// mode, on the page Host Room opens alone; and `start hosting`, last.
+enum class GameRulesRow : std::uint8_t { GHOST, WINS, MODE, START };
 
 // What a joiner's screen, or the host's, is doing, and so what its status line says.
 enum class ConnectStatus : std::uint8_t {

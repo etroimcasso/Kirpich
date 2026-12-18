@@ -113,7 +113,7 @@ std::string countLine(int count, int maxPlayers) {
     return std::to_string(count) + " " + std::string{kOfWord} + " " + std::to_string(maxPlayers);
 }
 
-// A room's kind as a word.
+// A room's mode as a word.
 std::string_view kindWord(kirpich::RoomKind kind) {
     switch (kind) {
         case kirpich::RoomKind::ENDLESS: return kEndlessValue;
@@ -252,7 +252,7 @@ void hostWaitingPicture(Picture& p, const ConnectState& ui, std::string_view own
     }
 }
 
-// The Game Rules page: the ghost piece; Host Game's wins, or Host Room's kind with no arrow, the one kind there
+// The Game Rules page: the ghost piece; Host Game's wins, or Host Room's mode with no arrow, the one mode there
 // is; `start hosting`; the cursor; and the status line, which reads cannot host here when the port is not taken.
 void gameRulesPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     const auto y = [](GameRulesRow row) { return gameRulesRowY(row); };
@@ -265,8 +265,8 @@ void gameRulesPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
         p.arrow("connect-ghost-right", kModeRightArrowX, y(GameRulesRow::GHOST), ArrowDirection::RIGHT);
     }
     if (ui.hostingRoom) {
-        p.words(kRoomLabel, kLabelX, y(GameRulesRow::ROOM));
-        p.words(kEndlessValue, kModeValueX, y(GameRulesRow::ROOM));
+        p.words(kModeLabel, kLabelX, y(GameRulesRow::MODE));
+        p.words(kEndlessValue, kModeValueX, y(GameRulesRow::MODE));
     } else {
         p.words(kWinsLabel, kLabelX, y(GameRulesRow::WINS));
         p.entry("connect-wins", ui.wins, winsEntry(), ui.fieldEntered && ui.rulesRow == GameRulesRow::WINS);
@@ -294,7 +294,7 @@ void joinWaitingPicture(Picture& p, const ConnectState& ui, const std::optional<
     p.card(host, SerialRole::MASTER, hostIcon);
 }
 
-// The confirm screen: the host, its address and port, `connected`, and the rules; and from a room, its kind
+// The confirm screen: the host, its address and port, `connected`, and the rules; and from a room, its mode
 // and count under the rules. A room's lines that would run into the card leave `connected` out.
 void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameRules& rules,
                         const std::optional<LinkedProfile>& host, const IconSheet& hostIcon,

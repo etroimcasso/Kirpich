@@ -49,8 +49,8 @@
 // The Game Rules page holds the rules of what is about to be hosted (state/game_rules.h), a row each, and
 // only those that apply to it, then `start hosting`. From Host Game: `ghost` reads off or on, Left for off
 // and Right for on; `wins` is a number, 1 to 255 in three places, the round wins that take the match, which
-// GameRules::wins follows. From Host Room: `ghost`, and `room`, the room's kind, which reads endless, the one
-// kind there is; the cursor steps over it. Up, Down and Tab walk the rows the cursor stands on, and it opens
+// GameRules::wins follows. From Host Room: `ghost`, and `mode`, the room's mode, which reads endless, the one
+// mode there is; the cursor steps over it. Up, Down and Tab walk the rows the cursor stands on, and it opens
 // on `ghost`. `start hosting`, and Start from any row or from inside the wins, listens on the setup screen's
 // port: a game goes to its waiting screen, and a room to its lobby (render/screens/room/room_screens.h). A
 // port that cannot be taken keeps the page, which reads cannot host here. B returns to the setup screen it
@@ -216,12 +216,12 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 }
 
 // Whether `row` stands on the Game Rules page opened from Host Room's page (`hostingRoom`) or from Host
-// Game's: the wins on Host Game's alone, the room's kind on Host Room's alone.
+// Game's: the wins on Host Game's alone, the room's mode on Host Room's alone.
 [[nodiscard]] constexpr bool gameRulesRowShown(GameRulesRow row, bool hostingRoom) noexcept {
     switch (row) {
         case GameRulesRow::WINS:
             return !hostingRoom;
-        case GameRulesRow::ROOM:
+        case GameRulesRow::MODE:
             return hostingRoom;
         case GameRulesRow::GHOST:
         case GameRulesRow::START:
@@ -230,10 +230,10 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
     return true;
 }
 
-// Whether the Game Rules page's cursor can stand on `row`: a row the page shows, but the room's kind, which
-// reads endless, the one kind there is, and takes no press.
+// Whether the Game Rules page's cursor can stand on `row`: a row the page shows, but the room's mode, which
+// reads endless, the one mode there is, and takes no press.
 [[nodiscard]] constexpr bool gameRulesRowSelectable(GameRulesRow row, bool hostingRoom) noexcept {
-    return row != GameRulesRow::ROOM && gameRulesRowShown(row, hostingRoom);
+    return row != GameRulesRow::MODE && gameRulesRowShown(row, hostingRoom);
 }
 
 // Whether a connect screen's text field has been entered in the state `game` is in, and so takes the

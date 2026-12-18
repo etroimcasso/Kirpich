@@ -659,7 +659,7 @@ void openGameRules(GameContext& game) {
 // The mouse on the Game Rules page. The right button in the entered wins puts its value back and leaves it; a
 // click on the back arrow, or the right button with nothing entered, goes back to the setup screen whatever is
 // entered. A click on the entered wins is the wins', a click on its row enters it, a click on the ghost row gives
-// the rule its other value, and a click on `start hosting` starts hosting. The room's kind takes no click. Returns
+// the rule its other value, and a click on `start hosting` starts hosting. The room's mode takes no click. Returns
 // whether one of its buttons was the frame's.
 bool rulesPointerFrame(GameContext& game, const ConnectWiring& wiring);
 
@@ -766,7 +766,7 @@ bool rulesPointerFrame(GameContext& game, const ConnectWiring& wiring) {
                 clickEntryRow(game, ui.fieldEntered, ui.wins, layout::winsEntry());
             }
             return true;
-        case GameRulesRow::ROOM:  // never the cursor's
+        case GameRulesRow::MODE:  // never the cursor's
             return false;
         case GameRulesRow::START:
             break;

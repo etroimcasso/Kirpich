@@ -23,7 +23,7 @@
 //                   dials and the port; and the password while the host wants one, so the host can read
 //                   it to the other player.
 //   GAME_RULES      The `game rules` heading; `ghost` reading `off` or `on` with an arrow on the side
-//                   it can step to; under it `wins` and its number entry from Host Game, or `room`
+//                   it can step to; under it `wins` and its number entry from Host Game, or `mode`
 //                   reading `endless` from Host Room; `start hosting` on the setup screens' last line;
 //                   the cursor; the status line at the bottom.
 //   HOST_APPROVAL   The `host game` heading; the joiner's username, or `a player` for one with none, with
@@ -74,7 +74,7 @@ namespace kirpich::render {
 // address for the waiting screen, empty when it has none; `other` is the other player's profile
 // (LinkState::opponentProfile) and `otherIcon` the uploaded sheet of their icon, for the notices' card;
 // `blinkOn` is the shared cursor's blink; and `room` is the room this copy was welcomed to (RoomState), whose
-// kind and count the confirm screen shows while it is one.
+// mode and count the confirm screen shows while it is one.
 [[nodiscard]] Layers ConnectScreen(const kirpich::ConnectState& ui, kirpich::GameState state,
                                    const kirpich::GameRules& rules, std::string_view ownAddress,
                                    const std::optional<kirpich::LinkedProfile>& other,

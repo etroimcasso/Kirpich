@@ -11,7 +11,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 ## 2026-12-18
 
 - **Connecting** ✅ → ✅ — Game Options becomes **Game Rules**, a page of its own where hosting starts. Host Game's last row reads **Set Game Rules** and opens it, and so does Start from any row; the page holds only the rules that apply — **Ghost** and **Wins** for a game — then **Start Hosting**, takes the mouse, and reads **Cannot Host Here** when the port is not taken. B on the waiting screen returns to it.
-- **Rooms** 🟡 → 🟡 — Host Room's page is six lines, **Mode**, **Password**, **Port**, **Max Players** and **Set Game Rules**; its Game Rules page holds **Ghost** and **Room**, which reads **Endless**, and no **Wins**: a room is decided by its kind, not by wins.
+- **Rooms** 🟡 → 🟡 — Host Room's page is six lines, **Mode**, **Password**, **Port**, **Max Players** and **Set Game Rules**; its Game Rules page holds **Ghost** and **Mode**, which reads **Endless**, and no **Wins**: a room is decided by its mode, not by wins.
 - **Rooms** ⬜ → 🟡 — what a room stands on, usable in Host Game alone: the host sets how many round wins take the match, **Wins**, 1 to 255 and opening at 4, on Game Options; at four the match is the game's own, and at any other number it is won there. The joiner's confirm screen and the search screen show the wins. Copies from before this change no longer pair with this one. The room itself is not built.
 - **Multiplayer** ✅ → ✅ — a match is played to the host's **Wins**, four the game's own.
 - **Victory / defeat screens** ✅ → ✅ — past four wins a side's strip holds its face or its player's icon in the first box and the tally's digits after it, a digit to a box.

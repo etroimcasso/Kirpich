@@ -17,7 +17,7 @@ Built so far: what a room stands on and Host Game can use alone — the **Wins**
 
 The match the game plays was first to four round wins, and that was fixed. It is now a rule a host sets for a game, under the word **Wins**, on the **Game Rules** page Host Game opens, beside the ghost piece: *"Wins is A GAME RULE, belongs in the right place in Host Game"*.
 
-A room has no wins rule. Its play is decided by its kind — **Knockout**, **Series**, which is how many games are played, or **Endless** — each with what it needs and nothing else; wins is part of none of them: *"the "Game Options" thing in Host Room shouldn't show "Wins" in there"*. A room's rules carry the wins at one, so each of its games ends at the first round won.
+A room has no wins rule. Its play is decided by its mode — **Knockout**, **Series**, which is how many games are played, or **Endless** — each with what it needs and nothing else; wins is part of none of them: *"the "Game Options" thing in Host Room shouldn't show "Wins" in there"*. A room's rules carry the wins at one, so each of its games ends at the first round won.
 
 It runs from 1 to 255: *"no one is gonna want to sit there and play an unsigned 32bit range to its max, do an 8 bit max, it's an 8 bit game after all"*. One byte, so it crosses as one.
 
@@ -29,7 +29,7 @@ Like the ghost piece, Wins belongs to the game being hosted and is not kept: Hos
 
 Every joiner sees the rules before it plays, and the wins are always among them: the confirm screen reads `game rules:` and under it `ghost | wins 4`, or `wins 4` alone while the ghost piece is off. A host's announce on the local network carries the wins too, so the search screen shows them under the found host's rules, and the round's own rules carry them, so both copies end the match on the same win.
 
-The announce grew to twenty bytes for it, with three more for the room's kind, its count of players and its maximum, all zero for a game, so the search screen tells a room from a game and shows how many are in it. Copies from before this change neither pair with this one nor show up in its search.
+The announce grew to twenty bytes for it, with three more for the room's mode, its count of players and its maximum, all zero for a game, so the search screen tells a room from a game and shows how many are in it. Copies from before this change neither pair with this one nor show up in its search.
 
 ### A tally past four: a face, then digits
 
@@ -47,9 +47,9 @@ So a number is one component: a value held to a range and shown in every place o
 
 ### Host Room's page, and the Game Rules page
 
-Host Room's page is Host Game's with **Max Players**, a number from 2 to 16, opening at 4: *"max players 16 default 4"*. Its first form, approved first, stood nine lines a pitch of 12 apart — **Mode**, **Password** and its field, **Port**, **Max Players**, **Room**, **Games**, **Game Options**, **Start Hosting** — with the room's kind and its games on the page itself.
+Host Room's page is Host Game's with **Max Players**, a number from 2 to 16, opening at 4: *"max players 16 default 4"*. Its first form, approved first, stood nine lines a pitch of 12 apart — **Mode**, **Password** and its field, **Port**, **Max Players**, **Room**, **Games**, **Game Options**, **Start Hosting** — with the room's mode and its games on the page itself.
 
-Taking Wins off the room's screens moved the rules to a page of their own: *"I think it's better to have the game's RULES on their own page, like have Game Options turn into Game Rules, and consolidate the ghost stuff with the specific rule sets each game has, and only show what's relevat"*, and starting to host moved there with them, the setup page's last row reading **Set Game Rules** ([`connecting.md`](connecting.md#game-rules-a-page-of-their-own-where-hosting-starts), where the whole exchange is recorded). So Host Room's page is six lines: **Mode**, **Password** and its field, **Port** and **Max Players** a line apart, and **Set Game Rules** at the bottom. Its Game Rules page is **Ghost** and **Room** — **Knockout**, **Series** with **Games** under it, or **Endless** — and **Start Hosting**, which opens the room's lobby. Room reads **Endless** for now, the one kind built, and takes no press; Knockout, Series and Games come with the rest of the kinds.
+Taking Wins off the room's screens moved the rules to a page of their own: *"I think it's better to have the game's RULES on their own page, like have Game Options turn into Game Rules, and consolidate the ghost stuff with the specific rule sets each game has, and only show what's relevat"*, and starting to host moved there with them, the setup page's last row reading **Set Game Rules** ([`connecting.md`](connecting.md#game-rules-a-page-of-their-own-where-hosting-starts), where the whole exchange is recorded). So Host Room's page is six lines: **Mode**, **Password** and its field, **Port** and **Max Players** a line apart, and **Set Game Rules** at the bottom. Its Game Rules page is **Ghost** and **Mode** — **Knockout**, **Series** with **Games** under it, or **Endless** — and **Start Hosting**, which opens the room's lobby. Mode reads **Endless** for now, the one mode built, and takes no press; Knockout, Series and Games come with the rest of the modes.
 
 ### The two-player record crosses with the profile
 
@@ -61,8 +61,9 @@ What the owner has decided for the room itself, each to be shown as a picture fo
 
 - **The host plays the first seat.** *"Host plays first seat."* The host is the first in the queue and plays the first match against the second, and the host starts that first match from the lobby when it is ready, so friends can gather first. After that the room pairs on its own.
 - **Arrivals wait; a full room refuses.** *"Alert waits, and search screen tells count, yes."* A player who dials a room while a match is on waits, and the host's alert comes up between matches. The search screen tells a room from a game and shows how many are in it.
-- **The room's kinds.** The Game Rules page's **Room** row steps through **Knockout** (a loser is out), **Series** (a set number of games, with a **Games** row under it) and **Endless** (the queue never ends): *"Room / Knockout / Series / Endless"*.
+- **The room's modes.** The Game Rules page's **Mode** row steps through **Knockout** (a loser is out), **Series** (a set number of games, with a **Games** row under it) and **Endless** (the queue never ends): *"Room / Knockout / Series / Endless"* — the room, and its three modes.
 - **After a match.** *"it'll say "You won!" or "You lost!" and then "the next challenger" and shows the user card, or "You will return to the back of the queue" or "You have been eliminated""*. A player who leaves is announced to everyone then, not mid-match: *"So it'll be like "Player has defeated Player2!" "Next challenger": Player3 card, "SoreLoser has left the room""*. In Host Game the same screen offers the rematch.
+- **The host's player list.** The list of the players in the room has a form for the host with more in it: *"we need to have a host version of that player list UI for the room. Like right now there's the plan for the player list -- that same list needs to have expanded functionality only for the host, so they can remove people, and also decide the game has ended if it's endless, so a winner is declared, etc"*. The host can remove a player, and can end an Endless room's game so a winner is declared.
 - **How a Knockout or a Series ends.** *"1. Player with most matches 2. Host chooses what happens next"*.
 - **Watching.** *"waiting players see the playing screens, with the winner on the left and the challenger on the right, and they can press pause to open up their own menu, and pressing select in spectator mode shows the Room menu, which will let you scroll through a list of cards for the people in the room, and when you press A / Click on one, you can view their profile."* The picture is the two-player one, with the challenger's portrait where the next piece would be and a mark in the center bar that says the player is watching: *"we don't get to see "next piece" when spectating, instead, that spot holds the portrait of the challenger"*.
 
@@ -85,6 +86,6 @@ The guide pages are [`../engine/two-player.md`](../engine/two-player.md) (the ru
 
 ## Open questions / future work
 
-- **The room itself**, as [Not built yet](#not-built-yet) lists it: the lobby, the relay, the queue, the room's three kinds, watching, and the Room menu that opens another player's profile.
+- **The room itself**, as [Not built yet](#not-built-yet) lists it: the lobby, the relay, the queue, the room's three modes, watching, and the Room menu that opens another player's profile.
 - **A Series tie, and an eliminated player.** Who wins a Series that ends level, and whether a player knocked out stays to watch, are to be settled when they are built.
 - **Rooms without a playing host.** A server application that hosts a room with no game running, and tournaments on top of it, come after rooms.
