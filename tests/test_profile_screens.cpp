@@ -217,12 +217,11 @@ std::ptrdiff_t glyphsAt(std::span<const retropp::Sprite> content, int y) {
 // ── The connection menu's user group ────────────────────────────────────────────────────────────
 
 TEST(ProfileScreens, OnlyTheUnfinishedMenuRowsCannotBeSelected) {
-    for (const ConnectMenuRow row : {ConnectMenuRow::DIRECT, ConnectMenuRow::SEARCH,
-                                     ConnectMenuRow::HOST_GAME, ConnectMenuRow::PROFILE}) {
+    for (const ConnectMenuRow row : {ConnectMenuRow::DIRECT, ConnectMenuRow::SEARCH, ConnectMenuRow::HOST_GAME,
+                                     ConnectMenuRow::HOST_ROOM, ConnectMenuRow::PROFILE}) {
         EXPECT_TRUE(sys::connectMenuRowSelectable(row)) << static_cast<int>(row);
     }
-    for (const ConnectMenuRow row : {ConnectMenuRow::JOIN_TOURNAMENT, ConnectMenuRow::HOST_ROOM,
-                                     ConnectMenuRow::HOST_TOURNAMENT}) {
+    for (const ConnectMenuRow row : {ConnectMenuRow::JOIN_TOURNAMENT, ConnectMenuRow::HOST_TOURNAMENT}) {
         EXPECT_FALSE(sys::connectMenuRowSelectable(row)) << static_cast<int>(row);
     }
 }
@@ -242,13 +241,15 @@ TEST(ProfileScreens, TheUserGroupIsProfileAlone) {
 
 // Between `game` and `profile` the cursor steps over `room` and `tournament` both ways, in one move and one
 // cue.
-TEST(ProfileScreens, TheMenuCursorStepsFromGameToProfile) {
+TEST(ProfileScreens, TheMenuCursorStepsFromGameThroughRoomToProfile) {
     GameContext game = atMenu(ConnectMenuRow::HOST_GAME);
+    frame(game, {}, {Action::MenuDown});
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_ROOM);
     frame(game, {}, {Action::MenuDown});
     EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     frame(game, {}, {Action::MenuUp});
-    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_GAME);
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_ROOM);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
 }
 

@@ -804,7 +804,7 @@ struct RoomOf {
         for (int i = 0; i < pairs; ++i) {
             EXPECT_EQ(host.transport.openInProcess(pairName(tag, i), false, false), retropp::net::Status::Ok);
         }
-        host.transport.serveRoom(host.game, room);
+        host.transport.serveRoom(room);
         host.transport.holdOpen(true);
     }
 

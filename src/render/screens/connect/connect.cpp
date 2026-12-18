@@ -22,6 +22,7 @@
 #include "systems/serial_link.h"      // startHandshake
 #include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/number_entry.h"
+#include "systems/room/room.h"        // kRoomPlayersDefault, kRoomPlayersLow, kRoomPlayersHigh
 #include "systems/text_field.h"
 #include "systems/title_screens.h"    // launchMultiplayer
 
@@ -96,6 +97,7 @@ const TextField* rowField(const ConnectState& ui, GameState state) {
         case GameState::CONNECT_SEARCH:
             return keyedHostFound(ui) && ui.searchRow == ConnectSearchRow::PASSWORD ? &ui.password : nullptr;
         case GameState::HOST_SETUP:
+        case GameState::HOST_ROOM_SETUP:
             return ui.hostRow == HostSetupRow::PASSWORD && ui.hostKeyed ? &ui.password : nullptr;
         default:
             return nullptr;
@@ -112,11 +114,15 @@ TextField* enteredField(GameContext& game) {
 }
 
 // The number entry on the row the cursor stands on, on the screen `state` is, or nothing: the host's port on its
-// setup screen and the wins on the game options screen.
+// setup screens, max players on Host Room's page, and the wins on the game options screen.
 const NumberEntry* rowEntry(const ConnectState& ui, GameState state) {
     switch (state) {
         case GameState::HOST_SETUP:
             return ui.hostRow == HostSetupRow::PORT ? &ui.port : nullptr;
+        case GameState::HOST_ROOM_SETUP:
+            return ui.hostRow == HostSetupRow::PORT          ? &ui.port
+                   : ui.hostRow == HostSetupRow::MAX_PLAYERS ? &ui.maxPlayers
+                                                             : nullptr;
         case GameState::GAME_OPTIONS:
             return ui.optionsRow == GameOptionsRow::WINS ? &ui.wins : nullptr;
         default:
@@ -133,9 +139,12 @@ NumberEntry* enteredEntry(GameContext& game) {
     return game.connect.fieldEntered ? rowEntry(game.connect, game.flow.gameState) : nullptr;
 }
 
-// Where the number entry of the screen `state` is stands.
-render::NumberEntryLayout entryLayout(GameState state) {
-    return state == GameState::GAME_OPTIONS ? layout::winsEntry() : layout::portEntry();
+// Where the number entry on the cursor's row stands, on the screen `state` is.
+render::NumberEntryLayout entryLayout(const ConnectState& ui, GameState state) {
+    if (state == GameState::GAME_OPTIONS) {
+        return layout::winsEntry();
+    }
+    return ui.hostRow == HostSetupRow::MAX_PLAYERS ? layout::maxPlayersEntry() : layout::portEntry(ui.hostingRoom);
 }
 
 // Where the text field on the cursor's row stands, on the screen `state` is.
@@ -145,7 +154,8 @@ render::TextFieldLayout rowFieldLayout(const ConnectState& ui, GameState state) 
             return layout::fieldAt(ui.directRow == ConnectDirectRow::ADDRESS ? layout::kAddressFieldY
                                                                              : layout::kPasswordFieldY);
         case GameState::HOST_SETUP:
-            return layout::fieldAt(layout::kHostPasswordFieldY);
+        case GameState::HOST_ROOM_SETUP:
+            return layout::fieldAt(layout::hostPasswordFieldY(ui.hostingRoom));
         default:
             return layout::fieldAt(layout::kPasswordFieldY);
     }
@@ -156,7 +166,7 @@ render::TextFieldLayout rowFieldLayout(const ConnectState& ui, GameState state) 
 bool mouseOnEntered(GameContext& game) {
     const retropp::Vec2i at = game.joypad.pointer.cursor;
     if (const NumberEntry* entry = enteredEntry(game)) {
-        return render::numberEntryHit(entryLayout(game.flow.gameState), *entry, at.x, at.y).has_value();
+        return render::numberEntryHit(entryLayout(game.connect, game.flow.gameState), *entry, at.x, at.y).has_value();
     }
     if (const TextField* field = enteredField(game)) {
         const render::TextFieldLayout fieldAt = rowFieldLayout(game.connect, game.flow.gameState);
@@ -245,6 +255,31 @@ void nextRow(GameContext& game, Row& row, int count) {
     cue(game, SquareSfxId::TINK);
 }
 
+// Up and Down along the host's setup rows, past those the page has not or the cursor never stands on
+// (hostSetupRowSelectable), stopping at either end.
+void walkHostRow(GameContext& game, int delta) {
+    ConnectState& ui = game.connect;
+    for (int next = static_cast<int>(ui.hostRow) + delta; next >= 0 && next < kHostSetupRows; next += delta) {
+        const auto row = static_cast<HostSetupRow>(next);
+        if (hostSetupRowSelectable(row, ui.hostingRoom)) {
+            ui.hostRow = row;
+            cue(game, SquareSfxId::TINK);
+            return;
+        }
+    }
+}
+
+// NextField on the host's setup rows: the next the cursor can stand on, from the last back to the first.
+void nextHostRow(GameContext& game) {
+    ConnectState& ui  = game.connect;
+    int           row = static_cast<int>(ui.hostRow);
+    do {
+        row = (row + 1) % kHostSetupRows;
+    } while (!hostSetupRowSelectable(static_cast<HostSetupRow>(row), ui.hostingRoom));
+    ui.hostRow = static_cast<HostSetupRow>(row);
+    cue(game, SquareSfxId::TINK);
+}
+
 // ── The joiner, once a host has answered its dial ───────────────────────────────────────────────────
 
 // Whether `status` is one the transport ends a dial with: the host refused this copy, or went without a
@@ -256,6 +291,7 @@ constexpr bool dialEnded(ConnectStatus status) noexcept {
         case ConnectStatus::REFUSED_VERSION:
         case ConnectStatus::REFUSED_BUSY:
         case ConnectStatus::DECLINED:
+        case ConnectStatus::ROOM_FULL:
             return true;
         default:
             return false;
@@ -272,6 +308,7 @@ bool dialThrough(GameContext& game, const ConnectWiring& wiring, std::string_vie
         return false;
     }
     ui.status        = ConnectStatus::DIALING;
+    game.room.reset();  // a room this copy was in before is not the one it dials now
     ui.joinedHost    = addressPlaces(host);
     ui.joinedPort    = port;
     ui.joinedFrom    = game.flow.gameState;
@@ -357,16 +394,22 @@ void openSearch(GameContext& game, const ConnectWiring& wiring) {
     enter(game, GameState::CONNECT_SEARCH);
 }
 
-void openHostSetup(GameContext& game) {
+// Host Game's setup screen, or with `room` Host Room's page: the mode open, the fields empty, the port at 0,
+// the rules off and the wins at four for a game or one for a room, max players at four and the games at two.
+void openHostSetup(GameContext& game, bool room) {
     ConnectState& ui = game.connect;
     ui.hostKeyed     = false;
+    ui.hostingRoom   = room;
     openTextField(ui.password, kPasswordLimit);
     openNumberEntry(ui.port, 0, 0, kHighestPort, kPortLimit);
-    openNumberEntry(ui.wins, kDefaultWins, kWinsLow, kWinsHigh, kWinsPlaces);
-    ui.rules   = {};
+    const std::uint8_t wins = room ? kRoomDefaultWins : kDefaultWins;
+    openNumberEntry(ui.wins, wins, kWinsLow, kWinsHigh, kWinsPlaces);
+    openNumberEntry(ui.maxPlayers, kRoomPlayersDefault, kRoomPlayersLow, kRoomPlayersHigh, kMaxPlayersPlaces);
+    openNumberEntry(ui.games, kGamesDefault, kGamesLow, kGamesHigh, kGamesPlaces);
+    ui.rules   = GameRules{.wins = wins};
     ui.hostRow = HostSetupRow::MODE;
     ui.status  = ConnectStatus::IDLE;
-    enter(game, GameState::HOST_SETUP);
+    enter(game, room ? GameState::HOST_ROOM_SETUP : GameState::HOST_SETUP);
 }
 
 void openMenuRow(GameContext& game, const ConnectWiring& wiring) {
@@ -379,13 +422,15 @@ void openMenuRow(GameContext& game, const ConnectWiring& wiring) {
             openSearch(game, wiring);
             return;
         case ConnectMenuRow::HOST_GAME:
-            openHostSetup(game);
+            openHostSetup(game, false);
+            return;
+        case ConnectMenuRow::HOST_ROOM:
+            openHostSetup(game, true);
             return;
         case ConnectMenuRow::PROFILE:
             openProfile(game);
             return;
         case ConnectMenuRow::JOIN_TOURNAMENT:
-        case ConnectMenuRow::HOST_ROOM:
         case ConnectMenuRow::HOST_TOURNAMENT:
             return;  // drawn, never the cursor's
     }
@@ -544,17 +589,33 @@ bool searchPointerFrame(GameContext& game, const ConnectWiring& wiring) {
 // ── Host ──────────────────────────────────────────────────────────────────────────────────────────
 
 // Listen on the port the entry holds - 0 asks the operating system to pick one - with the rules the game options
-// screen set.
+// screen set: for a game, to its waiting screen; for a room, seating at most max players, to its lobby.
 void startHosting(GameContext& game, const ConnectWiring& wiring) {
-    ConnectState&                    ui = game.connect;
+    ConnectState&                    ui   = game.connect;
+    const auto                       port = static_cast<std::uint16_t>(ui.port.value);
     const std::optional<HostStarted> started =
-        wiring.host ? wiring.host(textFieldValue(ui.password), static_cast<std::uint16_t>(ui.port.value))
-                    : std::nullopt;
+        ui.hostingRoom ? (wiring.hostRoom ? wiring.hostRoom(textFieldValue(ui.password), port,
+                                                            static_cast<int>(ui.maxPlayers.value))
+                                          : std::nullopt)
+                       : (wiring.host ? wiring.host(textFieldValue(ui.password), port) : std::nullopt);
     if (!started) {
         ui.status = ConnectStatus::CANNOT_HOST;
         return;
     }
     game.flow.twoPlayerRules = ui.rules;
+
+    if (ui.hostingRoom) {
+        game.room.reset();
+        game.room.inRoom     = true;
+        game.room.hosting    = true;
+        game.room.maxPlayers = static_cast<int>(ui.maxPlayers.value);
+        ui.hostPort          = started->port;
+        ui.joinerKnocking    = false;
+        ui.status            = ConnectStatus::WAITING;
+        cue(game, SquareSfxId::CHANGE_SCREEN);
+        enter(game, GameState::ROOM_LOBBY);
+        return;
+    }
 
     ui.hostPort         = started->port;
     ui.joinerKnocking   = false;
@@ -588,11 +649,16 @@ void openGameOptions(GameContext& game) {
 // the rule its other value. Returns whether one of its buttons was the frame's.
 bool optionsPointerFrame(GameContext& game);
 
-// Back to the setup screen, the cursor on `game options`, whatever is entered.
+// Back to the setup screen it was opened from, the cursor on `game options`, whatever is entered.
 void leaveGameOptions(GameContext& game) {
     cue(game, SquareSfxId::CHANGE_SCREEN);
     game.connect.hostRow = HostSetupRow::OPTIONS;
-    enter(game, GameState::HOST_SETUP);
+    enter(game, game.connect.hostingRoom ? GameState::HOST_ROOM_SETUP : GameState::HOST_SETUP);
+}
+
+// Back to the connection menu from a setup screen, the cursor on the row that opened it.
+void leaveHostSetup(GameContext& game) {
+    returnToConnectMenu(game, game.connect.hostingRoom ? ConnectMenuRow::HOST_ROOM : ConnectMenuRow::HOST_GAME);
 }
 
 // Left is off, Right is on. A press on the value already held is an end stop.
@@ -604,8 +670,9 @@ void setGhostRule(GameContext& game, bool on) {
     cue(game, SquareSfxId::TINK);
 }
 
-// The mouse on the host's setup screen, as directPointerFrame. A click on the entered port is the port's, a click on
-// its row enters it, and a click on `mode` gives the mode its other value.
+// The mouse on the host's setup screens, as directPointerFrame. A click on an entered number is the number's, a
+// click on its row enters it, and a click on `mode` gives the mode its other value. The rows the cursor never
+// stands on take no click.
 bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
     ConnectState&       ui    = game.connect;
     const PointerState& mouse = game.joypad.pointer;
@@ -613,24 +680,28 @@ bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
         return true;
     }
     if (mouseGoesBack(mouse)) {
-        returnToConnectMenu(game, ConnectMenuRow::HOST_GAME);
+        leaveHostSetup(game);
         return true;
     }
-    if (clickEnteredEntry(game, enteredEntry(game), layout::portEntry())) {
+    if (clickEnteredEntry(game, enteredEntry(game), entryLayout(ui, game.flow.gameState))) {
         ui.pointedRow.reset();
         return true;
     }
+    std::optional<HostSetupRow> over = layout::hostSetupRowAt(mouse.cursor.x, mouse.cursor.y, ui.hostingRoom);
+    if (over && !hostSetupRowSelectable(*over, ui.hostingRoom)) {
+        over.reset();
+    }
     const HostSetupRow was = ui.hostRow;
-    if (!mouseOnRow(game, ui.hostRow, layout::hostSetupRowAt(mouse.cursor.x, mouse.cursor.y))) {
+    if (!mouseOnRow(game, ui.hostRow, over)) {
         return false;
     }
-    if (ui.hostRow == HostSetupRow::PORT) {
-        if (!(ui.fieldEntered && was == HostSetupRow::PORT)) {
-            clickEntryRow(game, ui.fieldEntered, ui.port, layout::portEntry());
+    if (NumberEntry* entry = rowEntry(ui, game.flow.gameState)) {
+        if (!(ui.fieldEntered && was == ui.hostRow)) {
+            clickEntryRow(game, ui.fieldEntered, *entry, entryLayout(ui, game.flow.gameState));
         }
         return true;
     }
-    if (clickRow(game, was == ui.hostRow, layout::fieldAt(layout::kHostPasswordFieldY))) {
+    if (clickRow(game, was == ui.hostRow, layout::fieldAt(layout::hostPasswordFieldY(ui.hostingRoom)))) {
         return false;
     }
     switch (ui.hostRow) {
@@ -639,6 +710,9 @@ bool hostPointerFrame(GameContext& game, const ConnectWiring& wiring) {
             return true;
         case HostSetupRow::PASSWORD:  // dimmed while the mode is open
         case HostSetupRow::PORT:
+        case HostSetupRow::MAX_PLAYERS:
+        case HostSetupRow::ROOM:
+        case HostSetupRow::GAMES:
             return false;
         case HostSetupRow::OPTIONS:
             openGameOptions(game);
@@ -843,7 +917,7 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
                 return;
             case TextFieldResult::NEXT_FIELD:
                 ui.fieldEntered = false;
-                nextRow(game, ui.hostRow, kHostSetupRows);
+                nextHostRow(game);
                 return;
             case TextFieldResult::BACKED_OUT:
                 leaveField(game, *field);
@@ -854,10 +928,10 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
         const bool start = pressed(game, Action::Start);
         switch (entryFrame(game, *entry)) {
             case NumberEntryResult::KEPT:
-                if (start) startHosting(game, wiring);  // Start still hosts from the port
+                if (start) startHosting(game, wiring);  // Start still hosts from a number
                 return;
             case NumberEntryResult::NEXT_FIELD:
-                nextRow(game, ui.hostRow, kHostSetupRows);
+                nextHostRow(game);
                 return;
             case NumberEntryResult::EDITING:
             case NumberEntryResult::RESTORED:
@@ -871,25 +945,25 @@ void hostSetup(GameContext& game, const ConnectWiring& wiring) {
             startHosting(game, wiring);
         }
     } else if (pressed(game, Action::NextField)) {
-        nextRow(game, ui.hostRow, kHostSetupRows);
+        nextHostRow(game);
     } else if (pressed(game, Action::MenuUp)) {
-        walkRow(game, ui.hostRow, kHostSetupRows, -1);
+        walkHostRow(game, -1);
     } else if (pressed(game, Action::MenuDown)) {
-        walkRow(game, ui.hostRow, kHostSetupRows, +1);
+        walkHostRow(game, +1);
     } else if (ui.hostRow == HostSetupRow::MODE && pressed(game, Action::MenuLeft)) {
         setHostKeyed(game, false);
     } else if (ui.hostRow == HostSetupRow::MODE && pressed(game, Action::MenuRight)) {
         setHostKeyed(game, true);
     } else if (pressed(game, Action::Confirm) && rowField(ui, game.flow.gameState)) {
         enterField(game);
-    } else if (pressed(game, Action::Confirm) && ui.hostRow == HostSetupRow::PORT) {
-        enterEntryRow(game, ui.fieldEntered, ui.port);
+    } else if (NumberEntry* entry = rowEntry(ui, game.flow.gameState); entry && pressed(game, Action::Confirm)) {
+        enterEntryRow(game, ui.fieldEntered, *entry);
     } else if (ui.hostRow == HostSetupRow::OPTIONS && pressed(game, Action::Confirm)) {
         openGameOptions(game);
     } else if (ui.hostRow == HostSetupRow::START && pressed(game, Action::Confirm)) {
         startHosting(game, wiring);
     } else if (pressed(game, Action::Back)) {
-        returnToConnectMenu(game, ConnectMenuRow::HOST_GAME);
+        leaveHostSetup(game);
     }
 }
 
@@ -899,6 +973,7 @@ void hostWaiting(GameContext& game, const ConnectWiring& wiring) {
 
     if (ui.joinerKnocking) {
         cue(game, SquareSfxId::CHANGE_SCREEN);
+        ui.approvalReturn = GameState::HOST_WAITING;
         enter(game, GameState::HOST_APPROVAL);
         return;
     }
@@ -981,7 +1056,7 @@ void hostApproval(GameContext& game, const ConnectWiring& wiring) {
     if (!ui.joinerKnocking) {
         ui.status = ConnectStatus::DROPPED;
         cue(game, SquareSfxId::CHANGE_SCREEN);
-        enter(game, GameState::HOST_WAITING);
+        enter(game, ui.approvalReturn);
         return;
     }
 
@@ -990,7 +1065,7 @@ void hostApproval(GameContext& game, const ConnectWiring& wiring) {
         ui.joinerKnocking = false;
         ui.status         = status;
         cue(game, SquareSfxId::CHANGE_SCREEN);
-        enter(game, GameState::HOST_WAITING);
+        enter(game, ui.approvalReturn);
     };
     const std::optional<bool> clicked = clickedAnswer(game);
     if (pressed(game, Action::Confirm) || clicked == true) {
@@ -1046,6 +1121,16 @@ void joinConfirm(GameContext& game, const ConnectWiring& wiring) {
         return;
     }
 
+    // A room seats this copy once its yes has reached the host, and its lobby takes over from here.
+    if (game.room.inRoom) {
+        if (ui.joinedFrom == GameState::CONNECT_SEARCH && wiring.stopSearch) {
+            wiring.stopSearch();
+        }
+        cue(game, SquareSfxId::CHANGE_SCREEN);
+        moveTo(game, GameState::ROOM_LOBBY);
+        return;
+    }
+
     // Both have said yes: the host's handshake elects this copy the slave, and both copies go on.
     if (game.multiplayer.transferCompleted == 0) {
         return;
@@ -1069,6 +1154,7 @@ void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring
     install(GameState::CONNECT_DIRECT, connectDirect);
     install(GameState::CONNECT_SEARCH, connectSearch);
     install(GameState::HOST_SETUP, hostSetup);
+    install(GameState::HOST_ROOM_SETUP, hostSetup);
     install(GameState::HOST_WAITING, hostWaiting);
     install(GameState::GAME_OPTIONS, gameOptions);
     install(GameState::HOST_APPROVAL, hostApproval);

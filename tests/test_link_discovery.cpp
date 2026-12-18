@@ -72,7 +72,7 @@ TEST(LinkDiscovery, TheRulesCrossInTheLastByte) {
 }
 
 // The announce is twenty bytes; the wins that take the host's match follow the rules byte and read back as sent, and
-// the three bytes after them are zero.
+// a game's three room bytes after them are zero.
 TEST(LinkDiscovery, TheWinsCrossAfterTheRules) {
     EXPECT_EQ(kAnnounceSize, 20u);
     for (const std::uint8_t wins : {std::uint8_t{1}, std::uint8_t{4}, std::uint8_t{7}, std::uint8_t{255}}) {
@@ -81,7 +81,7 @@ TEST(LinkDiscovery, TheWinsCrossAfterTheRules) {
         EXPECT_EQ(bytes[15], std::byte{1});
         EXPECT_EQ(bytes[16], static_cast<std::byte>(wins));
         for (std::size_t i = 17; i < kAnnounceSize; ++i) {
-            EXPECT_EQ(bytes[i], std::byte{0}) << "reserved byte " << i;
+            EXPECT_EQ(bytes[i], std::byte{0}) << "a game's room byte " << i;
         }
         EXPECT_EQ(readAnnounce(bytes), sent);
     }
@@ -89,8 +89,21 @@ TEST(LinkDiscovery, TheWinsCrossAfterTheRules) {
     zero[16]                                  = std::byte{0};
     ASSERT_TRUE(readAnnounce(zero).has_value());
     EXPECT_EQ(readAnnounce(zero)->rules.wins, kirpich::kWinsLow) << "no match is won at zero";
-    zero[17] = std::byte{0xFF};
-    EXPECT_TRUE(readAnnounce(zero).has_value()) << "the reserved bytes are not read";
+}
+
+// A room's announce carries its kind, its count and its maximum in its last three bytes, and reads them back.
+TEST(LinkDiscovery, ARoomCrossesInTheLastThreeBytes) {
+    const Announce sent{.port  = 4000,
+                        .tag   = 9,
+                        .rules = {.wins = 1},
+                        .room  = kirpich::AnnouncedRoom{.kind = 1, .count = 3, .maxPlayers = 16}};
+    const std::array<std::byte, kAnnounceSize> bytes = writeAnnounce(sent);
+    EXPECT_EQ(bytes[17], std::byte{1});
+    EXPECT_EQ(bytes[18], std::byte{3});
+    EXPECT_EQ(bytes[19], std::byte{16});
+    ASSERT_TRUE(readAnnounce(bytes).has_value());
+    EXPECT_EQ(readAnnounce(bytes)->room, sent.room);
+    EXPECT_EQ(readAnnounce(writeAnnounce({.port = 4000}))->room, kirpich::AnnouncedRoom{}) << "a game's are zero";
 }
 
 // An announce from a copy before this one - sixteen bytes under "KIRPICH1" - is passed over.

@@ -81,6 +81,9 @@ public:
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));
     }
 
+    [[nodiscard]] const TileAtlas& atlas() const { return atlas_; }
+    [[nodiscard]] std::uint8_t     ramp() const { return ramp_; }
+
     [[nodiscard]] Sprites take() { return std::move(out_); }
     [[nodiscard]] Regions takeRegions() { return std::move(regions_); }
 
@@ -104,6 +107,19 @@ std::string winsLine(const kirpich::GameRules& rules) {
 }
 
 std::string portLine(std::uint16_t port) { return std::string{kPortLabel} + " " + std::to_string(port); }
+
+// A room's count against its maximum: 3 of 8.
+std::string countLine(int count, int maxPlayers) {
+    return std::to_string(count) + " " + std::string{kOfWord} + " " + std::to_string(maxPlayers);
+}
+
+// A room's kind as a word.
+std::string_view kindWord(kirpich::RoomKind kind) {
+    switch (kind) {
+        case kirpich::RoomKind::ENDLESS: return kEndlessValue;
+    }
+    return kEndlessValue;
+}
 
 // A game's rules on one line, under kGameRulesLabel: the ghost piece while it is on, then the wins, with the
 // separator between.
@@ -174,6 +190,10 @@ void searchPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.words(portLine(ui.found->port), kLabelX, kFoundPortY);
     p.words(rulesLine(ui.found->rules), kLabelX, kFoundRulesY);
     p.words(winsLine(ui.found->rules), kLabelX, kFoundWinsY);
+    if (ui.found->room.kind != kirpich::kNoRoomKind) {
+        p.words(std::string{kRoomLabel} + " " + countLine(ui.found->room.count, ui.found->room.maxPlayers), kLabelX,
+                kFoundRoomY);
+    }
     if (!ui.found->keyed) {
         return;
     }
@@ -182,40 +202,48 @@ void searchPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.cursor(blinkOn, cursorRow == ConnectSearchRow::PASSWORD ? kPasswordLabelY : kConnectRowY);
 }
 
+// Host Game's setup screen, or Host Room's page with its three more rows: max players, the room's kind, and
+// its games, dimmed while the room is endless.
 void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
-    p.heading(kHostGameHeading);
+    const bool room = ui.hostingRoom;
+    const auto y    = [room](HostSetupRow row) { return hostRowY(row, room); };
+    p.heading(room ? kHostRoomHeading : kHostGameHeading);
 
-    p.words(kModeLabel, kLabelX, kModeRowY);
-    p.words(ui.hostKeyed ? kPasswordValue : kOpenValue, kModeValueX, kModeRowY);
+    p.words(kModeLabel, kLabelX, y(HostSetupRow::MODE));
+    p.words(ui.hostKeyed ? kPasswordValue : kOpenValue, kModeValueX, y(HostSetupRow::MODE));
     if (ui.hostKeyed) {
-        p.arrow("connect-mode-left", kModeLeftArrowX, kModeRowY, ArrowDirection::LEFT);
+        p.arrow("connect-mode-left", kModeLeftArrowX, y(HostSetupRow::MODE), ArrowDirection::LEFT);
     } else {
-        p.arrow("connect-mode-right", kModeRightArrowX, kModeRowY, ArrowDirection::RIGHT);
+        p.arrow("connect-mode-right", kModeRightArrowX, y(HostSetupRow::MODE), ArrowDirection::RIGHT);
     }
 
     const bool locked = !ui.hostKeyed;
     if (locked) {
-        p.dimWords(kPasswordLabel, kLabelX, kHostPasswordLabelY);
+        p.dimWords(kPasswordLabel, kLabelX, y(HostSetupRow::PASSWORD));
     } else {
-        p.words(kPasswordLabel, kLabelX, kHostPasswordLabelY);
+        p.words(kPasswordLabel, kLabelX, y(HostSetupRow::PASSWORD));
     }
-    p.field("connect-field-password", ui.password, fieldAt(kHostPasswordFieldY),
+    p.field("connect-field-password", ui.password, fieldAt(hostPasswordFieldY(room)),
             locked ? TextFieldLook::DIMMED : fieldLook(ui.fieldEntered && ui.hostRow == HostSetupRow::PASSWORD),
             blinkOn);
 
     // The port row takes a press whatever the mode, so it is never dimmed.
-    p.words(kPortLabel, kLabelX, kPortRowY);
-    p.entry("connect-port", ui.port, portEntry(), ui.fieldEntered && ui.hostRow == HostSetupRow::PORT);
+    p.words(kPortLabel, kLabelX, y(HostSetupRow::PORT));
+    p.entry("connect-port", ui.port, portEntry(room), ui.fieldEntered && ui.hostRow == HostSetupRow::PORT);
 
-    p.words(kOptionsWord, kLabelX, kOptionsRowY);
-    p.words(kStartHosting, kLabelX, kStartHostingY);
-    const HostSetupRow cursorRow = kirpich::systems::drawnRow(ui.hostRow, ui.pointedRow, ui.fieldEntered);
-    const int cursorY = cursorRow == HostSetupRow::MODE       ? kModeRowY
-                        : cursorRow == HostSetupRow::PASSWORD ? kHostPasswordLabelY
-                        : cursorRow == HostSetupRow::PORT     ? kPortRowY
-                        : cursorRow == HostSetupRow::OPTIONS  ? kOptionsRowY
-                                                              : kStartHostingY;
-    p.cursor(blinkOn, cursorY);
+    if (room) {
+        p.words(kMaxPlayersLabel, kLabelX, y(HostSetupRow::MAX_PLAYERS));
+        p.entry("connect-max-players", ui.maxPlayers, maxPlayersEntry(),
+                ui.fieldEntered && ui.hostRow == HostSetupRow::MAX_PLAYERS);
+        p.words(kRoomLabel, kLabelX, y(HostSetupRow::ROOM));
+        p.words(kEndlessValue, kModeValueX, y(HostSetupRow::ROOM));
+        p.dimWords(kGamesLabel, kLabelX, y(HostSetupRow::GAMES));
+        p.add(NumberEntry("connect-games", ui.games, gamesEntry(), NumberEntryLook::DIMMED, p.atlas(), p.ramp()));
+    }
+
+    p.words(kOptionsWord, kLabelX, y(HostSetupRow::OPTIONS));
+    p.words(kStartHosting, kLabelX, y(HostSetupRow::START));
+    p.cursor(blinkOn, y(kirpich::systems::drawnRow(ui.hostRow, ui.pointedRow, ui.fieldEntered)));
     p.status(ui, kStatusBottomY);
 }
 
@@ -264,13 +292,29 @@ void joinWaitingPicture(Picture& p, const ConnectState& ui, const std::optional<
     p.card(host, SerialRole::MASTER, hostIcon);
 }
 
+// The confirm screen: the host, its address and port, `connected`, and the rules; and from a room, its kind
+// and count under the rules. A room's lines that would run into the card leave `connected` out.
 void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameRules& rules,
-                        const std::optional<LinkedProfile>& host, const IconSheet& hostIcon) {
+                        const std::optional<LinkedProfile>& host, const IconSheet& hostIcon,
+                        const kirpich::RoomState& room) {
     const std::string port      = portLine(ui.joinedPort);
     const std::string gameRules = gameRulesLine(rules);
     p.heading(dialerHeading(ui));
-    p.notice(std::array{kHostWord, noticeAddress(ui.joinedHost), std::string_view{port}, kConnectedWord,
-                        kGameRulesLabel, std::string_view{gameRules}});
+    if (room.maxPlayers == 0) {
+        p.notice(std::array{kHostWord, noticeAddress(ui.joinedHost), std::string_view{port}, kConnectedWord,
+                            kGameRulesLabel, std::string_view{gameRules}});
+    } else {
+        const std::string roomLine =
+            std::string{kindWord(room.kind)} + " " + countLine(room.welcomeCount, room.maxPlayers);
+        const std::array full{kHostWord,       noticeAddress(ui.joinedHost),  std::string_view{port}, kConnectedWord,
+                              kGameRulesLabel, std::string_view{gameRules}, std::string_view{roomLine}};
+        if (noticeLineCount(full, kNoticeWidth) <= kNoticeMaxLines) {
+            p.notice(full);
+        } else {
+            p.notice(std::array{kHostWord, noticeAddress(ui.joinedHost), std::string_view{port}, kGameRulesLabel,
+                                std::string_view{gameRules}, std::string_view{roomLine}});
+        }
+    }
     p.card(host, SerialRole::MASTER, hostIcon);
     p.presses();
 }
@@ -283,6 +327,7 @@ bool connectScreenShown(GameState state) noexcept {
         case GameState::CONNECT_DIRECT:
         case GameState::CONNECT_SEARCH:
         case GameState::HOST_SETUP:
+        case GameState::HOST_ROOM_SETUP:
         case GameState::HOST_WAITING:
         case GameState::GAME_OPTIONS:
         case GameState::HOST_APPROVAL:
@@ -297,7 +342,7 @@ bool connectScreenShown(GameState state) noexcept {
 Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::GameRules& rules,
                      std::string_view ownAddress, const std::optional<LinkedProfile>& other,
                      const IconSheet& otherIcon, bool blinkOn, const TileAtlas& atlas,
-                     std::uint8_t ramp) {
+                     std::uint8_t ramp, const kirpich::RoomState& room) {
     Picture p(atlas, ramp);
     // Once this copy has accepted the game there is nothing to go back from: only the host's answer moves it on.
     const bool canGoBack = state != GameState::JOIN_CONFIRM || !ui.joinConfirmed;
@@ -313,6 +358,7 @@ Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::Gam
             searchPicture(p, ui, blinkOn);
             break;
         case GameState::HOST_SETUP:
+        case GameState::HOST_ROOM_SETUP:
             hostSetupPicture(p, ui, blinkOn);
             break;
         case GameState::HOST_WAITING:
@@ -328,7 +374,7 @@ Layers ConnectScreen(const ConnectState& ui, GameState state, const kirpich::Gam
             joinWaitingPicture(p, ui, other, otherIcon);
             break;
         case GameState::JOIN_CONFIRM:
-            joinConfirmPicture(p, ui, rules, other, otherIcon);
+            joinConfirmPicture(p, ui, rules, other, otherIcon, room);
             break;
         default:
             break;

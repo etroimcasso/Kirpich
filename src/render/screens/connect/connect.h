@@ -7,8 +7,8 @@
 // The connection menu opens from the title screen's two-player Start while no other copy is linked
 // (openConnectMenu). Its rows sit under three headings: under `connect`, `direct`, `search` and
 // `tournament`; under `host`, `game`, `room` and `tournament`; under `user`, `profile`.
-// Both `tournament` rows and `room` are drawn dimmed and the cursor steps over them
-// (connectMenuRowSelectable). Up and Down walk the other four, A or Start opens the row's screen, and B
+// Both `tournament` rows are drawn dimmed and the cursor steps over them (connectMenuRowSelectable). Up and
+// Down walk the other five, A or Start opens the row's screen, and B
 // returns to the title screen with the cursor still on two players. Opening the menu gives up whatever
 // an earlier match left of the link - a listener still waiting, a dial whose host has gone - so every
 // row starts from a closed one.
@@ -41,15 +41,20 @@
 //           options`, which it opens, and from inside the port. The port is a number, 0 to 65535 in five
 //           places, at 0 when the screen opens from the menu; 0 has the operating system pick the port, and
 //           any other number is the port listened on. A port that cannot be taken reads cannot host here.
+//   room    Host Room's page: Host Game's rows, with `max players` between the port and `game options` - a
+//           number, 2 to 16 in two places, at 4 when the page opens - then `room`, the room's kind, which reads
+//           endless, and `games`, drawn dimmed; the cursor steps over those two. The page opens its wins at 1.
+//           `start hosting` opens the room's lobby (render/screens/room/room_screens.h). A host whose room has
+//           every seat taken, held or welcomed refuses the next joiner, which reads room is full.
 //   profile The player's own profile, which is no part of connecting: its screens are in
 //           render/screens/profile/profile.h, and B on the first of them returns here.
 //
 // The game options screen holds the rules of the game about to be hosted (state/game_rules.h), one row
 // a rule: `ghost` reads off or on, Left for off and Right for on; `wins` is a number, 1 to 255 in three
 // places, the round wins that take the match, which GameRules::wins follows. Up, Down and Tab walk the
-// two. B returns to the setup screen with the cursor on `game options`; nothing else leaves it. Opening
-// the setup screen from the menu returns the ghost piece to off and the wins to four, and starting to host
-// makes the rules the game's (GameFlowState::twoPlayerRules).
+// two. B returns to the setup screen it was opened from with the cursor on `game options`; nothing else
+// leaves it. Opening a setup screen from the menu returns the ghost piece to off and the wins to four for a
+// game, or one for a room, and starting to host makes the rules the game's (GameFlowState::twoPlayerRules).
 //
 // The waiting screen shows the host's address, its port and its password while it listens, and
 // announces itself on the local network. B stops hosting and returns to the setup screen.
@@ -58,12 +63,14 @@
 //
 //   1  The joiner's dial is answered. The joiner goes to its waiting screen, which names the host it
 //      awaits; the host goes from its own waiting screen to the approval screen, which names the joiner.
-//   2  On the approval screen A accepts and B denies, and either returns the host to its waiting screen.
+//   2  On the approval screen A accepts and B denies, and either returns the host to the screen it was
+//      raised over (ConnectState::approvalReturn): its waiting screen, or a room's.
 //      The joiner goes to its confirm screen, which shows the host and the rules of the game, or back to
 //      the screen it dialed from with the reason.
 //   3  On the confirm screen A accepts and B denies. An accepted game has the host clock the handshake,
 //      and both copies go to the music screen. A denied one returns the joiner to the screen it dialed
-//      from, and leaves the host waiting for the next.
+//      from, and leaves the host waiting for the next. A room's joiner shows the room on its confirm screen,
+//      and once it accepts and the room seats it, it goes to the room's lobby instead.
 //
 // B on the joiner's waiting screen gives the dial up, and the approval screen closes when its joiner
 // goes. A host that goes before it has answered reads as no answer; after that, a copy that goes returns
@@ -119,6 +126,11 @@ struct ConnectWiring {
     // Listen as the host on `port`, or on a port the operating system picks when `port` is 0, and take
     // joiners that present `password`. Nothing when the port could not be taken.
     std::function<std::optional<HostStarted>(std::string_view password, std::uint16_t port)> host;
+
+    // Listen as host() does, and serve a room of at most `maxPlayers` players over it, the host's own player
+    // seated first. Nothing when the port could not be taken.
+    std::function<std::optional<HostStarted>(std::string_view password, std::uint16_t port, int maxPlayers)>
+        hostRoom;
 
     // Close the listener and hang up on any joiner. Called by the waiting screen's B, and as the menu
     // opens.
@@ -178,17 +190,37 @@ void openConnectMenu(GameContext& game);
 void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 
 // Whether the menu's cursor can stand on `row`. It cannot on a row nothing is behind yet: either
-// tournament and HOST_ROOM. The walk steps over a row this denies, and the menu draws it dimmed.
+// tournament. The walk steps over a row this denies, and the menu draws it dimmed.
 [[nodiscard]] constexpr bool connectMenuRowSelectable(ConnectMenuRow row) noexcept {
     switch (row) {
         case ConnectMenuRow::JOIN_TOURNAMENT:
-        case ConnectMenuRow::HOST_ROOM:
         case ConnectMenuRow::HOST_TOURNAMENT:
             return false;
         case ConnectMenuRow::DIRECT:
         case ConnectMenuRow::SEARCH:
         case ConnectMenuRow::HOST_GAME:
+        case ConnectMenuRow::HOST_ROOM:
         case ConnectMenuRow::PROFILE:
+            break;
+    }
+    return true;
+}
+
+// Whether the setup screen's cursor can stand on `row`, on Host Room's page (`hostingRoom`) or Host Game's.
+// Max players, the room's kind and its games are Host Room's alone, and the cursor steps over the kind and
+// the games.
+[[nodiscard]] constexpr bool hostSetupRowSelectable(HostSetupRow row, bool hostingRoom) noexcept {
+    switch (row) {
+        case HostSetupRow::MAX_PLAYERS:
+            return hostingRoom;
+        case HostSetupRow::ROOM:
+        case HostSetupRow::GAMES:
+            return false;
+        case HostSetupRow::MODE:
+        case HostSetupRow::PASSWORD:
+        case HostSetupRow::PORT:
+        case HostSetupRow::OPTIONS:
+        case HostSetupRow::START:
             break;
     }
     return true;
@@ -196,8 +228,8 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 
 // Whether a connect screen's text field has been entered in the state `game` is in, and so takes the
 // keyboard: the field or number on the cursor's row - the direct screen's address or password, the search
-// screen's password while a host that wants one is found, the host's setup's password while it wants one or
-// its port, or the game options' wins - with ConnectState::fieldEntered set. It is the connect screens' part of textFieldFocused
+// screen's password while a host that wants one is found, the host's setup's password while it wants one,
+// its port or Host Room's max players, or the game options' wins - with ConnectState::fieldEntered set. It is the connect screens' part of textFieldFocused
 // (systems/text_input.h), which the host asks.
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 
@@ -214,8 +246,9 @@ void hostApproval(GameContext& game, const ConnectWiring& wiring);
 void joinWaiting(GameContext& game, const ConnectWiring& wiring);
 void joinConfirm(GameContext& game, const ConnectWiring& wiring);
 
-// Install the nine handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP,
-// HOST_WAITING, GAME_OPTIONS, HOST_APPROVAL, JOIN_WAITING and JOIN_CONFIRM.
+// Install the ten handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP,
+// HOST_ROOM_SETUP (hostSetup, which reads which page it is from ConnectState::hostingRoom), HOST_WAITING,
+// GAME_OPTIONS, HOST_APPROVAL, JOIN_WAITING and JOIN_CONFIRM.
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring);
 
 }  // namespace kirpich::systems

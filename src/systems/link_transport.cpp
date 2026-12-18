@@ -708,10 +708,7 @@ void LinkTransport::announceLeaving() {
 
 // ── A room ─────────────────────────────────────────────────────────────────────────────────────────
 
-void LinkTransport::serveRoom(GameContext& game, Room& room) {
-    room_ = &room;
-    syncRoom(game);
-}
+void LinkTransport::serveRoom(Room& room) { room_ = &room; }
 
 void LinkTransport::holdOpen(bool open) noexcept { holdOpen_ = open; }
 

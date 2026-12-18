@@ -18,6 +18,9 @@ constexpr std::size_t kKeyedAt = 10;
 constexpr std::size_t kTagAt   = 11;
 constexpr std::size_t kRulesAt = 15;
 constexpr std::size_t kWinsAt  = 16;
+constexpr std::size_t kKindAt  = 17;
+constexpr std::size_t kCountAt = 18;
+constexpr std::size_t kMaxAt   = 19;
 
 // The rules byte's bits, one a rule.
 constexpr unsigned kGhostBit = 0x01;
@@ -40,6 +43,9 @@ std::array<std::byte, kAnnounceSize> writeAnnounce(const Announce& announce) {
     }
     bytes[kRulesAt] = static_cast<std::byte>(announce.rules.ghost ? kGhostBit : 0U);
     bytes[kWinsAt]  = static_cast<std::byte>(announce.rules.wins);
+    bytes[kKindAt]  = static_cast<std::byte>(announce.room.kind);
+    bytes[kCountAt] = static_cast<std::byte>(announce.room.count);
+    bytes[kMaxAt]   = static_cast<std::byte>(announce.room.maxPlayers);
     return bytes;
 }
 
@@ -61,6 +67,9 @@ std::optional<Announce> readAnnounce(std::span<const std::byte> bytes) {
     }
     announce.rules.ghost = (std::to_integer<unsigned>(bytes[kRulesAt]) & kGhostBit) != 0;
     announce.rules.wins  = std::max(std::to_integer<std::uint8_t>(bytes[kWinsAt]), kWinsLow);
+    announce.room        = AnnouncedRoom{.kind       = std::to_integer<std::uint8_t>(bytes[kKindAt]),
+                                         .count      = std::to_integer<std::uint8_t>(bytes[kCountAt]),
+                                         .maxPlayers = std::to_integer<std::uint8_t>(bytes[kMaxAt])};
     return announce;
 }
 
@@ -79,7 +88,7 @@ bool LinkDiscovery::listen() {
     return true;
 }
 
-void LinkDiscovery::announce(std::uint16_t hostPort, bool keyed, GameRules rules) {
+void LinkDiscovery::announce(std::uint16_t hostPort, bool keyed, GameRules rules, AnnouncedRoom room) {
     if (!isSending_) {
         net::Bound bound = net::bindDatagram({.port = 0});
         if (bound.status != net::Status::Ok) {
@@ -89,7 +98,7 @@ void LinkDiscovery::announce(std::uint16_t hostPort, bool keyed, GameRules rules
         isSending_ = true;
     }
     const std::array<std::byte, kAnnounceSize> bytes =
-        writeAnnounce({.port = hostPort, .keyed = keyed, .tag = tag_, .rules = rules});
+        writeAnnounce({.port = hostPort, .keyed = keyed, .tag = tag_, .rules = rules, .room = room});
     for (const net::Interface& iface : net::localAddresses()) {
         if (iface.loopback) continue;
         if (const std::optional<std::string> everyone = net::broadcastAddress(iface)) {
@@ -114,7 +123,7 @@ std::optional<FoundHost> LinkDiscovery::hear() {
             readAnnounce(std::span<const std::byte>(buffer).first(heard.bytes));
         if (!other || other->tag == tag_) continue;
 
-        FoundHost host{.port = other->port, .keyed = other->keyed, .rules = other->rules};
+        FoundHost host{.port = other->port, .keyed = other->keyed, .rules = other->rules, .room = other->room};
         const std::size_t length = std::min(heard.from.host.size(), host.host.size());
         std::copy_n(heard.from.host.begin(), length, host.host.begin());
         found = host;

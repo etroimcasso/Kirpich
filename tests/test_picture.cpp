@@ -89,6 +89,12 @@ TEST(Picture, EveryTwoPlayerStateTakesTheWiderPicture) {
     }
 }
 
+// A room's result screen and its Room Updates page follow the result screens into the wide picture.
+TEST(Picture, ARoomsEndOfMatchScreensTakeTheWiderPicture) {
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_RESULT)), Picture::TWO_PLAYER);
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_UPDATES)), Picture::TWO_PLAYER);
+}
+
 // The title screen's two-player flag is its cursor, so it says nothing about the picture.
 TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
     for (const bool cursorOnTwoPlayers : {false, true}) {
@@ -97,7 +103,7 @@ TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
               GameState::GAME_OPTIONS, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
               GameState::JOIN_CONFIRM, GameState::PROFILE, GameState::EDIT_PROFILE,
               GameState::ICON_EDITOR, GameState::ICON_LIBRARY, GameState::USERNAME_REQUIRED,
-              GameState::NORMAL_GAMEPLAY}) {
+              GameState::HOST_ROOM_SETUP, GameState::ROOM_LOBBY, GameState::NORMAL_GAMEPLAY}) {
             EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
                 << static_cast<int>(state);
         }

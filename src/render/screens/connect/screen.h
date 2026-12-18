@@ -59,21 +59,23 @@
 #include "render/types.h"
 #include "state/game_rules.h"
 #include "state/player_profile.h"  // LinkedProfile
+#include "state/room_state.h"
 
 namespace kirpich::render {
 
-// Whether `state` is one of the nine connect screens, which draw through ConnectScreen.
+// Whether `state` is one of the ten connect screens, which draw through ConnectScreen.
 [[nodiscard]] bool connectScreenShown(kirpich::GameState state) noexcept;
 
 // The screen for `state` and the screens' state `ui`. `rules` are the rules of the game this copy was
 // welcomed to (GameFlowState::twoPlayerRules), for the confirm screen; `ownAddress` is this machine's
 // address for the waiting screen, empty when it has none; `other` is the other player's profile
 // (LinkState::opponentProfile) and `otherIcon` the uploaded sheet of their icon, for the notices' card;
-// `blinkOn` is the shared cursor's blink.
+// `blinkOn` is the shared cursor's blink; and `room` is the room this copy was welcomed to (RoomState), whose
+// kind and count the confirm screen shows while it is one.
 [[nodiscard]] Layers ConnectScreen(const kirpich::ConnectState& ui, kirpich::GameState state,
                                    const kirpich::GameRules& rules, std::string_view ownAddress,
                                    const std::optional<kirpich::LinkedProfile>& other,
                                    const IconSheet& otherIcon, bool blinkOn, const TileAtlas& atlas,
-                                   std::uint8_t ramp);
+                                   std::uint8_t ramp, const kirpich::RoomState& room = kirpich::RoomState{});
 
 }  // namespace kirpich::render

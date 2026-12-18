@@ -483,6 +483,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
                                           !settings.hideSinglePlayerStats);
         }};
 
+    // The room this copy hosts, while it hosts one: the transport seats its joiners in it (serveRoom).
+    kirpich::systems::Room room;
+
     // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
     kirpich::systems::LinkDiscovery discovery;
 
@@ -711,11 +714,31 @@ int main(int /*argc*/, char* /*argv*/[]) {
             }
             return std::nullopt;
         },
+        .hostRoom = [&transport, &room, &profile, &game, &settings](
+                        std::string_view, std::uint16_t asked,
+                        int maxPlayers) -> std::optional<kirpich::systems::HostStarted> {
+            const std::optional<std::uint16_t> port = transport.host(asked);
+            if (!port) {
+                return std::nullopt;
+            }
+            room = kirpich::systems::Room{
+                kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                                       !settings.hideSinglePlayerStats),
+                maxPlayers};
+            transport.serveRoom(room);
+            return kirpich::systems::HostStarted{.port = *port};
+        },
         .stopHosting   = [&transport] { transport.reopen(); },
         .approveJoiner = [&transport, &game] { transport.approve(game); },
         .declineJoiner = [&transport] { transport.decline(); },
         .announce      = [&discovery, &game] {
-            discovery.announce(game.connect.hostPort, game.connect.hostKeyed, game.connect.rules);
+            const kirpich::AnnouncedRoom announced =
+                game.room.hosting
+                    ? kirpich::AnnouncedRoom{.kind       = static_cast<std::uint8_t>(game.room.kind),
+                                             .count      = static_cast<std::uint8_t>(game.room.roster.size()),
+                                             .maxPlayers = static_cast<std::uint8_t>(game.room.maxPlayers)}
+                    : kirpich::AnnouncedRoom{};
+            discovery.announce(game.connect.hostPort, game.connect.hostKeyed, game.connect.rules, announced);
         },
         .startSearch = [&discovery] { return discovery.listen(); },
         .stopSearch  = [&discovery] { discovery.stop(); },
@@ -976,6 +999,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::systems::textFieldFocused(game)) {
             platform.textInput();
         }
+        // A room's host asks its player about a joiner only between matches: on the room's screens, and on
+        // the approval screen raised over one of them.
+        {
+            using kirpich::GameState;
+            const GameState state = game.flow.gameState;
+            transport.holdOpen(game.room.hosting &&
+                               (state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT ||
+                                state == GameState::ROOM_UPDATES || state == GameState::HOST_APPROVAL));
+        }
         transport.drain(game);
 
         // A profile that has just arrived brings its icon, which becomes a sheet here: once, on the tick it
@@ -1117,7 +1149,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             screen.layers = kirpich::render::ConnectScreen(
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
                 game.link.opponentProfile, opponentIcon, game.screens.cursorVisible, tiles,
-                paletteIndex);
+                paletteIndex, game.room);
             submit(screen);
             return;
         }

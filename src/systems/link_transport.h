@@ -392,7 +392,7 @@ public:
     // says the host's screen can ask. A welcomed joiner is seated when its CONFIRM arrives. Every member's
     // copy of the room is kept as the host's is (RoomState). Call after host() or openInProcess; reopen
     // ends it.
-    void serveRoom(GameContext& game, Room& room);
+    void serveRoom(Room& room);
 
     // Whether the room's host is on a screen that can ask its player about a joiner: between matches.
     void holdOpen(bool open) noexcept;
