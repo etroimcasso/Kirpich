@@ -180,12 +180,13 @@ inline constexpr std::string_view kMenuCursor   = connect::kCursor;
 inline constexpr int              kMenuRowPitch = connect::kMenuRowPitch;
 
 inline constexpr int kEditGroupY = 32;
-inline constexpr int kFileGroupY = 70;
-inline constexpr int kHelpGroupY = 119;
+inline constexpr int kFileGroupY = 78;
+inline constexpr int kHelpGroupY = 124;
 
 inline constexpr std::string_view kEditWord   = "edit";
 inline constexpr std::string_view kUndoWord   = "undo";
 inline constexpr std::string_view kRedoWord   = "redo";
+inline constexpr std::string_view kClearWord  = "clear";
 inline constexpr std::string_view kFileWord   = "file";
 inline constexpr std::string_view kSaveWord   = "save";
 inline constexpr std::string_view kRevertWord = "revert";
@@ -197,6 +198,7 @@ inline constexpr std::string_view kControlsWord = "controls";
     switch (row) {
         case kirpich::IconMenuRow::UNDO:   return kEditGroupY + kMenuRowPitch;
         case kirpich::IconMenuRow::REDO:   return kEditGroupY + 2 * kMenuRowPitch;
+        case kirpich::IconMenuRow::CLEAR:  return kEditGroupY + 3 * kMenuRowPitch;
         case kirpich::IconMenuRow::SAVE:   return kFileGroupY + kMenuRowPitch;
         case kirpich::IconMenuRow::REVERT: return kFileGroupY + 2 * kMenuRowPitch;
         case kirpich::IconMenuRow::EXIT:   return kFileGroupY + 3 * kMenuRowPitch;
@@ -219,9 +221,12 @@ inline constexpr std::string_view kControlsWord = "controls";
     return std::nullopt;
 }
 
-// What the questions ask. Each one's title is the row that raised it.
+// What the questions ask. Each one's title is the row that raised it: `revert` and `exit` warn that the icon is not
+// saved, and `clear` says what it does.
 inline constexpr std::string_view kQuestionFirstLine  = "your icon is";
 inline constexpr std::string_view kQuestionSecondLine = "not saved";
+inline constexpr std::string_view kClearFirstLine     = "erase";
+inline constexpr std::string_view kClearSecondLine    = "the canvas";
 
 // ── The controls page ───────────────────────────────────────────────────────────────────────────
 
@@ -324,7 +329,7 @@ static_assert(kStopTextY + kGlyph <= iconY(kirpich::SidebarItem::GRID) - kMarker
 static_assert(iconY(kirpich::SidebarItem::GRID) + kIconSide + kMarkerMargin <= kScreenHeight,
               "the grid's brackets run off the screen");
 static_assert(kMenuHeadingY + kGlyph <= kEditGroupY, "the heading runs into the menu");
-static_assert(menuRowY(kirpich::IconMenuRow::REDO) + kGlyph <= kFileGroupY,
+static_assert(menuRowY(kirpich::IconMenuRow::CLEAR) + kGlyph <= kFileGroupY,
               "the edit rows run into the file heading");
 static_assert(menuRowY(kirpich::IconMenuRow::EXIT) + kGlyph <= kHelpGroupY,
               "the file rows run into the help heading");

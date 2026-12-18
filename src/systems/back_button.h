@@ -11,8 +11,8 @@
 //     if (mouseGoesBack(game.joypad.pointer)) leave(game);
 //
 // It draws nothing and names no drawing type; its picture is the BackButton component
-// (render/components/back_button.h), handed the same field. The connect screens, the profile, the username's name
-// screen, the icon library and the icon editor's Start menu each have one.
+// (render/components/back_button.h), handed the same field. The connect screens, the profile, the edit profile menu,
+// the username's name screen, the icon library and the icon editor's Start menu each have one.
 
 #include <retropp/geometry.h>  // Vec2i
 

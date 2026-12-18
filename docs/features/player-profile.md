@@ -73,6 +73,8 @@ Picking a tool puts the player back on the canvas with it. A line under the buck
 
 *"add to the start menu two headings now: "Edit" and "File" … Edit will have Undo, and Redo functionality, with 8 bits of history depth"*. That is 256 steps. A step is a stroke rather than a pixel, so one undo takes back one movement of the hand. The menu covers the canvas, so **Undo** and **Redo** put it away to show what changed, and it opens again on the row it was left on: Start and A repeat either one. **Revert** is a step like any other and can be undone.
 
+*"the Edit menu in the Icon Editor needs a "Clear" option that clears the canvas to all transparent, and is gated with a yes/no that, as with the others, is mouse-capable"*. **Clear** stands under **Redo**, the third of the Edit rows, and asks *erase the canvas* before it does. It is a step like **Revert**, so it can be undone, and like **Revert** it leaves the menu up. It is dimmed while every pixel is already transparent. To fit a third Edit row on the screen, the File and Help groups each moved up closer to the group above them.
+
 ### The grid is there when it is wanted
 
 *"the editor needs a button to show / hide a pixel grid, put it below the palette icon, and have it dimmed when not enabled"*. Its lines are drawn faintly over the canvas, each pixel's in the opposite end of the palette from its own shade, so they show on every color without hiding the drawing.
@@ -95,7 +97,7 @@ The question is one component, its picture and its buttons together: *"the confi
 
 The icon library, the username's screen and the Profile screen have the same arrow: *"give the icon library that back icon the editor has when the mouse is over the window"*, and then *"make it a component that's reusable"*, and *"the username entry page needs one too"*, and *"the profile page needs the arrow as well, as well as "Edit profile" being clickable"*. So it is one component, its picture and its click together, in one place on every screen that has it.
 
-The Edit Profile menu takes the mouse the same way: *"the edit profile page needs to also support mouse"*. The editor and the library it opens both do, so a player drawing with the mouse does not have to let go of it to get there and back. The rest of the game's menus are to follow: *"the whole interface should get the mouse treatment tbh but that comes *later*"*.
+The Edit Profile menu takes the mouse the same way: *"the edit profile page needs to also support mouse"*, and later its back arrow, *"ALSO the edit profile screen needs that mouse-only back button"*. The editor and the library it opens both do, so a player drawing with the mouse does not have to let go of it to get there and back. The rest of the game's menus are to follow: *"the whole interface should get the mouse treatment tbh but that comes *later*"*.
 
 ### A username is required for two-player play
 

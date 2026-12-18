@@ -21,8 +21,8 @@
 //                      (systems/yes_no_question.h), and then puts the icon back to undrawn, so the profile
 //                      shows Mario's face and the editor opens on it; and on `exit` returns to the
 //                      profile, as B does from any row. The mouse puts the cursor on the row it moves onto,
-//                      its left button chooses that row, as A does, and its right button returns to the
-//                      profile. Moving it cues nothing.
+//                      its left button chooses that row, as A does, and a click on the back arrow and the
+//                      right button anywhere return to the profile. Moving it cues nothing.
 //   USERNAME_REQUIRED  The notice that a username is required. A or Start raises the name screen, and B
 //                      returns to the title screen, as the mouse's right button does.
 //

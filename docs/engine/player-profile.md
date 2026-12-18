@@ -183,13 +183,13 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 | State | Screen | Presses |
 |---|---|---|
 | `PROFILE` | the `profile` heading, the icon, the username, the three figures, and `edit profile` | A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
-| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), and on `exit` returns to the profile; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and its right button returns to the profile |
+| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), and on `exit` returns to the profile; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
 | `USERNAME_REQUIRED` | the notice that a username is required | A or Start raises the name screen; B, or the mouse's right button, returns to the title screen ([below](#a-username-is-required)) |
 | `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
 | `ICON_LIBRARY` | a grid of icons, brackets around one | [below](#the-icon-library) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
 
-`edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move on the pad cues TINK and one by the mouse nothing, a change of screen cues the screen change, and an end stop says nothing. To the mouse a row is the screen's whole width, and the menu's heading is no row (`editProfileAt` and `editRowAt`, in `layout.h`). The Profile screen and the name screen have the shared back arrow at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
+`edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move on the pad cues TINK and one by the mouse nothing, a change of screen cues the screen change, and an end stop says nothing. To the mouse a row is the screen's whole width, and the menu's heading is no row (`editProfileAt` and `editRowAt`, in `layout.h`). The Profile screen, the edit profile menu and the name screen have the shared back arrow at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
 
 ```cpp
 struct ProfileWiring {
@@ -377,6 +377,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 |---|---|
 | `undo` | takes back the last step, and returns to the canvas, which shows it |
 | `redo` | puts back the last step undone, and returns to the canvas |
+| `clear` | asks, then makes every pixel of the canvas transparent. The menu stays up. Dimmed while every pixel already is |
 | `save` | makes the canvas the player's icon, sets `iconEdited`, and calls the wiring's `save`. The menu stays up |
 | `revert` | asks, then puts back the icon last saved, or what the editor opened on. The menu stays up |
 | `exit` | returns to the edit profile menu, on `icon editor`, asking first while the canvas is not saved |
@@ -386,9 +387,9 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 
 `iconUnsaved` compares the canvas with what was last saved. It puts the asterisk after the heading, dims `save` and `revert` when it is false, and decides whether `exit` asks.
 
-A step is a whole stroke, from the press to the letting go, or a revert; one that changes nothing is not a step. `IconEditorState::history` holds the canvas from before each, `kIconHistoryDepth` (256) at most, the oldest dropped for the newest, and `undone` holds the ones taken back. Drawing after an undo empties `undone`. A save is not a step, so one made before it can still be undone, and the canvas then counts as not saved. `undo` and `redo` are dimmed with no step that way.
+A step is a whole stroke, from the press to the letting go, a clear or a revert; one that changes nothing is not a step. `IconEditorState::history` holds the canvas from before each, `kIconHistoryDepth` (256) at most, the oldest dropped for the newest, and `undone` holds the ones taken back. Drawing after an undo empties `undone`. A save is not a step, so one made before it can still be undone, and the canvas then counts as not saved. `undo` and `redo` are dimmed with no step that way.
 
-Both questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)): `no` and B return to the menu with nothing changed.
+The three questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it: `revert` and `exit` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed.
 
 ```cpp
 struct IconEditorWiring {

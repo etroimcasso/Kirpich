@@ -838,7 +838,7 @@ TEST(IconEditor, TheMenuWalksItsRowsAndStops) {
     frame(game, {}, {Action::MenuUp});
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::UNDO);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    for (const IconMenuRow row : {IconMenuRow::REDO, IconMenuRow::SAVE, IconMenuRow::REVERT,
+    for (const IconMenuRow row : {IconMenuRow::REDO, IconMenuRow::CLEAR, IconMenuRow::SAVE, IconMenuRow::REVERT,
                                   IconMenuRow::EXIT, IconMenuRow::CONTROLS, IconMenuRow::CONTROLS}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.iconEditor.menuRow, row);
@@ -868,6 +868,74 @@ TEST(IconEditor, SaveMakesTheCanvasTheIconAndStays) {
     EXPECT_TRUE(game.iconEditor.menuOpen);
     EXPECT_FALSE(sys::iconUnsaved(game.iconEditor));
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+}
+
+// `clear` asks first; "no" and B leave the canvas, and "yes" makes every pixel transparent as one step, the menu
+// still up.
+TEST(IconEditor, ClearAsksAndYesMakesEveryPixelTransparent) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atMenu(w, IconMenuRow::CLEAR);
+    const ProfileIcon drawn = game.iconEditor.canvas;
+    ASSERT_NE(drawn, blankProfileIcon());
+    ASSERT_TRUE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
+
+    for (const Action no : {Action::Confirm, Action::Back}) {
+        frame(game, w, {Action::Confirm});
+        EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::CLEAR);
+        EXPECT_FALSE(game.iconEditor.answerYes) << "it opens on no";
+        frame(game, w, {no});
+        EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+        EXPECT_EQ(game.iconEditor.canvas, drawn);
+        EXPECT_TRUE(game.iconEditor.menuOpen);
+    }
+    const std::size_t steps = game.iconEditor.history.size();
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+    EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon());
+    EXPECT_TRUE(game.iconEditor.menuOpen) << "the menu stays up";
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::CLEAR);
+    EXPECT_EQ(game.iconEditor.history.size(), steps + 1) << "one step";
+    EXPECT_TRUE(player.saved.empty()) << "nothing is saved";
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
+
+    game.iconEditor.menuRow = IconMenuRow::UNDO;
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.canvas, drawn) << "undone";
+}
+
+// With every pixel already transparent `clear` is an end stop: no question and no cue.
+TEST(IconEditor, ClearOnATransparentCanvasDoesNothing) {
+    GameContext game = atMenu({}, IconMenuRow::CLEAR, false);
+    ASSERT_EQ(game.iconEditor.canvas, blankProfileIcon());
+    frame(game, {}, {Action::Confirm});
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor));
+    game.iconEditor.canvas[17] = 3;
+    EXPECT_TRUE(sys::iconMenuRowCanAct(IconMenuRow::CLEAR, game.iconEditor)) << "one pixel is enough";
+}
+
+// The mouse takes `clear` and answers its question as it does the others'.
+TEST(IconEditor, TheMouseClearsTheCanvas) {
+    Player      player;
+    const auto  w       = player.wiring();
+    GameContext game    = atMenu(w, IconMenuRow::UNDO);
+    const auto  clickAt = [&](int x, int y, bool right = false) {
+        mouse(game, w, {.cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right});
+    };
+    const ProfileIcon drawn = game.iconEditor.canvas;
+    clickAt(60, 68);
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::CLEAR);
+    clickAt(60, 90, true);
+    EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE) << "the right button is no";
+    EXPECT_EQ(game.iconEditor.canvas, drawn);
+    clickAt(60, 68);
+    clickAt(120, 90);
+    EXPECT_EQ(game.iconEditor.canvas, blankProfileIcon()) << "yes";
+    EXPECT_TRUE(game.iconEditor.menuOpen);
 }
 
 TEST(IconEditor, WithNothingUnsavedSaveAndRevertDoNothing) {
@@ -1136,8 +1204,8 @@ TEST(IconEditor, TheMenuFollowsTheMouse) {
         int         y;
         IconMenuRow row;
     };
-    for (const Row& at : {Row{42, IconMenuRow::UNDO}, Row{53, IconMenuRow::REDO}, Row{80, IconMenuRow::SAVE},
-                          Row{101, IconMenuRow::REVERT}, Row{102, IconMenuRow::EXIT},
+    for (const Row& at : {Row{42, IconMenuRow::UNDO}, Row{53, IconMenuRow::REDO}, Row{74, IconMenuRow::CLEAR},
+                          Row{88, IconMenuRow::SAVE}, Row{109, IconMenuRow::REVERT}, Row{110, IconMenuRow::EXIT},
                           Row{137, IconMenuRow::CONTROLS}}) {
         for (const int x : {0, 159}) {
             mouse(game, {}, {.cursor = {x, at.y}, .onScreen = true});
@@ -1149,7 +1217,7 @@ TEST(IconEditor, TheMenuFollowsTheMouse) {
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
     mouse(game, {}, {.cursor = {159, 137}, .onScreen = true});
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT) << "a still mouse";
-    mouse(game, {}, {.cursor = {80, 74}, .onScreen = true, .held = true, .clicked = true});
+    mouse(game, {}, {.cursor = {80, 80}, .onScreen = true, .held = true, .clicked = true});
     EXPECT_TRUE(game.iconEditor.menuOpen) << "a heading is no row";
     EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
 }
@@ -1161,7 +1229,7 @@ TEST(IconEditor, AClickTakesAMenuRow) {
     const auto  clickAt = [&](int x, int y, bool right = false) {
         mouse(game, w, {.cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right});
     };
-    clickAt(60, 85);
+    clickAt(60, 92);
     EXPECT_EQ(player.saved.size(), 1u) << "save";
     clickAt(60, 45);
     EXPECT_FALSE(game.iconEditor.menuOpen) << "undo";
@@ -1169,13 +1237,13 @@ TEST(IconEditor, AClickTakesAMenuRow) {
 
     for (const bool right : {false, true}) {
         frame(game, w, {Action::Start});
-        right ? clickAt(60, 85, true) : clickAt(6, 6);
+        right ? clickAt(60, 92, true) : clickAt(6, 6);
         EXPECT_FALSE(game.iconEditor.menuOpen) << (right ? "the right button" : "the back arrow");
     }
     EXPECT_EQ(player.saved.size(), 1u);
 
     frame(game, w, {Action::Start});
-    clickAt(60, 107);
+    clickAt(60, 114);
     EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::EXIT);
     clickAt(120, 90);
     EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << "yes";
@@ -1508,14 +1576,15 @@ TEST(IconEditor, TheMenuDimsWhatHasNothingToDo) {
     EXPECT_TRUE(drawn(content, Glyphs("edit", 24, 32, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, DimGlyphs("undo", 40, 43, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, DimGlyphs("redo", 40, 54, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("file", 24, 70, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("save", 40, 81, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, DimGlyphs("revert", 40, 92, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("exit", 40, 103, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("help", 24, 119, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("controls", 40, 130, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 92, 8, kAtlas, kRamp))) << "the cursor";
-    EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 24, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("clear", 40, 65, 8, kAtlas, kRamp))) << "every pixel transparent";
+    EXPECT_TRUE(drawn(content, Glyphs("file", 24, 78, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("save", 40, 89, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("revert", 40, 100, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("exit", 40, 111, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("help", 24, 124, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("controls", 40, 135, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 100, 8, kAtlas, kRamp))) << "the cursor";
+    EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 24, 100, 8, kAtlas, kRamp)));
 
     ui.canvas[0] = 0;
     ui.history   = {blankProfileIcon()};
@@ -1523,8 +1592,9 @@ TEST(IconEditor, TheMenuDimsWhatHasNothingToDo) {
     content      = spritesOf(screenOf(ui)[1]);
     EXPECT_TRUE(drawn(content, Glyphs("undo", 40, 43, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("redo", 40, 54, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("save", 40, 81, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("revert", 40, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("clear", 40, 65, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("save", 40, 89, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("revert", 40, 100, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("*", 124, 16, 8, kAtlas, kRamp)));
 }
 
@@ -1545,6 +1615,17 @@ TEST(IconEditor, EachQuestionIsTitledWithItsRow) {
         EXPECT_EQ(content.size(), expected.size());
         EXPECT_TRUE(drawn(content, expected)) << asked.title;
     }
+}
+
+// `clear`'s question is the shared one, titled with its row and saying what it does.
+TEST(IconEditor, TheClearQuestionSaysWhatItDoes) {
+    const auto layers = screenOf({.menuOpen = true, .question = IconEditorQuestion::CLEAR, .answerYes = false});
+    ASSERT_EQ(layers.size(), 2u);
+    const auto content  = spritesOf(layers[1]);
+    const auto expected = spritesOf(kirpich::render::YesNoQuestion("expected", "clear", "erase", "the canvas", false,
+                                                                   true, kAtlas, kRamp));
+    EXPECT_EQ(content.size(), expected.size());
+    EXPECT_TRUE(drawn(content, expected));
 }
 
 // The page takes the screen. The shoulders carry the names printed on the pad in hand, and what closes the page

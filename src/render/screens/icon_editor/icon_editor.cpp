@@ -247,6 +247,9 @@ void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
         case IconMenuRow::REDO:
             if (redo(ui)) closeMenu(game);
             return;
+        case IconMenuRow::CLEAR:
+            ask(game, IconEditorQuestion::CLEAR);
+            return;
         case IconMenuRow::SAVE:
             saveIcon(game, wiring);
             return;
@@ -298,7 +301,10 @@ void questionFrame(GameContext& game) {
         return;
     }
     if (result == QuestionResult::YES) {
-        if (ui.question == IconEditorQuestion::REVERT) {
+        if (ui.question == IconEditorQuestion::CLEAR) {
+            recordStep(ui, ui.canvas);
+            ui.canvas = blankProfileIcon();
+        } else if (ui.question == IconEditorQuestion::REVERT) {
             recordStep(ui, ui.canvas);
             ui.canvas = ui.saved;
         } else {
@@ -596,6 +602,8 @@ bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept {
             return !ui.history.empty();
         case IconMenuRow::REDO:
             return !ui.undone.empty();
+        case IconMenuRow::CLEAR:
+            return ui.canvas != blankProfileIcon();
         case IconMenuRow::SAVE:
         case IconMenuRow::REVERT:
             return iconUnsaved(ui);
