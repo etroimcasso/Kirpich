@@ -383,8 +383,8 @@ TEST(TextField, AFreeFieldIsWalkedBothWays) {
 }
 
 // An IN_ORDER field: A moves on with the screen-change cue, a blank place starting at `a`, and finishes
-// on the last; Left and Right do nothing; B moves back in silence, through an empty field too, and backs
-// out on the first place.
+// on the last; Left and Right step the pick through the field in silence, stopping at either end and changing
+// no place; B moves back in silence, through an empty field too, and backs out on the first place.
 TEST(TextField, AnInOrderFieldIsWalkedAPlaceAtATime) {
     GameContext game;
     TextField   field = openedInOrder("9b");
@@ -397,14 +397,22 @@ TEST(TextField, AnInOrderFieldIsWalkedAPlaceAtATime) {
     EXPECT_EQ(frame(game, field, {Action::Confirm}), TextFieldResult::FINISHED);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
 
-    const TextField before = field;
+    const std::string_view written = "9baaaaa";
+    EXPECT_EQ(frame(game, field, {Action::MenuRight}), TextFieldResult::EDITING);
+    EXPECT_EQ(field.place, 6) << "the last place is an end stop";
     EXPECT_EQ(frame(game, field, {Action::MenuLeft}), TextFieldResult::EDITING);
-    EXPECT_EQ(field, before);
-    EXPECT_EQ(frame(game, field, {Action::Back}), TextFieldResult::EDITING);
     EXPECT_EQ(field.place, 5);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_EQ(frame(game, field, {Action::Back}), TextFieldResult::EDITING);
+    EXPECT_EQ(field.place, 4);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     EXPECT_EQ(frame(game, field, {Action::MenuRight}), TextFieldResult::EDITING);
     EXPECT_EQ(field.place, 5);
+    for (int i = 0; i < 6; ++i) {
+        frame(game, field, {Action::MenuLeft});
+    }
+    EXPECT_EQ(field.place, 0) << "the first place is an end stop";
+    EXPECT_EQ(textFieldValue(field), written) << "stepping changes no place";
 
     TextField empty = openedInOrder();
     empty.place     = 1;

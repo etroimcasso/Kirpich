@@ -254,6 +254,7 @@ The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `Profile
 | Press | Does |
 |---|---|
 | Up, Down | on the field, turn the character at the place, on the key repeat; on a choice, walk `confirm` and `cancel`, up from `confirm` into the field |
+| Left, Right | on the field, step the pick through the name, on the key repeat, stopping at either end |
 | A | on the field, moves to the next place, and on the eighth confirms; on a choice, takes it |
 | Start, or Enter on the keyboard | on the field, confirms from any place; on a choice, takes it |
 | Tab, or Select | moves the cursor from the field to `confirm`, to `cancel` and back to the field |

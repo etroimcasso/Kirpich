@@ -154,7 +154,7 @@ retropp::DrawLayer Editor(const kirpich::RotationEditorState& ui,
 
 retropp::DrawLayer NameScreen(const kirpich::systems::NameEntry& name, bool blinkOn,
                               const TileAtlas& atlas, std::uint8_t ramp) {
-    return NameEntryLayer("rotation-editor-name", kNameTitle, name, kNameField, blinkOn, atlas, ramp);
+    return NameEntryLayer("rotation-editor-name", kNameTitle, name, blinkOn, atlas, ramp);
 }
 
 }  // namespace

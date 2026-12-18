@@ -58,13 +58,8 @@ inline constexpr int kPresetValueX         = 88;
 inline constexpr int kPresetRightArrowX    = 152;
 inline constexpr int kPresetValueMaxGlyphs = 7;
 
-// The name screen (render/components/name_entry.h): its title, which is the save's own, and the name's one line of
-// places, centered. A place nothing is written in shows nothing.
+// The name screen's title, which is the save's own. The screen is the shared one (render/components/name_entry.h).
 inline constexpr std::string_view kNameTitle = "save preset";
-inline constexpr TextFieldLayout  kNameField{
-    .x = (kScreenWidth - static_cast<int>(kirpich::kRotationNameLength) * kGlyph) / 2,
-    .y = 64,
-};
 
 // The grid's shape: two columns of five rows.
 inline constexpr int kGridColumns = 2;
@@ -186,7 +181,6 @@ static_assert(cellY(kGridRows - 1) + kCellDownArrowDy + kGlyph <= kScreenHeight,
               "the last row's down arrow runs off the screen");
 
 // The name screen.
-static_assert(nameEntryFieldFits(kNameField), "the name runs into the name screen's title or its choices");
 
 // The held preview.
 static_assert(kHeadingX >= kPreviewWallLeftX + kPreviewBrickSide,

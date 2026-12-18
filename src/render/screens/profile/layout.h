@@ -186,13 +186,7 @@ inline constexpr int kRequiredPressesSplitX =
 
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
 
-// The username's one line of places, centered, on the line the rotation editor's name stands on. A
-// place nothing is written in shows an underscore, so all eight show before anything is typed.
-inline constexpr TextFieldLayout kNameField{
-    .x = (kScreenWidth - static_cast<int>(kirpich::kUsernameLength) * kGlyph) / 2,
-    .y = 64,
-    .emptyPlace = kTextFieldUnderscore,
-};
+// The name screen is the shared one (render/components/name_entry.h), titled kUsernameTitle.
 
 // The content draws over the backdrop.
 inline constexpr std::int32_t kProfileContentZ = 10;
@@ -244,6 +238,5 @@ static_assert(kRequiredPresses.starts_with(kRequiredContinue) &&
 static_assert(static_cast<int>(kRequiredPresses.size()) <= kNoticeWidth,
               "the notice's presses run into its margins");
 static_assert(systems::kBackButtonHeight <= kHeadingY, "the back arrow's corner reaches the headings");
-static_assert(nameEntryFieldFits(kNameField), "the name runs into the name screen's title or its choices");
 
 }  // namespace kirpich::render::profile

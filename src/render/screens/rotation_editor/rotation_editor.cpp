@@ -367,7 +367,7 @@ void cancelName(GameContext& game) {
 
 // The name screen's frame is the shared name screen's (systems/name_entry.h).
 void namingFrame(GameContext& game, const RotationWiring& wiring) {
-    switch (nameEntryFrame(game, game.rotationEditor.name, render::rotation_editor::kNameField)) {
+    switch (nameEntryFrame(game, game.rotationEditor.name)) {
         case NameEntryResult::CONFIRMED:
             finishName(game, wiring);
             return;

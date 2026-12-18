@@ -132,7 +132,7 @@ retropp::DrawLayer Notice(const TileAtlas& atlas, std::uint8_t ramp) {
 
 retropp::DrawLayer NameScreen(const ProfileScreenState& ui, bool blinkOn, const TileAtlas& atlas,
                               std::uint8_t ramp) {
-    return NameEntryLayer("profile", kUsernameTitle, ui.name, kNameField, blinkOn, atlas, ramp);
+    return NameEntryLayer("profile", kUsernameTitle, ui.name, blinkOn, atlas, ramp);
 }
 
 }  // namespace

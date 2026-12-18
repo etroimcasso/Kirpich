@@ -27,15 +27,15 @@ Sprites Cursor(NameEntryRow row, bool blinkOn, const TileAtlas& atlas, std::uint
 }  // namespace
 
 retropp::DrawLayer NameEntryLayer(std::string_view key, std::string_view title,
-                                  const kirpich::systems::NameEntry& entry, const TextFieldLayout& layout,
-                                  bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
+                                  const kirpich::systems::NameEntry& entry, bool blinkOn, const TileAtlas& atlas,
+                                  std::uint8_t ramp) {
     const int  titleX = (kNameEntryScreenWidth - static_cast<int>(title.size()) * kNameEntryGlyph) / 2;
     const bool typing = kirpich::systems::nameEntryTyping(entry);
     return SpriteLayer(key, kNameEntryZ,
                        {
                            BackButton(entry.mouseHere, atlas, ramp),
                            Glyphs(title, titleX, kNameEntryTitleY, kNameEntryGlyph, atlas, ramp),
-                           TextField(std::string{key} + "-field", entry.field, layout,
+                           TextField(std::string{key} + "-field", entry.field, nameEntryFieldLayout(entry.field.limit),
                                      typing ? TextFieldLook::FOCUSED : TextFieldLook::PLAIN, blinkOn, atlas,
                                      ramp),
                            Choice(kNameEntryConfirm, NameEntryRow::CONFIRM, atlas, ramp),

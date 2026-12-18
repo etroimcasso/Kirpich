@@ -60,8 +60,8 @@ enum class TextFieldEntry : std::uint8_t {
     FREE,
 
     // As the top-score name entry: A moves the pick on, a blank place it reaches starting at `a`, and
-    // on the last place finishes; B moves it back, and on the first place backs out; Left and Right do
-    // nothing.
+    // on the last place finishes; B moves it back, and on the first place backs out. Right and Left step
+    // the pick through the field, stopping at its ends, and change no place.
     IN_ORDER,
 };
 
@@ -120,7 +120,7 @@ enum class TextFieldResult : std::uint8_t {
 // so a frame that carries both a character and a press holds the character when the screen acts on the
 // press. Then the first of these that was pressed: Start, NextField, a way out, a direction, A, B.
 //
-// Up and Down turn the picked place's wheel and a FREE field's Right and Left move the pick, all on the
+// Up and Down turn the picked place's wheel and Right and Left move the pick, all on the
 // key repeat (keyRepeatFire, on GameFlowState::keyRepeatTimer): a press acts at once, a hold again after
 // 23 frames and every 9 after that. A held direction is the rest of the frame's input.
 //

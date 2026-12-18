@@ -253,7 +253,7 @@ switch (textFieldFrame(game, game.rotationEditor.name)) {
 | Input | `FREE` — an address, a password, a port | `IN_ORDER` — a name, as the top-score entry takes one |
 |---|---|---|
 | Up, Down | turn the picked place's wheel, on the key repeat, with TINK | the same |
-| Left, Right | move the pick, on the key repeat, stopping at the ends | nothing |
+| Left, Right | move the pick, on the key repeat, stopping at the ends | the same, changing no place |
 | A | moves the pick forward, stopping at the last place | moves it forward with the screen-change cue, a blank place it reaches starting at `a`; on the last place, `FINISHED` |
 | B | moves the pick back; on the first place or in an empty field, `BACKED_OUT` | moves it back; on the first place, `BACKED_OUT` |
 | Start | `FINISHED` | the same |

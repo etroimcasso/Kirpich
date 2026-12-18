@@ -20,6 +20,7 @@
 #include "render/components/glyphs.h"
 #include "render/components/name_entry.h"
 #include "render/components/text_field.h"
+#include "render/glyph_extras.h"  // kUnderscoreCell
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "systems/game_context.h"
@@ -38,7 +39,6 @@ using sys::NameEntry;
 using sys::NameEntryResult;
 using sys::NameEntryRow;
 
-constexpr kirpich::render::TextFieldLayout kField{.x = 48, .y = 64, .emptyPlace = "_"};
 
 retropp::ActionSet actionSet(std::initializer_list<Action> as) {
     retropp::ActionSet s;
@@ -59,7 +59,7 @@ struct Screen {
         game.joypad.held    = actionSet(as);
         game.joypad.typed   = {};
         game.audioCues      = sys::AudioCues{};
-        return sys::nameEntryFrame(game, entry, kField);
+        return sys::nameEntryFrame(game, entry);
     }
 
     NameEntryResult click(int x, int y) {
@@ -101,7 +101,7 @@ const kirpich::render::TileAtlas kAtlas = makeAtlas();
 
 std::vector<retropp::Sprite> contentOf(const NameEntry& entry, bool blinkOn = true) {
     const retropp::DrawLayer layer =
-        kirpich::render::NameEntryLayer("name", "username", entry, kField, blinkOn, kAtlas, kRamp);
+        kirpich::render::NameEntryLayer("name", "username", entry, blinkOn, kAtlas, kRamp);
     const auto sprites = std::get<retropp::SpriteContent>(layer.content).sprites;
     return {sprites.begin(), sprites.end()};
 }
@@ -314,6 +314,24 @@ TEST(NameEntry, TheCursorStandsBeforeAChoiceWhileTheBlinkIsOn) {
     EXPECT_FALSE(std::any_of(onField.begin(), onField.end(),
                              [](const retropp::Sprite& s) { return s.x == 36; }))
         << "on the field its own pick blinks instead";
+}
+
+// Every name screen's field stands centered on the same line with an underscore in each empty place, whatever its
+// length: the username's eight places and a rotation's seven alike.
+TEST(NameEntry, EveryFieldShowsItsEmptyPlacesAsUnderscores) {
+    for (const std::uint8_t limit : {std::uint8_t{8}, std::uint8_t{7}}) {
+        GameContext game;
+        NameEntry   entry;
+        sys::openNameEntry(game, entry, limit, "ab");
+        const kirpich::render::TextFieldLayout layout = kirpich::render::nameEntryFieldLayout(limit);
+        EXPECT_EQ(layout.x, (160 - limit * 8) / 2);
+        EXPECT_EQ(layout.y, 64);
+        const auto content = contentOf(entry);
+        const auto underscores = std::count_if(content.begin(), content.end(), [&](const retropp::Sprite& s) {
+            return s.y == 64 && s.tile == kirpich::render::kUnderscoreCell;
+        });
+        EXPECT_EQ(underscores, limit - 2) << "every place after `ab`";
+    }
 }
 
 TEST(NameEntry, TheChoicesAreAsHighAsTheirPitchAndMeet) {

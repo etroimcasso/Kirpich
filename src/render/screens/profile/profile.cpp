@@ -209,7 +209,7 @@ void leaveNaming(GameContext& game, bool finished) {
 
 // The name screen's frame is the shared name screen's (systems/name_entry.h).
 void namingFrame(GameContext& game, const ProfileWiring& wiring) {
-    switch (nameEntryFrame(game, game.profileScreen.name, render::profile::kNameField)) {
+    switch (nameEntryFrame(game, game.profileScreen.name)) {
         case NameEntryResult::CONFIRMED:
             saveName(game, wiring);
             leaveNaming(game, true);

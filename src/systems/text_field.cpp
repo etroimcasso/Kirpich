@@ -57,9 +57,6 @@ bool directions(GameContext& game, TextField& field) {
         Repeated{Action::MenuLeft, 0, -1},
     };
     for (const Repeated& direction : kRepeated) {
-        if (direction.move != 0 && field.entry != TextFieldEntry::FREE) {
-            continue;
-        }
         const bool isPressed = pressed(game, direction.action);
         const bool isHeld    = held(game, direction.action);
         if (!isPressed && !isHeld) {

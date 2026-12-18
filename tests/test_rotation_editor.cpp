@@ -1774,7 +1774,7 @@ TEST(RotationEditor, UpAndDownTurnTheCharacterAtThePlace) {
 
 // (36) A moves to the next place with the screen-change cue, a blank place reached becoming `a`, and
 // finishes on the seventh; Start finishes from any place; B moves back without a cue; Left and Right
-// do nothing.
+// step the pick through the name without a cue, changing no place.
 TEST(RotationEditor, AMovesOnBMovesBackStartFinishes) {
     {
         Probe   probe;
@@ -1787,11 +1787,12 @@ TEST(RotationEditor, AMovesOnBMovesBackStartFinishes) {
         EXPECT_EQ(s.written(), nameOf("5a"));
         EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
 
-        const RotationEditorState before = s.ui();
         s.step({Action::MenuLeft});
-        EXPECT_EQ(s.ui(), before);
+        EXPECT_EQ(s.ui().name.field.place, 0);
+        EXPECT_EQ(s.sound(), SquareSfxId::NONE);
         s.step({Action::MenuRight});
-        EXPECT_EQ(s.ui(), before);
+        EXPECT_EQ(s.ui().name.field.place, 1);
+        EXPECT_EQ(s.written(), nameOf("5a")) << "stepping changes no place";
 
         s.step({Action::Back});
         EXPECT_EQ(s.ui().name.field.place, 0);
@@ -2071,7 +2072,9 @@ TEST(RotationEditor, TheNameScreenDrawsTheTitleAndTheField) {
         expectSprites(content, kirpich::render::SelectedGlyphs("neo", 52, 64, 8, kAtlas, kPlayerRamp),
                       "the name");
         EXPECT_EQ(named(content, glyphKey(76, 64)).has_value(), blinkOn) << "the pick blinks";
-        EXPECT_FALSE(named(content, glyphKey(84, 64))) << "an empty place shows nothing";
+        const auto empty = named(content, glyphKey(84, 64));
+        ASSERT_TRUE(empty) << "an empty place shows an underscore, as the username's do";
+        EXPECT_EQ(empty->tile, kirpich::render::kUnderscoreCell);
         const auto up   = named(content, "rotation-editor-name-field-up");
         const auto down = named(content, "rotation-editor-name-field-down");
         ASSERT_TRUE(up);

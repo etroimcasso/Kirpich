@@ -175,7 +175,7 @@ constexpr int textFieldArrowAt(const TextFieldLayout&, int place, int x, int y) 
 
 The last two say what of a field the mouse is over, for a screen whose fields take a click. `clickTextField` acts on a left click with them: on a picked place's arrow it turns the place, and on a place it picks it ([input.md](input.md#a-text-field)). A place is its line's whole gap high, so there is no dead space between two lines.
 
-A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or under a title on a screen to itself, as the rotation editor's name and the profile's username do. The address, the passwords and the username show an underscore in each empty place (`kTextFieldUnderscore`); the rotation's name shows nothing there.
+A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or on a name screen ([below](#a-name-screen)), as the rotation editor's name and the profile's username do. Every field shows an underscore in each empty place (`kTextFieldUnderscore`).
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
@@ -300,30 +300,30 @@ struct NameEntry { TextField field; NameEntryRow row = NameEntryRow::FIELD; bool
 enum class NameEntryResult : std::uint8_t { EDITING, CONFIRMED, CANCELLED };
 
 void            openNameEntry(GameContext&, NameEntry&, std::uint8_t limit, std::string_view text);
-NameEntryResult nameEntryFrame(GameContext&, NameEntry&, const render::TextFieldLayout&);
+NameEntryResult nameEntryFrame(GameContext&, NameEntry&);
 constexpr bool  nameEntryTyping(const NameEntry&) noexcept;              // the field has the cursor
 
-retropp::DrawLayer NameEntryLayer(std::string_view key, std::string_view title, const NameEntry&,
-                                  const TextFieldLayout&, bool blinkOn, const TileAtlas&, std::uint8_t ramp);
+retropp::DrawLayer NameEntryLayer(std::string_view key, std::string_view title, const NameEntry&, bool blinkOn,
+                                  const TileAtlas&, std::uint8_t ramp);
+constexpr TextFieldLayout nameEntryFieldLayout(int limit) noexcept;     // centered on the field's line, underscores
 constexpr std::optional<NameEntryRow> nameEntryChoiceAt(int x, int y) noexcept;
-constexpr bool nameEntryFieldFits(const TextFieldLayout&) noexcept;      // clear of the title and the choices
 ```
 
 `openNameEntry` opens the field on `kNameWheel`, walked `IN_ORDER`, holding `text` cut to `limit` places, with the cursor on it, shown and blinking; it cues nothing. The screen keeps the `NameEntry` in its own state, gives it every frame it is up, and acts on the answer:
 
 ```cpp
-switch (nameEntryFrame(game, ui.name, kNameField)) {
+switch (nameEntryFrame(game, ui.name)) {
     case NameEntryResult::CONFIRMED: /* take the name out of ui.name.field */ return;
     case NameEntryResult::CANCELLED: /* leave it as it was */                  return;
     case NameEntryResult::EDITING:                                             return;
 }
 ```
 
-On the field the field's own frame runs ([input.md](input.md#a-text-field)): finishing it confirms, backing out of it cancels, and Tab or Select moves the cursor to `confirm`. On a choice Up and Down walk `confirm` and `cancel`, up from `confirm` into the field and down from `cancel` an end stop; A or Start takes the choice, B returns to the field, Tab or Select moves on (from `cancel` to the field), and Escape cancels. A move cues TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
+On the field the field's own frame runs ([input.md](input.md#a-text-field)) — Left and Right step the pick through the name — and finishing it confirms, backing out of it cancels, and Tab or Select moves the cursor to `confirm`. On a choice Up and Down walk `confirm` and `cancel`, up from `confirm` into the field and down from `cancel` an end stop; A or Start takes the choice, B returns to the field, Tab or Select moves on (from `cancel` to the field), and Escape cancels. A move cues TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
 
 The mouse: moving it onto a choice puts the cursor there, and the left button takes the choice. A click on a place, or on the picked place's arrow while the field has the cursor, puts the cursor on the field and acts there (`clickTextField`). The back arrow and the right button cancel. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
 
-The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — `FOCUSED` with its arrows while it has the cursor, `PLAIN` while a choice has it, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart, the cursor `-` `kNameEntryCursorGap` to the left of the one it is on while `blinkOn`. The screen lays out its own field and checks it with `nameEntryFieldFits`.
+The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — where `nameEntryFieldLayout` puts a field of its length, centered on `kNameEntryFieldY` with an underscore in each empty place, `FOCUSED` with its arrows while it has the cursor and `PLAIN` while a choice has it, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart, the cursor `-` `kNameEntryCursorGap` to the left of the one it is on while `blinkOn`. Every name screen's field is laid out the same way; a screen supplies only the title and the field's length.
 
 A screen whose name screen is up declares text input only while `nameEntryTyping` holds, so the keyboard's keys act as buttons on `confirm` and `cancel`.
 

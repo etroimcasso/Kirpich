@@ -6,7 +6,7 @@
 #include <kirpich/action.h>
 
 #include "data/sfx.h"                          // SquareSfxId
-#include "render/components/name_entry.h"      // nameEntryChoiceAt
+#include "render/components/name_entry.h"      // nameEntryChoiceAt, nameEntryFieldLayout
 #include "render/components/text_field.h"      // TextFieldLayout
 #include "retropp/input.h"                     // actionId
 #include "systems/back_button.h"
@@ -68,8 +68,9 @@ void openNameEntry(GameContext& game, NameEntry& entry, std::uint8_t limit, std:
     showCursor(game);
 }
 
-NameEntryResult nameEntryFrame(GameContext& game, NameEntry& entry, const render::TextFieldLayout& layout) {
-    const PointerState& mouse = game.joypad.pointer;
+NameEntryResult nameEntryFrame(GameContext& game, NameEntry& entry) {
+    const render::TextFieldLayout layout = render::nameEntryFieldLayout(entry.field.limit);
+    const PointerState&           mouse  = game.joypad.pointer;
     entry.mouseHere           = mouseHereNow(entry.mouseHere, mouse);
 
     if (mouseGoesBack(mouse)) {

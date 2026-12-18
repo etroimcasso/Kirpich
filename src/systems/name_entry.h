@@ -27,10 +27,6 @@
 
 #include "systems/text_field.h"
 
-namespace kirpich::render {
-struct TextFieldLayout;
-}
-
 namespace kirpich::systems {
 
 struct GameContext;
@@ -59,10 +55,9 @@ enum class NameEntryResult : std::uint8_t {
 // on its first place and the cursor on it, shown, with the blink armed and the key repeat reset. It cues nothing.
 void openNameEntry(GameContext& game, NameEntry& entry, std::uint8_t limit, std::string_view text);
 
-// One frame of the screen, its field standing at `layout`: the mouse first, then the frame's presses, as the comment
-// at the top of this file says. The screen blinks the cursor itself.
-[[nodiscard]] NameEntryResult nameEntryFrame(GameContext& game, NameEntry& entry,
-                                             const render::TextFieldLayout& layout);
+// One frame of the screen: the mouse first, then the frame's presses, as the comment at the top of this file says. The
+// screen blinks the cursor itself.
+[[nodiscard]] NameEntryResult nameEntryFrame(GameContext& game, NameEntry& entry);
 
 // Whether the field has the cursor, which is when the host declares text input for the screen
 // (textFieldFocused, systems/text_input.h).

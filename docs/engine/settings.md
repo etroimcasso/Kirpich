@@ -1019,7 +1019,7 @@ case kirpich::GameState::PALETTE_ROTATION: {
 |---|---|
 | `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name's field, the question and the held preview's flag — and `RotationEditorRow`, `RotationEditorQuestion` |
 | `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `rotationEditorNaming`, the installer, and the answers the picture asks for |
-| `layout.h` | every position, in viewport pixels, the grid's cell functions, where the name's field stands (`kNameField`), and the fit checks |
+| `layout.h` | every position, in viewport pixels, the grid's cell functions, the name screen's title (`kNameTitle`), and the fit checks |
 | `level_cells.h` / `.cpp` | `LevelCells`, the grid's text: each level's digit, colon and number, the entered number's arrows and the grid's cursor |
 | `level_cell_swatches.h` / `.cpp` | `LevelCellSwatches`, each level's four colors under its text |
 | `screen.h` / `.cpp` | `RotationEditorScreen`, the layers |
@@ -1112,7 +1112,7 @@ A question opens on `no` with the screen-change cue and the blink re-armed. `yes
 bool rotationEditorNaming(const GameContext&) noexcept;   // the name screen is up, the cursor on its field
 ```
 
-On the field the pad writes the name as it does a top-score name ([high-score-state.md](high-score-state.md)), on the top-score wheel's order: Up and Down turn the character at the place, A moves on and confirms on the seventh, Start confirms from any place, and B moves back. The keyboard types at the place, and a character the wheel lacks, such as a colon, is dropped. Typing the seventh character does not confirm the name. Tab moves the cursor to `confirm` and `cancel`, where A or Start takes the one it is on; the mouse takes a click on either, on a place and on the picked place's arrows. Cancelling writes nothing and cues the screen change: `cancel`, Escape, B on the first place, Backspace once the whole name is empty, the back arrow and the right button.
+On the field the pad writes the name as it does a top-score name ([high-score-state.md](high-score-state.md)), on the top-score wheel's order: Up and Down turn the character at the place, Left and Right step the pick through the name, A moves on and confirms on the seventh, Start confirms from any place, and B moves back. The keyboard types at the place, and a character the wheel lacks, such as a colon, is dropped. Typing the seventh character does not confirm the name. Tab moves the cursor to `confirm` and `cancel`, where A or Start takes the one it is on; the mouse takes a click on either, on a place and on the picked place's arrows. Cancelling writes nothing and cues the screen change: `cancel`, Escape, B on the first place, Backspace once the whole name is empty, the back arrow and the right button.
 
 `rotationEditorNaming` is true while the name screen is up in `ROTATION_EDITOR` with the cursor on its field, under the held preview too. It is the editor's part of `textFieldFocused` ([input.md](input.md#typed-text)), so the keyboard's lettered keys type there rather than act. Select's default key is Backspace, so with the default controls the held preview over the name screen is a controller's alone.
 
