@@ -173,7 +173,7 @@ constexpr std::optional<int> textFieldPlaceAt(const TextFieldLayout&, int limit,
 constexpr int textFieldArrowAt(const TextFieldLayout&, int place, int x, int y) noexcept;   // 1 up, -1 down, 0 neither
 ```
 
-The last two say what of a field the mouse is over, for a screen whose fields take a click: `pickTextFieldPlace` then puts the pick on a place and `turnTextField` turns it ([input.md](input.md#a-text-field)). A place is its line's whole gap high, so there is no dead space between two lines.
+The last two say what of a field the mouse is over, for a screen whose fields take a click. `clickTextField` acts on a left click with them: on a picked place's arrow it turns the place, and on a place it picks it ([input.md](input.md#a-text-field)). A place is its line's whole gap high, so there is no dead space between two lines.
 
 A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or under a title on a screen to itself, as the rotation editor's name and the profile's username do. The address, the passwords and the username show an underscore in each empty place (`kTextFieldUnderscore`); the rotation's name shows nothing there.
 

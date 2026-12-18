@@ -723,6 +723,41 @@ TEST(ProfileScreens, TheRightButtonLeavesTheNotice) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
 }
 
+// On the name screen, over the menu or over the notice, the left button on the picked place's up arrow turns it as Up
+// does, on its down arrow as Down does, and on a place picks it, as on the connect screens' fields.
+TEST(ProfileScreens, TheMouseTurnsAndPicksTheNamesPlaces) {
+    for (const bool required : {false, true}) {
+        Player      player;
+        const auto  w     = player.wiring();
+        GameContext game  = required ? atRequiredName(w) : atNameScreen(w);
+        const auto  click = [&](int x, int y) {
+            frame(game, w, {}, {}, {.cursor = {x, y}, .onScreen = true, .clicked = true});
+        };
+        const auto& field = game.profileScreen.name;
+        ASSERT_EQ(field.place, 0u);
+
+        click(50, 58);
+        EXPECT_EQ(field.text[0], 'a') << "up, from the space to the wheel's first";
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+        click(50, 58);
+        EXPECT_EQ(field.text[0], 'b');
+        click(50, 74);
+        EXPECT_EQ(field.text[0], 'a') << "down";
+
+        click(48 + 5 * 8 + 2, 66);
+        EXPECT_EQ(field.place, 1u) << "a place past what is written picks the first after it";
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+        click(48 + 2, 66);
+        EXPECT_EQ(field.place, 0u);
+
+        click(80, 120);
+        EXPECT_EQ(field.text[0], 'a') << "a click on neither does nothing";
+        EXPECT_EQ(field.place, 0u);
+        EXPECT_TRUE(game.profileScreen.naming);
+        EXPECT_TRUE(player.saved.empty());
+    }
+}
+
 // The left button on `b back` does what B does, and anywhere else on the screen what A does: on `a continue`, in
 // the words, in the blank above them, and on the presses' line short of the middle of the space between the two.
 TEST(ProfileScreens, TheMouseGoesOnFromTheNoticeAnywhereButBack) {

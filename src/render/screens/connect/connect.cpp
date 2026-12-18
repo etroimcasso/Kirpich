@@ -92,18 +92,6 @@ bool mouseOnRow(GameContext& game, Row& row, std::optional<Row> over) {
     return mouse.clicked;
 }
 
-// A click on a field that stands at `layout`. On one of the picked place's arrows, which are there while the cursor was
-// already on the field, it turns that place; on a place, it puts the pick there.
-void clickField(GameContext& game, TextField& field, const render::TextFieldLayout& layout, bool focused) {
-    const retropp::Vec2i at = game.joypad.pointer.cursor;
-    if (const int turn = focused ? render::textFieldArrowAt(layout, field.place, at.x, at.y) : 0; turn != 0) {
-        turnTextField(field, turn);
-        cue(game, SquareSfxId::TINK);
-    } else if (const auto place = render::textFieldPlaceAt(layout, field.limit, at.x, at.y)) {
-        pickTextFieldPlace(field, *place);
-    }
-}
-
 bool keyedHostFound(const ConnectState& ui) { return ui.found && ui.found->keyed; }
 
 // ── The fields ────────────────────────────────────────────────────────────────────────────────────
@@ -177,7 +165,7 @@ bool clickRow(GameContext& game, bool sameRow, const render::TextFieldLayout& la
         ui.fieldEntered = false;
         return false;
     }
-    clickField(game, *field, layout, ui.fieldEntered && sameRow);
+    clickTextField(game, *field, layout, ui.fieldEntered && sameRow);
     ui.fieldEntered = true;
     return true;
 }

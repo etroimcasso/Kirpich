@@ -6,6 +6,7 @@
 #include <kirpich/action.h>
 
 #include "data/sfx.h"        // SquareSfxId
+#include "render/components/text_field.h"  // TextFieldLayout, textFieldArrowAt, textFieldPlaceAt
 #include "retropp/input.h"   // actionId
 #include "systems/game_context.h"
 #include "systems/input.h"   // keyRepeatFire
@@ -127,6 +128,16 @@ void openTextField(TextField& field, std::uint8_t limit, std::string_view wheel,
 }
 
 void ignoreHeldBackspace(TextField& field) { field.backspaceWait = kHeldBackspaceTicks; }
+
+void clickTextField(GameContext& game, TextField& field, const render::TextFieldLayout& layout, bool focused) {
+    const retropp::Vec2i at = game.joypad.pointer.cursor;
+    if (const int turn = focused ? render::textFieldArrowAt(layout, field.place, at.x, at.y) : 0; turn != 0) {
+        turnTextField(field, turn);
+        cue(game, SquareSfxId::TINK);
+    } else if (const auto place = render::textFieldPlaceAt(layout, field.limit, at.x, at.y)) {
+        pickTextFieldPlace(field, *place);
+    }
+}
 
 TextFieldResult textFieldFrame(GameContext& game, TextField& field) {
     const bool nothingToClear = typeThisTick(

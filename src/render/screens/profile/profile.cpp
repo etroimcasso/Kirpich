@@ -209,8 +209,15 @@ void leaveNaming(GameContext& game, bool finished) {
 // The name screen's frame: the mouse's way back, and then its field's. The username is its one field, so there is no
 // next one.
 void namingFrame(GameContext& game, const ProfileWiring& wiring) {
-    if (mouseGoesBack(game.joypad.pointer)) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
         leaveNaming(game, false);
+        return;
+    }
+    // The left button on one of the picked place's arrows turns it, and on a place picks it, as on the connect
+    // screens' fields.
+    if (mouse.onScreen && mouse.clicked) {
+        clickTextField(game, game.profileScreen.name, render::profile::kNameField, true);
         return;
     }
     switch (textFieldFrame(game, game.profileScreen.name)) {

@@ -27,6 +27,10 @@
 #include <cstdint>
 #include <string_view>
 
+namespace kirpich::render {
+struct TextFieldLayout;
+}
+
 namespace kirpich::systems {
 
 struct GameContext;
@@ -131,6 +135,12 @@ void turnTextField(TextField& field, int delta);
 // Move the pick by `delta` places within the field. The first and last places are end stops: a move
 // past either leaves the pick where it is. Returns whether the pick moved.
 bool moveTextFieldPlace(TextField& field, int delta);
+
+// A left click on `field`, which stands at `layout` (render/components/text_field.h). On one of the picked place's
+// arrows, which are there while the field is `focused`, it turns that place as Up or Down does and cues TINK; on a
+// place, it puts the pick there (pickTextFieldPlace). A click on neither does nothing. The screen decides whether the
+// frame's click is the field's.
+void clickTextField(GameContext& game, TextField& field, const render::TextFieldLayout& layout, bool focused);
 
 // Put the pick on `place`, as a click there does. Past the end of what is written it goes to the first place after
 // the text instead, so what is typed next goes on from it, and it never leaves the field.

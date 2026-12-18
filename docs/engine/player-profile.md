@@ -260,6 +260,8 @@ The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `Profile
 | typing | lands at the place and moves on. The eighth character does not finish the name |
 | Backspace | clears; in an empty field, backs out |
 | Escape, a click on the back arrow, or the mouse's right button | backs out from any place |
+| a click on the picked place's up or down arrow | turns the character there, as Up or Down does |
+| a click on a place | picks it; past what is written, the first place after it (`clickTextField`) |
 
 Finishing makes the eight places the username — or leaves none set, where every place is a space — and calls `save`. Backing out changes nothing. Where each goes is the state's:
 
@@ -717,5 +719,3 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 cmake --build build
 ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.|^WinnerRaisedHands\.|^WinnerRaisedArms\.'
 ```
-
-The tests are device-free except the store cases, which write to a temporary directory. `test_player_profile.cpp` pins the document byte by byte, the packed icon, the step from a version 1 document, the profile as it is sent, and the figures against the statistics and the achievements; `test_winner_shoulders.cpp` covers the three shoulders pictures made from a face it builds and the rows each lends, the file they are saved as, the library's mark, and the sprite on the winner in either pose; `test_winner_hands.cpp` covers the raised hand made from a tile it builds, the tile read off a sheet it builds, the file it is saved as, the two sprites on the big Mario and the objects they stand for; `test_winner_arms.cpp` does the same for Luigi's raised arm, the tile's clamped index and the two sprites among the head's objects included; `test_player_card.cpp` covers the card, its border and the two faces, `test_two_player_names.cpp` the names and icons on the two-player screens, and `test_link_transport.cpp` the profiles crossing; `test_profile_screens.cpp` drives the menu's `user` group, the screens and the notice with a profile of its own, and reads back what the pictures return. `test_icon_editor.cpp` and `test_icon_library.cpp` do the same for the editor and the library, the mouse included, `test_profile_icon.cpp` covers the flat tiles, the icon's sprite and the faces read from a sheet it builds, and `test_title_screens.cpp` when two-player Start asks for a username.
