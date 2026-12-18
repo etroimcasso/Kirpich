@@ -118,6 +118,9 @@ DrawLayer TwoChoiceQuestion(std::string_view key, std::string_view title, std::s
 Sprites TextField(std::string_view key, const kirpich::systems::TextField& field,
                   const TextFieldLayout& layout, TextFieldLook look, bool blinkOn,
                   const TileAtlas& atlas, std::uint8_t ramp);
+Sprites NumberEntry(std::string_view key, const kirpich::systems::NumberEntry& entry,
+                    NumberEntryLayout layout, NumberEntryLook look,
+                    const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
 `Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two parentheses, an underscore, a vertical bar and a question mark draw from the port's own extras sheet** (`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity between frames without the caller naming it.
@@ -176,6 +179,20 @@ constexpr int textFieldArrowAt(const TextFieldLayout&, int place, int x, int y) 
 The last two say what of a field the mouse is over, for a screen whose fields take a click. `clickTextField` acts on a left click with them: on a picked place's arrow it turns the place, and on a place it picks it ([input.md](input.md#a-text-field)). A place is its line's whole gap high, so there is no dead space between two lines.
 
 A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or on a name screen ([below](#a-name-screen)), as the rotation editor's name and the profile's username do. Every field shows an underscore in each empty place (`kTextFieldUnderscore`).
+
+`NumberEntry` is the picture of a number entry, `systems::NumberEntry` ([input.md](input.md#a-number-entry)), whichever screen holds it: every place of it a glyph apart from the layout's (x, y), zeros before the value.
+
+```cpp
+struct NumberEntryLayout { int x = 0, y = 0; };   // the first digit's top-left corner
+enum class NumberEntryLook : std::uint8_t { PLAIN, FOCUSED, DIMMED };
+
+enum class NumberEntryPart : std::uint8_t { DIGIT, UP_ARROW, DOWN_ARROW, LEFT_ARROW, RIGHT_ARROW };
+struct NumberEntryHit { NumberEntryPart part; int digit; };   // digit: the place, for DIGIT
+std::optional<NumberEntryHit> numberEntryHit(const NumberEntryLayout&, const kirpich::systems::NumberEntry&,
+                                             int x, int y) noexcept;
+```
+
+A `FOCUSED` entry, one being entered, draws its digits through `SelectedGlyphs`, with up to four arrows, each only where it acts: `<key>-left` a glyph before the digits while the pick can move left, `<key>-right` just after them while it can move right, and `<key>-up` and `<key>-down` `kNumberEntryArrowRise` (8) over and under the picked digit while a step that way changes the value. No place blinks: the selected ink says the value is entered and the arrows say which place is picked. A `PLAIN` entry draws through `Glyphs` and a `DIMMED` one through `DimGlyphs`, neither with arrows. `numberEntryHit` says which digit or arrow of a focused entry is under a pixel, reading the same arrows the picture draws; `clickNumberEntry` acts on a left click with it. The palette editor's channels are entries.
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
@@ -288,7 +305,7 @@ if (mouseGoesBack(game.joypad.pointer)) leave(game);
 BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
 ```
 
-A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library and the icon editor's Start menu have one.
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library, the icon editor's Start menu and the palette editor have one.
 
 ### A field among rows
 

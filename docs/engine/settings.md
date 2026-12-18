@@ -765,9 +765,9 @@ Down on the Palette screen opens the editor for the player's working palette and
 
 | File | Holds |
 |---|---|
-| `palette_editor_state.h` | `PaletteEditorState` — the row, the channel, the preset, the entered value, the question and the held preview's flag — and the enums it is made of |
-| `palette_editor.h` / `.cpp` | the logic: opening, the Select level, the three input tables, the installer, and the answers the picture asks for |
-| `layout.h` | every position, in viewport pixels, and the checks that keep the heading clear of the held preview |
+| `palette_editor_state.h` | `PaletteEditorState` — the row, the channel, the preset, the entered value, the question, the held preview's flag and whether the mouse is here — and the enums it is made of |
+| `palette_editor.h` / `.cpp` | the logic: opening, the Select level, the walk's table, the entered value's frame, the mouse, the installer, and the answers the picture and the host ask for |
+| `layout.h` | every position, in viewport pixels; what the mouse is over (`paletteEditorRowAt`, `channelAt`, `presetArrowAt`) and where an entered value stands (`valueLayout`); and the checks that keep the heading clear of the held preview and the mouse's rows clear of each other |
 | `screen.h` / `.cpp` | `PaletteEditorScreen`, the layers |
 
 The held preview is drawn from two shared components the rotation screen and the rotation editor draw too:
@@ -798,35 +798,53 @@ void openPaletteEditor(GameContext&, const CustomPalettes* palettes);
 void installPaletteEditor(GameStateDispatcher&, SettingsWiring, CustomPaletteWiring);
 ```
 
-`openPaletteEditor` resets `GameContext::paletteEditor`, puts the preset on `savedSlotOf(*palettes)` or on slot 1 when the working palette is saved in no slot or `palettes` is null, shows the cursor, arms the shared blink and enters `GameState::PALETTE_EDITOR`. The Palette screen calls it on Down with the screen-change cue. The editor takes the same `CustomPaletteWiring` the Palette screen takes; the host builds one and hands it to both installers. It also takes the `SettingsWiring`, for the one change it makes to the settings: clearing the slot that holds the palette in use.
+`openPaletteEditor` resets `GameContext::paletteEditor`, puts the preset on `savedSlotOf(*palettes)` or on slot 1 when the working palette is saved in no slot or `palettes` is null, records whether the mouse is here (`mouseHereOnOpening`), shows the cursor, arms the shared blink and enters `GameState::PALETTE_EDITOR`. The Palette screen calls it on Down with the screen-change cue. The editor takes the same `CustomPaletteWiring` the Palette screen takes; the host builds one and hands it to both installers. It also takes the `SettingsWiring`, for the one change it makes to the settings: clearing the slot that holds the palette in use.
 
-Up on the `preset` row and B on any row return to the Palette screen through `openPaletteSettings`, with the screen-change cue. The settings screen's cursor is untouched, so B from the Palette screen still lands on the Palette row. The editor writes no background map and no object buffer, and saves no caller.
+Up on the `preset` row, B on any row, a click on the back arrow and the right button while no value is entered return to the Palette screen through `openPaletteSettings`, with the screen-change cue. The settings screen's cursor is untouched, so B from the Palette screen still lands on the Palette row. The editor writes no background map and no object buffer, and saves no caller.
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `PaletteEditorState::previewing` is set to whether Select is held this frame, and while it is set the frame ends there. No table runs, so no press moves, steps, answers or leaves, nothing is cued and the key-repeat timer is untouched; on release the editor is where it was, a question still up and an entered value still entered at its place. A tap shows the preview for one frame. `reset()` and `openPaletteEditor` clear the flag.
+Each frame runs `blinkScreenCursor`, brings `PaletteEditorState::mouseHere` up to date (`mouseHereNow`, [declarative-screens.md](declarative-screens.md#a-back-arrow)), then reads Select as a level: `PaletteEditorState::previewing` is set to whether Select is held this frame, and while it is set the frame ends there. No table runs, so no press moves, steps, answers or leaves, nothing is cued and the key-repeat timer is untouched; on release the editor is where it was, a question still up and an entered value still entered at its place. A tap shows the preview for one frame. `reset()` and `openPaletteEditor` clear the flag.
 
-Otherwise a question takes the frame while one is up ([declarative-screens.md](declarative-screens.md#a-question)), and one of two dispatch tables runs when none is: an entered value's while a value is entered, and the walk's otherwise.
+Otherwise a question takes the frame while one is up ([declarative-screens.md](declarative-screens.md#a-question)). When none is, the mouse comes first ([below](#the-mouse-on-the-palette-editor)), and a frame its buttons took ends there; then the entered value's frame while a value is entered, and the walk's dispatch table otherwise.
 
-| Mode | Up / Down | Left / Right | A / Start | B |
-|---|---|---|---|---|
-| Walk | move the row; Up past `preset` leaves, Down at the last row is an end stop | the preset on its row, the channel on a shade row, nothing on an action row | the action on its row; enter the value on a shade row | leave |
-| Entered value | step the value by its place, on the key repeat | move the place | keep the value | put back the value it had when entered |
-| Question | — | pick `no` or `yes` | answer | `no` |
+| Mode | Up / Down | Left / Right | A / Start | B / Escape | Typing |
+|---|---|---|---|---|---|
+| Walk | move the row; Up past `preset` leaves, Down at the last row is an end stop | the preset on its row, the channel on a shade row, nothing on an action row | the action on its row; enter the value on a shade row | B leaves | — |
+| Entered value | step the value by its place, on the key repeat | move the place | keep the value | put back the value it had when entered | a digit replaces the picked place's digit |
+| Question | — | pick `no` or `yes` | answer | `no` | — |
 
-A move cues TINK and an end stop cues nothing, everywhere on the screen.
+A move cues TINK and an end stop cues nothing, everywhere on the screen. Tab, the next field, does nothing while a value is entered: the screen has no field after it.
 
 ### An entered value
 
-A value is one `std::uint8_t`. While it is entered, `place` (`DigitPlace::HUNDREDS`, `TENS`, `ONES`) is the digit Up and Down step:
+An entered value is the game's number entry ([input.md](input.md#a-number-entry)), held in `PaletteEditorState::entering` while there is one:
 
 ```cpp
-std::uint8_t steppedValue(std::uint8_t value, DigitPlace place, int delta) noexcept;
+std::optional<systems::NumberEntry> entering;   // the cursor's channel on its shade row, 0-255 in three places
+bool paletteEditorEntering(const GameContext&) noexcept;   // a value is entered on this screen
 ```
 
-`steppedValue` adds or takes `placeStep(place)` (100, 10 or 1) and clamps to 0-255: from `099` at the hundreds Up gives `199`, then `255`, then nothing. A step that returns the value unchanged is an end stop. Otherwise the working palette's channel takes the new value, the wiring's `apply` and then `save` fire, and the step cues TINK — so the atlas holds the new colors before anything names them.
+A on a value, or a click on it, opens the entry on the channel's value, `0` to `255` in three places, the pick on the hundreds; it zeroes `GameFlowState::keyRepeatTimer` and cues nothing. Each frame then runs `numberEntryFrame`: what was typed, then Up and Down by the picked place on the key repeat (a press at once, a hold again 23 frames later and every 9 after that), then the presses. From `099` at the hundreds Up gives `199`, then `255`, then nothing; a step that would change nothing is an end stop.
 
-Up and Down are read held, ahead of the table, through `keyRepeatFire` on `GameFlowState::keyRepeatTimer` (`src/systems/input.h`): a press steps at once, a hold steps again 23 frames later and every 9 frames after that. Entering a value zeroes the timer and cues nothing. B writes `valueOnEntry` back through `apply` and `save`, unless the value already is that, and cues nothing.
+After the frame, and after every click on the value, the channel is compared with the entry: when they differ the working palette's channel takes the entry's value and the wiring's `apply` and then `save` fire, so the atlas holds the new colors before anything names them. A keeps the value with TINK. B and Escape set the value back to `valueOnEntry` — written through `apply` and `save` unless the channel already holds it — and cue nothing.
+
+`textFieldFocused` answers true while `paletteEditorEntering` does, so the host declares text input and the digit keys type into the picked place rather than act ([input.md](input.md#typed-text)).
+
+### The mouse on the palette editor
+
+Ahead of the buttons, while no question is up and Select is not held:
+
+| The mouse | Does |
+|---|---|
+| moves onto a row (`paletteEditorRowAt`) | puts the cursor there, shown at once; on a shade row over a value's column (`channelAt`: its three digits and the gap before them) the channel too. Not while a value is entered |
+| left button on the back arrow | leaves, as B does |
+| right button | with a value entered, puts it back and closes it, as B does; with none, leaves |
+| left button on a row | moves the cursor there, then: on the preset's arrows (`presetArrowAt`) steps the preset; on an action row acts as A does; on a shade's value enters it |
+| left button on an entered value | `clickNumberEntry` at `valueLayout(shade, channel)`: an up or down arrow steps it, a left or right arrow moves the place, a digit picks it; beside its digits in its own column, nothing |
+| left button anywhere else, with a value entered | keeps the value with TINK, then acts where it landed as above |
+
+The rows of the mouse are the four lines above the shades, each a glyph high, and the four shade rows, each `kEntryPitch` tall and centered on its line, across the screen's width. Nothing in the held preview takes the mouse; a question takes it as every question does.
 
 ### The actions and their questions
 
@@ -859,7 +877,7 @@ Two layers: the backdrop (`editor-backdrop`, depth 0), and one of `editor-previe
 | `SAVE_OVER` | `save preset` | `replace` / `preset nn` |
 | `CLEAR` | `clear preset` | `empty` / `preset nn` |
 
-`editor-content` holds the up arrow (`PageArrows` named `editor`), the heading and its asterisk, the preset row — its number through `DimGlyphs` while the slot is empty — with `preset-left` / `preset-right` where `presetCanStep` allows, the three action labels — each through `DimGlyphs` while `paletteEditorActionCanAct` says it can do nothing — the four shade rows and the row cursor. While a value is entered its digits draw through `SelectedGlyphs`, the cursor is not drawn, `value-left` / `value-right` stand either side where the place can move, `digit-up` / `digit-down` stand over and under the digit being stepped where `steppedValue` would move it, and the hint `a confirms b cancels` stands at the bottom. The layer's `regions` are the band: the working palette's four colors as opaque `ColorFill` rectangles down the right of the shade rows.
+`editor-content` holds the up arrow (`PageArrows` named `editor`), the back arrow while `mouseHere` is set (`BackButton`), the heading and its asterisk, the preset row — its number through `DimGlyphs` while the slot is empty — with `preset-left` / `preset-right` where `presetCanStep` allows, the three action labels — each through `DimGlyphs` while `paletteEditorActionCanAct` says it can do nothing — the four shade rows and the row cursor. While a value is entered it is drawn as `NumberEntry("value", …, NumberEntryLook::FOCUSED)` at `valueLayout(shade, channel)`: its digits through `SelectedGlyphs`, `value-left` / `value-right` either side where the place can move, and `value-up` / `value-down` over and under the picked digit where a step would change the value. The cursor is not drawn, and the hint `a confirms b cancels` stands at the bottom. The layer's `regions` are the band: the working palette's four colors as opaque `ColorFill` rectangles down the right of the shade rows.
 
 **The editor draws through the built-in ramp underneath** — `clampShadeRamp(s.shadeRamp)`, never `paletteIndexOf(s)` — so stepping a value never recolors the editor itself. The band shows the working palette's colors directly.
 

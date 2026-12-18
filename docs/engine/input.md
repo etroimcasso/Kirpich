@@ -12,9 +12,11 @@ How the game reads input, how the player's controls become the bindings the engi
 | `src/systems/controls_screen.h` / `.cpp` | The Controls screen's logic: the press capture, the binding, and the release guard. |
 | `src/systems/text_field.h` / `.cpp` | `TextField`, the field the pad and the typed text write together, and `textFieldFrame`, a frame of input on one. |
 | `src/render/components/text_field.h` / `.cpp` | A field's picture ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
+| `src/systems/number_entry.h` / `.cpp` | `NumberEntry`, a number held to a range that the pad, the typed digits and the mouse enter together, and `numberEntryFrame`, a frame of input on one. |
+| `src/render/components/number_entry.h` / `.cpp` | An entry's picture, and what of it the mouse is over ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/systems/text_input.h` / `.cpp` | `textFieldFocused`, whether the host declares text input this tick. |
 | `include/kirpich/action.h` | The `Action` enum — the game's input vocabulary: the five piece-control actions, Start and Select, the six menu actions, `NextField`, `LeaveField`, `Undo` and `Redo`. |
-| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's and the mouse's way through the frame. |
+| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_number_entry.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's and the mouse's way through the frame. |
 
 The engine (Polyrhythm) owns physical polling, debounce, and per-tick sampling; it delivers input as action state keyed by the game's own `Action` enum. This layer turns that per-tick state into the held/pressed pair the game logic reads and hosts the shared key-repeat core.
 
@@ -196,7 +198,7 @@ if (kirpich::systems::keyRepeatFire(flow.keyRepeatTimer, pressed, held)) { /* sh
 
 ## Typed text
 
-A text field takes what the keyboard types beside what the pad turns. The game has five kinds, all one `TextField`: the connect screens' address, passwords and the host's port ([two-player.md](two-player.md#the-text-fields)), the rotation editor's name ([settings.md](settings.md#naming-a-save)) and the profile's username ([player-profile.md](player-profile.md#the-name-screen)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field being written — on the connect screens, a field that has been entered — and passes what was typed to the dispatcher:
+A text field takes what the keyboard types beside what the pad turns, and so does a number entry ([below](#a-number-entry)). The game's text fields are all one `TextField`: the connect screens' address, passwords and the host's port ([two-player.md](two-player.md#the-text-fields)), the rotation editor's name ([settings.md](settings.md#naming-a-save)) and the profile's username ([player-profile.md](player-profile.md#the-name-screen)). Its number entries are all one `NumberEntry`: the palette editor's channels ([settings.md](settings.md#an-entered-value)). The engine hands over text only on a tick that declares it (`retropp::Platform::textInput`), so the host declares it for every tick that starts with a field or an entry being written — on the connect screens, a field that has been entered — and passes what was typed to the dispatcher:
 
 ```cpp
 if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
@@ -205,7 +207,7 @@ if (kirpich::systems::textFieldFocused(game)) {   // systems/text_input.h
 dispatcher.tick(game, held, in.textEntered(), mouse);   // pointerInScreen(pointerState(in), …)
 ```
 
-`textFieldFocused` joins the answer of each screen that has a field: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`) and `profileNaming` (`src/render/screens/profile/profile.h`), which covers the name screen over the edit profile menu and over the notice that a username is required. A screen that gains a field adds its own there.
+`textFieldFocused` joins the answer of each screen that has a field or an entry: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`), `profileNaming` (`src/render/screens/profile/profile.h`), which covers the name screen over the edit profile menu and over the notice that a username is required, and `paletteEditorEntering` (`src/render/screens/palette_editor/palette_editor.h`). A screen that gains a field or an entry adds its own there.
 
 `GameStateDispatcher::tick` copies the text into `JoypadState::typed` after the sample, its first `kTypedPerTick` bytes, so a handler reads it with the buttons. It is UTF-8 in the order it was typed, each Backspace as `'\b'` in its place; a held key's repeats arrive as repeated characters. It is empty on a tick with nothing typed, on every tick the host did not declare, and on every demo tick.
 
@@ -268,6 +270,58 @@ A screen calls `ignoreHeldBackspace` on a field the player has just left by empt
 
 `wheel` is both the ring Up and Down turn and the characters typing keeps: a character it lacks is dropped, and so is every byte of a multi-byte character. It must hold a space, which is what an empty place holds, and outlive the field. `kTextFieldWheel` is the one an address needs, `a` to `z`, `0` to `9`, `.`, `-`, `:` and the space. `kNameWheel` is the one a name is written on, a rotation's and the player's username: `a` to `z`, `.`, `-`, `0` to `9` and the space, the top-score entry's order. `kPortWheel` is the host's port's: `0` to `9` and the space, so a typed letter is dropped.
 
+### A number entry
+
+A number the game takes is a `NumberEntry`: one value held to a range, shown in every place the range needs with zeros before it, one place picked out. It is plain data a screen keeps in its own state.
+
+```cpp
+struct NumberEntry {               // defaulted ==
+    std::uint32_t value, low, high;   // value always inside [low, high]
+    std::uint8_t  places;             // 2 to 5 digits shown
+    std::uint8_t  place;              // the picked one, 0 the leftmost
+    std::uint32_t valueOnEntry;       // what RESTORED puts back
+};
+void openNumberEntry(NumberEntry&, std::uint32_t value, std::uint32_t low, std::uint32_t high,
+                     std::uint8_t places);                       // value held to the range, the pick on the leftmost place
+NumberEntryDigits numberEntryText(const NumberEntry&) noexcept;  // .text(): "004"; fixed storage, no allocation
+
+enum class NumberEntryResult : std::uint8_t { EDITING, KEPT, RESTORED, NEXT_FIELD };
+NumberEntryResult numberEntryFrame(GameContext&, NumberEntry&);  // one frame while it is entered
+
+std::uint32_t placeStep(const NumberEntry&) noexcept;            // what follows is what the frame is made of
+std::uint32_t steppedNumber(const NumberEntry&, int delta) noexcept;   // equal to value: an end stop
+bool numberPlaceCanMove(const NumberEntry&, int delta) noexcept;
+bool moveNumberPlace(NumberEntry&, int delta);
+bool typeIntoNumberEntry(NumberEntry&, std::string_view typed);  // true when the value changed
+bool clickNumberEntry(GameContext&, NumberEntry&, const render::NumberEntryLayout&);  // true when the click was on it
+```
+
+`openNumberEntry` holds `places` to `kNumberEntryMinPlaces`-`kNumberEntryMaxPlaces` (2-5); `high` must fit in them and be no lower than `low`. A screen opens the entry, zeroes `GameFlowState::keyRepeatTimer` so the first press steps at once, gives it every frame it is entered, and acts on the answer:
+
+```cpp
+const std::uint32_t before = entry.value;
+switch (numberEntryFrame(game, entry)) {
+    case NumberEntryResult::KEPT:       /* close it; the value stands */          break;
+    case NumberEntryResult::RESTORED:   /* close it; value is valueOnEntry again */ break;
+    case NumberEntryResult::NEXT_FIELD: /* the next row, where there is one */
+    case NumberEntryResult::EDITING:    break;
+}
+if (entry.value != before) { /* write it where it belongs */ }
+```
+
+| Input | Does |
+|---|---|
+| typing | a digit replaces the picked place's digit — the value with that digit there, then held to the range — and moves the pick one place right, staying on the last; every other character, Backspace included, is dropped |
+| Up, Down | step the value by the picked place (`placeStep`: 100 on the hundreds of a three-place entry), held to the range, on the key repeat; a held direction is the whole frame's input |
+| A, Start | `KEPT` |
+| B, `LeaveField` (Escape) | `RESTORED`, `value` set back to `valueOnEntry` |
+| `NextField` (Tab) | `NEXT_FIELD` |
+| Left, Right | move the pick, stopping at the first and the last place |
+
+What was typed is written first, then Up and Down, then the presses in the order of the table. A typed change, a step and a move of the pick each cue TINK; an end stop cues nothing, and keeping or restoring is the screen's to cue.
+
+`clickNumberEntry` is the frame's left click on an entered entry where it stands (`NumberEntryLayout`, `render/components/number_entry.h`): on the up or down arrow it steps the value as Up or Down does, on the left or right arrow it moves the pick, both with TINK on a change, and on a digit it picks that place. It answers whether the click was on the entry, so a screen can treat a click elsewhere as its own. The arrows it reads are the ones the picture draws, each only where a step or a move exists.
+
 While text input is on, a key that types drives no action — the engine's rule. With the default controls that is X, Z and Backspace: on a field they type rather than act as A, B and Select, and the keyboard acts with Enter, Tab, Escape and the arrows. Moving the cursor off the field ends the declaration on the next tick, and a key that was typing returns to its actions once it is released.
 
 ## The pointer
@@ -297,7 +351,7 @@ The engine gives the cursor in viewport pixels, whatever size the window is and 
 
 A screen that takes the mouse can show it a back arrow, and the rule for whether the mouse is here at all comes with it ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
 
-Six things read it: the title screen ([menu-screens.md](menu-screens.md#title-and-copyright-screens)), the connect screens ([two-player.md](two-player.md#the-mouse)), the profile, its edit menu and the name screen ([player-profile.md](player-profile.md#the-screens)), the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), the icon library ([player-profile.md](player-profile.md#the-icon-library)), and the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
+Seven things read it: the title screen ([menu-screens.md](menu-screens.md#title-and-copyright-screens)), the connect screens ([two-player.md](two-player.md#the-mouse)), the profile, its edit menu and the name screen ([player-profile.md](player-profile.md#the-screens)), the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), the icon library ([player-profile.md](player-profile.md#the-icon-library)), the palette editor ([settings.md](settings.md#the-mouse-on-the-palette-editor)), and the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
 
 ## Changing behavior
 
@@ -310,6 +364,7 @@ Six things read it: the title screen ([menu-screens.md](menu-screens.md#title-an
 - **The buttons that undo and redo** are `kUndoPad` and `kRedoPad` in `src/state/controls.h`.
 - **The key that moves between a field screen's rows** is `kNextFieldKey` in `src/state/controls.h`; **the key that backs out of a field** is `kCancelKey` beside it, which is also the Controls screen's cancel and opens the icon editor's menu.
 - **What a press does in a field** is `textFieldFrame` in `src/systems/text_field.cpp`, for every field at once; what differs between fields is their `TextFieldEntry`.
+- **What a press, a typed digit or a click does in a number entry** is `numberEntryFrame` and `clickNumberEntry` in `src/systems/number_entry.cpp`, for every entry at once; what differs between entries is the range and the places their screen hands `openNumberEntry`.
 - **What a tick knows of the mouse** is `PointerState` and `pointerState` in `src/systems/input.{h,cpp}`: the middle button or the wheel is a field there.
 - **How much typed text a tick carries** is `kTypedPerTick` in `src/systems/input.h`; **which characters a field keeps** is the wheel its screen hands `openTextField`, both in `src/systems/text_field.h` — `kTextFieldWheel` where it hands none, `kNameWheel` for a rotation's name and the username, `kPortWheel` for the host's port.
 
@@ -317,5 +372,5 @@ Six things read it: the title screen ([menu-screens.md](menu-screens.md#title-an
 
 ```
 cmake --build build
-ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|TextInput)\.|^GameStateDispatcher\.(TypedText|Pointer)'
+ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|NumberEntry|TextInput)\.|^GameStateDispatcher\.(TypedText|Pointer)'
 ```

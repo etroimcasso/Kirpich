@@ -6,9 +6,11 @@
 // the editor. The
 // editor is the up arrow, the heading (with an asterisk while the working palette has unsaved
 // changes), the preset selector and its three actions - each dimmed while it can do nothing - and the
-// four shade rows with the band of the working palette's colors beside them. While a value is entered
-// it is drawn selected, with arrows either side and over and under the digit being stepped, and the
-// hint stands at the bottom; otherwise the blinking cursor marks the row.
+// four shade rows with the band of the working palette's colors beside them, and the back arrow at the
+// top left while the mouse is over the picture (BackButton). While a value is entered it is the shared
+// number entry, drawn focused (NumberEntry, keyed `value`: selected digits, an arrow either side where
+// the place can move and over and under the picked digit where the value can), and the hint stands at
+// the bottom; otherwise the blinking cursor marks the row.
 //
 // The editor draws through the built-in ramp the player has underneath, never through the custom
 // set, so stepping a value never recolors the editor itself; the band shows the working palette's

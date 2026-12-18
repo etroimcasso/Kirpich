@@ -12,7 +12,7 @@
 //
 // It draws nothing and names no drawing type; its picture is the BackButton component
 // (render/components/back_button.h), handed the same field. The connect screens, the profile, the edit profile menu,
-// the username's name screen, the icon library and the icon editor's Start menu each have one.
+// the username's name screen, the icon library, the icon editor's Start menu and the palette editor each have one.
 
 #include <retropp/geometry.h>  // Vec2i
 

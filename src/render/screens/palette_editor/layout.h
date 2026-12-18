@@ -9,17 +9,24 @@
 // checks at the bottom keep the editor's heading clear of both. Shared by the screen function and by
 // the tests that read it back.
 //
-// The four shade rows stand kEntryPitch apart, each value's digits kGlyph apart, and the arrows over
-// and under an entered digit kArrowRise from it; changing one of those moves everything derived from
-// it and nothing else.
+// The four shade rows stand kEntryPitch apart and each value's digits kGlyph apart; an entered value is
+// the shared number entry (render/components/number_entry.h), whose arrows stand over and under its
+// picked digit. Changing one of those moves everything derived from it and nothing else. The mouse's
+// rows, channels and arrows are read from the same positions, below the drawing ones.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <string_view>
 
+#include "render/components/number_entry.h"      // NumberEntryLayout, kNumberEntryArrowRise
 #include "render/components/palette_preview.h"   // kPalettePreviewWordFirstY, palettePreviewWordsInside
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
+#include "render/screens/palette_editor/palette_editor_state.h"  // PaletteEditorRow
 #include "state/custom_palettes.h"               // ColorChannel, kShadeCount
+#include "systems/back_button.h"                 // kBackButtonHeight
 
 namespace kirpich::render::palette_editor {
 
@@ -61,10 +68,14 @@ inline constexpr int kChannelPitch = 32;
 inline constexpr int kValueDigits  = 3;
 inline constexpr int kValueWidth   = kValueDigits * kGlyph;
 
-// The cursor and the left arrow stand kValueCursorGap before a value, the right arrow just after it,
-// and the up and down arrows kArrowRise above and below the digit being stepped.
+// The cursor stands kValueCursorGap before a value. An entered value's left arrow stands in the same
+// place, a glyph before it, and its up and down arrows kNumberEntryArrowRise above and below the digit
+// being stepped.
 inline constexpr int kValueCursorGap = 8;
-inline constexpr int kArrowRise      = 8;
+inline constexpr int kArrowRise      = kNumberEntryArrowRise;
+
+static_assert(kValueCursorGap == kNumberEntryGlyph,
+              "an entered value's left arrow stands where the cursor stood");
 
 // The band: the four shades of the working palette as rectangles kBandWidth wide and kEntryPitch
 // tall, abutting down the right of the shade rows.
@@ -92,6 +103,12 @@ inline constexpr std::int32_t kArrowZ   = 30;
 inline constexpr int kLastEntryY = entryY(kirpich::kShadeCount - 1);
 inline constexpr int kBlueX      = valueX(kirpich::ColorChannel::BLUE);
 
+// Where the entered value of `shade`'s `channel` stands.
+[[nodiscard]] constexpr NumberEntryLayout valueLayout(std::size_t shade,
+                                                      kirpich::ColorChannel channel) noexcept {
+    return NumberEntryLayout{.x = valueX(channel), .y = entryY(shade)};
+}
+
 static_assert(kAsteriskX + kGlyph <= kScreenWidth, "the asterisk runs off the screen");
 static_assert(kPresetRightArrowX + kGlyph <= kScreenWidth, "the preset's right arrow runs off");
 static_assert(kEntryFirstY - kArrowRise >= kClearY + kGlyph,
@@ -106,6 +123,77 @@ static_assert(kEntryFirstY + static_cast<int>(kirpich::kShadeCount) * kEntryPitc
 static_assert(kHintX + static_cast<int>(kHint.size()) * kGlyph <= kScreenWidth,
               "the hint runs off the screen");
 static_assert(kHintY + kGlyph <= kScreenHeight, "the hint runs off the bottom of the screen");
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// A row of the four above the shades is its line, the screen's width across. A shade row is kEntryPitch
+// tall, centered on its line, so the four meet with no dead space between them.
+inline constexpr int kShadeRowRise = (kEntryPitch - kGlyph) / 2;
+
+[[nodiscard]] constexpr int shadeRowTop(std::size_t shade) noexcept {
+    return entryY(shade) - kShadeRowRise;
+}
+
+// The row under a pixel of the screen, or nothing off the rows.
+[[nodiscard]] constexpr std::optional<kirpich::PaletteEditorRow> paletteEditorRowAt(int x,
+                                                                                    int y) noexcept {
+    using kirpich::PaletteEditorRow;
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    constexpr std::array kLines{std::pair{kPresetY, PaletteEditorRow::PRESET},
+                                std::pair{kLoadY, PaletteEditorRow::LOAD},
+                                std::pair{kSaveY, PaletteEditorRow::SAVE},
+                                std::pair{kClearY, PaletteEditorRow::CLEAR}};
+    for (const auto& [lineY, row] : kLines) {
+        if (y >= lineY && y < lineY + kGlyph) {
+            return row;
+        }
+    }
+    for (std::size_t shade = 0; shade < kirpich::kShadeCount; ++shade) {
+        if (y >= shadeRowTop(shade) && y < shadeRowTop(shade) + kEntryPitch) {
+            return static_cast<PaletteEditorRow>(static_cast<std::size_t>(PaletteEditorRow::SHADE_1) +
+                                                 shade);
+        }
+    }
+    return std::nullopt;
+}
+
+// The channel whose value is under a pixel's column on a shade row: its three digits and the gap before
+// them, where the cursor stands. Nothing left of red or right of blue.
+[[nodiscard]] constexpr std::optional<kirpich::ColorChannel> channelAt(int x) noexcept {
+    for (std::size_t c = 0; c < kirpich::kColorChannelCount; ++c) {
+        const auto channel = static_cast<kirpich::ColorChannel>(c);
+        if (x >= valueX(channel) - kValueCursorGap && x < valueX(channel) + kValueWidth) {
+            return channel;
+        }
+    }
+    return std::nullopt;
+}
+
+// Which way the preset's arrow under a pixel steps it: -1 on the left one, +1 on the right one, 0 off both.
+[[nodiscard]] constexpr int presetArrowAt(int x, int y) noexcept {
+    if (y < kPresetY || y >= kPresetY + kGlyph) {
+        return 0;
+    }
+    if (x >= kPresetLeftArrowX && x < kPresetLeftArrowX + kGlyph) {
+        return -1;
+    }
+    if (x >= kPresetRightArrowX && x < kPresetRightArrowX + kGlyph) {
+        return +1;
+    }
+    return 0;
+}
+
+static_assert(kPresetY >= systems::kBackButtonHeight, "the preset row reaches the back arrow's corner");
+static_assert(kLoadY == kPresetY + kGlyph && kSaveY == kLoadY + kGlyph && kClearY == kSaveY + kGlyph,
+              "the four rows above the shades meet with no gap and no overlap");
+static_assert(shadeRowTop(0) >= kClearY + kGlyph, "the first shade row reaches the clear row");
+static_assert(shadeRowTop(kirpich::kShadeCount - 1) + kEntryPitch <= kHintY,
+              "the last shade row reaches the hint");
+static_assert(kRedX - kValueCursorGap >= kEntryNumberX + kGlyph,
+              "the red value's column reaches the shade's number");
+static_assert(kBlueX + kValueWidth <= kBandX, "the blue value's column reaches the band");
 
 // The held preview: the heading and its asterisk where the editor draws them, over PreviewBackdrop's
 // walls, then PalettePreview's words and pieces.
