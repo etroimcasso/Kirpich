@@ -10,6 +10,10 @@ std::string roomCountLine(int count, int maxPlayers) {
 
 std::string_view roomKindWord(kirpich::RoomKind kind) noexcept {
     switch (kind) {
+        case kirpich::RoomKind::SERIES:
+            return kSeriesValue;
+        case kirpich::RoomKind::KNOCKOUT:
+            return kKnockoutValue;
         case kirpich::RoomKind::ENDLESS:
             return kEndlessValue;
     }

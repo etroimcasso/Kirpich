@@ -10,6 +10,7 @@
 //
 // The words are lowercase in the source, as every string the font draws: the font draws capitals.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -77,9 +78,11 @@ inline constexpr std::string_view kPortLabel = "port";
 // the search screen under a found host's rules and on the confirm screen's rules line.
 inline constexpr std::string_view kWinsLabel = "wins";
 
-// Host Room's max players label; a room's mode, which the Game Rules page Host Room opens shows under
+// Host Room's max players label; a room's three modes, which the Game Rules page Host Room opens shows under
 // kModeLabel; and the room's label, which stands before the count on the search screen.
 inline constexpr std::string_view kMaxPlayersLabel = "max players";
+inline constexpr std::string_view kSeriesValue     = "series";
+inline constexpr std::string_view kKnockoutValue   = "knockout";
 inline constexpr std::string_view kEndlessValue    = "endless";
 inline constexpr std::string_view kRoomLabel       = "room";
 
@@ -539,8 +542,9 @@ static_assert(kLabelX + static_cast<int>(kMaxPlayersLabel.size()) * kGlyph <= kM
               "max players runs into its entry's left arrow");
 static_assert(kMaxPlayersEntryX + (kirpich::kMaxPlayersPlaces + 1) * kNumberEntryGlyph <= kScreenWidth,
               "max players' right arrow runs off the screen");
-static_assert(kModeValueX + static_cast<int>(kEndlessValue.size()) * kGlyph <= kModeRightArrowX,
-              "the room's mode runs into its right arrow");
+static_assert(kModeValueX + static_cast<int>(std::max({kSeriesValue.size(), kKnockoutValue.size(),
+                                                        kEndlessValue.size()})) * kGlyph <= kModeRightArrowX,
+              "a room's mode runs into its right arrow");
 static_assert(hostSetupRowAt(kLabelX, hostRowY(kirpich::HostSetupRow::MAX_PLAYERS, true), true) ==
                       kirpich::HostSetupRow::MAX_PLAYERS &&
                   hostSetupRowAt(kLabelX, hostPasswordFieldY(true), true) == kirpich::HostSetupRow::PASSWORD &&

@@ -9,6 +9,7 @@
 // last sent it, so every index this struct holds is read against it. Nothing here persists: a cold boot,
 // the reset chord and leaving the room return it to the values below.
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -17,18 +18,56 @@
 
 namespace kirpich {
 
-// How a room's queue runs. Endless is the queue that never ends: the winner stays and the loser goes to the
-// back. Its byte is the one the announce and the welcome carry; a Host Game carries kNoRoomKind there.
+// A room's mode: how its queue runs and how the room ends. In every mode a match's winner stays first in the
+// queue and plays the next challenger.
+//   ENDLESS  - the loser goes to the back of the queue, and the room never ends.
+//   KNOCKOUT - the loser is eliminated: they stay seated and watch, and are never paired again. The room
+//              ends when one player is left standing.
+//   SERIES   - the loser goes to the back, and the room ends after a set number of games, won by the player
+//              who won the most of them in this room; a tie for the most is settled by tie-breaker matches.
+// An enumerator's value is the byte the announce and the welcome carry; a Host Game carries kNoRoomKind
+// there. The order the Game Rules page steps through is kRoomModeOrder, not the values' order.
 enum class RoomKind : std::uint8_t {
-    ENDLESS = 1,
+    ENDLESS  = 1,
+    KNOCKOUT = 2,
+    SERIES   = 3,
 };
 
 // The byte the announce and the welcome carry for a game that is not a room.
 inline constexpr std::uint8_t kNoRoomKind = 0;
 
+// The modes in the order the Game Rules page's Mode row steps through them, Series first.
+inline constexpr std::array<RoomKind, 3> kRoomModeOrder{RoomKind::SERIES, RoomKind::KNOCKOUT, RoomKind::ENDLESS};
+
+// Where a room stands toward its end.
+//   PLAYING   - matches are played as the mode runs them. An Endless room is always here.
+//   TIE_BREAK - a Series has played its games with two or more players tied for the most wins; the tied
+//               players play tie-breaker matches, the first two of them at the front of the queue, until
+//               one is left.
+//   OVER      - a Series or a Knockout has ended with a winner; no match starts until the host plays again.
+enum class RoomPhase : std::uint8_t {
+    PLAYING   = 0,
+    TIE_BREAK = 1,
+    OVER      = 2,
+};
+
+// What a seat holds besides its player: their wins and losses in this room's series, counted from zero
+// when the series starts and cleared when the host plays again - never the player's lifetime record - and
+// whether they are out of a Knockout's play: eliminated by a match they lost, or seated after its first
+// match started, until the host plays again. A room of another mode leaves the counts at zero; only a
+// Knockout puts a player out of play.
+struct RoomSeatStanding {
+    std::uint8_t seriesWins   = 0;
+    std::uint8_t seriesLosses = 0;
+    bool         eliminated   = false;
+
+    friend constexpr bool operator==(const RoomSeatStanding&, const RoomSeatStanding&) = default;
+};
+
 // A match as it ends, in seats of the queue as it stands after the end: the winner, the loser (-1 when the
-// loser left the room), and the next challenger, the player the winner meets next, if any. A seat that has
-// left since reads -1.
+// loser left the room), and the next challenger, the player the winner meets next, if any - none when the
+// match has brought a Series to its tie-breaker or a Series or Knockout to its end. A seat that has left
+// since reads -1.
 struct MatchEnd {
     int                winner = 0;
     int                loser  = -1;
@@ -56,7 +95,7 @@ struct RoomState {
     // This copy's own seat.
     int ownSeat = 0;
 
-    // The room's maximum, and its kind.
+    // The room's maximum, and its mode.
     int      maxPlayers = 0;
     RoomKind kind       = RoomKind::ENDLESS;
 

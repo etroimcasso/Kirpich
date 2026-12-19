@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,7 @@ using kirpich::MatchEnd;
 using kirpich::systems::MatchStart;
 using kirpich::systems::Room;
 using kirpich::RoomKind;
+using kirpich::RoomPhase;
 
 namespace {
 
@@ -38,12 +40,38 @@ std::vector<std::string> queue(const Room& room) {
 }
 
 // A room hosted by HOST with joiners ANN, BOB and CAT on peers 0, 1 and 2.
-Room roomOfFour() {
-    Room room{named("host"), 4};
+Room roomOfFour(RoomKind kind = RoomKind::ENDLESS, int games = kirpich::systems::kGamesDefault) {
+    Room room{named("host"), 4, kind, games};
     (void)room.admit(0, named("ann"));
     (void)room.admit(1, named("bob"));
     (void)room.admit(2, named("cat"));
     return room;
+}
+
+// A room hosted by HOST with joiners ANN and BOB on peers 0 and 1.
+Room roomOfThree(RoomKind kind, int games = kirpich::systems::kGamesDefault) {
+    Room room{named("host"), 4, kind, games};
+    (void)room.admit(0, named("ann"));
+    (void)room.admit(1, named("bob"));
+    return room;
+}
+
+// Each seat's series wins and losses, front of the queue first, as "wins-losses".
+std::vector<std::string> scores(const Room& room) {
+    std::vector<std::string> text;
+    for (const kirpich::systems::Seat& seat : room.seats()) {
+        text.push_back(std::to_string(seat.standing.seriesWins) + "-" + std::to_string(seat.standing.seriesLosses));
+    }
+    return text;
+}
+
+// Who is out of a Knockout's play, front of the queue first.
+std::vector<bool> outOfPlay(const Room& room) {
+    std::vector<bool> out;
+    for (const kirpich::systems::Seat& seat : room.seats()) {
+        out.push_back(seat.standing.eliminated);
+    }
+    return out;
 }
 
 }  // namespace
@@ -316,4 +344,290 @@ TEST(Room, TheHostsScreensKnowWhileAMatchIsPlayed) {
     EXPECT_TRUE(kirpich::systems::roomStateOf(room).matchPlaying);
     (void)room.matchEnded(0);
     EXPECT_FALSE(kirpich::systems::roomStateOf(room).matchPlaying);
+}
+
+// The modes' bytes are the wire's; the Mode row steps Series, Knockout, Endless, opening at Series.
+TEST(Room, TheModesAndTheirOrder) {
+    EXPECT_EQ(static_cast<int>(RoomKind::ENDLESS), 1);
+    EXPECT_EQ(static_cast<int>(RoomKind::KNOCKOUT), 2);
+    EXPECT_EQ(static_cast<int>(RoomKind::SERIES), 3);
+    EXPECT_EQ(kirpich::kRoomModeOrder,
+              (std::array<RoomKind, 3>{RoomKind::SERIES, RoomKind::KNOCKOUT, RoomKind::ENDLESS}));
+}
+
+// A Series plays 2 to 99 games, 2 unless the host says otherwise.
+TEST(Room, TheGamesAreHeldTo2Through99) {
+    EXPECT_EQ(kirpich::systems::kGamesLow, 2);
+    EXPECT_EQ(kirpich::systems::kGamesHigh, 99);
+    EXPECT_EQ(kirpich::systems::kGamesDefault, 2);
+    EXPECT_EQ((Room{{}, 4, RoomKind::SERIES}.games()), 2);
+    EXPECT_EQ((Room{{}, 4, RoomKind::SERIES, 1}.games()), 2);
+    EXPECT_EQ((Room{{}, 4, RoomKind::SERIES, 200}.games()), 99);
+    EXPECT_EQ((Room{{}, 4, RoomKind::SERIES, 7}.games()), 7);
+    const Room room{named("host"), 4, RoomKind::SERIES, 5};
+    EXPECT_EQ(room.kind(), RoomKind::SERIES);
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_EQ(room.gamesPlayed(), 0);
+    EXPECT_FALSE(room.winner());
+}
+
+// Each game of a Series counts in its players' series score; once the games are played, the player alone at
+// the most series wins wins the room - by the wins in that room, never by the better lifetime record.
+TEST(Room, ASeriesIsWonByTheMostWinsInTheRoom) {
+    Room room{named("host"), 4, RoomKind::SERIES, 3};
+    (void)room.admit(0, named("ann"));
+    LinkedProfile cat = named("cat");
+    cat.figures.matchesWon = 50;  // the best lifetime record in the room
+    (void)room.admit(2, cat);
+    (void)room.admit(1, named("bob"));  // host, ann, cat, bob
+
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann beats the host: ann, cat, bob, host
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"1-0", "0-0", "0-0", "0-1"}));
+    EXPECT_EQ(room.gamesPlayed(), 1);
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // cat beats ann: cat, bob, host, ann
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"1-0", "0-0", "0-1", "1-1"}));
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    (void)room.startMatch();
+    const auto end = room.matchEnded(1);  // bob beats cat: bob, host, ann, cat, then the tied to the front
+    EXPECT_EQ(room.gamesPlayed(), 3);
+    EXPECT_EQ(room.phase(), RoomPhase::TIE_BREAK) << "bob, ann and cat have one win each";
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"bob", "ann", "cat", "host"}));
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"1-0", "1-1", "1-1", "0-1"}));
+
+    Room clear{named("host"), 4, RoomKind::SERIES, 3};
+    (void)clear.admit(0, named("ann"));
+    (void)clear.admit(2, cat);  // host, ann, cat
+    (void)clear.startMatch();
+    (void)clear.matchEnded(1);  // ann beats the host: ann, cat, host
+    (void)clear.startMatch();
+    (void)clear.matchEnded(0);  // ann beats cat: ann, host, cat
+    EXPECT_EQ(clear.phase(), RoomPhase::PLAYING);
+    (void)clear.startMatch();
+    const auto last = clear.matchEnded(1);  // the host beats ann: host, cat, ann
+    EXPECT_EQ(scores(clear), (std::vector<std::string>{"1-1", "0-1", "2-1"}));
+    EXPECT_EQ(clear.phase(), RoomPhase::OVER);
+    EXPECT_EQ(clear.winner(), 2) << "ann, with two wins in the room, over cat's fifty in a lifetime";
+    EXPECT_EQ(clear.seats()[1].profile.figures.matchesWon, 50u);
+    ASSERT_TRUE(last);
+    EXPECT_FALSE(last->next) << "nobody is the next challenger once the room is over";
+    EXPECT_FALSE(clear.canStart());
+    EXPECT_FALSE(clear.startMatch());
+    ASSERT_TRUE(end);
+    EXPECT_FALSE(end->next) << "nor at the tie-breaker";
+}
+
+// A Series tied for the most wins goes to the tie-breaker: the tied players move to the front in queue order,
+// the tie-breaker is not one of the games, and its winner wins the room.
+TEST(Room, ATiedSeriesGoesToTheTieBreaker) {
+    Room room = roomOfThree(RoomKind::SERIES, 2);
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // the host beats ann: host, bob, ann
+    (void)room.startMatch();
+    const auto end = room.matchEnded(1);  // bob beats the host: bob, ann, host
+    EXPECT_EQ(room.phase(), RoomPhase::TIE_BREAK);
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"bob", "host", "ann"})) << "the tied two at the front";
+    EXPECT_EQ(room.tiedSeats(), (std::vector<int>{0, 1}));
+    EXPECT_EQ(end, (MatchEnd{.winner = 0, .loser = 1, .next = std::nullopt})) << "the end follows its players";
+    EXPECT_EQ(room.lastMatch(), end);
+    EXPECT_EQ(room.standing(), 0);
+    EXPECT_FALSE(room.winner());
+
+    EXPECT_TRUE(room.canStart());
+    EXPECT_EQ(room.startMatch(), (MatchStart{.masterSeat = 0, .slaveSeat = 1}));
+    (void)room.matchEnded(1);  // the host wins the tie-breaker: host, ann, bob
+    EXPECT_EQ(room.gamesPlayed(), 2) << "a tie-breaker is not one of the games";
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"2-1", "0-1", "1-1"}));
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_TRUE(room.tiedSeats().empty());
+}
+
+// With three tied, the first two play, and the winner meets the next tied player until one is left.
+TEST(Room, AThreeWayTieTakesTwoTieBreakers) {
+    Room room = roomOfThree(RoomKind::SERIES, 3);
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // the host beats ann: host, bob, ann
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // bob beats the host: bob, ann, host
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann beats bob: ann, host, bob
+    EXPECT_EQ(room.phase(), RoomPhase::TIE_BREAK);
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"ann", "host", "bob"}));
+    EXPECT_EQ(room.tiedSeats(), (std::vector<int>{0, 1, 2}));
+
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // the host beats ann, who is out of the tie: host, bob, ann
+    EXPECT_EQ(room.phase(), RoomPhase::TIE_BREAK);
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"host", "bob", "ann"}));
+    EXPECT_EQ(room.tiedSeats(), (std::vector<int>{0, 1}));
+
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // bob beats the host
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(queue(room)[*room.winner()], "bob");
+    EXPECT_EQ(room.gamesPlayed(), 3);
+}
+
+// A tied player who leaves is out of the tie; the last one left in it wins.
+TEST(Room, ATiedPlayerWhoLeavesLeavesTheTie) {
+    Room room = roomOfThree(RoomKind::SERIES, 2);
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // the host beats ann: host, bob, ann
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // bob beats the host: tied bob and host at the front, ann
+    ASSERT_EQ(room.phase(), RoomPhase::TIE_BREAK);
+    (void)room.depart(1);  // bob
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(queue(room)[*room.winner()], "host");
+}
+
+// A Series match a player leaves is a game played and the other player's series win.
+TEST(Room, ASeriesMatchLeftMidWayIsTheOtherPlayersWin) {
+    Room room = roomOfThree(RoomKind::SERIES, 3);
+    (void)room.startMatch();  // the host against ann
+    const auto departure = room.depart(0);
+    ASSERT_TRUE(departure);
+    EXPECT_TRUE(departure->ended);
+    EXPECT_EQ(room.gamesPlayed(), 1);
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"1-0", "0-0"}));
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+}
+
+// The last game left mid-way still ends the series.
+TEST(Room, ASeriesEndsOnAGameLeftMidWay) {
+    Room room = roomOfThree(RoomKind::SERIES, 2);
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // the host beats ann: host, bob, ann
+    (void)room.startMatch();   // the host against bob
+    const auto departure = room.depart(1);
+    ASSERT_TRUE(departure && departure->ended);
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_FALSE(departure->ended->next);
+}
+
+// A Knockout's loser is out of play: still seated, never paired again, until one player is left standing.
+TEST(Room, AKnockoutRunsToTheLastOneStanding) {
+    Room room = roomOfFour(RoomKind::KNOCKOUT);
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann beats the host: ann, bob, cat, host
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false, false, true}));
+    EXPECT_EQ(room.nextChallenger(), 1);
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // bob beats ann: bob, cat, host, ann
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"bob", "cat", "host", "ann"}));
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false, true, true}));
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_TRUE(room.canStart());
+    (void)room.startMatch();
+    EXPECT_FALSE(room.nextChallenger()) << "nobody waiting is still in play";
+    const auto end = room.matchEnded(0);  // bob beats cat: bob, host, ann, cat
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_EQ(room.seats().size(), 4u) << "the eliminated stay seated";
+    EXPECT_EQ(room.gamesPlayed(), 3);
+    EXPECT_FALSE(room.canStart());
+    ASSERT_TRUE(end);
+    EXPECT_FALSE(end->next);
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"0-0", "0-0", "0-0", "0-0"})) << "no series score";
+}
+
+// The field is set when a Knockout's first match starts: a player who arrives after waits out of play.
+TEST(Room, AKnockoutsLateArrivalWaitsOutOfPlay) {
+    Room room{named("host"), 4, RoomKind::KNOCKOUT};
+    (void)room.admit(0, named("ann"));
+    (void)room.admit(1, named("bob"));
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false, false})) << "before the first match";
+    (void)room.startMatch();
+    (void)room.admit(2, named("cat"));
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false, false, true})) << "during it";
+    (void)room.matchEnded(0);  // the host beats ann: host, bob, cat, ann
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"host", "bob", "cat", "ann"}));
+    EXPECT_EQ(room.nextChallenger(), 1);
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // the host beats bob
+    EXPECT_EQ(room.phase(), RoomPhase::OVER) << "cat arrived too late to play";
+}
+
+// A Knockout ends once a match has been played and the rest are gone, but not before any match.
+TEST(Room, AKnockoutEndsWhenTheOthersLeave) {
+    Room early{named("host"), 4, RoomKind::KNOCKOUT};
+    (void)early.admit(0, named("ann"));
+    (void)early.depart(0);
+    EXPECT_EQ(early.phase(), RoomPhase::PLAYING) << "nobody has played";
+
+    Room room = roomOfThree(RoomKind::KNOCKOUT);
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // the host beats ann: host, bob, ann
+    (void)room.depart(1);      // bob leaves while waiting
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_FALSE(room.lastMatch()->next);
+}
+
+// A Knockout match a player leaves is a match played; the other player stays in play.
+TEST(Room, AKnockoutMatchLeftMidWayEndsItForTheOther) {
+    Room room = roomOfThree(RoomKind::KNOCKOUT);
+    (void)room.startMatch();
+    (void)room.depart(0);  // ann leaves her first match: host, bob
+    EXPECT_EQ(room.gamesPlayed(), 1);
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false}));
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_TRUE(room.canStart());
+}
+
+// Play again: every seat back in arrival order, the scores cleared and nobody out, the room playing; the
+// departures not yet told are kept.
+TEST(Room, PlayAgainPutsTheQueueBackInArrivalOrder) {
+    Room room = roomOfFour(RoomKind::KNOCKOUT);
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann beats the host
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // bob beats ann
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // bob beats cat: over
+    EXPECT_FALSE(room.admit(7, named("dan"))) << "the room is full";
+    (void)room.depart(0);               // ann leaves
+    ASSERT_EQ(room.phase(), RoomPhase::OVER);
+    (void)room.admit(3, named("eve"));  // after the field was set
+
+    room.restart();
+    EXPECT_EQ(queue(room), (std::vector<std::string>{"host", "bob", "cat", "eve"}));
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false, false, false}));
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_EQ(room.gamesPlayed(), 0);
+    EXPECT_FALSE(room.winner());
+    EXPECT_FALSE(room.standing());
+    EXPECT_FALSE(room.lastMatch());
+    EXPECT_FALSE(room.match());
+    EXPECT_TRUE(room.canStart());
+    EXPECT_EQ(room.takeDepartures().size(), 1u) << "ann's leaving is still to be told";
+
+    Room series = roomOfThree(RoomKind::SERIES, 2);
+    (void)series.startMatch();
+    (void)series.matchEnded(1);
+    (void)series.startMatch();
+    (void)series.matchEnded(0);
+    ASSERT_EQ(series.phase(), RoomPhase::OVER);
+    series.restart();
+    EXPECT_EQ(queue(series), (std::vector<std::string>{"host", "ann", "bob"}));
+    EXPECT_EQ(scores(series), (std::vector<std::string>{"0-0", "0-0", "0-0"}));
+    EXPECT_EQ(series.seats()[1].profile.figures.matchesWon, 2u) << "the lifetime record is not the series'";
+}
+
+// An Endless room never ends and keeps no score.
+TEST(Room, AnEndlessRoomKeepsNoScore) {
+    Room room = roomOfFour();
+    for (int match = 0; match < 6; ++match) {
+        ASSERT_TRUE(room.startMatch());
+        ASSERT_TRUE(room.matchEnded(match % 2));
+    }
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_EQ(room.gamesPlayed(), 0);
+    EXPECT_EQ(scores(room), (std::vector<std::string>{"0-0", "0-0", "0-0", "0-0"}));
+    EXPECT_EQ(outOfPlay(room), (std::vector<bool>{false, false, false, false}));
+    EXPECT_TRUE(room.canStart());
+    EXPECT_TRUE(room.lastMatch()->next);
 }
