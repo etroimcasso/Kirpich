@@ -416,19 +416,19 @@ void initTitleScreen(GameContext& game, const ShowStatsQuery& showStats) {
         game.display.map[kCopyrightRow][col] = static_cast<std::uint8_t>(CharTile::SPACE);
     }
 
-    // The 1P/2P selector cursor (:558-564): clear the object buffer, then seed OAM object 0. The
-    // cursor starts on the player-count row whatever it was on when the player last left the screen.
+    // The 1P/2P selector cursor (:558-564): clear the object buffer, then place OAM object 0 from the
+    // state, as every frame after does (placeTitleCursor). The cursor starts on the player-count row
+    // whatever row it was on when the player last left the screen, in the column the one/two-player
+    // flag names - so a return from two-player shows it on 2P from the first frame - and as the heart
+    // while heart mode is on.
     clearOamObjects(game);
     game.screens.titleSettingsSelected = false;
-    game.engine.oam[0].y = kTitleCursorY;
-    game.engine.oam[0].x = kCursorX1P;
-    // Heart mode is sticky across the session, so the selector is seeded as the heart if the mode is
-    // already on when the title screen is (re-)entered — not always the plain selector.
-    game.engine.oam[0].tile = titleCursorTile(game.flow.heartMode);
 
     // The port's own bottom row, over the blank band the player options' underline leaves, and then
     // the copyright line beneath it.
-    drawTitleObjects(game, showStats ? showStats() : false);
+    const bool twoItems = showStats ? showStats() : false;
+    drawTitleObjects(game, twoItems);
+    placeTitleCursor(game, twoItems);
 
     game.audioCues.music = MusicId::TITLE;  // wNewMusicID = 3 (:565-566)
 
