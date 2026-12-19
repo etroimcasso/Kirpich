@@ -6,7 +6,9 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "state/link_state.h"
 #include "systems/opponent_field.h"    // fieldCrossesThisTick, fieldFrame, onFieldArrived, forgetOldOpponentField
@@ -270,6 +272,7 @@ void LinkTransport::reopen() {
     knocking_     = -1;
     port_         = 0;
     refused_.clear();
+    waiting_.clear();
     room_     = nullptr;
     holdOpen_ = false;
     shown_    = -1;
@@ -572,44 +575,88 @@ void LinkTransport::applyArrivals(GameContext& game) {
     std::sort(arrivals_.begin(), arrivals_.end(),
               [](const Arrival& a, const Arrival& b) { return a.sequence < b.sequence; });
 
+    // Everything read is queued behind what still waits, in the order it was sent.
+    const auto queue = [this](PeerMessage message) {
+        waiting_.push_back(Waiting{.peer = peer_, .message = std::move(message)});
+    };
     for (const Arrival& arrival : arrivals_) {
         switch (arrival.message) {
-            case LinkMessage::CLOCK:
-                onClockArrived(game, clocks[arrival.index].value.byte, dialed_);
-                break;
-            case LinkMessage::SHIFT:
-                onShiftArrived(game, shifts[arrival.index].value.byte);
-                break;
-            case LinkMessage::BOARD:
-                onBoardArrived(game, boards[arrival.index].value);
-                break;
-            case LinkMessage::PIECE_LIST:
-                onPieceListArrived(game, lists[arrival.index].value);
-                break;
-            case LinkMessage::RULES:
-                onRulesArrived(game, rules[arrival.index].value);
-                break;
-            case LinkMessage::LEFT:
+            case LinkMessage::CLOCK: queue(clocks[arrival.index].value); break;
+            case LinkMessage::SHIFT: queue(shifts[arrival.index].value); break;
+            case LinkMessage::BOARD: queue(boards[arrival.index].value); break;
+            case LinkMessage::PIECE_LIST: queue(lists[arrival.index].value); break;
+            case LinkMessage::RULES: queue(rules[arrival.index].value); break;
+            case LinkMessage::LEFT: queue(lefts[arrival.index].value); break;
+            case LinkMessage::FIELD: queue(fields[arrival.index].value); break;
+            case LinkMessage::PAUSE: queue(pauses[arrival.index].value); break;
+            case LinkMessage::CONFIRM: queue(confirms[arrival.index].value); break;
+            case LinkMessage::SEAT: queue(seats[arrival.index].value); break;
+            case LinkMessage::SEAT_LEFT: queue(seatsLeft[arrival.index].value); break;
+            case LinkMessage::ROOM: queue(rooms[arrival.index].value); break;
+            case LinkMessage::MATCH_START: queue(starts[arrival.index].value); break;
+            case LinkMessage::MATCH_END: queue(ends[arrival.index].value); break;
+            case LinkMessage::DEPARTED: queue(departed[arrival.index].value); break;
+            case LinkMessage::OPPONENT_LEFT: queue(opponentsLeft[arrival.index].value); break;
+            case LinkMessage::HELLO:
+            case LinkMessage::WELCOME:
+            case LinkMessage::REFUSED:
+            case LinkMessage::PROFILE:
+            case LinkMessage::RESULT:
+                break;  // the pairing's, read before anything the accepted peer sends; a RESULT is the room host's
+        }
+    }
+
+    // Then applied, in that order, one CLOCK or SHIFT at most: the second, and all behind it, wait for the next
+    // drain, so the protocol reads each transfer before another arrives. What waits from a peer this copy no
+    // longer talks to is dropped; applying a LEFT or an OPPONENT_LEFT can end the conversation.
+    bool transferApplied = false;
+    while (!waiting_.empty()) {
+        if (waiting_.front().peer != peer_) {
+            waiting_.pop_front();
+            continue;
+        }
+        const bool transfer = std::holds_alternative<ClockFrame>(waiting_.front().message) ||
+                              std::holds_alternative<ShiftFrame>(waiting_.front().message);
+        if (transfer && transferApplied) {
+            break;
+        }
+        transferApplied = transferApplied || transfer;
+        const PeerMessage message = std::move(waiting_.front().message);
+        waiting_.pop_front();
+        apply(game, message);
+    }
+}
+
+void LinkTransport::apply(GameContext& game, const PeerMessage& message) {
+    std::visit(
+        [this, &game](const auto& frame) {
+            using Frame = std::decay_t<decltype(frame)>;
+            if constexpr (std::is_same_v<Frame, ClockFrame>) {
+                onClockArrived(game, frame.byte, dialed_);
+            } else if constexpr (std::is_same_v<Frame, ShiftFrame>) {
+                onShiftArrived(game, frame.byte);
+            } else if constexpr (std::is_same_v<Frame, BoardFrame>) {
+                onBoardArrived(game, frame);
+            } else if constexpr (std::is_same_v<Frame, PieceListFrame>) {
+                onPieceListArrived(game, frame);
+            } else if constexpr (std::is_same_v<Frame, RulesFrame>) {
+                onRulesArrived(game, frame);
+            } else if constexpr (std::is_same_v<Frame, LeftFrame>) {
                 peerLeft(game, wiring_);
-                break;
-            case LinkMessage::FIELD:
-                onFieldArrived(game, fields[arrival.index].value);
-                break;
-            case LinkMessage::PAUSE:
-                onPauseArrived(game, pauses[arrival.index].value.held != 0);
-                break;
-            case LinkMessage::CONFIRM:
+            } else if constexpr (std::is_same_v<Frame, FieldFrame>) {
+                onFieldArrived(game, frame);
+            } else if constexpr (std::is_same_v<Frame, PauseFrame>) {
+                onPauseArrived(game, frame.held != 0);
+            } else if constexpr (std::is_same_v<Frame, ConfirmFrame>) {
                 agreed_                      = true;
                 game.connect.joinerConfirmed = true;
-                break;
-            case LinkMessage::ROOM: {
-                const RoomFrame& frame = rooms[arrival.index].value;
-                RoomState&       room  = game.room;
-                room.inRoom     = true;
-                room.ownSeat    = frame.ownSeat;
-                room.maxPlayers = frame.maxPlayers;
-                room.kind       = static_cast<RoomKind>(frame.kind);
-                room.standing   = frame.standing == kNoSeat ? std::nullopt : std::optional<int>{frame.standing};
+            } else if constexpr (std::is_same_v<Frame, RoomFrame>) {
+                RoomState& room = game.room;
+                room.inRoom      = true;
+                room.ownSeat     = frame.ownSeat;
+                room.maxPlayers  = frame.maxPlayers;
+                room.kind        = static_cast<RoomKind>(frame.kind);
+                room.standing    = frame.standing == kNoSeat ? std::nullopt : std::optional<int>{frame.standing};
                 room.games       = frame.games;
                 room.gamesPlayed = frame.gamesPlayed;
                 room.phase       = static_cast<RoomPhase>(frame.phase);
@@ -621,11 +668,8 @@ void LinkTransport::applyArrivals(GameContext& game) {
                 if (room.lastMatch && room.phase != RoomPhase::PLAYING) {
                     room.lastMatch->next.reset();
                 }
-                break;
-            }
-            case LinkMessage::SEAT: {
-                const SeatFrame& frame = seats[arrival.index].value;
-                RoomState&       room  = game.room;
+            } else if constexpr (std::is_same_v<Frame, SeatFrame>) {
+                RoomState& room = game.room;
                 if (frame.seat >= room.roster.size()) {
                     room.roster.resize(static_cast<std::size_t>(frame.seat) + 1);
                     room.standings.resize(room.roster.size());
@@ -635,13 +679,9 @@ void LinkTransport::applyArrivals(GameContext& game) {
                 if (frame.iconEdited) {
                     room.iconsPending.push_back(frame.seat);
                 }
-                break;
-            }
-            case LinkMessage::SEAT_LEFT:
-                applySeatLeft(game, seatsLeft[arrival.index].value.seat);
-                break;
-            case LinkMessage::MATCH_START: {
-                const MatchStartFrame& frame = starts[arrival.index].value;
+            } else if constexpr (std::is_same_v<Frame, SeatLeftFrame>) {
+                applySeatLeft(game, frame.seat);
+            } else if constexpr (std::is_same_v<Frame, MatchStartFrame>) {
                 game.room.matchStart =
                     RoomMatchStart{.opponentSeat = frame.opponentSeat == kNoSeat
                                                        ? std::nullopt
@@ -649,35 +689,22 @@ void LinkTransport::applyArrivals(GameContext& game) {
                                    .clocks       = frame.clocks};
                 game.room.departures.clear();
                 game.room.lastMatch.reset();
-                break;
-            }
-            case LinkMessage::MATCH_END: {
-                const MatchEndFrame& frame = ends[arrival.index].value;
+            } else if constexpr (std::is_same_v<Frame, MatchEndFrame>) {
                 game.room.lastMatch =
                     MatchEnd{.winner = frame.winner,
                              .loser  = frame.loser == kNoSeat ? -1 : frame.loser,
                              .next   = frame.next == kNoSeat ? std::nullopt : std::optional<int>{frame.next}};
-                break;
-            }
-            case LinkMessage::DEPARTED: {
-                const DepartedFrame& frame = departed[arrival.index].value;
+            } else if constexpr (std::is_same_v<Frame, DepartedFrame>) {
                 std::array<std::uint8_t, kUsernameLength> name{};
                 std::transform(frame.name.begin(), frame.name.end(), name.begin(),
                                [](char c) { return static_cast<std::uint8_t>(c); });
                 game.room.departures.push_back(LinkedProfile{.name = usernameFromBytes(name)});
-                break;
-            }
-            case LinkMessage::OPPONENT_LEFT:
+            } else {
+                static_assert(std::is_same_v<Frame, OpponentLeftFrame>);
                 opponentLeftRoom(game, wiring_);
-                break;
-            case LinkMessage::HELLO:
-            case LinkMessage::WELCOME:
-            case LinkMessage::REFUSED:
-            case LinkMessage::PROFILE:
-            case LinkMessage::RESULT:
-                break;  // the pairing's, read before anything the accepted peer sends; a RESULT is the room host's
-        }
-    }
+            }
+        },
+        message);
 }
 
 void LinkTransport::send(GameContext& game) {
@@ -1137,6 +1164,7 @@ void LinkTransport::relayFrom(int from, int to) {
 // What a player sent of the round's messages before its match began - a reply to a clock that crossed after
 // its last match ended - is dropped, so its next match starts clean.
 void LinkTransport::discardProtocol(int peer) {
+    std::erase_if(waiting_, [peer](const Waiting& w) { return w.peer == peer; });
     net::Peer from = link_->peer(peer);
     (void)from.arrived<ClockFrame>(LinkMessage::CLOCK);
     (void)from.arrived<ShiftFrame>(LinkMessage::SHIFT);

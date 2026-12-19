@@ -60,6 +60,13 @@
 // fallen, and a host on its waiting screen takes the next joiner that dials in. A room's host reads a
 // member's LEFT or its fallen connection as the member leaving the room.
 //
+// What the accepted peer sends is applied in the order it was sent, and at most one CLOCK or SHIFT a drain:
+// a second one, and everything sent after it, waits for the next drain. The game's handlers read one
+// transfer a tick - a byte that arrived is read before the next can overwrite it, as the cable's single
+// shift register has it - so two bytes the network delivers together still reach them a tick apart. What
+// waits from a peer this copy no longer talks to is dropped, and so is everything that waits when the link
+// reopens.
+//
 // The host owns one LinkTransport. The connect screens reach it through their wiring
 // (render/screens/connect/connect.h): host() listens, dial() dials, approve() and decline() answer the
 // held joiner, confirm() accepts the game a host welcomed this copy to, and reopen() hangs up; the
@@ -69,7 +76,7 @@
 // (render/screens/room/room_screens.h). The frame calls it three times a tick, around the dispatch:
 //
 //     transport.holdOpen(...);  // a room's host: whether its screen can ask about a joiner
-//     transport.drain(game);    // the pairing, then every arrival since the last tick, into the protocol
+//     transport.drain(game);    // the pairing, then what has arrived, one transfer at most, into the protocol
 //     dispatcher.tick(game, held, typed);
 //     kirpich::systems::linkBeat(game);
 //     transport.send(game);     // what this tick queued, then the field, to that peer
@@ -83,10 +90,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "state/game_rules.h"  // kDefaultWins
@@ -458,6 +467,15 @@ private:
         std::size_t   index    = 0;  // into that message's arrived span
     };
 
+    // A message the accepted peer sent, waiting to be applied, and the peer it came from.
+    using PeerMessage = std::variant<ClockFrame, ShiftFrame, BoardFrame, PieceListFrame, RulesFrame, LeftFrame,
+                                     FieldFrame, PauseFrame, ConfirmFrame, SeatFrame, SeatLeftFrame, RoomFrame,
+                                     MatchStartFrame, MatchEndFrame, DepartedFrame, OpponentLeftFrame>;
+    struct Waiting {
+        int         peer = -1;
+        PeerMessage message;
+    };
+
     [[nodiscard]] bool hostBusy(const GameContext& game) const noexcept;
     void refuse(int peer, std::uint8_t reason);
     void dropRefused();
@@ -467,6 +485,7 @@ private:
     void pairAsHost(GameContext& game);
     void pairAsJoiner(GameContext& game);
     void applyArrivals(GameContext& game);
+    void apply(GameContext& game, const PeerMessage& message);
 
     // A member of the room this host serves: a joiner welcomed, and seated once its CONFIRM arrives.
     struct Member {
@@ -503,6 +522,7 @@ private:
     std::uint16_t                     port_         = 0;
     std::vector<Refused>              refused_;   // joiners refused and not gone yet
     std::vector<Arrival>              arrivals_;  // reused tick to tick
+    std::deque<Waiting>               waiting_;   // what the accepted peer sent, in order, not applied yet
 
     // The room this host serves, while it serves one.
     Room*                        room_     = nullptr;

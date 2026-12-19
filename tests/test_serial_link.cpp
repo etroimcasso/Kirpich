@@ -28,6 +28,7 @@
 #include "systems/menu_screens.h"
 #include "systems/serial_link.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_setup.h"
 
 namespace {
 
@@ -432,9 +433,9 @@ TEST(SerialLink, TheDemoStagesZeroAndAnnouncesItsExit) {
     EXPECT_EQ(leaving.flow.gameState, GameState::INIT_TITLE_SCREEN);
 }
 
-// The transport runs the interrupt in the order the bytes crossed, even when a reply and a clock
-// arrive in the same tick.
-TEST(SerialLink, ArrivalsAreAppliedInArrivalOrder) {
+// The transport runs the interrupt in the order the bytes crossed, one transfer a drain, even when a reply
+// and a clock arrive in the same tick: the reply first, and the clock at the next drain.
+TEST(SerialLink, ArrivalsAreAppliedInArrivalOrderOneTransferADrain) {
     sys::LinkTransport sender;
     sys::LinkTransport receiver;
     ASSERT_EQ(sender.openInProcess("serial link arrival order", true), retropp::net::Status::Ok);
@@ -445,16 +446,82 @@ TEST(SerialLink, ArrivalsAreAppliedInArrivalOrder) {
     to.multiplayer.role          = SerialRole::SLAVE;
     to.multiplayer.protocolState = SerialState::RECEIVE;
 
-    // The reply first, then a clock: the receiver latches 0x11, then 0x22 over it.
     from.link.outgoing.push_back({LinkByteKind::SHIFT, 0x11});
     from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x22});
     sender.send(from);
 
-    // Both must be waiting before the one drain, so the merge is what decides the order.
+    // Both must be waiting before the first drain, so the transport is what spaces them.
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x11) << "the reply, alone";
+    EXPECT_EQ(outgoingCount(to), 0u) << "a reply is not answered";
 
-    EXPECT_EQ(to.multiplayer.rx, 0x22);
+    to.multiplayer.transferCompleted = 0;
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x22) << "the clock, a drain later";
+    EXPECT_EQ(to.multiplayer.transferCompleted, 1);
     ASSERT_EQ(outgoingCount(to), 1u) << "the clock is answered";
     EXPECT_EQ(to.link.outgoing[0].kind, LinkByteKind::SHIFT);
+}
+
+// Two clocks that reach the slave together are read a tick apart, so neither byte is lost under the other.
+TEST(SerialLink, TwoClocksThatArriveTogetherAreReadATickApart) {
+    sys::LinkTransport sender;
+    sys::LinkTransport receiver;
+    ASSERT_EQ(sender.openInProcess("serial link two clocks", true), retropp::net::Status::Ok);
+    ASSERT_EQ(receiver.openInProcess("serial link two clocks", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    to.multiplayer.role          = SerialRole::SLAVE;
+    to.multiplayer.protocolState = SerialState::RECEIVE;
+    to.link.staged               = 0x55;
+
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x31});
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x32});
+    sender.send(from);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x31);
+    EXPECT_EQ(outgoingCount(to), 1u) << "one answer this drain";
+    to.link.outgoing = {};
+    to.multiplayer.transferCompleted = 0;
+
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x32);
+    EXPECT_EQ(to.multiplayer.transferCompleted, 1);
+    EXPECT_EQ(outgoingCount(to), 1u);
+
+    to.link.outgoing = {};
+    to.multiplayer.transferCompleted = 0;
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.transferCompleted, 0) << "nothing more waits";
+}
+
+// The music screen's confirmation and the master's first byte from the height screen reaching the slave
+// together: the slave reads the confirmation and follows the master off the music screen, rather than reading
+// only the byte after it and staying behind.
+TEST(SerialLink, TheMusicConfirmationIsReadWhenTheNextByteArrivesWithIt) {
+    sys::LinkTransport sender;
+    sys::LinkTransport receiver;
+    ASSERT_EQ(sender.openInProcess("serial link music confirmation", true), retropp::net::Status::Ok);
+    ASSERT_EQ(receiver.openInProcess("serial link music confirmation", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext slave;
+    slave.multiplayer.role          = SerialRole::SLAVE;
+    slave.multiplayer.isMultiplayer = true;
+    slave.link.serialEnabled        = true;
+    sys::initTwoPlayerMusicSelection(slave);
+    ASSERT_EQ(slave.flow.gameState, GameState::SELECT_2P_MUSIC);
+
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, kirpich::kSerialMusicChosen});
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x00});
+    sender.send(from);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    receiver.drain(slave);
+    sys::selectTwoPlayerMusic(slave);
+    EXPECT_EQ(slave.flow.gameState, GameState::INIT_2P_DIFFICULTY);
 }
