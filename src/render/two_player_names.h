@@ -30,8 +30,8 @@ namespace kirpich::render {
 
 // ── When ────────────────────────────────────────────────────────────────────────────────────────────
 
-// Whether the height screen is the one up: from SELECT_2P_HEIGHT, whose init laid it, through INIT_2P_GAME,
-// which shows it until its handler draws the round.
+// Whether the height screen is the one up: on SELECT_2P_HEIGHT, whose init laid it. The countdown follows it
+// (render/screens/get_ready/screen.h).
 [[nodiscard]] bool twoPlayerHeightScreenShown(const systems::GameContext& game) noexcept;
 
 // Whether the height screen's boxes hold their faces, which is when an icon stands in one: SELECT_2P_HEIGHT

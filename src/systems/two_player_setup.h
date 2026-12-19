@@ -15,6 +15,9 @@
 //   INIT_2P_DIFFICULTY       the master draws the round's 256 pieces; both lay the height screen
 //   SELECT_2P_HEIGHT         each side picks its own starting height and sees the other's; the
 //                            master's Start begins the round
+//   GET_READY                the countdown, `get ready` 3, 2 and 1 and then `go!`, half a second each; then
+//                            the
+//                            master lays its starting garbage (render/screens/get_ready/get_ready.h)
 //   INIT_2P_GAME             the round's screen, panel and pieces, at level 1 and thirty lines, and
 //                            the master's heart rule for the round, which goes to the slave
 //   INIT_2P_GAME_2           the master sends its starting garbage and its piece list; at its end
@@ -22,9 +25,9 @@
 //   PREPARE_GARBAGE          the field is revealed; both sides meet at a barrier; the round starts
 //
 // A rematch takes a shorter path. The difficulty init lays its brick row and then goes straight to the
-// round start: no height screen, no face pair, no music call and no tally clear, and the copy passes
-// through the round init in the same tick. The second round therefore starts at once with the first
-// round's heights and music, and with a fresh piece list.
+// countdown: no height screen, no face pair, no music call and no tally clear, and when the countdown ends
+// the copy passes through the round init in the same tick. The next round therefore starts after the
+// countdown with the last round's heights and music, and with a fresh piece list.
 //
 // The exact protocol - each code, the one-transfer lag, the barriers - is in
 // docs/contracts/serial-multiplayer-state.md; the guide is docs/engine/two-player.md.
@@ -97,8 +100,8 @@ void selectTwoPlayerMusic(GameContext& game);
 // and then the round's 256 into the piece list; both load the difficulty backdrop, empty the field,
 // request a send, clear the protocol bytes and build the attack row of ten bricks.
 //
-// A rematch (subsequentRound) stops there and goes to the round start - the master's garbage and the
-// round init, in this same tick. A first round goes on: the two players' names on the plates and in the
+// A rematch (subsequentRound) stops there and goes to the countdown, after which the master lays its garbage
+// and both run the round init (beginRoundAfterCountdown). A first round goes on: the two players' names on the plates and in the
 // title (systems/two_player_names.h), the music, a face for each side with no icon of its own, both height
 // cursors, the tallies cleared, and the height screen. A side that has an icon gets no face objects; the
 // frame draws its icon there (render/two_player_names.h).
@@ -107,8 +110,9 @@ void initTwoPlayerDifficulty(GameContext& game, const TwoPlayerWiring& wiring);
 // GameState_17 (tetris.asm:1073-1196) — the height screen. Each side walks its own cursor over the two
 // rows of three heights and sends its height on every completed transfer; the master's own height is
 // marioStartHeight and the slave's luigiStartHeight, and each side takes the other's from the wire.
-// The master's Start sends kSerialStartGame, and the transfer that carries it starts the round on both.
-void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring);
+// The master's Start sends kSerialStartGame, and the transfer that carries it takes both to the countdown
+// before the round.
+void selectTwoPlayerHeight(GameContext& game);
 
 // GameState_18 (tetris.asm:1217-1289) — lay the round: the piece slots from their templates, the
 // score and the line-clear list cleared, the two-player backdrop in both maps with the pause message in
@@ -133,6 +137,10 @@ void twoPlayerBulkTransfer(GameContext& game, const NowNanos& now = {});
 // the attack row's hole (at the wipe's fifth step), then wait for both sides at the round-start barrier
 // and start the round.
 void prepareTwoPlayerRound(GameContext& game);
+
+// The countdown has ended (render/screens/get_ready/get_ready.h): the master lays its starting garbage, then a
+// first round goes to INIT_2P_GAME, and a rematch runs the round init (initTwoPlayerRound) in this same tick.
+void beginRoundAfterCountdown(GameContext& game, const TwoPlayerWiring& wiring);
 
 // ── The bulk transfer's two messages ────────────────────────────────────────────────────────────────
 
@@ -163,7 +171,8 @@ void onRulesArrived(GameContext& game, const RulesFrame& frame);
 
 // ── Installer ───────────────────────────────────────────────────────────────────────────────────────
 
-// Install the seven handlers above into their dispatch slots ($2A, $2B, $16, $17, $18, $19, $1C).
+// Install the seven handlers above into their dispatch slots ($2A, $2B, $16, $17, $18, $19, $1C), and the
+// countdown into GET_READY (installGetReady).
 void installTwoPlayerSetupHandlers(GameStateDispatcher& dispatcher, TwoPlayerWiring wiring);
 
 }  // namespace kirpich::systems

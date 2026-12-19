@@ -134,6 +134,8 @@ add_library(kirpich-lib STATIC
     render/screens/icon_editor/tool_icon.cpp
     render/screens/icon_library/icon_library.cpp
     render/screens/icon_library/screen.cpp
+    render/screens/get_ready/get_ready.cpp
+    render/screens/get_ready/screen.cpp
     render/screens/room/room_screens.cpp
     render/screens/room/roster.cpp
     render/screens/room/screen.cpp

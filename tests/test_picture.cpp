@@ -47,6 +47,7 @@ GameContext settingsOver(GameState from, GameState showing) {
 constexpr std::array kEveryTwoPlayerState{
     GameState::INIT_2P_MUSIC_SELECTION, GameState::SELECT_2P_MUSIC,
     GameState::INIT_2P_DIFFICULTY,      GameState::SELECT_2P_HEIGHT,
+    GameState::GET_READY,
     GameState::INIT_2P_GAME,            GameState::INIT_2P_GAME_2,
     GameState::PREPARE_GARBAGE,         GameState::TWO_PLAYER_GAME,
     GameState::TWO_PLAYER_END_JINGLE,   GameState::INIT_2P_VICTORY,

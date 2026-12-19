@@ -87,6 +87,7 @@
 #include "render/screens/dmg_screen/screen.h"
 #include "render/screens/first_launch/first_launch.h"
 #include "render/screens/first_launch/screen.h"
+#include "render/screens/get_ready/screen.h"
 #include "render/screens/icon_editor/icon_editor.h"
 #include "render/screens/icon_editor/screen.h"
 #include "render/screens/icon_library/icon_library.h"
@@ -1189,6 +1190,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
             screen.layers = kirpich::render::RoomScreen(
                 game.roomScreen, game.room, game.flow.gameState, game.flow.twoPlayerRules, game.multiplayer.role,
                 game.link.opponentProfile, opponentIcon, roomIcons, game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // So is the countdown before a two-player round.
+        if (kirpich::render::getReadyShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::GetReadyScreen(game.getReady, tiles, paletteIndex);
             submit(screen);
             return;
         }

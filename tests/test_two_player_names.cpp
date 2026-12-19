@@ -368,7 +368,8 @@ TEST(TwoPlayerNames, TheWinnersIconIsTheirHead) {
 
 // ── When each is drawn ──────────────────────────────────────────────────────────────────────────────
 
-TEST(TwoPlayerNames, TheHeightScreenIsUpUntilTheRoundIsDrawn) {
+// The height screen is up while it is picked on; the countdown follows it.
+TEST(TwoPlayerNames, TheHeightScreenIsUpWhileHeightsArePicked) {
     GameContext game;
     game.flow.gameState = GameState::INIT_2P_DIFFICULTY;
     EXPECT_FALSE(render::twoPlayerHeightScreenShown(game));
@@ -376,9 +377,11 @@ TEST(TwoPlayerNames, TheHeightScreenIsUpUntilTheRoundIsDrawn) {
     game.flow.gameState = GameState::SELECT_2P_HEIGHT;
     EXPECT_TRUE(render::twoPlayerHeightScreenShown(game));
     EXPECT_TRUE(render::twoPlayerHeightFacesShown(game));
-    game.flow.gameState = GameState::INIT_2P_GAME;
-    EXPECT_TRUE(render::twoPlayerHeightScreenShown(game));
-    EXPECT_FALSE(render::twoPlayerHeightFacesShown(game)) << "the round start has cleared the faces";
+    for (const GameState after : {GameState::GET_READY, GameState::INIT_2P_GAME}) {
+        game.flow.gameState = after;
+        EXPECT_FALSE(render::twoPlayerHeightScreenShown(game)) << "the countdown is up";
+        EXPECT_FALSE(render::twoPlayerHeightFacesShown(game));
+    }
     game.flow.gameState = GameState::INIT_2P_GAME_2;
     EXPECT_FALSE(render::twoPlayerHeightScreenShown(game));
 }

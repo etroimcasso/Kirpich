@@ -21,6 +21,7 @@
 #include "render/screens/connect/connect_state.h"
 #include "render/screens/dmg_screen/dmg_screen_state.h"
 #include "render/screens/first_launch/first_launch_state.h"
+#include "render/screens/get_ready/get_ready_state.h"
 #include "render/screens/icon_editor/icon_editor_state.h"
 #include "render/screens/icon_library/icon_library_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
@@ -116,6 +117,10 @@ struct GameContext {
     // A room's screens' own state - how far the lobby's roster is scrolled, how this copy's last match ended,
     // and where the next match's handshake stands (see render/screens/room/room_screen_state.h).
     RoomScreenState roomScreen;
+
+    // The countdown before a two-player round - the number it shows and how long it has shown it (see
+    // render/screens/get_ready/get_ready_state.h).
+    GetReadyState getReady;
 
     // The profile screens' own state - which row the edit profile menu's cursor is on, whether the name
     // screen is up and what has been written on it, and whether the menu is asking to reset the icon. The

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include <kirpich/action.h>
 #include <kirpich/char_tile.h>
@@ -20,6 +21,7 @@
 #include "data/scene_sprites.h"
 #include "data/sfx.h"
 #include "data/tilemaps.h"  // kMultiplayerDifficultyTilemap, kMultiplayerGameplayTilemap
+#include "render/screens/get_ready/get_ready.h"  // installGetReady
 #include "retropp/input.h"  // actionId
 #include "state/link_state.h"
 #include "state/playing_field_state.h"
@@ -156,35 +158,21 @@ void walkHeightCursor(GameContext& game, std::uint8_t& height) {
     renderCursors(game);
 }
 
-// GameState_17.startGameplay + 3 (tetris.asm:1113-1139), the round start. Reached from the height
-// screen on a first round, after its object clear, and from the difficulty init on a rematch, which
-// cleared the objects itself.
-//
-// A first round goes to the round init on the next tick, the master laying its starting garbage on
-// the way. A rematch lays the master's garbage and runs the whole round init now, in the same tick - the
-// original jumps into GameState_18 just past its screen-off call ($828), which is the rest of it.
-void roundStart(GameContext& game, const TwoPlayerWiring& wiring) {
-    const auto layGarbage = [&game, &wiring] {
-        if (!isMaster(game)) {
-            return;
-        }
-        game.flow.completedRowCount = 0;
-        vm::initGarbage(game, wiring.garbageFold, vm::kMultiplayerGarbageTopRow);
-    };
-
-    if (!game.multiplayer.subsequentRound) {
-        game.flow.gameState = GameState::INIT_2P_GAME;
-        layGarbage();
-        return;
-    }
-    layGarbage();
-    initTwoPlayerRound(game, wiring.profile);
+// The round start. Reached from the height screen on a first round, after its object clear, and from the
+// difficulty init on a rematch, which cleared the objects itself: either way the countdown comes first, from 3,
+// and the round begins when it ends (beginRoundAfterCountdown). Nothing is sent while it runs: the send the
+// difficulty init requests on a rematch is withdrawn here, as the round init withdrew it when it ran in the same
+// tick, so the master clocks no byte at a slave that is still counting.
+void roundStart(GameContext& game) {
+    game.multiplayer.sendPending = 0;
+    game.getReady.reset();
+    game.flow.gameState = GameState::GET_READY;
 }
 
 // .startGameplay (tetris.asm:1111-1112): the objects cleared, then the round start.
-void startTwoPlayerRound(GameContext& game, const TwoPlayerWiring& wiring) {
+void startTwoPlayerRound(GameContext& game) {
     clearOamObjects(game);
-    roundStart(game, wiring);
+    roundStart(game);
 }
 
 // The round start's garbage block lands by a side's own starting height (tetris.asm:1341-1386 on the
@@ -369,7 +357,7 @@ void initTwoPlayerDifficulty(GameContext& game, const TwoPlayerWiring& wiring) {
 
     // A rematch goes straight to the round start from here (`jp nz, $76D`, tetris.asm:1032-1034).
     if (multiplayer.subsequentRound) {
-        roundStart(game, wiring);
+        roundStart(game);
         return;
     }
 
@@ -398,11 +386,11 @@ void initTwoPlayerDifficulty(GameContext& game, const TwoPlayerWiring& wiring) {
     game.flow.gameState         = GameState::SELECT_2P_HEIGHT;
 }
 
-void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
+void selectTwoPlayerHeight(GameContext& game) {
     MultiplayerState& multiplayer = game.multiplayer;
 
     if (isMaster(game)) {
-        // A starts the round as Start does, as it confirms the music on the screen before.
+        // A sends the start code as Start does, as it confirms the music on the screen before.
         if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
             multiplayer.tx                = kSerialStartGame;
             multiplayer.transferCompleted = 0;
@@ -410,7 +398,7 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
         } else if (multiplayer.transferCompleted != 0) {
             // The transfer that carried the start code has completed, so the slave has it too.
             if (multiplayer.tx == kSerialStartGame) {
-                startTwoPlayerRound(game, wiring);
+                startTwoPlayerRound(game);
                 return;
             }
             if (multiplayer.rx < kStartHeightCount) {
@@ -428,7 +416,7 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
     // The slave's byte goes out on the master's next clock, so it requests no send.
     if (multiplayer.transferCompleted != 0) {
         if (multiplayer.rx == kSerialStartGame) {
-            startTwoPlayerRound(game, wiring);
+            startTwoPlayerRound(game);
             return;
         }
         if (multiplayer.rx < kStartHeightCount) {
@@ -661,15 +649,25 @@ std::size_t attackRowHoleColumn(std::uint8_t pieceByte) {
     return (count - 1) % kPlayingFieldCols;
 }
 
+void beginRoundAfterCountdown(GameContext& game, const TwoPlayerWiring& wiring) {
+    if (isMaster(game)) {
+        game.flow.completedRowCount = 0;
+        vm::initGarbage(game, wiring.garbageFold, vm::kMultiplayerGarbageTopRow);
+    }
+    if (!game.multiplayer.subsequentRound) {
+        game.flow.gameState = GameState::INIT_2P_GAME;
+        return;
+    }
+    initTwoPlayerRound(game, wiring.profile);
+}
+
 void installTwoPlayerSetupHandlers(GameStateDispatcher& dispatcher, TwoPlayerWiring wiring) {
     dispatcher.setHandler(GameState::INIT_2P_MUSIC_SELECTION, initTwoPlayerMusicSelection);
     dispatcher.setHandler(GameState::SELECT_2P_MUSIC, selectTwoPlayerMusic);
     dispatcher.setHandler(GameState::INIT_2P_DIFFICULTY, [wiring](GameContext& g) {
         initTwoPlayerDifficulty(g, wiring);
     });
-    dispatcher.setHandler(GameState::SELECT_2P_HEIGHT, [wiring](GameContext& g) {
-        selectTwoPlayerHeight(g, wiring);
-    });
+    dispatcher.setHandler(GameState::SELECT_2P_HEIGHT, selectTwoPlayerHeight);
     dispatcher.setHandler(GameState::INIT_2P_GAME, [profile = wiring.profile](GameContext& g) {
         initTwoPlayerRound(g, profile);
     });
@@ -677,6 +675,7 @@ void installTwoPlayerSetupHandlers(GameStateDispatcher& dispatcher, TwoPlayerWir
         twoPlayerBulkTransfer(g, now);
     });
     dispatcher.setHandler(GameState::PREPARE_GARBAGE, prepareTwoPlayerRound);
+    installGetReady(dispatcher, std::move(wiring));
 }
 
 }  // namespace kirpich::systems

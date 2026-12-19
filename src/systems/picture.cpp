@@ -14,6 +14,7 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::SELECT_2P_MUSIC:
         case GameState::INIT_2P_DIFFICULTY:
         case GameState::SELECT_2P_HEIGHT:
+        case GameState::GET_READY:
         case GameState::INIT_2P_GAME:
         case GameState::INIT_2P_GAME_2:
         case GameState::PREPARE_GARBAGE:
@@ -41,7 +42,7 @@ Picture pictureFor(const GameContext& game) noexcept {
 
 bool twoPlayerRoundOnScreen(const GameContext& game) noexcept {
     switch (game.flow.gameState) {
-        // INIT_2P_GAME is not here: until its handler has drawn the round, the height screen is up.
+        // INIT_2P_GAME is not here: until its handler has drawn the round, the countdown's `go!` is up.
         case GameState::INIT_2P_GAME_2:
         case GameState::PREPARE_GARBAGE:
         case GameState::TWO_PLAYER_GAME:
