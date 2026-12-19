@@ -106,6 +106,10 @@ Heart is not one of these rules. It is the master's own title-screen setting, re
 
 A match that has been won goes on, past the victory or defeat screen, to one more screen: **You Won!** or **You Lost!**, and the other player's card under **The Next Challenger**. It is the room's end-of-match screen, which the owner meant to serve both: *"the screen to play the next opponent can be reused as a rematch / replay screen"*. In Host Game the next challenger is the same opponent; the host's copy shows **Push Start**, and its Start begins the next match from the height screen, the tallies cleared, as the victory screen's Start once did. The card's won-lost record counts the match just played. A room's form of the screen is [`rooms.md`](rooms.md#the-end-of-match-screens)'s.
 
+### Get Ready before every round
+
+Two players who are not in one room cannot see each other get ready, so every two-player round now begins with a countdown on both copies, in a Host Game and in a room: **Get Ready** over 3, 2 and 1, then **Go!**, half a second each, and then the pieces fall. *"when a game starts, there needs to be a new screen that counts down from like 3, so the two players can be prepared"*, *"This goes for *all* games. Since it's not in person, we have to do stuff like this"*; first built at a second a step, then *"instead of waiting 1 second for each number to pass, make it 500ms"* and *"go! for half a second too"*. It comes after the height screen on a first round and before every rematch round; no press acts on it, and nothing crosses the link while it counts. How it fits the setup's flow is [`../engine/two-player.md`](../engine/two-player.md#the-countdown)'s; the decision is recorded with the rooms it was made for ([`rooms.md`](rooms.md#get-ready-before-every-round)).
+
 ### A dropped link is shown, not followed silently
 
 See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a notice. A copy whose opponent leaves mid-match ends its round and its match as abandoned and shows CONNECTION DROPPED until the player presses Confirm or Start.

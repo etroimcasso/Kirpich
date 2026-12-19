@@ -53,17 +53,17 @@ So:
 - **Host Room's page** is **Mode**, **Password** and its field, **Port** and **Max Players** a line apart, and the same **Set Game Rules** at the bottom. It has no wins, no room and no games.
 - **Set Game Rules** opens the **Game Rules** page; so does Start from any row of a setup page. Nothing is hosted from a setup page.
 - **The Game Rules page** holds only the rules that apply. From Host Game: **Ghost** and **Wins**. From Host Room: **Ghost** and **Mode**, the room's mode, with **Games** under it only for a series. Rules stand 16 pixels apart from the top line, as the game options screen's did. A rule a game does not have is left out rather than dimmed.
-- **Start Hosting** is the page's last row, on the line **Set Game Rules** stands on, and it is where hosting starts; Start hosts from any row of the page, from inside **Wins** too. A port that cannot be taken keeps the page, which reads **Cannot Host Here** at the bottom.
+- **Start Hosting** is the page's last row, on the line **Set Game Rules** stands on, and it is where hosting starts; Start hosts from any row of the page, from inside **Wins** or **Games** too. A port that cannot be taken keeps the page, which reads **Cannot Host Here** at the bottom.
 - **B** on the page goes back to the setup page with the cursor on **Set Game Rules**; the page opens with the cursor on its first rule. B on the waiting screen goes back to the page hosting started from, the cursor on **Start Hosting**.
 - **The mouse** works there as on every connect screen: the shared back arrow while the mouse is over the picture, a click on a row doing what A does, a click on the ghost rule giving it its other value, a click on **Wins** entering it, and the right button going back.
 
-A room's **Mode** reads **Endless** for now, the one mode there is, and the cursor passes over it; **Knockout** and **Series**, and Series' **Games**, come with the rest of the room's modes ([`rooms.md`](rooms.md)). What a rule does to a round is [`multiplayer.md`](multiplayer.md#the-hosts-rules-level-the-field)'s.
+A room's **Mode** steps **Series**, **Knockout** and **Endless**, opening at Series, and a Series has **Games** under it, from 2 to 99, opening at 2; Mode is a selector, as **Ghost** is, and stepping it off Series while the cursor is on Games takes the cursor up to Mode. What each mode does is [`rooms.md`](rooms.md#three-modes-series-knockout-and-endless)'s. What a rule does to a round is [`multiplayer.md`](multiplayer.md#the-hosts-rules-level-the-field)'s.
 
 **Wins** is how many round wins take the match in a hosted game, up to 255, one byte, entered *"with the mouse, the arrows, the pad and the keyboard"* — a number, three digits, `004` as Host Game opens it, held to 1-255. At four the match is the game's own; any other number plays to that many wins ([`multiplayer.md`](multiplayer.md), [`victory-defeat-screens.md`](victory-defeat-screens.md)). A room is decided by its mode, never by wins.
 
 The rules are not kept between games. They start from the ghost piece off, and four wins for a game, each time a setup page opens from the menu, as its mode and password do: they belong to the game being hosted, and are no setting of the player's. A host who wants them sets them.
 
-**Every joiner is shown them before it plays.** The confirm screen lists them, whichever way the joiner found the host: `game rules:`, and under it, for a game, the ghost piece while it is on and always the wins, `ghost | wins 4`; for a room, the ghost piece alone, `ghost on` or `ghost off`, and under that the room's mode and count, `endless 3 of 8`. A host's announce carries them too, so the search screen reads `ghost on` or `ghost off` under the found host's port, and under that a game's `wins` and its number, or in their place a room's count, `room 3 of 8`.
+**Every joiner is shown them before it plays.** The confirm screen lists them, whichever way the joiner found the host: `game rules:`, and under it, for a game, the ghost piece while it is on and always the wins, `ghost | wins 4`; for a room, the ghost piece alone, `ghost on` or `ghost off`, and under that the room's mode and count, `series 3 of 8`, `knockout 3 of 8` or `endless 3 of 8`. A host's announce carries them too, so the search screen reads `ghost on` or `ghost off` under the found host's port, and under that a game's `wins` and its number, or in their place a room's count, `room 3 of 8`.
 
 ### The cursor shows where the next click lands
 
@@ -150,7 +150,7 @@ The status lines are the engine's networking example's words where none were giv
 | The field move | `Action::NextField` (`include/kirpich/action.h`), on Tab (`kNextFieldKey`, `src/state/controls.h`) and a controller's Select button |
 | Backing out of a field | `Action::LeaveField`, on Escape (`kCancelKey`); `TextFieldResult::BACKED_OUT`, which B and Backspace answer too |
 | The announce | `src/systems/link_discovery.{h,cpp}` — port 47629, every 30 ticks, header `KIRPICH2`, twenty bytes; the rules byte and the wins byte after it, read back into `FoundHost::rules`, and the room's mode, count and maximum, all zero for a game, into `FoundHost::room` |
-| Listening, dialing and the pairing | `LinkTransport::host(port)` — the port asked for, or the system's pick for 0 — `dial`, `reopen` and `pairingRefusal` in `src/systems/link_transport.{h,cpp}` — the HELLO, WELCOME (which carries the rules), REFUSED and PROFILE (which carries the player) messages, wire version 9, a one-second dial |
+| Listening, dialing and the pairing | `LinkTransport::host(port)` — the port asked for, or the system's pick for 0 — `dial`, `reopen` and `pairingRefusal` in `src/systems/link_transport.{h,cpp}` — the HELLO, WELCOME (which carries the rules), REFUSED and PROFILE (which carries the player) messages, wire version 10, a one-second dial |
 | The host's wiring | `src/main.cpp` |
 | Tests | `tests/test_connect_screens.cpp`, `tests/test_text_field.cpp`, `tests/test_number_entry.cpp`, `tests/test_link_discovery.cpp`, `tests/test_player_card.cpp`, the pairing cases in `tests/test_link_transport.cpp` |
 
@@ -158,7 +158,7 @@ No test opens a socket. Listening and dialing over TCP, the announce on a real n
 
 ## Open questions / future work
 
-- **Host Room's other modes.** **Start Hosting** from Host Room's Game Rules page opens the room's lobby, and an **Endless** room runs end to end; **Knockout**, **Series** and its **Games**, watching a match and the Room menu are still to come ([`rooms.md`](rooms.md)).
+- **The rest of a room.** **Start Hosting** from Host Room's Game Rules page opens the room's lobby, and a room runs end to end in all three modes; watching a match and the Room menu are still to come ([`rooms.md`](rooms.md)).
 - **An unnamed joiner's address on the host's approval screen**, after `a player`, once the engine names the address a joiner connected from.
 - **More rules** on the Game Rules page, each standing only on the pages it applies to.
 - **A server application** that hosts games with no player's copy running, so no player needs a port forward; tournaments on top of it.

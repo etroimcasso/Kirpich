@@ -771,8 +771,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
-    // A room's screens: the lobby, the end-of-match screen and Room Updates. They reach the room through the
-    // transport, which holds it on the host and hears it on a joiner.
+    // A room's screens: the lobby, the end-of-match screen, Room Updates, the tie-breaker screen and the choice
+    // screen. They reach the room through the transport, which holds it on the host and hears it on a joiner.
     const kirpich::systems::RoomWiring roomWiring{
         .startMatch = [&transport, &game] { return transport.startRoomMatch(game); },
         .report     = [&transport, &game](bool won) { transport.reportResult(game, won); },

@@ -8,6 +8,12 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-19
+
+- **Rooms** 🟡 → 🟡 — a room has three modes, picked on its Game Rules page: **Series**, opening there, with **Games** from 2 to 99, won by the most wins in that room; **Knockout**, whose losers are eliminated and watch until one player is left standing; and **Endless**. A tied Series is settled by a tie-breaker, announced by **The Series Is Tied!**, which the host starts. When a Series or a Knockout ends every player sees who won it, and the host chooses **Play Again** or **Close Room** while everyone else waits.
+- **Multiplayer** ✅ → ✅ — every two-player round, in a Host Game or a room, begins with **Get Ready** over 3, 2 and 1 and then **Go!**, half a second each, on both copies.
+- **Connecting** ✅ → ✅ — the room's **Mode** on the Game Rules page steps **Series**, **Knockout** and **Endless**, with **Games** under a Series; the confirm screen names the room's mode with its count.
+
 ## 2026-12-18
 
 - **Rooms** 🟡 → 🟡 — an **Endless** room runs: **Start Hosting** opens the lobby, where the host starts each match and the players wait in queue order; arrivals wait for a match to end and a full room refuses with **Room Is Full**; every match crosses through the host; after a match each player sees **You Won!** with the next challenger's card or **You Lost!**, a player who watched sees who defeated whom, and **Room Updates** comes up first when anyone has left. Leaving the lobby asks first. The room keeps every player's won-lost record up to date.

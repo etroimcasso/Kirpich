@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -916,6 +917,16 @@ bool drawn(std::span<const retropp::Sprite> content, std::string_view text, int 
 }
 
 }  // namespace
+
+// The lobby's count line names the room's mode: `series` and `knockout` as it names `endless`.
+TEST(RoomScreens, TheLobbyNamesEveryRoomMode) {
+    for (const auto& [kind, line] : {std::pair{kirpich::RoomKind::SERIES, std::string_view{"series  3 of 8"}},
+                                     std::pair{kirpich::RoomKind::KNOCKOUT, std::string_view{"knockout  3 of 8"}}}) {
+        GameContext game = roomAt({"host", "ann", "bob"}, true, GameState::ROOM_LOBBY, kirpich::RoomPhase::PLAYING, kind);
+        r::Layers   layers = screenOf(game);
+        expectDrawn(contentOf(layers), centered(line, 32), line);
+    }
+}
 
 // A Knockout's loser is eliminated: `you have been eliminated`, wrapped from y 64, in place of the queue line.
 TEST(RoomScreens, AKnockoutsLoserIsEliminated) {

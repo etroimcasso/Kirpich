@@ -3244,6 +3244,29 @@ TEST(ConnectScreens, TheConfirmScreenShowsTheRoom) {
     expectDrawn(tight, r::Glyphs("endless 3 of 8", 24, 80, 8, kAtlas, kRamp), "the room line still fits");
 }
 
+// The room line names a Series and a Knockout by their words, as it names an Endless room.
+TEST(ConnectScreens, TheConfirmScreenNamesEveryRoomMode) {
+    namespace r = kirpich::render;
+    struct Case {
+        kirpich::RoomKind kind;
+        std::string_view  line;
+        int               x;
+    };
+    for (const Case c : {Case{kirpich::RoomKind::SERIES, "series 3 of 8", 28},
+                         Case{kirpich::RoomKind::KNOCKOUT, "knockout 3 of 8", 20}}) {
+        GameContext game;
+        game.flow.gameState      = GameState::JOIN_CONFIRM;
+        game.connect.joinedHost  = kirpich::addressPlaces("192.168.1.20");
+        game.connect.joinedPort  = 51234;
+        game.flow.twoPlayerRules = kirpich::GameRules{.ghost = true, .wins = 1};
+        game.room.kind           = c.kind;
+        game.room.maxPlayers     = 8;
+        game.room.welcomeCount   = 3;
+        r::Layers keep;
+        expectDrawn(pictureOf(game, keep), r::Glyphs(c.line, c.x, 80, 8, kAtlas, kRamp), c.line);
+    }
+}
+
 // A room's joiner that has accepted goes to the room's lobby once the room seats it.
 TEST(ConnectScreens, ASeatedJoinerGoesToTheLobby) {
     Probe       probe;
