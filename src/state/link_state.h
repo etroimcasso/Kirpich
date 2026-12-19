@@ -7,7 +7,7 @@
 // frames in order, and the three whole messages (the garbage block, the piece list and the round's
 // heart rule) by flag. It also keeps what the two copies tell each other beside the protocol: who the
 // other player is, which of them is holding the round paused, and the opponent's field as the other copy
-// last sent it. The bytes two Game Boys exchange through the cable are MultiplayerState's
+// last sent it. It also declares the screen a room's watchers are sent (ScreenFrame). The bytes two Game Boys exchange through the cable are MultiplayerState's
 // (state/multiplayer_state.h); this struct is the cable, not the conversation.
 //
 // `staged` is the serial shift register: the byte the OTHER side reads at the next transfer. Game code
@@ -79,6 +79,40 @@ struct FieldFrame {
     std::array<bool, kFieldPieceParts>         pieceXflip{};
 
     friend bool operator==(const FieldFrame&, const FieldFrame&) = default;
+};
+
+// The Game Boy's screen: the displayed map's top-left twenty columns of eighteen rows, and the forty objects of
+// the object buffer.
+inline constexpr std::size_t kScreenCols    = 20;
+inline constexpr std::size_t kScreenRows    = 18;
+inline constexpr std::size_t kScreenCells   = kScreenCols * kScreenRows;
+inline constexpr std::size_t kScreenObjects = 40;
+
+// A ScreenFrame's count while its copy is not counting down to a round.
+inline constexpr std::uint8_t kNoCountdown = 0xFF;
+
+// One copy's whole screen as a watcher draws it (systems/spectate.h): the displayed map's visible window, row
+// by row from the top, as the tile indices the map holds; the forty entries of the object buffer, each one's
+// place, tile and three flags; the tile set the display reads (a TileSheet); whether the two-player round's own
+// screen is up, so the opponent's field stands beside it; and the countdown's number, 3, 2 or 1, while the copy
+// counts down to a round, kNoCountdown otherwise. Defaults to a screen of spaces with every object at 0, 0.
+struct ScreenFrame {
+    std::array<std::uint8_t, kScreenCells> cells = [] {
+        std::array<std::uint8_t, kScreenCells> empty{};
+        empty.fill(static_cast<std::uint8_t>(CharTile::SPACE));
+        return empty;
+    }();
+    std::array<std::uint8_t, kScreenObjects> objectY{};
+    std::array<std::uint8_t, kScreenObjects> objectX{};
+    std::array<std::uint8_t, kScreenObjects> objectTile{};
+    std::array<bool, kScreenObjects>         objectXflip{};
+    std::array<bool, kScreenObjects>         objectYflip{};
+    std::array<bool, kScreenObjects>         objectPalette1{};
+    std::uint8_t                             sheet         = 0;
+    bool                                     roundOnScreen = false;
+    std::uint8_t                             countdown     = kNoCountdown;
+
+    friend bool operator==(const ScreenFrame&, const ScreenFrame&) = default;
 };
 
 struct LinkState {

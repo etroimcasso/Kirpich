@@ -1,6 +1,6 @@
 #pragma once
 
-// The cable, carried by the engine's link: the twenty-one messages copies of the game exchange, and the
+// The cable, carried by the engine's link: the twenty-three messages copies of the game exchange, and the
 // adapter that moves them between a retropp::net::Link and the game's state.
 //
 // Five of the messages pair two copies before anything else crosses. A joiner that has dialed sends
@@ -8,8 +8,8 @@
 // when the version differs (kRefusedVersion), when it has a joiner already or is not on its waiting
 // screen (kRefusedBusy; a room's host is never busy), when its room has every seat taken (kRefusedFull), or
 // when the password is not its own (kRefusedPassword), and hangs up on it; pairingRefusal is that verdict, in
-// that order. A joiner it
-// does not refuse is held, with no answer, until the host's player gives one: approve() accepts it with
+// that order. A joiner it does not refuse is held, with no answer, until the host's player gives one:
+// approve() accepts it with
 // WELCOME, which carries the rules of the game (state/game_rules.h) and, from a room, the room's kind, how
 // many are seated and how many it holds; and decline() refuses it (kRefusedDeclined). CONFIRM is the
 // joiner's own answer to the WELCOME: its player accepts the game. From there the two have agreed to play,
@@ -31,7 +31,7 @@
 // holding the round paused or has stopped (systems/two_player_round.h). FIELD is this copy's field as the
 // other draws it beside its own (systems/opponent_field.h), sent once a tick while the round is on screen.
 //
-// The last eight are a room's (systems/room/room.h). A host serving a room (serveRoom) holds every joiner
+// The last ten are a room's (systems/room/room.h). A host serving a room (serveRoom) holds every joiner
 // that passes in a line and seats each that confirms; each member is sent ROOM - its own seat, the room's
 // maximum and mode, the standing winner, a Series' games and the games played, where the room stands toward
 // its end and who won it - and a SEAT for every seat, carrying its player and their series score and
@@ -44,15 +44,27 @@
 // one DEPARTED each, and MATCH_END. The other player's report, owed still, is used up when it arrives; one
 // that arrives after the next match has started is dropped, never ending that match. OPPONENT_LEFT tells a
 // player its opponent left the room mid-match, which makes it the winner (opponentLeftRoom,
-// systems/link_notice.h). When the host plays a match, its opponent
-// is its accepted peer, as a Host Game's joiner is; when two joiners play, every CLOCK, SHIFT, BOARD,
-// PIECE_LIST, RULES, PAUSE and FIELD one sends crosses through the host to the other, unchanged and in the
-// order it was sent, and the host's own protocol reads none of them.
+// systems/link_notice.h). When the host plays a match, its opponent is its accepted peer, as a Host Game's
+// joiner is; when two joiners play, every CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, PAUSE and FIELD one sends
+// crosses through the host to the other, unchanged and in the order it was sent, and the host's own protocol
+// reads none of them.
+//
+// Every seated member who does not play the match watches it (systems/spectate.h). SCREEN is the master's
+// whole screen, ScreenFrame: a joiner playing a room's match as its master sends it to the host on each tick of
+// the match it changes, and it never crosses to the other player. The host sends every watcher the newest
+// screen of the match and the challenger's newest field - its own when it plays that part - each on a tick it
+// has changed since the watchers were last sent it (feedWatchers). A player seated while a match is being
+// played is sent MATCH_START with no opponent, then the newest screen and field, so it watches from where
+// the match stands.
+//
+// REMOVED tells a member the host has removed its player from the room (removeFromRoom); the member goes to
+// its notice (removedByHost, systems/link_notice.h) and hangs up. The host ends an Endless room with
+// endRoom, which sends every member the room, over.
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
-// LEFT, REFUSED, CONFIRM, PAUSE, SEAT_LEFT, OPPONENT_LEFT or RESULT is four bytes, a RULES six, a MATCH_START
-// five, a MATCH_END six, a WELCOME nine, a ROOM or a DEPARTED eleven, a HELLO 20, a BOARD 103, a PROFILE
-// 151, a SEAT 155, a FIELD 199 and a PIECE_LIST 259.
+// LEFT, REFUSED, CONFIRM, PAUSE, SEAT_LEFT, OPPONENT_LEFT, RESULT or REMOVED is four bytes, a RULES six, a
+// MATCH_START five, a MATCH_END six, a WELCOME nine, a ROOM or a DEPARTED eleven, a HELLO 20, a BOARD 103, a
+// PROFILE 151, a SEAT 155, a FIELD 199, a PIECE_LIST 259 and a SCREEN 606.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving a game
 // both had agreed to reaches the game as peerLeft (systems/link_notice.h), called by drain when a LEFT
@@ -72,14 +84,15 @@
 // held joiner, confirm() accepts the game a host welcomed this copy to, and reopen() hangs up; the
 // reset chord hangs up through hangUp(), which also reads this copy as unlinked at once. Hosting a room
 // calls host() and then serveRoom() (ConnectWiring::hostRoom); the room's screens start a match with
-// startRoomMatch() and report its end with reportResult() through their own wiring
+// startRoomMatch(), report its end with reportResult(), play again with restartRoom(), remove a player with
+// removeFromRoom() and end an Endless room with endRoom() through their own wiring
 // (render/screens/room/room_screens.h). The frame calls it three times a tick, around the dispatch:
 //
 //     transport.holdOpen(...);  // a room's host: whether its screen can ask about a joiner
 //     transport.drain(game);    // the pairing, then what has arrived, one transfer at most, into the protocol
 //     dispatcher.tick(game, held, typed);
 //     kirpich::systems::linkBeat(game);
-//     transport.send(game);     // what this tick queued, then the field, to that peer
+//     transport.send(game);     // what this tick queued, then the field and the screen, to that peer
 //
 // The host's reset closure calls announceLeaving before it resets, or reopen on a connect screen, where
 // the other copy is waiting on this one's answer; quitting a two-player round to the title screen calls
@@ -118,6 +131,7 @@ inline constexpr std::size_t kPieceListEntries = 256;
 enum class LinkMessage : std::uint8_t {
     CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, LEFT, HELLO, WELCOME, REFUSED, FIELD, PAUSE,
     CONFIRM, PROFILE, SEAT, SEAT_LEFT, ROOM, MATCH_START, MATCH_END, DEPARTED, OPPONENT_LEFT, RESULT,
+    SCREEN, REMOVED,
 };
 
 // Why a copy is leaving the link, as a LEFT carries it (announceLeaving).
@@ -125,7 +139,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 10;
+inline constexpr std::uint8_t kLinkWireVersion = 11;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -142,6 +156,9 @@ inline constexpr std::uint8_t kNoSeat = 0xFF;
 
 // Why the player this copy was playing in a room is gone, as an OPPONENT_LEFT carries it.
 inline constexpr std::uint8_t kLeftTheRoom = 1;
+
+// Why a room's host is hanging up on a seated player, as a REMOVED carries it.
+inline constexpr std::uint8_t kRemovedByHost = 1;
 
 // The drains a refused joiner has to read its REFUSED and go before the host hangs up on it, a second of
 // ticks. Hanging up drops what has not been sent yet, so it never follows the REFUSED at once.
@@ -277,6 +294,10 @@ struct OpponentLeftFrame {
 struct ResultFrame {
     bool won = false;
 };
+// The room's host has removed this member's player from the room, and why.
+struct RemovedFrame {
+    std::uint8_t reason = kRemovedByHost;
+};
 
 // A profile as its frame, and a frame that arrived as a profile. A count of achievements past what the
 // field holds is sent as the most it holds. A name is read through usernameFromBytes, so whatever arrives
@@ -296,8 +317,8 @@ struct ResultFrame {
 // username, no icon, every figure zero.
 using OwnProfile = std::function<LinkedProfile()>;
 
-// The twenty-one messages and their wire formats, one row each. A FIELD's struct is FieldFrame
-// (state/link_state.h).
+// The twenty-three messages and their wire formats, one row each. A FIELD's struct is FieldFrame and a
+// SCREEN's is ScreenFrame (state/link_state.h).
 [[nodiscard]] retropp::net::MessageMap linkMessages();
 
 // The host's verdict on a joiner's HELLO: nothing to let it through to the host's player, or the reason to
@@ -389,7 +410,11 @@ public:
     //
     // A joiner in a room applies the room's messages in the same order: ROOM starts its roster over, SEAT
     // fills a seat, SEAT_LEFT erases one, MATCH_START and MATCH_END and each DEPARTED are kept in RoomState,
-    // and OPPONENT_LEFT goes to opponentLeftRoom.
+    // and OPPONENT_LEFT goes to opponentLeftRoom. A MATCH_START that names no opponent sets
+    // RoomState::watching, and one that names one and every MATCH_END clear it (setWatching); while it is set,
+    // a FIELD goes to onWatchedFieldArrived in place of onFieldArrived. A SCREEN goes to onScreenArrived. A
+    // REMOVED goes to removedByHost, and the link is reopened at once, with whatever still waits dropped. The
+    // host, playing a match as its master, also keeps the challenger's FIELD as the watched match's field.
     //
     // Last, an accepted peer that has gone is accepted no more, so a host takes the next joiner; and when
     // the two had agreed to play, peerLeft runs. They have agreed from the CONFIRM: on the joiner when it
@@ -399,9 +424,12 @@ public:
     // Send what the protocol queued this tick to the accepted peer - LinkState::outgoing in order, then
     // the garbage block if sendBoard is set, the piece list if sendList is and the round's rules
     // if sendRules is - and clear all four. Then whether this copy holds the round paused, if sendPause is
-    // set, and this copy's field, on a tick it crosses (fieldCrossesThisTick). With nothing accepted, or
-    // a peer whose outgoing bytes are full, nothing is sent. A pause kept back that way is sent on the
-    // next tick, since the other copy would wait on it for good; a field is replaced by the next tick's.
+    // set, and this copy's field, on a tick it crosses (fieldCrossesThisTick). Last, a joiner playing a room's
+    // match as its master sends its screen (screenFrame) on a tick it crosses (screenCrossesThisTick) and
+    // differs from the last screen sent. With nothing accepted, or a peer whose outgoing bytes are full,
+    // nothing is sent. A pause or a screen kept back that way is sent on the next tick, since the other copy
+    // would wait on a pause for good and a watcher would keep a screen that has gone; a field is replaced by
+    // the next tick's.
     void send(GameContext& game);
 
     // Tell the accepted peer that this copy is leaving, at once, outside the tick's queue, while the
@@ -428,13 +456,14 @@ public:
     // Start the room's next match: every member is told it is starting (MATCH_START) and the two players
     // which seat they play and which of them clocks. When the host plays, its opponent becomes the
     // accepted peer, as a Host Game's joiner is; otherwise every message one player sends the other crosses
-    // through this host unchanged and in order until the match ends. Answers whether a match started.
+    // through this host unchanged and in order until the match ends, and the host's own copy watches it.
+    // Every other member watches it, fed by drain until it ends. Answers whether a match started.
     bool startRoomMatch(GameContext& game);
 
-    // Play again in a Series or a Knockout that is over: the room puts every seat back in the order they
-    // arrived with the scores cleared (Room::restart), every member is sent the room as it now stands - its
-    // phase playing again - and the host's own copy is kept as the host's room is. Does nothing while this
-    // copy serves no room.
+    // Play again in a room that is over - a Series or a Knockout that has ended, or an Endless room the host
+    // ended (endRoom): the room puts every seat back in the order they arrived with the scores cleared
+    // (Room::restart), every member is sent the room as it now stands - its phase playing again - and the
+    // host's own copy is kept as the host's room is. Does nothing while this copy serves no room.
     void restartRoom(GameContext& game);
 
     // This copy's match in a room has ended, and whether it won: a joiner reports it to the host (RESULT);
@@ -443,6 +472,20 @@ public:
     // have left since the last match ended (DEPARTED), and the end (MATCH_END). A report from a match the
     // next has followed is dropped.
     void reportResult(GameContext& game, bool won);
+
+    // Remove the player at `seat` from the room this copy serves: their copy is sent REMOVED, and the host
+    // hangs up on it after kRefusedDrains, as on a refused joiner, so the message reaches it first. The player
+    // leaves the room at once, by every path a leaving player takes (Room::depart): every member is told, a
+    // match they were playing ends with the other player the winner, and their name is told with the next
+    // match's end. Their connection falling afterward is not read as a second departure. Does nothing for the
+    // host's own seat, a seat the room does not hold, or while this copy serves no room.
+    void removeFromRoom(GameContext& game, int seat);
+
+    // End the room this copy serves where it stands, the way the host ends an Endless room (Room::end): with
+    // a standing winner seated and no match being played, the room is over with the standing winner its
+    // winner, every member is sent the room as it now stands, and the host's own copy is kept as the host's
+    // room is. Does nothing otherwise, or while this copy serves no room.
+    void endRoom(GameContext& game);
 
     // Whether this copy dialed the other: the joiner, or the in-process end opened as the dialer.
     [[nodiscard]] bool dialed() const noexcept;
@@ -470,7 +513,8 @@ private:
     // A message the accepted peer sent, waiting to be applied, and the peer it came from.
     using PeerMessage = std::variant<ClockFrame, ShiftFrame, BoardFrame, PieceListFrame, RulesFrame, LeftFrame,
                                      FieldFrame, PauseFrame, ConfirmFrame, SeatFrame, SeatLeftFrame, RoomFrame,
-                                     MatchStartFrame, MatchEndFrame, DepartedFrame, OpponentLeftFrame>;
+                                     MatchStartFrame, MatchEndFrame, DepartedFrame, OpponentLeftFrame, ScreenFrame,
+                                     RemovedFrame>;
     struct Waiting {
         int         peer = -1;
         PeerMessage message;
@@ -503,10 +547,13 @@ private:
     void sendRoster(int peer);
     void sendRosterToAll();
     void sendMatchEnd(GameContext& game, const MatchEnd& end);
-    void relayFrom(int from, int to);
+    void relayFrom(GameContext& game, int from, int to);
     void discardProtocol(int peer);
     void syncRoom(GameContext& game);
     void applySeatLeft(GameContext& game, int seat);
+    void feedWatchers(GameContext& game);
+    void endWatching(GameContext& game);
+    [[nodiscard]] bool isRefused(int peer) const noexcept;
 
     std::optional<retropp::net::Link> link_;
     LinkNoticeWiring                  wiring_;
@@ -523,6 +570,7 @@ private:
     std::vector<Refused>              refused_;   // joiners refused and not gone yet
     std::vector<Arrival>              arrivals_;  // reused tick to tick
     std::deque<Waiting>               waiting_;   // what the accepted peer sent, in order, not applied yet
+    std::optional<ScreenFrame>        lastScreenSent_;  // the screen this copy last sent as a room match's master
 
     // The room this host serves, while it serves one.
     Room*                        room_     = nullptr;
@@ -532,6 +580,12 @@ private:
     std::vector<Member>          members_;   // joiners a room has welcomed
     std::map<int, LinkedProfile> profiles_;  // every held joiner's and member's profile, by peer
     std::optional<std::pair<int, int>> relay_;  // the two peers of a match crossing through this host
+
+    // The match being played: its master's peer and its challenger's, kHostSeat for the host's own. The
+    // watchers are every other seated member. And what the watchers were last sent of it.
+    std::optional<std::pair<int, int>> matchPeers_;
+    std::optional<ScreenFrame>         lastWatchedScreen_;
+    std::optional<FieldFrame>          lastWatchedField_;
 
     // The reports a room's match is owed: the peer of each of its two players, kHostSeat for the host's own.
     // A report owed for a match that has since been followed by another is late, and is dropped when it

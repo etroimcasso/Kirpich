@@ -779,6 +779,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         .report     = [&transport, &game](bool won) { transport.reportResult(game, won); },
         .restart    = [&transport, &game] { transport.restartRoom(game); },
         .closeRoom  = [&game, &connectWiring] { kirpich::systems::stopHostingToGameRules(game, connectWiring); },
+        .removePlayer = [&transport, &game](int seat) { transport.removeFromRoom(game, seat); },
+        .endGame      = [&transport, &game] { transport.endRoom(game); },
     };
     kirpich::systems::installRoomScreens(dispatcher, roomWiring, connectWiring);
 
@@ -1161,10 +1163,17 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
-        // The dropped-link notice is built the same way: an icon and two words.
+        // The dropped-link notice is built the same way: an icon and two words. So is the notice a player the
+        // room's host removed sees: the icon and three lines.
         if (kirpich::render::linkNoticeShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::removedNoticeShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::RemovedNotice(tiles, paletteIndex);
             submit(screen);
             return;
         }

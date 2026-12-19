@@ -1100,6 +1100,16 @@ TEST(RoomScreens, TheChoiceScreensWords) {
         expectDrawn(content, centered("one standing!", 40), "its second");
         expectDrawn(content, r::Glyphs("-", 8, 88, layout::kGlyph, kAtlas, kRamp), "the cursor on close room");
     }
+    host.room.kind = kirpich::RoomKind::ENDLESS;
+    {
+        r::Layers  layers  = screenOf(host);
+        const auto content = contentOf(layers);
+        expectDrawn(content, centered("mario has won!", 32), "an Endless room the host ended, on one line");
+        for (const retropp::Sprite& sprite : content) {
+            EXPECT_NE(sprite.y, 40) << "no second line";
+        }
+    }
+    host.room.kind = kirpich::RoomKind::KNOCKOUT;
     host.room.winner.reset();
     {
         r::Layers layers = screenOf(host);

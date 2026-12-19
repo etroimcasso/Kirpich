@@ -26,13 +26,12 @@ enum class Picture : std::uint8_t {
     TWO_PLAYER,  // 256 x 144
 };
 
-// The picture the game is drawn into. TWO_PLAYER in every two-player state, setup and result screens
-// and the dropped-link notice included, and on the end-of-match screen and a room's Room Updates, tie-breaker
-// screen and choice screen; in the two
-// game-over states while the round is a two-player one; and under the settings screen, or any screen it
-// opens, over a paused two-player round. GAME_BOY otherwise. The title screen, the connect screens - Host
-// Room's page among them - a room's lobby and the profile screens are GAME_BOY whatever the title's cursor
-// is on.
+// The picture the game is drawn into. TWO_PLAYER in every two-player state, the setup and result screens,
+// the dropped-link notice and the notice a removed player sees included; on the end-of-match screen and a
+// room's Room Updates, tie-breaker screen and choice screen; in the two game-over states while the round is
+// a two-player one; and under the settings screen, or any screen it opens, over a paused two-player round.
+// GAME_BOY otherwise. The title screen, the connect screens - Host Room's page among them - a room's lobby
+// and the profile screens are GAME_BOY whatever the title's cursor is on.
 [[nodiscard]] Picture pictureFor(const GameContext& game) noexcept;
 
 // Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so
@@ -40,6 +39,11 @@ enum class Picture : std::uint8_t {
 // until the tick that draws the result screen, the game-over curtain and the final board's hold
 // included, and for the tick that opens the settings screen over a pause, which has not painted yet.
 [[nodiscard]] bool twoPlayerRoundOnScreen(const GameContext& game) noexcept;
+
+// Whether a two-player match is the screen that is up: the music and height screens, the countdown, the round's
+// states, the game-over states while the round is a two-player one, and the result screens. Not the
+// end-of-match screen that follows them, and not the settings screen over a pause.
+[[nodiscard]] bool twoPlayerMatchOnScreen(const GameContext& game) noexcept;
 
 // Whether the settings screen, or any screen it opens, is over a paused two-player round, which is
 // still there to come back to when they close. ScreenUiState::settingsOpen alone does not say so: the

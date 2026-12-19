@@ -13,6 +13,7 @@
 #include "state/link_state.h"
 #include "systems/opponent_field.h"    // fieldCrossesThisTick, fieldFrame, onFieldArrived, forgetOldOpponentField
 #include "systems/serial_link.h"       // onClockArrived, onShiftArrived
+#include "systems/spectate.h"          // screenCrossesThisTick, screenFrame, onScreenArrived, setWatching
 #include "systems/text_field.h"        // textFieldValue
 #include "systems/two_player_round.h"  // onPauseArrived
 #include "systems/two_player_setup.h"  // onBoardArrived, onPieceListArrived, onRulesArrived, roundStartBlock, pieceListFrame
@@ -98,6 +99,11 @@ net::MessageMap linkMessages() {
         {LinkMessage::DEPARTED, net::wire(&DepartedFrame::name)},
         {LinkMessage::OPPONENT_LEFT, net::wire(&OpponentLeftFrame::reason)},
         {LinkMessage::RESULT, net::wire(&ResultFrame::won)},
+        {LinkMessage::SCREEN,
+         net::wire(&ScreenFrame::cells, &ScreenFrame::objectY, &ScreenFrame::objectX, &ScreenFrame::objectTile,
+                   &ScreenFrame::objectXflip, &ScreenFrame::objectYflip, &ScreenFrame::objectPalette1,
+                   &ScreenFrame::sheet, &ScreenFrame::roundOnScreen, &ScreenFrame::countdown)},
+        {LinkMessage::REMOVED, net::wire(&RemovedFrame::reason)},
     };
 }
 
@@ -273,6 +279,7 @@ void LinkTransport::reopen() {
     port_         = 0;
     refused_.clear();
     waiting_.clear();
+    lastScreenSent_.reset();
     room_     = nullptr;
     holdOpen_ = false;
     shown_    = -1;
@@ -280,6 +287,9 @@ void LinkTransport::reopen() {
     members_.clear();
     profiles_.clear();
     relay_.reset();
+    matchPeers_.reset();
+    lastWatchedScreen_.reset();
+    lastWatchedField_.reset();
     owedReports_.clear();
     lateReports_.clear();
 }
@@ -549,6 +559,9 @@ void LinkTransport::applyArrivals(GameContext& game) {
         from.arrived<DepartedFrame>(LinkMessage::DEPARTED);
     const std::span<const net::Arrived<OpponentLeftFrame>> opponentsLeft =
         from.arrived<OpponentLeftFrame>(LinkMessage::OPPONENT_LEFT);
+    const std::span<const net::Arrived<ScreenFrame>> screens = from.arrived<ScreenFrame>(LinkMessage::SCREEN);
+    const std::span<const net::Arrived<RemovedFrame>> removals =
+        from.arrived<RemovedFrame>(LinkMessage::REMOVED);
 
     arrivals_.clear();
     const auto collect = [this](const auto& span, LinkMessage message) {
@@ -572,6 +585,8 @@ void LinkTransport::applyArrivals(GameContext& game) {
     collect(ends, LinkMessage::MATCH_END);
     collect(departed, LinkMessage::DEPARTED);
     collect(opponentsLeft, LinkMessage::OPPONENT_LEFT);
+    collect(screens, LinkMessage::SCREEN);
+    collect(removals, LinkMessage::REMOVED);
     std::sort(arrivals_.begin(), arrivals_.end(),
               [](const Arrival& a, const Arrival& b) { return a.sequence < b.sequence; });
 
@@ -597,6 +612,8 @@ void LinkTransport::applyArrivals(GameContext& game) {
             case LinkMessage::MATCH_END: queue(ends[arrival.index].value); break;
             case LinkMessage::DEPARTED: queue(departed[arrival.index].value); break;
             case LinkMessage::OPPONENT_LEFT: queue(opponentsLeft[arrival.index].value); break;
+            case LinkMessage::SCREEN: queue(screens[arrival.index].value); break;
+            case LinkMessage::REMOVED: queue(removals[arrival.index].value); break;
             case LinkMessage::HELLO:
             case LinkMessage::WELCOME:
             case LinkMessage::REFUSED:
@@ -644,7 +661,16 @@ void LinkTransport::apply(GameContext& game, const PeerMessage& message) {
             } else if constexpr (std::is_same_v<Frame, LeftFrame>) {
                 peerLeft(game, wiring_);
             } else if constexpr (std::is_same_v<Frame, FieldFrame>) {
-                onFieldArrived(game, frame);
+                if (game.room.watching) {
+                    // A watcher's field is the challenger's, from the room's host.
+                    onWatchedFieldArrived(game, frame);
+                } else {
+                    onFieldArrived(game, frame);
+                    // The host playing as master is sent the challenger's field: it is the watchers' too.
+                    if (room_ && matchPeers_ && matchPeers_->first == kHostSeat) {
+                        onWatchedFieldArrived(game, frame);
+                    }
+                }
             } else if constexpr (std::is_same_v<Frame, PauseFrame>) {
                 onPauseArrived(game, frame.held != 0);
             } else if constexpr (std::is_same_v<Frame, ConfirmFrame>) {
@@ -689,7 +715,12 @@ void LinkTransport::apply(GameContext& game, const PeerMessage& message) {
                                    .clocks       = frame.clocks};
                 game.room.departures.clear();
                 game.room.lastMatch.reset();
+                // A copy the match does not name watches it.
+                setWatching(game.room, frame.opponentSeat == kNoSeat);
+                lastScreenSent_.reset();
             } else if constexpr (std::is_same_v<Frame, MatchEndFrame>) {
+                setWatching(game.room, false);
+                lastScreenSent_.reset();
                 game.room.lastMatch =
                     MatchEnd{.winner = frame.winner,
                              .loser  = frame.loser == kNoSeat ? -1 : frame.loser,
@@ -699,9 +730,17 @@ void LinkTransport::apply(GameContext& game, const PeerMessage& message) {
                 std::transform(frame.name.begin(), frame.name.end(), name.begin(),
                                [](char c) { return static_cast<std::uint8_t>(c); });
                 game.room.departures.push_back(LinkedProfile{.name = usernameFromBytes(name)});
-            } else {
-                static_assert(std::is_same_v<Frame, OpponentLeftFrame>);
+            } else if constexpr (std::is_same_v<Frame, OpponentLeftFrame>) {
                 opponentLeftRoom(game, wiring_);
+            } else if constexpr (std::is_same_v<Frame, ScreenFrame>) {
+                onScreenArrived(game, frame);
+            } else {
+                static_assert(std::is_same_v<Frame, RemovedFrame>);
+                // This copy hangs up as it reads why, so the host's own hang-up is never read as a drop; what
+                // still waited goes with the link.
+                removedByHost(game, wiring_);
+                reopen();
+                game.link.linked = false;
             }
         },
         message);
@@ -741,6 +780,19 @@ void LinkTransport::send(GameContext& game) {
         if (fieldCrossesThisTick(game)) {
             expectDeclared(to.send(LinkMessage::FIELD, fieldFrame(game)));
         }
+        // A joiner playing a room's match as its master sends the room's host its screen when it changes. The
+        // host's own screen goes to the watchers from feedWatchers. One the link could not take yet is tried
+        // again on the next tick.
+        if (!room_ && screenCrossesThisTick(game)) {
+            const ScreenFrame screen = screenFrame(game);
+            if (lastScreenSent_ != screen) {
+                const net::Status sent = to.send(LinkMessage::SCREEN, screen);
+                expectDeclared(sent);
+                if (sent == net::Status::Ok) {
+                    lastScreenSent_ = screen;
+                }
+            }
+        }
     }
 
     state.outgoing  = {};
@@ -771,7 +823,8 @@ bool LinkTransport::roomFull() const noexcept {
 
 // The pairing and the room, for a host serving one: hellos held or refused, profiles kept, the seated
 // confirmed, the departed let go, a match ended by its first report, the match between two joiners relayed,
-// the front joiner shown to the host's player, and the host's copy of the room brought up to date.
+// the watchers fed, the front joiner shown to the host's player, and the host's copy of the room brought up to
+// date.
 void LinkTransport::serveAsRoom(GameContext& game) {
     dropRefused();
 
@@ -840,9 +893,10 @@ void LinkTransport::serveAsRoom(GameContext& game) {
     }
 
     if (relay_) {
-        relayFrom(relay_->first, relay_->second);
-        relayFrom(relay_->second, relay_->first);
+        relayFrom(game, relay_->first, relay_->second);
+        relayFrom(game, relay_->second, relay_->first);
     }
+    feedWatchers(game);
 
     showFrontJoiner(game);
     syncRoom(game);
@@ -869,7 +923,9 @@ void LinkTransport::showFrontJoiner(GameContext& game) {
 }
 
 // A welcomed joiner has confirmed: it is seated at the back, sent the whole room, and every member seated
-// before it is sent its seat. A room that has filled in the meantime refuses it as full.
+// before it is sent its seat. Seated while a match is being played, it is told the match has started without
+// it, and sent the newest screen and field of it, so it watches the match from where it stands. A room that
+// has filled in the meantime refuses it as full.
 void LinkTransport::seat(GameContext& game, int peer) {
     const auto member = std::find_if(members_.begin(), members_.end(),
                                      [peer](const Member& m) { return m.peer == peer && !m.seated; });
@@ -888,6 +944,12 @@ void LinkTransport::seat(GameContext& game, int peer) {
     member->seated = true;
 
     sendRoster(peer);
+    if (room_->match()) {
+        net::Peer to = link_->peer(peer);
+        expectDeclared(to.send(LinkMessage::MATCH_START, MatchStartFrame{}));
+        expectDeclared(to.send(LinkMessage::SCREEN, game.room.watched.screen));
+        expectDeclared(to.send(LinkMessage::FIELD, game.room.watched.field));
+    }
     const Seat&     seated = room_->seats()[static_cast<std::size_t>(*taken)];
     const SeatFrame added  = seatFrame(static_cast<std::uint8_t>(*taken), seated.profile, seated.standing);
     for (const Member& other : members_) {
@@ -898,10 +960,11 @@ void LinkTransport::seat(GameContext& game, int peer) {
     syncRoom(game);
 }
 
-// A member has gone - its connection fell, or its LEFT arrived. Its connection is closed and its seat erased;
-// every member left is told (SEAT_LEFT); and when it was playing, the other player wins: the host's own copy
-// by opponentLeftRoom, a joiner by OPPONENT_LEFT, and every member is sent the queue as it now stands, the
-// departures and the end.
+// A member has gone - its connection fell, its LEFT arrived, or the host removed it. Its connection is closed -
+// a removed member's once its REMOVED has had the time to reach it (dropRefused) - and its seat erased; every
+// member left is told (SEAT_LEFT); and when it was playing, the other player wins: the host's own copy by
+// opponentLeftRoom, a joiner by OPPONENT_LEFT, the watchers stop watching, and every member is sent the queue as
+// it now stands, the departures and the end.
 void LinkTransport::departRoom(GameContext& game, int peer) {
     const auto member =
         std::find_if(members_.begin(), members_.end(), [peer](const Member& m) { return m.peer == peer; });
@@ -909,7 +972,9 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
         return;
     }
     members_.erase(member);
-    link_->peer(peer).close();
+    if (!isRefused(peer)) {
+        link_->peer(peer).close();
+    }
     // A player who has gone owes nothing.
     std::erase(owedReports_, peer);
     std::erase(lateReports_, peer);
@@ -937,6 +1002,7 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
         // An abandoned match is reported by nobody: the player left in it goes to its end-of-match screen
         // with nothing to tell.
         owedReports_.clear();
+        endWatching(game);
         if (playingHost) {
             stopPlaying();
             opponentLeftRoom(game, wiring_);
@@ -960,8 +1026,35 @@ void LinkTransport::restartRoom(GameContext& game) {
         return;
     }
     room_->restart();
+    endWatching(game);
     sendRosterToAll();
     syncRoom(game);
+}
+
+void LinkTransport::removeFromRoom(GameContext& game, int seat) {
+    if (!room_ || seat < 0 || seat >= static_cast<int>(room_->seats().size())) {
+        return;
+    }
+    const int peer = room_->seats()[static_cast<std::size_t>(seat)].peer;
+    if (peer == kHostSeat) {
+        return;
+    }
+    expectDeclared(link_->peer(peer).send(LinkMessage::REMOVED, RemovedFrame{}));
+    refused_.push_back(Refused{.peer = peer});
+    departRoom(game, peer);
+}
+
+void LinkTransport::endRoom(GameContext& game) {
+    if (!room_ || !room_->end()) {
+        return;
+    }
+    sendRosterToAll();
+    syncRoom(game);
+}
+
+// Whether the host is hanging up on `peer` once its drains are out: a joiner refused, or a member removed.
+bool LinkTransport::isRefused(int peer) const noexcept {
+    return std::any_of(refused_.begin(), refused_.end(), [peer](const Refused& r) { return r.peer == peer; });
 }
 
 bool LinkTransport::startRoomMatch(GameContext& game) {
@@ -991,6 +1084,13 @@ bool LinkTransport::startRoomMatch(GameContext& game) {
     // Reports still owed for the last match are late from here on; the new match is owed its two players'.
     lateReports_.insert(lateReports_.end(), owedReports_.begin(), owedReports_.end());
     owedReports_ = {master.peer, slave.peer};
+
+    // Every watcher starts the match with nothing of it, as each member's copy does on its MATCH_START, so the
+    // feed sends only what has changed from there.
+    matchPeers_        = std::pair{master.peer, slave.peer};
+    lastWatchedScreen_ = ScreenFrame{};
+    lastWatchedField_  = FieldFrame{};
+    setWatching(game.room, master.peer != kHostSeat && slave.peer != kHostSeat);
 
     game.room.departures.clear();
     if (master.peer == kHostSeat || slave.peer == kHostSeat) {
@@ -1051,9 +1151,56 @@ void LinkTransport::finishMatch(GameContext& game, int winnerSeat) {
     }
     stopPlaying();
     relay_.reset();
+    endWatching(game);
     sendRosterToAll();
     sendMatchEnd(game, *end);
     syncRoom(game);
+}
+
+// The match being played is over: nobody is watching it, the host's own copy included, and nothing more of it is
+// sent.
+void LinkTransport::endWatching(GameContext& game) {
+    matchPeers_.reset();
+    lastWatchedScreen_.reset();
+    lastWatchedField_.reset();
+    setWatching(game.room, false);
+}
+
+// The match being played, to every watcher: its master's screen and its challenger's field, each as the newest of
+// it reached this host - its own when the host plays that part - and each only when it has changed since the
+// watchers were last sent it. A watcher is every seated member but the match's two players.
+void LinkTransport::feedWatchers(GameContext& game) {
+    if (!matchPeers_ || !room_->match()) {
+        return;
+    }
+    const auto [masterPeer, challengerPeer] = *matchPeers_;
+    WatchedMatch& watched                    = game.room.watched;
+    if (masterPeer == kHostSeat && screenCrossesThisTick(game)) {
+        watched.screen = screenFrame(game);
+    }
+    if (challengerPeer == kHostSeat && fieldCrossesThisTick(game)) {
+        watched.field = fieldFrame(game);
+    }
+
+    const bool screenChanged = lastWatchedScreen_ != watched.screen;
+    const bool fieldChanged  = lastWatchedField_ != watched.field;
+    if (!screenChanged && !fieldChanged) {
+        return;
+    }
+    for (const Member& member : members_) {
+        if (!member.seated || member.peer == masterPeer || member.peer == challengerPeer) {
+            continue;
+        }
+        net::Peer to = link_->peer(member.peer);
+        if (screenChanged) {
+            expectDeclared(to.send(LinkMessage::SCREEN, watched.screen));
+        }
+        if (fieldChanged) {
+            expectDeclared(to.send(LinkMessage::FIELD, watched.field));
+        }
+    }
+    lastWatchedScreen_ = watched.screen;
+    lastWatchedField_  = watched.field;
 }
 
 // The host stops talking to the player it played: the next match may pair that player with another.
@@ -1142,10 +1289,17 @@ void collectRelayed(net::Peer& from, LinkMessage message, std::vector<Relayed>& 
 }  // namespace
 
 // The round's messages from one player to the other, sent on in the order the player sent them. CONFIRM is
-// the pairing's and LEFT a departure, so neither is passed on.
-void LinkTransport::relayFrom(int from, int to) {
+// the pairing's and LEFT a departure, so neither is passed on. The master's SCREEN is the watchers', never the
+// other player's: the newest is kept as the match's screen. The challenger's newest FIELD is kept as the match's
+// field too, as well as passed on.
+void LinkTransport::relayFrom(GameContext& game, int from, int to) {
     net::Peer source = link_->peer(from);
     net::Peer target = link_->peer(to);
+    const bool fromMaster = matchPeers_ && matchPeers_->first == from;
+    if (const std::span<const net::Arrived<ScreenFrame>> screens = source.arrived<ScreenFrame>(LinkMessage::SCREEN);
+        fromMaster && !screens.empty()) {
+        onScreenArrived(game, screens.back().value);
+    }
     std::vector<Relayed> sends;
     collectRelayed<ClockFrame>(source, LinkMessage::CLOCK, sends);
     collectRelayed<ShiftFrame>(source, LinkMessage::SHIFT, sends);
@@ -1153,7 +1307,18 @@ void LinkTransport::relayFrom(int from, int to) {
     collectRelayed<PieceListFrame>(source, LinkMessage::PIECE_LIST, sends);
     collectRelayed<RulesFrame>(source, LinkMessage::RULES, sends);
     collectRelayed<PauseFrame>(source, LinkMessage::PAUSE, sends);
-    collectRelayed<FieldFrame>(source, LinkMessage::FIELD, sends);
+    if (const std::span<const net::Arrived<FieldFrame>> fields = source.arrived<FieldFrame>(LinkMessage::FIELD);
+        !fields.empty()) {
+        for (const net::Arrived<FieldFrame>& field : fields) {
+            const FieldFrame value = field.value;
+            sends.push_back(Relayed{.sequence = field.sequence, .pass = [value](net::Peer& peer) {
+                                        (void)peer.send(LinkMessage::FIELD, value);
+                                    }});
+        }
+        if (!fromMaster) {
+            onWatchedFieldArrived(game, fields.back().value);
+        }
+    }
     std::sort(sends.begin(), sends.end(),
               [](const Relayed& a, const Relayed& b) { return a.sequence < b.sequence; });
     for (const Relayed& relayed : sends) {
@@ -1173,15 +1338,19 @@ void LinkTransport::discardProtocol(int peer) {
     (void)from.arrived<RulesFrame>(LinkMessage::RULES);
     (void)from.arrived<PauseFrame>(LinkMessage::PAUSE);
     (void)from.arrived<FieldFrame>(LinkMessage::FIELD);
+    (void)from.arrived<ScreenFrame>(LinkMessage::SCREEN);
 }
 
-// The host's own copy of the room, from the room it holds. What arrives as events is kept, and a seat whose
-// holder has an icon of their own is queued to go up when the roster has changed.
+// The host's own copy of the room, from the room it holds. What arrives as events is kept, and so is what it
+// has of the match it watches; a seat whose holder has an icon of their own is queued to go up when the roster
+// has changed.
 void LinkTransport::syncRoom(GameContext& game) {
     RoomState next     = roomStateOf(*room_);
     next.matchStart    = game.room.matchStart;
     next.departures    = std::move(game.room.departures);
     next.iconsPending  = std::move(game.room.iconsPending);
+    next.watching      = game.room.watching;
+    next.watched       = game.room.watched;
     if (next.roster != game.room.roster) {
         for (std::size_t i = 0; i < next.roster.size(); ++i) {
             const int seat = static_cast<int>(i);

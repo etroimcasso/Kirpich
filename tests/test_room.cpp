@@ -632,6 +632,46 @@ TEST(Room, AnEndlessRoomKeepsNoScore) {
     EXPECT_TRUE(room.lastMatch()->next);
 }
 
+// The host ends an Endless room where it stands: the standing winner wins it, the last match is kept, and no
+// match starts until the host plays again.
+TEST(Room, EndingTheRoomMakesTheStandingWinnerItsWinner) {
+    Room room = roomOfFour();
+    EXPECT_FALSE(room.end()) << "nobody stands before the first match";
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+
+    ASSERT_TRUE(room.startMatch());
+    ASSERT_TRUE(room.matchEnded(0));  // the host stands
+    ASSERT_TRUE(room.startMatch());
+    EXPECT_FALSE(room.end()) << "not while a match is played, with a standing winner seated";
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    ASSERT_TRUE(room.matchEnded(1));  // bob beats the host
+    const MatchEnd last = *room.lastMatch();
+
+    EXPECT_TRUE(room.end());
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_EQ(queue(room)[0], "bob");
+    EXPECT_EQ(room.lastMatch(), last) << "the last match is kept";
+    EXPECT_FALSE(room.canStart());
+    EXPECT_FALSE(room.end()) << "a room that is over ends once";
+
+    room.restart();
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_FALSE(room.winner());
+    EXPECT_TRUE(room.canStart());
+}
+
+// The standing winner gone, there is nobody to win the room, and it does not end.
+TEST(Room, EndingTheRoomNeedsTheStandingWinnerSeated) {
+    Room room = roomOfFour();
+    ASSERT_TRUE(room.startMatch());
+    ASSERT_TRUE(room.matchEnded(1));  // ann stands
+    ASSERT_TRUE(room.depart(0));       // and leaves
+    EXPECT_FALSE(room.standing());
+    EXPECT_FALSE(room.end());
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+}
+
 // The host's screens read each seat's standing, the games, the phase and the room's winner.
 TEST(Room, TheHostsScreensReadTheModesState) {
     Room room = roomOfThree(RoomKind::SERIES, 2);

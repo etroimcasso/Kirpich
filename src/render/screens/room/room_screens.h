@@ -58,7 +58,8 @@
 //   B              asks first, as on the lobby: the host's `close the room`, a joiner's `leave the room`; the
 //                  back arrow and the right button ask the same
 //
-// The choice screen (ROOM_CHOICE) comes up when a Series or a Knockout has ended. It names who won the room.
+// The choice screen (ROOM_CHOICE) comes up when a Series or a Knockout has ended, and when the host has ended an
+// Endless room (RoomWiring::endGame). It names who won the room.
 //
 //   Up, Down       the host: the cursor between `play again` and `close room`, with TINK, stopping at either
 //                  end
@@ -111,10 +112,16 @@ struct RoomWiring {
     // This copy's match in a room has ended, and whether it won: told to the room's host.
     std::function<void(bool won)> report;
 
-    // The room's host, on a Series or Knockout that is over: play again - every seat back in arrival order,
-    // the scores cleared - or close the room, hanging up on everyone and returning to the Game Rules page.
+    // The room's host, on a room that is over: play again - every seat back in arrival order, the scores
+    // cleared - or close the room, hanging up on everyone and returning to the Game Rules page.
     std::function<void()> restart;
     std::function<void()> closeRoom;
+
+    // The room's host: remove the player at a seat from the room - their copy is told and hung up on, and they
+    // leave as any player leaving does - and end an Endless room with its standing winner the room's winner,
+    // which takes every copy on to the choice screen.
+    std::function<void(int seat)> removePlayer;
+    std::function<void()>         endGame;
 };
 
 // Onto the end-of-match screen as a player - or, in a room where anyone has left since the last match ended,

@@ -1,8 +1,8 @@
 #pragma once
 
 // The room this copy is in, as its screens read it: who is seated, in queue order; which seat is this
-// copy's own; who stands; the match that is starting or has just ended; and who has left since the last
-// match ended.
+// copy's own; who stands; the match that is starting or has just ended; who has left since the last
+// match ended; and, while this copy watches the match being played, what it has of it.
 //
 // The host's copy fills it from the room it holds (systems/room/room.h); every other copy fills it from what
 // the host sends (systems/link_transport.h). A seat is an index into `roster`, which is the queue as the host
@@ -14,6 +14,7 @@
 #include <optional>
 #include <vector>
 
+#include "state/link_state.h"      // ScreenFrame, FieldFrame
 #include "state/player_profile.h"  // LinkedProfile
 
 namespace kirpich {
@@ -95,6 +96,15 @@ struct RoomMatchStart {
     friend constexpr bool operator==(const RoomMatchStart&, const RoomMatchStart&) = default;
 };
 
+// The match a seated player who is not playing it watches, as the newest of each that has reached this copy: the
+// master's screen, and the challenger's field beside it.
+struct WatchedMatch {
+    ScreenFrame screen{};
+    FieldFrame  field{};
+
+    friend bool operator==(const WatchedMatch&, const WatchedMatch&) = default;
+};
+
 struct RoomState {
     // This copy is seated in a room: set when the host's room message arrives, or when this copy opens one.
     bool inRoom = false;
@@ -147,6 +157,12 @@ struct RoomState {
     // The seats whose icon the host program has still to put on the screen: a seat whose holder has an icon
     // of their own, when it is seated or moves.
     std::vector<int> iconsPending{};
+
+    // This copy is seated and watches the match being played: set when a match starts that this copy does not
+    // play, and cleared when one starts that it plays and when a match ends. `watched` is what it has of that
+    // match, and returns to its defaults whenever `watching` is set or cleared.
+    bool         watching = false;
+    WatchedMatch watched{};
 
     // A joiner's view of the room it has been welcomed to and not yet seated in: how many are seated, as the
     // welcome counted them.

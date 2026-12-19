@@ -82,7 +82,8 @@ inline constexpr std::string_view kSeriesIsTied        = "the series is tied!";
 inline constexpr std::string_view kTieBreaker          = "tie breaker";
 inline constexpr std::string_view kTieBreakHostPresses = "start begin";
 
-// The choice screen: the winner's name, then the line for the room's mode; the host's two rows; a joiner's line.
+// The choice screen: the winner's name, then the line for the room's mode - an Endless room's is kHasWon; the
+// host's two rows; a joiner's line.
 inline constexpr std::string_view kWinsTheSeries     = "wins the series!";
 inline constexpr std::string_view kLastOneStanding   = "is the last one standing!";
 inline constexpr std::string_view kPlayAgain         = "play again";

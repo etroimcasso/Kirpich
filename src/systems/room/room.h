@@ -152,6 +152,11 @@ public:
     // seat; the host's own seat never leaves this way.
     std::optional<Departure> depart(int peer);
 
+    // End the room where it stands, the way the host ends an Endless room: while a standing winner is seated,
+    // no match is being played and the room is not over already, the room is over with the standing winner
+    // its winner, and the last match is kept. Answers whether it ended; otherwise nothing changes.
+    bool end();
+
     // Play again: every seat back in the order they arrived, every series score cleared and nobody
     // eliminated, no game played, the room playing, and no winner, standing winner, last match or match.
     // The departures not yet told are kept.

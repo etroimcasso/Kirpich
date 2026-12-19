@@ -20,7 +20,11 @@
 // the title screen. After a LEFT the link itself stays open, so the two copies can start another match;
 // after the connection falls, two-player Start opens the connection menu.
 //
-// The notice draws nothing here and names no drawing type: its picture is the screen under
+// A room's host can remove a seated player (LinkTransport::removeFromRoom). The removed copy is told so, and
+// removedByHost takes it to a notice of its own from any screen: the warning icon and the words YOU HAVE BEEN
+// REMOVED BY THE HOST, on REMOVED_BY_HOST. Its presses are the dropped-link notice's.
+//
+// The notices draw nothing here and name no drawing type: their pictures are the screens under
 // src/render/screens/link_notice/.
 
 #include "systems/game_context.h"
@@ -36,7 +40,7 @@ struct LinkNoticeWiring {
     NowNanos now{};
 };
 
-// The other copy has left the link. Does nothing while the notice is already up. Otherwise it counts
+// The other copy has left the link. Does nothing while either notice is already up. Otherwise it counts
 // the drop, and then either returns the protocol to boot quietly (on the title screen, the copyright
 // screens, or with no role elected, and never in a room - the title screen's cursor is left where it was)
 // or ends the round and the match as abandoned, returns the protocol to boot, forgets the room, clears the
@@ -51,6 +55,13 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 // and nothing is reported to the host, which ended it when the other player left.
 void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring = {});
 
+// The room's host has removed this copy's player from the room. A round and a match under way end as
+// abandoned, a settings screen open over the round is closed, the protocol returns to boot, the room and its
+// screens' state are forgotten (RoomState::reset, RoomScreenState::reset), the pause is cleared, the music
+// stops, and the game goes to REMOVED_BY_HOST. It is not a dropped link, and is not counted as one. The link
+// itself is the transport's, which hangs up as it calls this.
+void removedByHost(GameContext& game, const LinkNoticeWiring& wiring = {});
+
 // The protocol back to boot: MultiplayerState cleared, and the cable's protocol fields - what is staged, the
 // handshake wait, the bulk transfer, the three message flags and the queued bytes. LinkState::linked,
 // serialEnabled and the other player's profile (opponentProfile and opponentIconPending) are kept: they
@@ -59,12 +70,12 @@ void returnProtocolToBoot(GameContext& game);
 
 // ── State handler ─────────────────────────────────────────────────────────────────────────────────
 
-// LINK_DROPPED: Confirm or Start goes to the title screen; every other press does nothing.
+// LINK_DROPPED and REMOVED_BY_HOST: Confirm or Start goes to the title screen; every other press does nothing.
 void linkNotice(GameContext& game);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────
 
-// Install linkNotice into LINK_DROPPED's dispatch slot.
+// Install linkNotice into LINK_DROPPED's and REMOVED_BY_HOST's dispatch slots.
 void installLinkNotice(GameStateDispatcher& dispatcher);
 
 }  // namespace kirpich::systems

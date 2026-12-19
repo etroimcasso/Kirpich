@@ -179,9 +179,10 @@ void tieBreakPicture(Picture& p, const kirpich::RoomState& room, std::span<const
 void choicePicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, bool blinkOn) {
     p.centered(lobbyHeading(room), kScreenHeadingY);
     if (const LinkedProfile* winner = seatProfile(room, room.winner)) {
-        const std::string line = std::string{nameOf(*winner)} + " " +
-                                 std::string{room.kind == kirpich::RoomKind::KNOCKOUT ? kLastOneStanding
-                                                                                      : kWinsTheSeries};
+        const std::string_view verdict = room.kind == kirpich::RoomKind::KNOCKOUT ? kLastOneStanding
+                                         : room.kind == kirpich::RoomKind::SERIES ? kWinsTheSeries
+                                                                                  : kHasWon;
+        const std::string line = std::string{nameOf(*winner)} + " " + std::string{verdict};
         p.lines(std::array{std::string_view{line}}, kResultWordsY, kFateWidth);
     }
     if (!room.hosting) {

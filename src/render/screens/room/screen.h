@@ -27,8 +27,9 @@
 //                 (TieBreakRows, roster.h), each ending with the player's series wins and losses, `2-1`; `start
 //                 begin` on the host's, nothing on a joiner's. While it asks whether to leave, the lobby's
 //                 question is the content instead.
-//   ROOM_CHOICE   The lobby's heading; `<winner> wins the series!`, or in a Knockout `<winner> is the last one
-//                 standing!`, nothing while no seated player won it; on the host's `play again` and `close
+//   ROOM_CHOICE   The lobby's heading; `<winner> wins the series!`, in a Knockout `<winner> is the last one
+//                 standing!`, in an Endless room the host ended `<winner> has won!`, nothing while no seated
+//                 player won it; on the host's `play again` and `close
 //                 room` with the blinking cursor before the chosen one, and on a joiner's `waiting for the
 //                 host`. While a joiner's asks whether to leave, the lobby's question is the content instead.
 //

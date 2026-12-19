@@ -91,7 +91,7 @@ void dispatch(GameContext& game, std::span<const Bind> binds) {
 }  // namespace
 
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
-    if (game.flow.gameState == GameState::LINK_DROPPED) {
+    if (game.flow.gameState == GameState::LINK_DROPPED || game.flow.gameState == GameState::REMOVED_BY_HOST) {
         return;
     }
     recordLinkDropped(game);
@@ -136,10 +136,28 @@ void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring) {
     enterRoomResult(game, /*won=*/true, /*report=*/false);
 }
 
+void removedByHost(GameContext& game, const LinkNoticeWiring& wiring) {
+    // Both do nothing when no round or no match is open.
+    endRound(game, wiring.now ? wiring.now() : 0);
+    recordMatchAbandoned(game);
+
+    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+        closeSettings(game);
+    }
+
+    returnProtocolToBoot(game);
+    game.room.reset();
+    game.roomScreen.reset();
+    game.flow.paused              = false;
+    game.audioCues.resetRequested = true;
+    game.flow.gameState           = GameState::REMOVED_BY_HOST;
+}
+
 void linkNotice(GameContext& game) { dispatch(game, kNoticeBinds); }
 
 void installLinkNotice(GameStateDispatcher& dispatcher) {
     dispatcher.setHandler(GameState::LINK_DROPPED, linkNotice);
+    dispatcher.setHandler(GameState::REMOVED_BY_HOST, linkNotice);
 }
 
 }  // namespace kirpich::systems

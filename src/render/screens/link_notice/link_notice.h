@@ -1,9 +1,11 @@
 #pragma once
 
-// The dropped-link notice: a warning icon and the words CONNECTION DROPPED, over the plain backdrop.
+// The link's two notices, over the plain backdrop: the dropped-link notice - a warning icon and the words
+// CONNECTION DROPPED - and the notice a player removed from a room sees - the same icon and the words YOU HAVE
+// BEEN REMOVED BY THE HOST.
 //
-// The screen has one state to be in, so nothing here is gated; when it is up and where a press takes
-// the player are systems/link_notice.h's.
+// Each screen has one state to be in, so nothing here is gated; when either is up and where a press takes the
+// player are systems/link_notice.h's.
 
 #include <cstdint>
 
@@ -14,10 +16,17 @@
 
 namespace kirpich::render {
 
-// Whether the notice is the screen that is up.
+// Whether the dropped-link notice is the screen that is up.
 [[nodiscard]] bool linkNoticeShown(kirpich::GameState state) noexcept;
 
-// The notice's two layers: the backdrop, and a sprite layer holding the icon and the two words.
+// The dropped-link notice's two layers: the backdrop, and a sprite layer holding the icon and the two words.
 [[nodiscard]] Layers LinkNotice(const TileAtlas& atlas, std::uint8_t ramp);
+
+// Whether the removed player's notice is the screen that is up.
+[[nodiscard]] bool removedNoticeShown(kirpich::GameState state) noexcept;
+
+// The removed player's notice's two layers: the backdrop, and a sprite layer holding the icon and the three
+// lines.
+[[nodiscard]] Layers RemovedNotice(const TileAtlas& atlas, std::uint8_t ramp);
 
 }  // namespace kirpich::render

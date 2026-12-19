@@ -53,7 +53,7 @@ constexpr std::array kEveryTwoPlayerState{
     GameState::TWO_PLAYER_END_JINGLE,   GameState::INIT_2P_VICTORY,
     GameState::INIT_2P_DEFEAT,          GameState::INIT_2P_GAME_3,
     GameState::TWO_PLAYER_VICTORY,      GameState::TWO_PLAYER_DEFEAT,
-    GameState::LINK_DROPPED,
+    GameState::LINK_DROPPED,            GameState::REMOVED_BY_HOST,
 };
 
 constexpr std::array kSettingsScreens{
@@ -155,6 +155,28 @@ TEST(Picture, TheRoundIsOnScreenFromItsDrawingToTheResultScreens) {
           GameState::TWO_PLAYER_VICTORY, GameState::TWO_PLAYER_DEFEAT, GameState::INIT_2P_GAME_3,
           GameState::LINK_DROPPED}) {
         EXPECT_FALSE(twoPlayerRoundOnScreen(at(state))) << static_cast<int>(state);
+    }
+}
+
+// A two-player match is up from the music screen to the result screens, the curtain only in a two-player round.
+// The end-of-match screen, the notices and the settings over a pause are not the match.
+TEST(Picture, TheMatchIsOnScreenFromTheMusicScreenToTheResultScreens) {
+    using kirpich::systems::twoPlayerMatchOnScreen;
+    for (const GameState state : kEveryTwoPlayerState) {
+        const bool notice = state == GameState::LINK_DROPPED || state == GameState::REMOVED_BY_HOST;
+        EXPECT_EQ(twoPlayerMatchOnScreen(at(state)), !notice) << static_cast<int>(state);
+    }
+    for (const GameState state : {GameState::INIT_GAME_OVER, GameState::GAME_OVER_CURTAIN}) {
+        EXPECT_TRUE(twoPlayerMatchOnScreen(at(state, true)));
+        EXPECT_FALSE(twoPlayerMatchOnScreen(at(state, false)));
+    }
+    for (const GameState state : {GameState::ROOM_RESULT, GameState::ROOM_UPDATES, GameState::ROOM_LOBBY,
+                                  GameState::TITLE_SCREEN, GameState::NORMAL_GAMEPLAY}) {
+        EXPECT_FALSE(twoPlayerMatchOnScreen(at(state))) << static_cast<int>(state);
+    }
+    for (const GameState screen : kSettingsScreens) {
+        EXPECT_FALSE(twoPlayerMatchOnScreen(settingsOver(GameState::TWO_PLAYER_GAME, screen)))
+            << static_cast<int>(screen);
     }
 }
 

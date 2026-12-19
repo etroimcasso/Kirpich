@@ -174,6 +174,14 @@ std::optional<Room::Departure> Room::depart(int peer) {
     return departure;
 }
 
+bool Room::end() {
+    if (match_ || phase_ == RoomPhase::OVER || !standing_) {
+        return false;
+    }
+    endWith(seats_[static_cast<std::size_t>(*standing_)].arrival);
+    return true;
+}
+
 void Room::restart() {
     std::sort(seats_.begin(), seats_.end(), [](const Seat& a, const Seat& b) { return a.arrival < b.arrival; });
     for (Seat& seat : seats_) {
