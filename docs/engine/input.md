@@ -14,6 +14,7 @@ How the game reads input, how the player's controls become the bindings the engi
 | `src/render/components/text_field.h` / `.cpp` | A field's picture ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/systems/number_entry.h` / `.cpp` | `NumberEntry`, a number held to a range that the pad, the typed digits and the mouse enter together, and `numberEntryFrame`, a frame of input on one. |
 | `src/render/components/number_entry.h` / `.cpp` | An entry's picture, and what of it the mouse is over ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
+| `src/systems/selector.h` / `.cpp` | `stepSelector` and `cycleSelector`: a selector's options stepped by Left and Right, with an end stop at each end, and cycled by a click on its row. Its picture is `src/render/components/selector.h` ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/systems/text_input.h` / `.cpp` | `textFieldFocused`, whether the host declares text input this tick. |
 | `include/kirpich/action.h` | The `Action` enum — the game's input vocabulary: the five piece-control actions, Start and Select, the six menu actions, `NextField`, `LeaveField`, `Undo` and `Redo`. |
 | `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_number_entry.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's and the mouse's way through the frame. |

@@ -50,6 +50,7 @@ add_library(kirpich-lib STATIC
     systems/name_entry.cpp
     systems/text_field.cpp
     systems/number_entry.cpp
+    systems/selector.cpp
     systems/text_input.cpp
     systems/two_player_names.cpp
     systems/two_player_round.cpp
@@ -105,7 +106,7 @@ add_library(kirpich-lib STATIC
     render/components/back_button.cpp
     render/components/text_field.cpp
     render/components/number_entry.cpp
-    render/components/selector_row.cpp
+    render/components/selector.cpp
     render/components/name_entry.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp

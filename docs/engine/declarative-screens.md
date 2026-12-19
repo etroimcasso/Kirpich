@@ -121,6 +121,8 @@ Sprites TextField(std::string_view key, const kirpich::systems::TextField& field
 Sprites NumberEntry(std::string_view key, const kirpich::systems::NumberEntry& entry,
                     NumberEntryLayout layout, NumberEntryLook look,
                     const TileAtlas& atlas, std::uint8_t ramp);
+Sprites Selector(const SelectorLayout& layout, std::string_view label, std::string_view option,
+                 int index, int count, bool locked, const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
 `Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two parentheses, an underscore, a vertical bar, a question mark and an exclamation mark draw from the port's own extras sheet** (`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity between frames without the caller naming it.
@@ -193,6 +195,29 @@ std::optional<NumberEntryHit> numberEntryHit(const NumberEntryLayout&, const kir
 ```
 
 A `FOCUSED` entry, one being entered, draws its digits through `SelectedGlyphs`, with up to four arrows, each only where it acts: `<key>-left` a glyph before the digits while the pick can move left, `<key>-right` just after them while it can move right, and `<key>-up` and `<key>-down` `kNumberEntryArrowRise` (8) over and under the picked digit while a step that way changes the value. No place blinks: the selected ink says the value is entered and the arrows say which place is picked. A `PLAIN` entry draws through `Glyphs` and a `DIMMED` one through `DimGlyphs`, neither with arrows. `numberEntryHit` says which digit or arrow of a focused entry is under a pixel, reading the same arrows the picture draws; `clickNumberEntry` acts on a left click with it. The palette editor's channels are entries.
+
+`Selector` is a row reading one of a list of options, any number of them: the label, the option, and an arrow either side of the option while there is an option that way - `<label>-left` while `index` is past the first, `<label>-right` while it is before the last. A `locked` selector draws through `DimGlyphs` with no arrows.
+
+```cpp
+struct SelectorLayout {
+    int labelX = 0, leftArrowX = 0, valueX = 0, rightArrowX = 0, y = 0;   // all on the line at y
+    std::int32_t arrowZ = 30;
+};
+
+bool stepSelector(GameContext&, int& index, int count, int delta);   // src/systems/selector.h: true when it moved
+void cycleSelector(GameContext&, int& index, int count);
+```
+
+Its input is beside it (`src/systems/selector.h`), and every selector takes the same: Left and Right step through the options in their order with an end stop at each end that does nothing and says nothing, and a left click on the selector's row cycles to the next option, from the last back to the first, so a click on a selector of two gives it its other option. Each change cues TINK. The screen holds the index - or a value it maps to one - and calls the two from its own presses and clicks. The connect screens' mode, the Game Rules page's ghost piece and room mode, and every row of the DMG screen are selectors:
+
+```cpp
+int index = ui.rules.ghost ? 1 : 0;
+if (stepSelector(game, index, 2, +1)) ui.rules.ghost = index == 1;            // Right
+cycleSelector(game, index, 2);                                                 // a click on the row
+
+Selector(selectorAt(y), "ghost", ui.rules.ghost ? "on" : "off", ui.rules.ghost ? 1 : 0, 2,
+         /*locked=*/false, atlas, ramp)
+```
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 

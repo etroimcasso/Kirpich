@@ -19,7 +19,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 | The Display and Palette screens' logic | `src/systems/display_settings_screen.h`, `src/systems/palette_settings_screen.h` (and `.cpp`) |
 | The Display and Palette screens' components | `src/render/screens/display_settings/`, `src/render/screens/palette_settings/`, and the shared `src/render/components/option_row.h`, `scroller_arrows.h`, `piece_shape.h` |
 | The Controls screen | `src/systems/controls_screen.h` / `.cpp`, `src/state/controls_screen_state.h`, `src/render/screens/controls/` |
-| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its row component and its screen function; the piece it slides is `src/render/components/sliding_piece.h` |
+| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its rows' options and its screen function; each row is the shared selector (`src/render/components/selector.h`, `src/systems/selector.h`), and the piece it slides is `src/render/components/sliding_piece.h` |
 | The palette editor | `src/render/screens/palette_editor/` — its state, its logic, its layout and its screen function |
 | The rotation screen | `src/render/screens/palette_rotation/` — its state, its logic, its layout, its grid components and its screen function |
 | The rotation editor | `src/render/screens/rotation_editor/` — its state, its logic, its layout, its grid components and its screen function |
@@ -688,24 +688,26 @@ Down from the Display screen's last row opens the screen that sets the DMG look 
 | File | Holds |
 |---|---|
 | `dmg_screen_state.h` | `DmgScreenState` — the row the cursor is on, and where the preview's sliding piece is on its track and which way it is going — with `DmgScreenRow`, `kDmgScreenRowCount` and `kDmgSlideSpan` |
-| `dmg_screen.h` / `.cpp` | the logic: opening, the frame handler and its input table, the installer |
-| `layout.h` | every position, in viewport pixels, and the checks that keep the parts clear of the walls and of each other |
-| `selector_row.h` / `.cpp` | `SelectorRow`, one row: a label, a value and its arrows |
+| `dmg_screen.h` / `.cpp` | the logic: opening, the frame handler, the mouse and the input table, the installer |
+| `row_options.h` | each row as a selector: `dmgRowOptions(settings, row)`, the option it reads, how many it has and whether it is locked; `withDmgRowOption(settings, row, index)`, the settings with the row reading another |
+| `layout.h` | every position, in viewport pixels, where the mouse finds each row (`rowAt`) and the up arrow (`upArrowAt`), and the checks that keep the parts clear of the walls and of each other |
 | `screen.h` / `.cpp` | `DmgScreen`, the layers |
 
-The piece the preview slides is the shared `SlidingPiece` (`src/render/components/sliding_piece.h`).
+Each row is the shared selector ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), and the piece the preview slides is the shared `SlidingPiece` (`src/render/components/sliding_piece.h`).
 
 ### The rows
 
-| Row | Left / Right |
+Each row is a selector, with the options `dmgRowOptions` gives it: Left and Right step through them with an end stop at each end, and a click on the row cycles to the next, from the last back to the first.
+
+| Row | Options, in order |
 |---|---|
-| `enabled` | step `DmgMode::enabled` along `off`, `all`, `custom` — `custom` only while it is offered (`dmgCustomOffered`) |
-| `tint` | turn the handheld's green off / on |
-| `ghost` | turn the trail off / on |
-| `grid` | turn the dot grid off / on |
-| `shadow` | turn each pixel's shadow off / on |
-| `texture` | turn the room's light and the backing's grain off / on |
-| `contrast` | step the wheel down / up, 0 to 10 |
+| `enabled` | `DmgMode::enabled`: `off`, `all`, `custom` — `custom` only while it is offered (`dmgCustomOffered`) |
+| `tint` | the handheld's green: off, on |
+| `ghost` | the trail: off, on |
+| `grid` | the dot grid: off, on |
+| `shadow` | each pixel's shadow: off, on |
+| `texture` | the room's light and the backing's grain: off, on |
+| `contrast` | the wheel: 0 to 10 |
 
 A part row reads `on` or `off`: every part on at `all`, the custom parts otherwise (`dmgPartsSelected`). Turning a part off or on copies what the five part rows read into `DmgMode::custom` with that one changed, and selects `custom` — or `all`, when that leaves every part on, which also takes `custom` off the walk. The contrast never changes the selection. While the look is `off` the part rows and the contrast row are locked (`dmgPartsLocked`): each keeps its value, is drawn dimmed, and takes no change. `enabled` never locks.
 
@@ -713,19 +715,27 @@ A part row reads `on` or `off`: every part on at `all`, the custom parts otherwi
 
 `openDmgScreen(GameContext&)` resets `DmgScreenState` — the cursor on `enabled`, the sliding piece at the start of its track going right — shows the cursor, arms the shared blink and enters `GameState::DMG_SCREEN`. The Display screen calls it on Down from its last row, with the screen-change cue. There is no initializing state.
 
-Up on `enabled` and B both leave: the screen-change cue, then `openDisplaySettings(game, DisplaySettingsRow::ASPECT)`, so the Display screen comes back with its cursor on the row that opened this one.
+Up on `enabled`, B, a click on the up arrow and the right button all leave: the screen-change cue, then `openDisplaySettings(game, DisplaySettingsRow::ASPECT)`, so the Display screen comes back with its cursor on the row that opened this one.
 
 ### Input
 
-`dmgScreen(game, wiring)` runs once a frame: `blinkScreenCursor`, then one pixel of the sliding piece, then the table.
+`dmgScreen(game, wiring)` runs once a frame: `blinkScreenCursor`, then one pixel of the sliding piece, then the mouse, then - when the mouse took nothing - the table.
 
 | Action | Does |
 |---|---|
 | MenuUp / MenuDown | move between the seven rows with TINK; Up on `enabled` leaves; Down on `contrast` is an end stop |
-| MenuLeft / MenuRight | step or turn the row's value through `changeSettings` |
+| MenuLeft / MenuRight | step the row's selector (`stepSelector`), written through `changeSettings` |
 | Back | leave |
 
-A change that lands on the value already held, or steps past either end, is an end stop: nothing is written, nothing is cued, and neither seam fires. Left and Right on a locked row change nothing and cue nothing. A change reaches the wiring's `apply` and `save`, exactly as one made on any other settings screen, so the look on every other screen follows it.
+| Mouse | Does |
+|---|---|
+| moving onto a row | the cursor there (`pointAtRow`), and nothing changes |
+| left button on a row | the cursor there, and the row's selector cycles to its next option (`cycleSelector`), written through `changeSettings` |
+| left button on the up arrow, or the right button anywhere | leave |
+
+The screen has no back arrow: the right button and the up arrow are the mouse's ways back.
+
+A step past either end is an end stop: nothing is written, nothing is cued, and neither seam fires. A locked row takes no step and no click: it changes nothing and cues nothing. A change reaches the wiring's `apply` and `save`, exactly as one made on any other settings screen, so the look on every other screen follows it.
 
 The sliding piece moves one pixel every frame the screen is up, pressed or not, across `kDmgSlideSpan` (128) pixels, and turns at either end: at the end the direction flips, and the next frame moves back. It advances in the handler, never in the render callback.
 
@@ -743,7 +753,7 @@ Two layers: `dmg-backdrop`, `PreviewBackdrop` — the backdrop with a brick wall
 |---|---|
 | the up page arrow, `dmg-up` | the shared page-arrow place, above the heading |
 | the heading `dmg mode` | x 48, y 16 |
-| the rows, `SelectorRow` | y 24, 32, 40, 48, 56, 64, 72, directly under the heading; the label at x 24, the value at x 96, the left arrow at x 88 and the right arrow at x 144, each where the value can step that way; dimmed and arrowless while locked |
+| the rows, each a `Selector` | y 24, 32, 40, 48, 56, 64, 72, directly under the heading; the label at x 24, the option at x 96, the left arrow at x 88 and the right arrow at x 144, each while there is an option that way; dimmed and arrowless while locked |
 | the cursor, a hyphen | x 8, on the row it is on, while the blink is on |
 | the seven pieces, `PiecePreview("dmg-preview", …)` | the place every screen draws them |
 | the sliding piece, `SlidingPiece("dmg-sliding-piece", PieceKind::O, …)` | a track from x 8 at y 120, `slideOffset` along it |

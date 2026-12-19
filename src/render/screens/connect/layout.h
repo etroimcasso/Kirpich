@@ -18,7 +18,7 @@
 
 #include "render/components/number_entry.h"  // NumberEntryLayout, kNumberEntryArrowRise, kNumberEntryGlyph
 #include "render/components/player_card.h"  // PlayerCardLayout, kScoreWord
-#include "render/components/selector_row.h"  // SelectorRowLayout, selectorArrowAt
+#include "render/components/selector.h"  // SelectorLayout
 #include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/connect/connect_state.h"
 #include "state/player_profile.h"  // kProfileIconSide, kUsernameLength
@@ -394,10 +394,10 @@ inline constexpr int kRulesRowPitch = 16;
     return {.x = kModeValueX, .y = gameRulesRowY(kirpich::GameRulesRow::GAMES)};
 }
 
-// A selector row (render/components/selector_row.h) on the line at `y`, in the columns every connect screen's
-// selector shares: the label at kLabelX, the arrows either side of the value at kModeValueX. The setup screens'
-// mode, the Game Rules page's ghost piece and the room's mode are each one.
-[[nodiscard]] constexpr SelectorRowLayout selectorAt(int y) noexcept {
+// A selector (render/components/selector.h) on the line at `y`, in the columns every connect screen's selector
+// shares: the label at kLabelX, the arrows either side of the option at kModeValueX. The setup screens' mode, the
+// Game Rules page's ghost piece and the room's mode are each one.
+[[nodiscard]] constexpr SelectorLayout selectorAt(int y) noexcept {
     return {.labelX      = kLabelX,
             .leftArrowX  = kModeLeftArrowX,
             .valueX      = kModeValueX,

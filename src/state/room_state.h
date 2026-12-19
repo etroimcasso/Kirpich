@@ -36,8 +36,18 @@ enum class RoomKind : std::uint8_t {
 // The byte the announce and the welcome carry for a game that is not a room.
 inline constexpr std::uint8_t kNoRoomKind = 0;
 
-// The modes in the order the Game Rules page's Mode row steps through them, Series first.
+// The modes in the order the Game Rules page's Mode row steps through them, Series first, and where a mode
+// stands in it.
 inline constexpr std::array<RoomKind, 3> kRoomModeOrder{RoomKind::SERIES, RoomKind::KNOCKOUT, RoomKind::ENDLESS};
+
+[[nodiscard]] constexpr int roomModeIndex(RoomKind kind) noexcept {
+    for (std::size_t i = 0; i < kRoomModeOrder.size(); ++i) {
+        if (kRoomModeOrder[i] == kind) {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
+}
 
 // Where a room stands toward its end.
 //   PLAYING   - matches are played as the mode runs them. An Endless room is always here.

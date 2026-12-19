@@ -23,6 +23,7 @@
 #include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/number_entry.h"
 #include "systems/room/room.h"        // kRoomPlayers*, kGames*
+#include "systems/selector.h"
 #include "systems/text_field.h"
 #include "systems/title_screens.h"    // launchMultiplayer
 
@@ -648,13 +649,23 @@ void startHosting(GameContext& game, const ConnectWiring& wiring) {
     enter(game, GameState::HOST_WAITING);
 }
 
-// Left is open, Right is a password. A press on the value already held is an end stop.
-void setHostKeyed(GameContext& game, bool keyed) {
-    if (game.connect.hostKeyed == keyed) {
+// A change to one of these screens' selectors (systems/selector.h), the option at `index` of `count`: a `step` of
+// -1 or +1 steps it, as Left and Right do, and 0 cycles it, as a click on its row does. `set` takes the option it
+// changed to.
+template <typename Set>
+void changeSelector(GameContext& game, int index, int count, int step, Set set) {
+    if (step == 0) {
+        cycleSelector(game, index, count);
+    } else if (!stepSelector(game, index, count, step)) {
         return;
     }
-    game.connect.hostKeyed = keyed;
-    cue(game, SquareSfxId::TINK);
+    set(index);
+}
+
+// The setup screens' mode: open, then password.
+void changeHostKeyed(GameContext& game, int step) {
+    changeSelector(game, game.connect.hostKeyed ? 1 : 0, 2, step,
+                   [&game](int index) { game.connect.hostKeyed = index == 1; });
 }
 
 // ── Game rules ────────────────────────────────────────────────────────────────────────────────────
@@ -670,9 +681,8 @@ void openGameRules(GameContext& game) {
 // The mouse on the Game Rules page. The right button in an entered number puts its value back and leaves it; a
 // click on the back arrow, or the right button with nothing entered, goes back to the setup screen whatever is
 // entered. A click on an entered number is the number's, a click on the wins' or the games' row enters it, a
-// click on the ghost row gives the rule its other value, a click on one of the room's mode arrows steps the mode
-// and elsewhere on its row puts the cursor there, and a click on `start hosting` starts hosting. Returns whether
-// one of its buttons was the frame's.
+// click on the ghost row or the room's mode row cycles that selector, and a click on `start hosting` starts
+// hosting. Returns whether one of its buttons was the frame's.
 bool rulesPointerFrame(GameContext& game, const ConnectWiring& wiring);
 
 // Back to the setup screen the page was opened from, the cursor on `set game rules`, whatever is entered.
@@ -688,30 +698,22 @@ void leaveHostSetup(GameContext& game) {
     returnToConnectMenu(game, game.connect.hostingRoom ? ConnectMenuRow::HOST_ROOM : ConnectMenuRow::HOST_GAME);
 }
 
-// Left is off, Right is on. A press on the value already held is an end stop.
-void setGhostRule(GameContext& game, bool on) {
-    if (game.connect.rules.ghost == on) {
-        return;
-    }
-    game.connect.rules.ghost = on;
-    cue(game, SquareSfxId::TINK);
+// The ghost piece: off, then on.
+void changeGhostRule(GameContext& game, int step) {
+    changeSelector(game, game.connect.rules.ghost ? 1 : 0, 2, step,
+                   [&game](int index) { game.connect.rules.ghost = index == 1; });
 }
 
-// Step the room's mode a place through kRoomModeOrder, -1 toward series and +1 toward endless. Beyond either
-// end is an end stop. A mode with no games takes the cursor off the games row.
-void stepRoomKind(GameContext& game, int delta) {
-    ConnectState&  ui    = game.connect;
-    const auto     at    = std::ranges::find(kRoomModeOrder, ui.roomKind);
-    const auto     index = static_cast<int>(at - kRoomModeOrder.begin()) + delta;
-    if (index < 0 || index >= static_cast<int>(kRoomModeOrder.size())) {
-        return;
-    }
-    ui.roomKind = kRoomModeOrder[static_cast<std::size_t>(index)];
-    if (!gameRulesRowShown(ui.rulesRow, ui.hostingRoom, ui.roomKind)) {
-        ui.rulesRow     = GameRulesRow::MODE;
-        ui.fieldEntered = false;
-    }
-    cue(game, SquareSfxId::TINK);
+// The room's mode, through kRoomModeOrder. A mode with no games takes the cursor off the games row.
+void changeRoomKind(GameContext& game, int step) {
+    ConnectState& ui = game.connect;
+    changeSelector(game, roomModeIndex(ui.roomKind), static_cast<int>(kRoomModeOrder.size()), step, [&ui](int index) {
+        ui.roomKind = kRoomModeOrder[static_cast<std::size_t>(index)];
+        if (!gameRulesRowShown(ui.rulesRow, ui.hostingRoom, ui.roomKind)) {
+            ui.rulesRow     = GameRulesRow::MODE;
+            ui.fieldEntered = false;
+        }
+    });
 }
 
 // The mouse on the host's setup screens, as directPointerFrame. A click on an entered number is the number's, a
@@ -750,7 +752,7 @@ bool hostPointerFrame(GameContext& game) {
     }
     switch (ui.hostRow) {
         case HostSetupRow::MODE:
-            setHostKeyed(game, !ui.hostKeyed);
+            changeHostKeyed(game, 0);
             return true;
         case HostSetupRow::PASSWORD:  // dimmed while the mode is open
         case HostSetupRow::PORT:
@@ -788,7 +790,7 @@ bool rulesPointerFrame(GameContext& game, const ConnectWiring& wiring) {
     switch (ui.rulesRow) {
         case GameRulesRow::GHOST:
             ui.fieldEntered = false;
-            setGhostRule(game, !ui.rules.ghost);  // a click gives the rule its other value
+            changeGhostRule(game, 0);
             return true;
         case GameRulesRow::WINS:
         case GameRulesRow::GAMES:
@@ -799,11 +801,7 @@ bool rulesPointerFrame(GameContext& game, const ConnectWiring& wiring) {
             return true;
         case GameRulesRow::MODE:
             ui.fieldEntered = false;
-            if (const int step = render::selectorArrowAt(layout::selectorAt(layout::gameRulesRowY(GameRulesRow::MODE)),
-                                                         mouse.cursor.x, mouse.cursor.y, layout::kRowMargin);
-                step != 0) {
-                stepRoomKind(game, step);
-            }
+            changeRoomKind(game, 0);
             return true;
         case GameRulesRow::START:
             break;
@@ -1008,9 +1006,9 @@ void hostSetup(GameContext& game, const ConnectWiring&) {
     } else if (pressed(game, Action::MenuDown)) {
         walkHostRow(game, +1);
     } else if (ui.hostRow == HostSetupRow::MODE && pressed(game, Action::MenuLeft)) {
-        setHostKeyed(game, false);
+        changeHostKeyed(game, -1);
     } else if (ui.hostRow == HostSetupRow::MODE && pressed(game, Action::MenuRight)) {
-        setHostKeyed(game, true);
+        changeHostKeyed(game, +1);
     } else if (pressed(game, Action::Confirm) && rowField(ui, game.flow.gameState)) {
         enterField(game);
     } else if (NumberEntry* entry = rowEntry(ui, game.flow.gameState); entry && pressed(game, Action::Confirm)) {
@@ -1102,13 +1100,13 @@ void gameRules(GameContext& game, const ConnectWiring& wiring) {
     } else if (pressed(game, Action::NextField)) {
         nextRowWhere(game, ui.rulesRow, kGameRulesRows, rulesRowsOf(ui));
     } else if (ui.rulesRow == GameRulesRow::GHOST && pressed(game, Action::MenuLeft)) {
-        setGhostRule(game, false);
+        changeGhostRule(game, -1);
     } else if (ui.rulesRow == GameRulesRow::GHOST && pressed(game, Action::MenuRight)) {
-        setGhostRule(game, true);
+        changeGhostRule(game, +1);
     } else if (ui.rulesRow == GameRulesRow::MODE && pressed(game, Action::MenuLeft)) {
-        stepRoomKind(game, -1);
+        changeRoomKind(game, -1);
     } else if (ui.rulesRow == GameRulesRow::MODE && pressed(game, Action::MenuRight)) {
-        stepRoomKind(game, +1);
+        changeRoomKind(game, +1);
     } else if (ui.rulesRow == GameRulesRow::WINS && pressed(game, Action::Confirm)) {
         enterEntryRow(game, ui.fieldEntered, ui.wins);
     } else if (ui.rulesRow == GameRulesRow::GAMES && pressed(game, Action::Confirm)) {

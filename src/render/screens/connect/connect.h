@@ -14,8 +14,9 @@
 // row starts from a closed one.
 //
 // Every screen takes the mouse. Moving it onto a row the cursor can stand on puts the cursor there, cueing nothing,
-// and its left button does what A does on that row - on a field's or a number's row it enters it; on `mode` and on
-// `ghost` it gives the row its other value. The back arrow at the top left (systems/back_button.h) leaves the screen as B
+// and its left button does what A does on that row - on a field's or a number's row it enters it; on a selector - the
+// setup screens' `mode`, the Game Rules page's `ghost` and the room's `mode` - it turns to the next option, from the
+// last back to the first (cycleSelector, systems/selector.h). The back arrow at the top left (systems/back_button.h) leaves the screen as B
 // does, from the menu to the title screen, whatever is entered. The right button anywhere goes back one step, as B
 // does: out of an entered field, the cursor kept on its row, out of an entered number with its value put back, and
 // with nothing entered off the screen as the arrow does. On a notice that asks, the left button on either half of the presses' line
@@ -51,7 +52,7 @@
 // and Right for on; `wins` is a number, 1 to 255 in three places, the round wins that take the match, which
 // GameRules::wins follows. From Host Room: `ghost`; `mode`, the room's mode, which Left and Right step through
 // series, knockout and endless in that order (kRoomModeOrder) with an end stop at each end, opening at series,
-// an arrow drawn toward each mode that lies that way, and a click on an arrow stepping it; and, while the
+// an arrow drawn toward each mode that lies that way, and a click on its row cycling it; and, while the
 // mode reads series, `games`, a number, 2 to 99 in two places at 2 when the page opens, the games a Series
 // plays. Stepping the mode off series with the cursor on `games` moves the cursor to `mode`. Up, Down and Tab
 // walk the rows the cursor stands on, and it opens on `ghost`. `start hosting`, and Start from any row or from

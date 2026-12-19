@@ -148,7 +148,7 @@ Every one of the ten screens takes the mouse:
 | Mouse | Does |
 |---|---|
 | moving onto a row | puts the cursor there, cueing nothing. The menu's dimmed rows and headings are passed over |
-| left button on a row | what A does there: opens the menu row's screen, dials on `connect`, opens the Game Rules page on `set game rules`, starts hosting on `start hosting`; leaves a field or a number that was entered. On `mode` and `ghost`, the row's other value. The Game Rules page's `mode` takes no click |
+| left button on a row | what A does there: opens the menu row's screen, dials on `connect`, opens the Game Rules page on `set game rules`, starts hosting on `start hosting`; leaves a field or a number that was entered. On a selector - the setup screens' `mode`, the Game Rules page's `ghost` and the room's `mode` - its next option, from the last back to the first (`cycleSelector`) |
 | left button in a text field | puts the cursor on the field's row, enters the field, and puts the pick on the place under it, or on the first place after the text |
 | left button on an arrow of the picked place | turns that place's wheel a step, with TINK |
 | left button on a number's row | enters it, the pick on the digit under the click, or on its first digit |

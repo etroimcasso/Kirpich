@@ -15,7 +15,7 @@
 #include "render/components/notice_lines.h"
 #include "render/components/number_entry.h"
 #include "render/components/player_card.h"
-#include "render/components/selector_row.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
@@ -79,8 +79,8 @@ public:
         add(NumberEntry(key, entry, layout, entered ? NumberEntryLook::FOCUSED : NumberEntryLook::PLAIN, atlas_,
                         ramp_));
     }
-    void selector(int y, std::string_view label, std::string_view value, bool left, bool right) {
-        add(SelectorRow(selectorAt(y), label, value, left, right, /*locked=*/false, atlas_, ramp_));
+    void selector(int y, std::string_view label, std::string_view option, int index, int count) {
+        add(Selector(selectorAt(y), label, option, index, count, /*locked=*/false, atlas_, ramp_));
     }
     void arrow(std::string key, int x, int y, ArrowDirection direction) {
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));
@@ -201,8 +201,7 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     const auto y    = [room](HostSetupRow row) { return hostRowY(row, room); };
     p.heading(room ? kHostRoomHeading : kHostGameHeading);
 
-    p.selector(y(HostSetupRow::MODE), kModeLabel, ui.hostKeyed ? kPasswordValue : kOpenValue,
-               /*left=*/ui.hostKeyed, /*right=*/!ui.hostKeyed);
+    p.selector(y(HostSetupRow::MODE), kModeLabel, ui.hostKeyed ? kPasswordValue : kOpenValue, ui.hostKeyed ? 1 : 0, 2);
 
     const bool locked = !ui.hostKeyed;
     if (locked) {
@@ -246,12 +245,10 @@ void hostWaitingPicture(Picture& p, const ConnectState& ui, std::string_view own
 void gameRulesPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     const auto y = [](GameRulesRow row) { return gameRulesRowY(row); };
     p.heading(kGameRulesHeading);
-    p.selector(y(GameRulesRow::GHOST), kGhostLabel, onOff(ui.rules.ghost), /*left=*/ui.rules.ghost,
-               /*right=*/!ui.rules.ghost);
+    p.selector(y(GameRulesRow::GHOST), kGhostLabel, onOff(ui.rules.ghost), ui.rules.ghost ? 1 : 0, 2);
     if (ui.hostingRoom) {
-        p.selector(y(GameRulesRow::MODE), kModeLabel, roomKindWord(ui.roomKind),
-                   /*left=*/ui.roomKind != kirpich::kRoomModeOrder.front(),
-                   /*right=*/ui.roomKind != kirpich::kRoomModeOrder.back());
+        p.selector(y(GameRulesRow::MODE), kModeLabel, roomKindWord(ui.roomKind), kirpich::roomModeIndex(ui.roomKind),
+                   static_cast<int>(kirpich::kRoomModeOrder.size()));
         if (ui.roomKind == kirpich::RoomKind::SERIES) {
             p.words(kGamesLabel, kLabelX, y(GameRulesRow::GAMES));
             p.entry("connect-games", ui.games, gamesEntry(), ui.fieldEntered && ui.rulesRow == GameRulesRow::GAMES);

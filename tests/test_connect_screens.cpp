@@ -3009,8 +3009,9 @@ TEST(ConnectScreens, ASeriesIsHostedWithItsGames) {
     EXPECT_EQ(knockout.room.kind, RoomKind::KNOCKOUT);
 }
 
-// A click on one of the room's mode arrows steps the mode; a click elsewhere on its line puts the cursor there.
-TEST(ConnectScreens, TheRoomsModeTakesAClickOnItsArrows) {
+// A click on the room's mode cycles it - series, knockout, endless and back to series - as a click on the ghost row
+// gives it its other value; a click on the games row enters the games.
+TEST(ConnectScreens, AClickCyclesTheRoomsMode) {
     using kirpich::RoomKind;
     Probe       probe;
     const auto  w     = probe.wiring();
@@ -3021,16 +3022,26 @@ TEST(ConnectScreens, TheRoomsModeTakesAClickOnItsArrows) {
     game.connect.hostRow = HostSetupRow::RULES;
     frame(game, w, {Action::Confirm});
     ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    game.audioCues = {};
     frame(game, w, {}, {}, click(100, 50));
     EXPECT_EQ(game.connect.rulesRow, GameRulesRow::MODE);
-    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "a click off the arrows steps nothing";
+    EXPECT_EQ(game.connect.roomKind, RoomKind::KNOCKOUT);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {}, {}, click(30, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS) << "anywhere on the row";
     frame(game, w, {}, {}, click(147, 50));
-    EXPECT_EQ(game.connect.roomKind, RoomKind::KNOCKOUT) << "the right arrow";
-    frame(game, w, {}, {}, click(75, 50));
-    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "the left arrow";
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "from the last back to the first";
     frame(game, w, {}, {}, click(60, 66));
     EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GAMES);
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "a click enters the games";
+
+    const auto hover = sys::PointerState{.cursor = {100, 50}, .onScreen = true, .moved = true};
+    GameContext moved = atHostRoom(w);
+    moved.connect.hostRow = HostSetupRow::RULES;
+    frame(moved, w, {Action::Confirm});
+    frame(moved, w, {}, {}, hover);
+    EXPECT_EQ(moved.connect.rulesRow, GameRulesRow::MODE) << "moving onto it puts the cursor there";
+    EXPECT_EQ(moved.connect.roomKind, RoomKind::SERIES) << "and changes nothing";
 }
 
 // Start hosting on the Game Rules page Host Room opens hosts a room with the password, the port and max players, and

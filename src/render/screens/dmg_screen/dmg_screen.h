@@ -30,7 +30,12 @@
 // either end, so the ghosting has something moving to trail behind. It advances here, in the handler,
 // never in the render callback.
 //
-// Input is one dispatch table, so what a button does is data a reader sees in one place. The screen's
+// Every row is a selector (systems/selector.h), its options what row_options.h beside this file says. The
+// screen takes the mouse with no back arrow: the right button anywhere leaves as B does; a click on the up arrow
+// leaves as Up on the first row does; moving onto a row puts the cursor there; and a click on a row cycles it to
+// its next option, from the last back to the first - a locked row takes no change.
+//
+// The buttons are one dispatch table, so what a button does is data a reader sees in one place. The screen's
 // own state is GameContext::dmgScreen.
 
 #include "render/screens/dmg_screen/dmg_screen_state.h"
@@ -47,7 +52,7 @@ class GameStateDispatcher;
 void openDmgScreen(GameContext& game);
 
 // One frame: blink the cursor, move the sliding piece one pixel along its track - turning at either
-// end - then the input table. MenuUp and MenuDown move between the rows, with a menu-move cue on a
+// end - then the mouse, and, when the mouse took nothing, the input table. MenuUp and MenuDown move between the rows, with a menu-move cue on a
 // move and nothing on an end stop; Up on the first row leaves. MenuLeft and MenuRight step the
 // selection on its row, turn a part off and on on a part row, and step the contrast on its row, through
 // changeSettings - so a press that lands on the value already held is an end stop. A part row or the
