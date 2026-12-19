@@ -158,7 +158,7 @@ No test opens a socket. Listening and dialing over TCP, the announce on a real n
 
 ## Open questions / future work
 
-- **Host Room.** Several players, a first-come-first-served queue with the winner staying on, its setup page the host's plus **Max Players**, and a lobby showing who is there ([`rooms.md`](rooms.md)). The profiles it shows already cross the link ([`player-profile.md`](player-profile.md)).
+- **Host Room's other modes.** **Start Hosting** from Host Room's Game Rules page opens the room's lobby, and an **Endless** room runs end to end; **Knockout**, **Series** and its **Games**, watching a match and the Room menu are still to come ([`rooms.md`](rooms.md)).
 - **An unnamed joiner's address on the host's approval screen**, after `a player`, once the engine names the address a joiner connected from.
 - **More rules** on the Game Rules page, each standing only on the pages it applies to.
 - **A server application** that hosts games with no player's copy running, so no player needs a port forward; tournaments on top of it.

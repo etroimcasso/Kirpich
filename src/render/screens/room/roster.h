@@ -23,7 +23,8 @@
 namespace kirpich::render {
 
 // The rows of `roster` from `scroll`, with the mark while `standing` names a seat. `sheets` holds each seat's
-// uploaded icon, by seat; a seat past its end, or one whose player has no icon of their own, draws no icon.
+// uploaded icon, by seat, read only for a player who has an icon of their own; a seat past its end reads an
+// empty sheet. `scroll` is held to 0-rosterScrollLimit.
 [[nodiscard]] Sprites Roster(const std::vector<kirpich::LinkedProfile>& roster, std::optional<int> standing,
                              int scroll, std::span<const IconSheet> sheets, const TileAtlas& atlas,
                              std::uint8_t ramp);

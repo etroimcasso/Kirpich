@@ -6,8 +6,9 @@
 // Five of the messages pair two copies before anything else crosses. A joiner that has dialed sends
 // HELLO, carrying its password (spaces when none) and its wire version. The host answers REFUSED at once
 // when the version differs (kRefusedVersion), when it has a joiner already or is not on its waiting
-// screen (kRefusedBusy), when its room has every seat taken (kRefusedFull), or when the password is not its
-// own (kRefusedPassword), and hangs up on it; pairingRefusal is that verdict, in that order. A joiner it
+// screen (kRefusedBusy; a room's host is never busy), when its room has every seat taken (kRefusedFull), or
+// when the password is not its own (kRefusedPassword), and hangs up on it; pairingRefusal is that verdict, in
+// that order. A joiner it
 // does not refuse is held, with no answer, until the host's player gives one: approve() accepts it with
 // WELCOME, which carries the rules of the game (state/game_rules.h) and, from a room, the room's kind, how
 // many are seated and how many it holds; and decline() refuses it (kRefusedDeclined). CONFIRM is the
@@ -37,9 +38,10 @@
 // roster again whenever the queue moves at a match's end. MATCH_START tells every member a match is
 // starting, and each of its two players whom it plays and whether it clocks. A player reports the match's
 // end with RESULT, and the first report ends it: every member is sent the departures since the last end,
-// one DEPARTED each, and MATCH_END. The other player's report, owed still, is read as the match's whenever it
-// arrives; one that arrives after the next match has started is dropped, never ending that match. OPPONENT_LEFT tells a player its opponent left the room mid-match, which
-// makes it the winner (opponentLeftRoom, systems/link_notice.h). When the host plays a match, its opponent
+// one DEPARTED each, and MATCH_END. The other player's report, owed still, is used up when it arrives; one
+// that arrives after the next match has started is dropped, never ending that match. OPPONENT_LEFT tells a
+// player its opponent left the room mid-match, which makes it the winner (opponentLeftRoom,
+// systems/link_notice.h). When the host plays a match, its opponent
 // is its accepted peer, as a Host Game's joiner is; when two joiners play, every CLOCK, SHIFT, BOARD,
 // PIECE_LIST, RULES, PAUSE and FIELD one sends crosses through the host to the other, unchanged and in the
 // order it was sent, and the host's own protocol reads none of them.
@@ -58,10 +60,12 @@
 // The host owns one LinkTransport. The connect screens reach it through their wiring
 // (render/screens/connect/connect.h): host() listens, dial() dials, approve() and decline() answer the
 // held joiner, confirm() accepts the game a host welcomed this copy to, and reopen() hangs up; the
-// reset chord hangs up through hangUp(), which also reads this copy as unlinked at once. The room's
-// screens reach serveRoom, holdOpen, startRoomMatch and reportResult the same way. The frame calls it
-// twice a tick, around the dispatch:
+// reset chord hangs up through hangUp(), which also reads this copy as unlinked at once. Hosting a room
+// calls host() and then serveRoom() (ConnectWiring::hostRoom); the room's screens start a match with
+// startRoomMatch() and report its end with reportResult() through their own wiring
+// (render/screens/room/room_screens.h). The frame calls it three times a tick, around the dispatch:
 //
+//     transport.holdOpen(...);  // a room's host: whether its screen can ask about a joiner
 //     transport.drain(game);    // the pairing, then every arrival since the last tick, into the protocol
 //     dispatcher.tick(game, held, typed);
 //     kirpich::systems::linkBeat(game);
@@ -270,14 +274,14 @@ struct ResultFrame {
 // username, no icon, every figure zero.
 using OwnProfile = std::function<LinkedProfile()>;
 
-// The thirteen messages and their wire formats, one row each. A FIELD's struct is FieldFrame
+// The twenty-one messages and their wire formats, one row each. A FIELD's struct is FieldFrame
 // (state/link_state.h).
 [[nodiscard]] retropp::net::MessageMap linkMessages();
 
 // The host's verdict on a joiner's HELLO: nothing to let it through to the host's player, or the reason to
 // refuse it. The version is checked first, then whether the host is busy, then whether its room is full,
-// then - only for a host that wants one - the password. Passwords compare in lowercase with trailing spaces ignored, so the HELLO's padding
-// and the field's own spaces never decide it.
+// then - only for a host that wants one - the password. Passwords compare in lowercase with trailing spaces
+// ignored, so the HELLO's padding and the field's own spaces never decide it.
 [[nodiscard]] std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
                                                          std::string_view hostPassword,
                                                          bool busy, bool full = false) noexcept;
@@ -395,7 +399,8 @@ public:
     // ends it.
     void serveRoom(Room& room);
 
-    // Whether the room's host is on a screen that can ask its player about a joiner: between matches.
+    // Whether the room's host is on a screen that can ask its player about a joiner: the room's three screens
+    // and the approval raised over one of them. The frame sets it before every drain.
     void holdOpen(bool open) noexcept;
 
     // Start the room's next match: every member is told it is starting (MATCH_START) and the two players

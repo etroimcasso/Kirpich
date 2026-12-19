@@ -1051,6 +1051,32 @@ TEST(LinkTransport, TheRelayCarriesTheRoundsRules) {
     EXPECT_EQ(bob.game.flow.twoPlayerHeart, 1);
 }
 
+// The two messages beside the protocol cross too, each way: a player's field reaches the other while both
+// rounds are on screen, and so does whether a player holds the round paused. The host's own copy reads
+// neither.
+TEST(LinkTransport, TheRelayCarriesTheFieldAndThePause) {
+    RelayedRoom room{"room relay field"};
+    RoomCopy&   ann = room.ann;
+    RoomCopy&   bob = room.bob;
+    RoomOf&     r   = room.r;
+    ann.game.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    bob.game.flow.gameState   = GameState::TWO_PLAYER_GAME;
+    r.host.game.flow.gameState = GameState::ROOM_LOBBY;
+    ann.game.display.displayedMap()[0][2] = 0x5A;
+
+    const kirpich::FieldFrame sent = sys::fieldFrame(ann.game);
+    ann.transport.send(ann.game);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return bob.game.link.opponent == sent; }));
+    EXPECT_EQ(bob.game.link.opponent.cells[0], 0x5A);
+    EXPECT_EQ(r.host.game.link.opponent, kirpich::FieldFrame{}) << "the host relays the field and keeps none";
+
+    bob.game.link.pausedHere = true;
+    bob.game.link.sendPause  = true;
+    bob.transport.send(bob.game);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.link.pausedThere; }));
+    EXPECT_FALSE(r.host.game.link.pausedThere) << "the host relays the pause and reads none";
+}
+
 // A player who leaves a match between joiners hands it to the other, who is told; every member is told who
 // left and that the match is over, the other the winner.
 TEST(LinkTransport, APlayerLeavingARelayedMatchHandsItToTheOther) {

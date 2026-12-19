@@ -462,7 +462,7 @@ A label starts at `kLabelCol` (3). On a row that opens a screen it runs to the r
 
 Every string goes through `writeMapText` (`src/systems/screen.h`), which encodes through the character map and writes nothing at all for text it cannot spell. The font is one case, digits, and about ten punctuation glyphs — **no colon, slash, question mark or arrow**. Check any new string against `include/kirpich/char_tile.h` before committing to it.
 
-The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar and a question mark from the port's extras sheet, and leaves a cell empty for anything else.
+The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar, a question mark and an exclamation mark from the port's extras sheet, and leaves a cell empty for anything else.
 
 ## The color ramps
 

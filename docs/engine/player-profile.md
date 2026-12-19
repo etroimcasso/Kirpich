@@ -555,7 +555,7 @@ The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the contr
 
 ### The player card
 
-`PlayerCard` is who the other player is, as the connect screens' three notices show them ([two-player.md](two-player.md#the-pictures)): their picture, and three rows beside it, the name, `score` with the all-time score, and `won-lost` with their two-player record, matches won then lost.
+`PlayerCard` is who another player is, as the connect screens' three notices show them ([two-player.md](two-player.md#the-pictures)) and as the end-of-match screen shows the next challenger ([two-player.md](two-player.md#the-end-of-match-screen), [rooms.md](rooms.md#the-end-of-match-screen)): their picture, and three rows beside it, the name, `score` with the all-time score, and `won-lost` with their two-player record, matches won then lost.
 
 ```cpp
 struct PlayerCardLayout {              // viewport pixels
@@ -567,6 +567,8 @@ Sprites PlayerCard(std::string_view keyStem, const LinkedProfile& profile, Seria
                    const IconSheet& sheet, const PlayerCardLayout& at,
                    const TileAtlas& atlas, std::uint8_t ramp);
 std::string wonLostText(std::uint32_t won, std::uint32_t lost);   // `12-7`
+Sprites PlayerPicture(std::string_view keyStem, const LinkedProfile& profile, SerialRole role,
+                      const IconSheet& sheet, int x, int y, const TileAtlas& atlas, std::uint8_t ramp);
 Regions BoxBorder(std::string_view keyStem, float x, float y, float w, float h,
                   float thickness, retropp::Rgba8 color);
 ```
@@ -576,6 +578,17 @@ Regions BoxBorder(std::string_view keyStem, float x, float y, float w, float h,
 | no username, whatever icon they have | `QuestionMark`, keyed `<keyStem>-unnamed` | `player` |
 | a username and an icon of their own | `ProfileIcon` from `sheet`, keyed `<keyStem>-icon` | the username |
 | a username alone | `RoleFace` for `role`, keyed `<keyStem>-face` | the username |
+
+The picture is `PlayerPicture`, 16 × 16 with its top-left corner at (`x`, `y`). The card draws it at its layout's icon corner, and a room's roster draws it at the start of each row ([rooms.md](rooms.md#the-lobby)), so a player is pictured the same way wherever they are listed.
+
+**A record shown on this copy keeps up with the matches played since it crossed.** The profile crosses once, as two copies pair, and `countMatch` adds each match after it to the figures held here:
+
+```cpp
+enum class MatchOutcome : std::uint8_t { WON, LOST, ABANDONED };
+void countMatch(ProfileFigures& figures, MatchOutcome outcome) noexcept;   // src/systems/profile_figures.h
+```
+
+It counts one more match and one more won or lost, or neither for an abandoned one, as the player's own copy counts it; each count stops at its largest value. A Host Game's end-of-match screen counts the match in the other player's profile, and a room's host counts every match in its seats' ([rooms.md](rooms.md#the-room)). The score and the play time stay as the player brought them.
 
 The card is sprites alone. A screen places it with a layout of its own and puts a `BoxBorder` around it in the layer's regions:
 

@@ -27,7 +27,7 @@ enum class Picture : std::uint8_t {
 };
 
 // The picture the game is drawn into. TWO_PLAYER in every two-player state, setup and result screens
-// and the dropped-link notice included, and on a room's result screen and its Room Updates page; in the two
+// and the dropped-link notice included, and on the end-of-match screen and a room's Room Updates; in the two
 // game-over states while the round is a two-player one; and under the settings screen, or any screen it
 // opens, over a paused two-player round. GAME_BOY otherwise. The title screen, the connect screens - Host
 // Room's page among them - a room's lobby and the profile screens are GAME_BOY whatever the title's cursor

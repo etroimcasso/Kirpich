@@ -13,8 +13,8 @@
 // copy's announces from another's (four bytes, least significant first), the rules of the game it
 // hosts (one byte: bit 0 is GameRules::ghost, the rest zero), the round wins that take its match
 // (one byte, GameRules::wins), and its room: the room's kind (RoomKind's byte, or kNoRoomKind for a Host
-// Game), how many players it seats and how many it holds, a byte each, all three zero for a game. Anything else
-// arriving on the port - another length, another header, an announce from a copy before this one - is
+// Game), how many players it seats and how many it holds, a byte each, all three zero for a game. Anything
+// else arriving on the port - another length, another header, an announce from a copy before this one - is
 // passed over.
 //
 // The bytes are pure functions (writeAnnounce, readAnnounce); LinkDiscovery holds the sockets. The

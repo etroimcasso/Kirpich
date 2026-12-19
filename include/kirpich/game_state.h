@@ -129,8 +129,8 @@ enum class GameState : uint8_t {
     USERNAME_REQUIRED       = 0x70,  // The notice two-player Start shows while no username is set; its name screen is a mode of this state
     FIRST_LAUNCH            = 0x71,  // A first launch's question: purist, original or enhanced, ahead of the copyright screen
     HOST_ROOM_SETUP         = 0x72,  // Host Room's page: Host Game's rows with max players
-    ROOM_LOBBY              = 0x73,  // A room between matches: who is seated, in queue order; the host starts the first match
-    ROOM_RESULT             = 0x74,  // After a room's match, by role: who won, who lost, and the next challenger's card
+    ROOM_LOBBY              = 0x73,  // A room between matches: who is seated, in queue order; the host starts a match here
+    ROOM_RESULT             = 0x74,  // After a room's match or a Host Game's, by role: who won, who lost, and the next challenger's card
     ROOM_UPDATES            = 0x75,  // Room Updates: who has left the room since the last match ended
 };
 

@@ -105,6 +105,7 @@ Uploads all four extracted sheets, the port's own two, and every palette, once, 
 | 35 | one tile of the icon editor's pixel grid |
 | 36, 37, 38 | the icon editor's menu button, its undo arrow, which mirrored is its redo arrow, and the back arrow a screen has for the mouse |
 | 39 | the question mark a run of text draws for `?` |
+| 40 | the exclamation mark a run of text draws for `!` |
 
 The sixth sheet is `solid` (`src/render/solid_cells.h`): four flat 8 × 8 tiles, tile `i` filled with index `i`, and a fifth, `kTransparentCell`, a checkerboard of indices 0 and 1, with no index see-through. The game's art has no solid tile, so a grid of single shades — the icon editor's canvas, where the checkerboard is a transparent pixel — is drawn from it. The checkerboard is drawn through `transparentChecker`, a two-entry palette of grey and white (`kCheckerColors`) uploaded once and never changed.
 
@@ -286,11 +287,11 @@ Everything above is composed for the Game Boy's 160 × 144. The picture it is dr
 void placeInPicture(retropp::FrameDrawState& frame, retropp::ViewportResolution picture, int offsetX);
 ```
 
-`pictureFor` is `TWO_PLAYER` in the fifteen two-player states, in the two game-over states while `multiplayer.isMultiplayer` is set, and under the settings screen or any screen it opens while those are over a two-player pause (`settingsOverTwoPlayerRound`). The title screen's two-player flag is only its cursor, so it does not widen the picture.
+`pictureFor` is `TWO_PLAYER` in the fifteen two-player states, on the end-of-match screen and on a room's Room Updates (`ROOM_RESULT`, `ROOM_UPDATES`), in the two game-over states while `multiplayer.isMultiplayer` is set, and under the settings screen or any screen it opens while those are over a two-player pause (`settingsOverTwoPlayerRound`). The title screen's two-player flag is only its cursor, so it does not widen the picture.
 
 **The game state names the handler the next tick runs**, which is not always the screen that is up. The height screen is still on the display in `INIT_2P_GAME`, and the final board is in `INIT_2P_VICTORY` and `INIT_2P_DEFEAT` for the forty ticks before the result screen is drawn. `twoPlayerRoundOnScreen` answers for the display: true from the tick that draws the round to the tick that draws over it.
 
-**Where a screen sits.** In the two-player picture a round is at the left, with the opponent's field in the 96 pixels beside it ([two-player.md](two-player.md#the-opponents-field)). Every other two-player screen stands alone and is centered, `kCenteredOffsetX` (48) pixels in, with black margins: the setup and result screens, the dropped-link notice, and the settings screen and every screen it opens over a pause.
+**Where a screen sits.** In the two-player picture a round is at the left, with the opponent's field in the 96 pixels beside it ([two-player.md](two-player.md#the-opponents-field)). Every other two-player screen stands alone and is centered, `kCenteredOffsetX` (48) pixels in, with black margins: the setup and result screens, the end-of-match screen and Room Updates, the dropped-link notice, and the settings screen and every screen it opens over a pause. A room's lobby, like the connect screens, is in the Game Boy's picture.
 
 `placeInPicture` puts a finished frame where it belongs. It sizes every layer to the picture. With an offset it also moves each layer's scroll by `-offsetX`, moves the points of every region, the layers' and the frame's, by `+offsetX` — regions are in picture pixels, and a scroll does not move them — and appends `":centered"` to each layer's key, so a screen that changes place cuts to it rather than easing. It moves a region's points alone: a region with a curve, a curve mask, or a transform that turns or scales would need a move of its own.
 

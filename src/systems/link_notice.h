@@ -38,10 +38,10 @@ struct LinkNoticeWiring {
 
 // The other copy has left the link. Does nothing while the notice is already up. Otherwise it counts
 // the drop, and then either returns the protocol to boot quietly (on the title screen, the copyright
-// screens, or with no role elected - the title screen's cursor is left where it was) or ends the round
-// and the match as abandoned, returns the protocol to boot, clears the pause, stops the music and
-// raises the notice. The protocol returns to boot as returnProtocolToBoot says. A settings screen open over
-// the round is closed first, so what it borrowed from the round goes back.
+// screens, or with no role elected, and never in a room - the title screen's cursor is left where it was)
+// or ends the round and the match as abandoned, returns the protocol to boot, forgets the room, clears the
+// pause, stops the music and raises the notice. The protocol returns to boot as returnProtocolToBoot says.
+// A settings screen open over the round is closed first, so what it borrowed from the round goes back.
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 
 // The player this copy was playing in a room has left the room. The round and the match end as abandoned,

@@ -836,6 +836,27 @@ TEST(RoomScreens, AHostGamesResultIsTheRematch) {
     EXPECT_EQ(probe.reports.size(), 0u);
 }
 
+// On a Host Game's end-of-match screen the master's click on the presses' line is its Start; the slave's
+// click does nothing, and a Host Game's screen takes no way back.
+TEST(RoomScreens, AHostGameMastersClickStartsTheNextMatch) {
+    Probe       probe;
+    GameContext slave;
+    slave.multiplayer.role = SerialRole::SLAVE;
+    sys::enterRoomResult(slave, false, true);
+    frame(slave, probe, {}, click(80, 134));
+    frame(slave, probe, {Action::Back}, click(80, 80, true));
+    EXPECT_EQ(slave.flow.gameState, GameState::ROOM_RESULT);
+
+    GameContext master;
+    master.multiplayer.role = SerialRole::MASTER;
+    sys::enterRoomResult(master, true, true);
+    frame(master, probe, {}, click(80, 80));
+    EXPECT_EQ(master.flow.gameState, GameState::ROOM_RESULT) << "a click off the presses";
+    frame(master, probe, {}, click(80, 134));
+    EXPECT_EQ(master.flow.gameState, GameState::INIT_2P_DIFFICULTY);
+    EXPECT_EQ(master.multiplayer.sendPending, kirpich::kSerialStartGame);
+}
+
 // ── The installer ───────────────────────────────────────────────────────────────────────────────
 
 TEST(RoomScreens, TheInstallerFillsTheThreeSlots) {

@@ -49,10 +49,11 @@
 // returns to the screen it was raised over.
 //
 // The mouse: the back arrow at the top left of the lobby, of a room's end-of-match screen and of Room Updates
-// (systems/back_button.h), and the right button anywhere on them, go back as B does. A click on the lobby's presses gives the half it lands on
-// - the host's left half Start and its right half B, or either half B while only `b close` or a joiner's
-// `b leave` shows - and a click on a scroll arrow scrolls. The question takes the mouse as every question
-// does. On the end-of-match screen the host's click on the presses' line is Start.
+// (systems/back_button.h), and the right button anywhere on them, go back as B does. A click on the lobby's
+// presses gives the half it lands on - the host's left half Start and its right half B, or either half B while
+// only `b close` or a joiner's `b leave` shows - and a click on a scroll arrow scrolls. The question takes the
+// mouse as every question does. On the end-of-match screen a click on the presses' line is Start for the
+// room's host and for a Host Game's master; on Room Updates any click moves on.
 //
 // The screens reach the room only through RoomWiring and the network through ConnectWiring
 // (render/screens/connect/connect.h), so a test drives them with stand-ins. Their own state is

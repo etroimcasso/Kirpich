@@ -84,7 +84,8 @@ void twoPlayerDefeatScreen(GameContext& game);
 // round of the match starts from there at once (subsequentRound). At it the match is recorded as won or
 // lost, and the copy goes to the end-of-match screen (ROOM_RESULT, enterRoomResult in
 // render/screens/room/room_screens.h) as the match's winner or loser - in a room telling the host how it
-// ended, and in a Host Game waiting for the master to start the next match from the height screen.
+// ended, and in a Host Game waiting there for the master's Start, which takes both copies to the height
+// screen for the next match.
 void twoPlayerRematch(GameContext& game);
 
 // ── Installer ───────────────────────────────────────────────────────────────────────────────────────

@@ -6,7 +6,8 @@
 // (render/screens/connect/layout.h): a heading at the top, centered lines under it, the card in its box near
 // the bottom, and the presses on the bottom line.
 //
-//   the lobby          the heading `room`; the room's mode and count, and its rules, centered; the roster,
+//   the lobby          the heading, `hosting room` on the host's and `room` on a joiner's; the room's mode and
+//                      count, and its rules, centered; the roster,
 //                      a row a seat - the seat's picture, its name and its won-lost record - with the
 //                      standing winner's row marked; the presses
 //   the end-of-match   what the match came to for this copy, and the next challenger's card
@@ -121,8 +122,8 @@ inline constexpr int kFateWordsY       = 64;
 inline constexpr int kResultLineStep   = 8;
 inline constexpr int kFateWidth        = 20;
 
-// How many lines the words over the card may take: the line who defeated whom takes, from kResultWordsY,
-// clear of `next challenger`.
+// How many lines the watcher's `<winner> has defeated <loser>!` may wrap to from kResultWordsY and stay clear
+// of `next challenger`.
 inline constexpr int kResultMaxLines = (kChallengerWordsY - kResultWordsY) / kResultLineStep - 1;
 
 // ── Room Updates ────────────────────────────────────────────────────────────────────────────────

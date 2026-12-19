@@ -23,9 +23,9 @@
 //                 `<name> has left the room`, a blank line between two, as many as fit above the presses.
 //
 // The lobby, a room's end-of-match screen and Room Updates have the back arrow (BackButton) at the top left
-// while the mouse is here. A card
-// is drawn in its border (BoxBorder), as on the connect screens' notices. A player with no username is named
-// `player`. Everything draws through the palette `ramp`; laid out in pixels by layout.h beside this file.
+// while the mouse is here. A card is drawn in its border (BoxBorder), as on the connect screens' notices. A
+// player with no username is named `player`. Everything draws through the palette `ramp`; laid out in pixels
+// by layout.h beside this file.
 
 #include <cstdint>
 #include <optional>

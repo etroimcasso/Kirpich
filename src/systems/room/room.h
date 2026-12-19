@@ -94,8 +94,8 @@ public:
     // The match being played ends with the player at `winnerSeat` (one of its two seats) the winner: the
     // winner stands, the loser goes to the back of the queue, and the end is answered in seats of the queue
     // as it now stands. Each player's figures count the match, the winner's as won and the loser's as lost,
-    // as their own copies count it, so the queue shows every record as it stands. Does nothing, and answers nothing, with no match being played or a seat that is not
-    // in it.
+    // as their own copies count it, so the queue shows every record as it stands. Does nothing, and answers
+    // nothing, with no match being played or a seat that is not in it.
     std::optional<MatchEnd> matchEnded(int winnerSeat);
 
     // What a player's leaving did: the seat they held, and the match it ended if they were playing one.
@@ -135,9 +135,9 @@ private:
 };
 
 // The room as the host's own screens read it: seated and hosting, its seat the host's, and the roster, the
-// standing winner, whether a match can start or is being played, and the last match as `room` holds them. What the room's
-// messages carry as events - the match starting, the departures told, the icons to put up - is not the
-// room's to answer and is left at its default.
+// standing winner, whether a match can start or is being played, and the last match as `room` holds them.
+// What the room's messages carry as events - the match starting, the departures told, the icons to put up -
+// is not the room's to answer and is left at its default.
 [[nodiscard]] RoomState roomStateOf(const Room& room);
 
 }  // namespace kirpich::systems

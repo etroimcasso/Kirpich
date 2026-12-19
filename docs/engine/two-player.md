@@ -1,6 +1,6 @@
 # Two-player play
 
-Two Game Boys playing head to head talk over a link cable, one byte each way at a time. Kirpich keeps that conversation exactly as the game holds it — the handshake that decides which copy is the master, every code, every wait — and carries the bytes between two copies of the game on the engine's link (`<retropp/messages.h>`), over TCP on a local network or across the internet. This page covers how two copies find each other and link, the cable as the port runs it, the setup screens that take two copies from the title screen to the first piece of a round, the round itself, the opponent's field beside the player's, the victory and defeat screens and the rematch, how two-player play is recorded, and what happens when the other copy leaves.
+Two Game Boys playing head to head talk over a link cable, one byte each way at a time. Kirpich keeps that conversation exactly as the game holds it — the handshake that decides which copy is the master, every code, every wait — and carries the bytes between two copies of the game on the engine's link (`<retropp/messages.h>`), over TCP on a local network or across the internet. This page covers how two copies find each other and link, the cable as the port runs it, the setup screens that take two copies from the title screen to the first piece of a round, the round itself, the opponent's field beside the player's, the victory and defeat screens and the end-of-match screen, how two-player play is recorded, and what happens when the other copy leaves. A room — one copy hosting several players who take turns, every match crossing through it — runs over the same link and the same protocol; its model, its messages and its screens are [`rooms.md`](rooms.md)'s.
 
 The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multiplayer-state.md`](serial-multiplayer-state.md)). The behavioral specification — each code, each state, each quirk, with `tetris.asm` lines — is [`../contracts/serial-multiplayer-state.md`](../contracts/serial-multiplayer-state.md).
 
@@ -12,7 +12,8 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/state/link_state.h` | `LinkState`, the cable's own state — the shift register, whether the serial interrupt is enabled, the handshake's wait, the bulk transfer's step, the bytes queued this tick, the three whole-message flags, which copy is holding the round paused, the other player's profile, and the opponent's field as it last arrived — with `LinkByte`, `LinkByteKind`, `BulkStep` and `FieldFrame`. A member of `GameContext` beside `multiplayer`. |
 | `src/state/game_rules.h` | `GameRules`, the rules a host sets for the game it hosts ([The rules](#the-rules)). |
 | `src/systems/serial_link.h` / `.cpp` | The exchange model: `onClockArrived`, `onShiftArrived`, `clockOut`, `startHandshake`, `linkBarrier`, `linkBeat`, `kHandshakeWaitTicks`. |
-| `src/systems/link_transport.h` / `.cpp` | The thirteen messages (`LinkMessage`, `ClockFrame`, `ShiftFrame`, `BoardFrame`, `PieceListFrame`, `RulesFrame`, `LeftFrame`, `HelloFrame`, `WelcomeFrame`, `RefusedFrame`, `PauseFrame`, `ConfirmFrame`, `ProfileFrame`), `linkMessages()`, a profile as its frame and back (`profileFrame`, `linkedProfileOf`), the pairing's verdict `pairingRefusal` and its constants, and `LinkTransport`, which owns the engine's `net::Link` and listens, dials and pairs. |
+| `src/systems/link_transport.h` / `.cpp` | The twenty-one messages (`LinkMessage`, `ClockFrame`, `ShiftFrame`, `BoardFrame`, `PieceListFrame`, `RulesFrame`, `LeftFrame`, `HelloFrame`, `WelcomeFrame`, `RefusedFrame`, `PauseFrame`, `ConfirmFrame`, `ProfileFrame`, and a room's eight, [rooms.md](rooms.md#the-messages)), `linkMessages()`, a profile as its frame and back (`profileFrame`, `linkedProfileOf`), the pairing's verdict `pairingRefusal` and its constants, and `LinkTransport`, which owns the engine's `net::Link`, listens, dials and pairs, and serves a room. |
+| `src/systems/room/`, `src/state/room_state.h`, `src/render/screens/room/` | A room: the queue a host holds (`Room`), the room as every copy's screens read it (`RoomState`), and the lobby, the end-of-match screen and Room Updates ([rooms.md](rooms.md)). The end-of-match screen is a Host Game's too ([The end-of-match screen](#the-end-of-match-screen)). |
 | `src/systems/opponent_field.h` / `.cpp` | What this copy sends of its field and what it keeps of the other's: `fieldCrossesThisTick`, `fieldFrame`, `onFieldArrived`, `forgetOldOpponentField`. |
 | `src/render/opponent_field.h` / `.cpp` | The opponent's side of the picture: the `OpponentField` and `OpponentPiece` components and their places. |
 | `src/render/two_player_pause.h` / `.cpp` | The pause screen a two-player round shows over the field. |
@@ -25,13 +26,13 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/two_player_names.h` / `.cpp`, `src/render/two_player_names.h` / `.cpp` | The players' names and icons on the height screen, in the round and on the result screens: who plays each side (`twoPlayerSides`), where each name goes, and what the frame draws over the screens ([The names and the icons](#the-names-and-the-icons)). |
 | `src/systems/two_player_round.h` / `.cpp` | The round: `twoPlayerGame` and its four helpers, the gauge's constants, `kDangerHeight`, `winningTally` and `matchWon`, `copyObjects`, and `installTwoPlayerRoundHandler`. |
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
-| `src/systems/link_notice.h` / `.cpp` | The other copy leaving: `peerLeft`, the notice's handler `linkNotice`, `LinkNoticeWiring`, and `installLinkNotice`. |
+| `src/systems/link_notice.h` / `.cpp` | The other copy leaving: `peerLeft`, a room's opponent leaving mid-match (`opponentLeftRoom`), the protocol returned to boot (`returnProtocolToBoot`), the notice's handler `linkNotice`, `LinkNoticeWiring`, and `installLinkNotice`. |
 | `src/render/screens/link_notice/` | The notice's screen: `LinkNotice`, `linkNoticeShown`, the `WarningIcon` component, and `layout.h`. The icon's art is in `src/render/glyph_extras.h`. |
 | `src/systems/gameplay.h` / `.cpp` | The pause's Start (`handleStartSelect`), a two-player pause taking effect (`applyTwoPlayerPause`), and its word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
 | `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its table by rules and start height, and the `stats-2p` document ([`statistics.md`](statistics.md)). |
 | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start (and `launchMultiplayer`, which the connect screens call too, and `UsernameSetQuery`, which Start asks before it opens the connection menu), the demo's exit, and the one-player config screen turning the cable off. |
-| `src/main.cpp` | The transport and the discovery, the connect screens' wiring, the text input a field asks for, the other player's icon uploaded when their profile arrives, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the players' names and icons, the notice and the connect screens. |
-| `tests/test_serial_link.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_player_card.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
+| `src/main.cpp` | The transport and the discovery, the room a host holds, the connect screens' and the room's screens' wiring, the text input a field asks for, the other player's icon and each seat's uploaded when they arrive, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the players' names and icons, the notice, the connect screens and the room's screens. |
+| `tests/test_serial_link.cpp`, `tests/test_room.cpp`, `tests/test_room_screens.cpp`, `tests/test_two_player_setup.cpp`, `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_link_notice.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp`, `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_player_card.cpp`, `tests/test_text_field.cpp`, `tests/test_link_discovery.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/two_player_test_support.h` | The tests, and the two-copy harness most of them share. |
 
 ## A transfer
 
@@ -240,18 +241,18 @@ A joiner that has dialed sends a **HELLO** carrying its password and its wire ve
 ```cpp
 [[nodiscard]] std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
                                                          std::string_view hostPassword,
-                                                         bool busy) noexcept;
+                                                         bool busy, bool full = false) noexcept;
 ```
 
-The version is checked first (`kRefusedVersion`), then whether the host is busy (`kRefusedBusy`), then — only for a host that wants one — the password (`kRefusedPassword`), compared in lowercase with trailing spaces ignored. An open host lets a joiner through whatever its password. The host is busy while it holds a joiner or has accepted one, and on every screen but its waiting screen: it goes on listening after a match, when nothing would show its player who is asking.
+The version is checked first (`kRefusedVersion`), then whether the host is busy (`kRefusedBusy`), then whether its room has every seat taken (`kRefusedFull`), then — only for a host that wants one — the password (`kRefusedPassword`), compared in lowercase with trailing spaces ignored. An open host lets a joiner through whatever its password. A Host Game's host is busy while it holds a joiner or has accepted one, and on every screen but its waiting screen: it goes on listening after a match, when nothing would show its player who is asking. A room's host is never busy, and is full once its seats, the joiners it holds and the ones it has welcomed fill its maximum ([rooms.md](rooms.md#admission)).
 
 | Step | Crosses | What it does |
 |---|---|---|
-| The verdict refuses | **REFUSED**, with the reason | The joiner's screen reads `wrong password`, `different version` or `host is busy`. |
+| The verdict refuses | **REFUSED**, with the reason | The joiner's screen reads `wrong password`, `different version`, `host is busy` or `room is full`. |
 | The verdict lets it through | the host's **PROFILE** | The joiner is held, with no answer, and its waiting screen shows the host's card. Once the joiner's own PROFILE is here, `joinerKnocking` opens the approval screen. |
 | The host's player denies | **REFUSED**, `kRefusedDeclined` | The joiner's screen reads `host declined`. |
-| The host's player accepts | **WELCOME**, with the host's rules | The joiner takes the rules as the game's (`GameFlowState::twoPlayerRules`) over whatever an earlier game left, and both copies read `linked`. |
-| The joiner's player accepts | **CONFIRM** | The host's `joinerConfirmed` is set, and it clocks the handshake. |
+| The host's player accepts | **WELCOME**, with the host's rules and, from a room, the room | The joiner takes the rules as the game's (`GameFlowState::twoPlayerRules`) over whatever an earlier game left, and both copies read `linked`. |
+| The joiner's player accepts | **CONFIRM** | The host's `joinerConfirmed` is set, and it clocks the handshake. A room's host seats the joiner instead, and sends it the room ([rooms.md](rooms.md#admission)). |
 | The joiner's player denies | nothing | The joiner hangs up. |
 
 A refused joiner gives its link up when it reads the reason, and its fields stay the player's to change. The host hangs up on one that has not gone after `kRefusedDrains` (60) drains, not at once: hanging up drops whatever has not been sent yet, the REFUSED included.
@@ -336,11 +337,12 @@ Every word, and every position, is in `src/render/screens/connect/layout.h`, wit
 
 ## The link beat
 
-The protocol meets the link at two calls around the frame's dispatch, in `src/main.cpp`'s `simTick`:
+The protocol meets the link around the frame's dispatch, in `src/main.cpp`'s `simTick`. `holdOpen` matters only to a room's host ([rooms.md](rooms.md#the-transport)):
 
 ```cpp
+transport.holdOpen(game.room.hosting && /* a room's screen, or the approval over one */);
 transport.drain(game);
-// an icon that has just arrived is uploaded here (LinkState::opponentIconPending)
+// an icon that has just arrived is uploaded here (LinkState::opponentIconPending, RoomState::iconsPending)
 kirpich::systems::twoPlayerPauseBeat(game, nowNanos);  // see "The pause"
 dispatcher.tick(game, held, in.textEntered(), mouse);   // pointerInScreen(pointerState(in), …)
 kirpich::systems::linkBeat(game);
@@ -368,14 +370,16 @@ No handler reads or writes the link. They read `transferCompleted`, `rx` and `tx
 | `LinkMessage::RULES` | `RulesFrame` | `heart`, the round's heart rule (`GameFlowState::twoPlayerHeart`); `ghost` and `wins`, the game's rules (`GameFlowState::twoPlayerRules`) | 6 bytes |
 | `LinkMessage::LEFT` | `LeftFrame` | `reason`, `kLeftByReset` | 4 bytes |
 | `LinkMessage::HELLO` | `HelloFrame` | `password`, 16 characters, spaces past its end; `version`, `kLinkWireVersion` | 20 bytes |
-| `LinkMessage::WELCOME` | `WelcomeFrame` | `version`; `ghost` and `wins`, the host's rules | 6 bytes |
-| `LinkMessage::REFUSED` | `RefusedFrame` | `reason`: `kRefusedPassword` (1), `kRefusedVersion` (2), `kRefusedBusy` (3), `kRefusedDeclined` (4) | 4 bytes |
+| `LinkMessage::WELCOME` | `WelcomeFrame` | `version`; `ghost` and `wins`, the host's rules; `kind`, `count` and `maxPlayers`, the room's mode, how many it seats and the most it holds — `kNoRoomKind` (0), 0 and 0 from a Host Game | 9 bytes |
+| `LinkMessage::REFUSED` | `RefusedFrame` | `reason`: `kRefusedPassword` (1), `kRefusedVersion` (2), `kRefusedBusy` (3), `kRefusedDeclined` (4), `kRefusedFull` (5) | 4 bytes |
 | `LinkMessage::FIELD` | `FieldFrame` (`src/state/link_state.h`) | `cells`, 180 tile indices: eighteen rows of ten, top row first; `pieceY`, `pieceX`, `pieceTile`, `pieceXflip`, four each | 199 bytes |
 | `LinkMessage::PAUSE` | `PauseFrame` | `held`: 1 while the sender holds the round paused, 0 once it lets go | 4 bytes |
 | `LinkMessage::CONFIRM` | `ConfirmFrame` | `accepted`, always 1: the joiner accepts the game | 4 bytes |
 | `LinkMessage::PROFILE` | `ProfileFrame` | `name`, 8 characters, all spaces when none is set; `iconEdited`; `icon`, 96 bytes, the shades two bits a pixel and the transparent pixels a bit each (`packIcon`); `score`, `achievements`, `playSeconds`; `onePlayerRounds`, `onePlayerScore`, `onePlayerLines`, `onePlayerTetrises`, zeros while the player hides them; `matches`, `matchesWon`, `matchesLost`, `twoPlayerRounds`; `singlePlayerShown` ([player-profile.md](player-profile.md#hiding-the-one-player-figures)) | 151 bytes |
 
-Each frame is the engine's three-byte header and then the fields (see the engine's `messages.md`). `linkMessages()` answers the map with these thirteen rows. `kLinkWireVersion` is 8. HELLO, PROFILE, WELCOME, REFUSED and CONFIRM are the pairing's ([The pairing](#the-pairing)); the rest cross only with the accepted peer. The first six are the protocol's. FIELD and PAUSE are the port's own, beside it, and change none of its bytes ([The opponent's field](#the-opponents-field), [The pause](#the-pause)).
+| SEAT, SEAT_LEFT, ROOM, MATCH_START, MATCH_END, DEPARTED, OPPONENT_LEFT, RESULT | a room's | [rooms.md](rooms.md#the-messages) | 4 to 152 bytes |
+
+Each frame is the engine's three-byte header and then the fields (see the engine's `messages.md`). `linkMessages()` answers the map with these twenty-one rows. `kLinkWireVersion` is 9. HELLO, PROFILE, WELCOME, REFUSED and CONFIRM are the pairing's ([The pairing](#the-pairing)); the rest cross only with the accepted peer, or between a room's host and its members. The first six are the protocol's. FIELD and PAUSE are the port's own, beside it, and change none of its bytes ([The opponent's field](#the-opponents-field), [The pause](#the-pause)). The last eight are a room's.
 
 ```cpp
 using OwnProfile = std::function<LinkedProfile()>;         // this copy's profile as it is sent
@@ -397,6 +401,10 @@ public:
     void drain(GameContext& game);
     void send(GameContext& game);
     void announceLeaving();
+    void serveRoom(Room& room);                            // a room: rooms.md
+    void holdOpen(bool open) noexcept;
+    bool startRoomMatch(GameContext& game);
+    void reportResult(GameContext& game, bool won);
     [[nodiscard]] bool dialed() const noexcept;
     [[nodiscard]] bool accepted() const noexcept;
     [[nodiscard]] std::uint16_t listeningPort() const noexcept;
@@ -407,15 +415,15 @@ The transport calls `ownProfile` each time it sends a PROFILE — when a HELLO g
 
 ```cpp
 kirpich::systems::LinkTransport transport{
-    kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game] {
-        return kirpich::linkedProfile(
-            profile, kirpich::systems::profileFigures(game.stats, game.achievements));
+    kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game, &settings] {
+        return kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                                      !settings.hideSinglePlayerStats);
     }};
 ```
 
 `host` listens on every interface's IPv4 address, on `port`, or on a port the operating system picks when `port` is 0, and answers the port taken — `port` itself, or the pick — or nothing when it could not be taken. `dial` dials the host for at most `kDialTimeout` and, on `Ok`, sends a HELLO carrying the password and then this copy's PROFILE. `approve` and `decline` answer the held joiner and do nothing without one; `approve` does nothing for a joiner that has just gone, and the next `drain` lets it go. `confirm` sends the CONFIRM to the host that accepted this copy, and does nothing without one. `reopen` replaces the link with a fresh one: nothing open, no joiner held, nothing accepted, the drop detection disarmed. It is how a listener or a dial is given up, and how a copy hangs up on a peer it has: the other copy's next `drain` sees the connection gone, and this copy's `drain` reports nothing.
 
-`drain` runs the pairing first. A hosting transport refuses every HELLO `pairingRefusal` does, holds the first it lets through until `approve` or `decline`, and sends it this copy's PROFILE; when the held joiner's PROFILE arrives it fills `LinkState::opponentProfile` and sets `joinerKnocking`, which it clears if the joiner goes. A dialing transport reads the host's PROFILE into `LinkState::opponentProfile`, then its WELCOME, takes its rules and is accepted, or its REFUSED — `ConnectState::status` takes the reason and the link is reopened — or finds the host gone without a word, which reads `NO_ANSWER` and reopens the link too. With nobody held, dialed or accepted after that, it clears `opponentProfile`. Then it sets `LinkState::linked` from whether the accepted peer is connected, forgets the opponent's field of a round that is over (`forgetOldOpponentField`), reads the nine messages an accepted peer sends and applies them in the order it sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, a FIELD to `onFieldArrived`, a PAUSE to `onPauseArrived`, a CONFIRM into `ConnectState::joinerConfirmed`, and a LEFT to `peerLeft`. Last, an accepted peer that has gone is accepted no more, so a host on its waiting screen takes the next joiner that dials in; and when the two had agreed to play, `peerLeft` runs.
+`drain` runs the pairing first. A hosting transport refuses every HELLO `pairingRefusal` does, holds the first it lets through until `approve` or `decline`, and sends it this copy's PROFILE; when the held joiner's PROFILE arrives it fills `LinkState::opponentProfile` and sets `joinerKnocking`, which it clears if the joiner goes. A dialing transport reads the host's PROFILE into `LinkState::opponentProfile`, then its WELCOME, takes its rules and is accepted, or its REFUSED — `ConnectState::status` takes the reason and the link is reopened — or finds the host gone without a word, which reads `NO_ANSWER` and reopens the link too. A transport serving a room runs the room's pairing in place of all that, and keeps `opponentProfile` as the room's screens last set it ([rooms.md](rooms.md#the-transport)); a joiner seated in a room applies the room's messages among the rest, in the same order. With nobody held, dialed or accepted after that, it clears `opponentProfile`. Then it sets `LinkState::linked` from whether the accepted peer is connected, forgets the opponent's field of a round that is over (`forgetOldOpponentField`), reads the nine messages an accepted peer sends and applies them in the order it sent them, by each arrival's `sequence`: a CLOCK to `onClockArrived`, a SHIFT to `onShiftArrived`, a BOARD to `onBoardArrived`, a PIECE_LIST to `onPieceListArrived`, a RULES to `onRulesArrived`, a FIELD to `onFieldArrived`, a PAUSE to `onPauseArrived`, a CONFIRM into `ConnectState::joinerConfirmed`, and a LEFT to `peerLeft`. Last, an accepted peer that has gone is accepted no more, so a host on its waiting screen takes the next joiner that dials in; and when the two had agreed to play, `peerLeft` runs.
 
 `send` sends `LinkState::outgoing` in order to the accepted peer, then the garbage block if `sendBoard` is set, the piece list if `sendList` is and the round's rules if `sendRules` is, and clears all four. Then it sends whether this copy holds the round paused, if `sendPause` is set, and this copy's field, on a tick `fieldCrossesThisTick` holds. With nothing accepted, or a peer whose outgoing bytes are full, nothing is sent; a field dropped that way is replaced by the next tick's, and a pause is sent again. A message missing from the map is a programming error and asserts.
 
@@ -704,7 +712,7 @@ Both draw through the player's own palette, not the opponent's.
 | The music and height screens | centered in the wider picture | — |
 | A round, from its reveal to the final board's hold | at the left | their field |
 | The settings screen, or any it opens, over a pause | centered | — |
-| The victory and defeat screens, the dropped-link notice | centered | — |
+| The victory and defeat screens, the end-of-match screen and Room Updates, the dropped-link notice | centered | — |
 
 A copy whose settings screen is up sends no field, because the map holds that screen, so the other copy goes on showing the field it was last sent. The round is paused on both by then, so nothing in it is moving.
 
@@ -747,6 +755,18 @@ Every 25 frames is a beat, and each beat counts `coarseCountdown` down by one.
 ### Leaving the screen
 
 The master leaves on Start, or, once a tally has won the match, when `coarseCountdown` reaches zero; it sends `kSerialStartGame` as it goes. The slave leaves when it reads `kSerialStartGame`, checking its received byte every frame. Leaving goes to `INIT_2P_GAME_3` and sets `transferCompleted` to that state's byte (`$1F`) — a non-zero value where a clear was meant, which the rematch barrier's first frame reads as a completed transfer.
+
+### The end-of-match screen
+
+A won match goes on from the rematch barrier to `ROOM_RESULT`, the end-of-match screen, through `enterRoomResult` (`src/render/screens/room/room_screens.h`):
+
+```cpp
+void enterRoomResult(GameContext& game, bool won, bool report);
+```
+
+It resets the room's screens' state (`GameContext::roomScreen`) and keeps `won`. In a Host Game it also counts the match in the other player's profile (`LinkState::opponentProfile`, through `countMatch`, `src/systems/profile_figures.h`), so the record on their card keeps up with the matches played since it crossed. A room's form of the screen, and the report it owes the room's host, are [rooms.md](rooms.md#the-end-of-match-screen)'s.
+
+A Host Game's screen is `you won!` or `you lost!` at y 32, `the next challenger` at 72, and the other player's card under it in its border — the same opponent, so the screen is the rematch screen. The card's face is the role the other player takes. The master's screen shows `push start` at 132. The master's Start, or its click on that line, puts `kSerialStartGame` in `tx` and `sendPending` and goes to `INIT_2P_DIFFICULTY` with `subsequentRound` false, so the height screen clears the tallies and a new match begins. The slave goes the same way when it reads `kSerialStartGame`. Nothing else acts on this screen: it has no way back, and the protocol stays as it is, since the next match starts over it.
 
 ## The rules
 
@@ -810,8 +830,10 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 | Where this copy is | What `peerLeft` does |
 |---|---|
 | On the notice already | Nothing. |
-| No role elected, or the title or copyright screens | Counts the drop and returns the protocol to boot. Nothing is shown, and the title screen's cursor stays where it was. |
-| Anywhere else — the setup screens, a round, the result screens | Counts the drop, closes the round and abandons the match (each does nothing when none is open), closes a settings screen open over the round, returns the protocol to boot, clears the pause, stops the music, and goes to `LINK_DROPPED`. |
+| No role elected, or the title or copyright screens, and not seated in a room | Counts the drop and returns the protocol to boot. Nothing is shown, and the title screen's cursor stays where it was. |
+| Anywhere else — the setup screens, a round, the result screens, and any screen of a copy seated in a room (`RoomState::inRoom`) | Counts the drop, closes the round and abandons the match (each does nothing when none is open), closes a settings screen open over the round, returns the protocol to boot, forgets the room (`RoomState::reset`), clears the pause, stops the music, and goes to `LINK_DROPPED`. |
+
+A room's member reads its host going this way. A player whose opponent leaves a room mid-match is told by the host instead, and goes on in the room as the winner ([rooms.md](rooms.md#leaving)).
 
 Returning the protocol to boot clears `MultiplayerState` and the cable's protocol fields — `staged`, the handshake wait, the bulk step, the three message flags and the queued bytes — and keeps `LinkState::linked`, `serialEnabled`, `opponentProfile` and `opponentIconPending`, which describe the cable and who is on it rather than the conversation. After a LEFT the connection stays up. After the connection falls nothing is accepted, and two-player Start leads to the connection menu again; a host still listening answers a joiner that dials in as busy until its player hosts again.
 
@@ -842,6 +864,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 
 - **A stacked title is in two places.** The map holds `vs.` and the frame the two names, so a frame that leaves them out shows `vs.` alone on the row.
 - **A result screen with a username has a blank plate in the map.** The name is on the display and in no cell, so anything that reads the map finds five blanks there.
+- **A card's record counts the matches since it crossed.** A profile crosses once, as the two pair; the end-of-match screen counts each match after it into `opponentProfile` on this copy alone. The other player's own copy holds their true figures.
 
 ## Where to change things
 
@@ -891,6 +914,8 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | The keyboard key that moves between a field screen's rows | `kNextFieldKey` in `src/state/controls.h` |
 | Where the link meets the frame | the calls around `dispatcher.tick` in `src/main.cpp` |
 | What happens when the other copy leaves | `peerLeft` in `src/systems/link_notice.cpp` |
+| What the end-of-match screen shows, and its presses | `RoomScreen` in `src/render/screens/room/screen.cpp` and `roomResult` in `room_screens.cpp` beside it; its words and places in `layout.h` there |
+| Anything about a room | [rooms.md](rooms.md#where-to-change-things) |
 | What quitting to the title screen closes | `leaveRound` in `src/main.cpp`'s settings wiring |
 | What the reset chord does to the link | the reset closure in `src/main.cpp`, which calls `LinkTransport::hangUp` |
 | Who may pause and unpause | the two-player branch of `handleStartSelect` in `src/systems/gameplay.cpp` |
@@ -902,5 +927,5 @@ The screen is built from components, as the achievements notice is: `render::Lin
 
 ```
 cmake --build build
-ctest --test-dir build -R '^SerialLink\.|^TwoPlayer|^LinkTransport\.|^LinkNotice\.|^StatsTwoPlayer\.|^ConnectScreens\.|^PlayerCard\.|^GameRules\.|^GhostPiece\.|^TextField\.|^LinkDiscovery\.|^OpponentField\.|^Picture\.'
+ctest --test-dir build -R '^SerialLink\.|^TwoPlayer|^LinkTransport\.|^LinkNotice\.|^StatsTwoPlayer\.|^ConnectScreens\.|^PlayerCard\.|^GameRules\.|^GhostPiece\.|^TextField\.|^LinkDiscovery\.|^OpponentField\.|^Picture\.|^Room\.|^RoomScreens\.'
 ```

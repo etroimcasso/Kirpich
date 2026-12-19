@@ -79,7 +79,7 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 - **On, both copies draw the falling piece's shadow; off, neither does.** Neither player's own ghost setting counts in a two-player round, so the settings screen's `ghost` row is dimmed and locked while it is open over one.
 - **The rules cross twice.** The host's welcome gives them to the joiner, whose player accepts them before the match, and the master's rules message restates them at every round's start beside the heart rule, so a round can never be played by two sets.
-- **They last as long as the link.** A rematch keeps them, and so does a reset on either copy while the two stay linked: whichever copy starts the next match, it is still the host's game. Letting a reset clear them was the alternative; a joiner that reset and started first would have turned the host's rule off for both.
+- **They last as long as the link.** A rematch keeps them: whichever copy starts the next match, it is still the host's game. They were first kept through a reset on either copy while the two stayed linked, because a joiner that reset and started first would otherwise have turned the host's rule off for both. A reset now always hangs up (*"yes, always hang up on reset"*), so it ends the game and its rules with it, and the next game's rules are the next host's.
 - **The shadow steps aside for the pause**, as it does in a one-player round.
 - **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.
 
@@ -102,6 +102,10 @@ Heart is not one of these rules. It is the master's own title-screen setting, re
 - **The opponent's field draws through the player's own palette**, so the two fields look alike.
 - **The aspect has nothing to choose**, because the picture is 16:9 with square pixels ([`fullscreen-scaling.md`](fullscreen-scaling.md)).
 
+### A won match ends on the end-of-match screen
+
+A match that has been won goes on, past the victory or defeat screen, to one more screen: **You Won!** or **You Lost!**, and the other player's card under **The Next Challenger**. It is the room's end-of-match screen, which the owner meant to serve both: *"the screen to play the next opponent can be reused as a rematch / replay screen"*. In Host Game the next challenger is the same opponent; the host's copy shows **Push Start**, and its Start begins the next match from the height screen, the tallies cleared, as the victory screen's Start once did. The card's won-lost record counts the match just played. A room's form of the screen is [`rooms.md`](rooms.md#the-end-of-match-screens)'s.
+
 ### A dropped link is shown, not followed silently
 
 See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a notice. A copy whose opponent leaves mid-match ends its round and its match as abandoned and shows CONNECTION DROPPED until the player presses Confirm or Start.
@@ -112,6 +116,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 |---|---|
 | The frame, the stack measure, the status byte, the gauge, the attack's apply | `src/systems/two_player_round.{h,cpp}` |
 | The round's end, the victory and defeat screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
+| The end-of-match screen | `enterRoomResult` and `roomResult` in `src/render/screens/room/room_screens.{h,cpp}`, drawn by `RoomScreen` (`screen.{h,cpp}` beside it) |
 | The players' usernames on the setup and result screens, and their icons in the boxes | `src/systems/two_player_names.{h,cpp}`, `src/render/two_player_names.{h,cpp}` ([`player-profile.md`](player-profile.md#the-username-replaces-mario-and-luigi)) |
 | What is sent of a field and what is kept | `src/systems/opponent_field.{h,cpp}`, `FieldFrame` and `LinkState::opponent` (`src/state/link_state.h`) |
 | The opponent's field and piece | `src/render/opponent_field.{h,cpp}`, on a layer from `src/render/components/tile_layer.{h,cpp}` |
@@ -135,4 +140,4 @@ A round is thirty lines at level 1, Type B. The danger music plays at a stack of
 ## Open questions / future work
 
 - **Two-player achievements.**
-- **Hosting a room, and a server.** Several players in a queue, the winner staying on, a screen showing the [profiles](player-profile.md) of who is there, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).
+- **The rest of the room, and a server.** A room's **Endless** queue runs ([`rooms.md`](rooms.md)); its **Knockout** and **Series** modes, watching a match, and a server application that hosts games without the game running are still to come.

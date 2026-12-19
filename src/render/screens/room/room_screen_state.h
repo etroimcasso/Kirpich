@@ -8,8 +8,8 @@
 // in one place.
 //
 // Nothing here persists. A cold boot and the reset chord both return it to the values below
-// (GameContext::reset), and so does every way onto the end-of-match screen (enterRoomResult,
-// render/screens/room/room_screens.h).
+// (GameContext::reset), and so do leaving the lobby and a player's way onto the end-of-match screen
+// (enterRoomResult, render/screens/room/room_screens.h).
 
 #include <cstdint>
 
@@ -57,7 +57,8 @@ struct RoomScreenState {
     // This copy clocks the next match's handshake and has clocked it, and is waiting for the answer.
     bool handshakeClocked = false;
 
-    // Frames since the lobby opened, which the host's announce is timed by.
+    // Frames the room's screens have run since this state was last reset; the host's lobby announces the room
+    // on every kAnnounceEveryTicks-th of them (systems/link_discovery.h).
     std::uint32_t tick = 0;
 
     void reset() { *this = RoomScreenState{}; }

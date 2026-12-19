@@ -9,7 +9,7 @@ A room is one copy of the game hosting several players at once: *"we need Host R
 
 It is reached from **Room**, the second row under **Host** on the connection menu, which opens Host Room's page ([`connecting.md`](connecting.md#the-menu-three-groups-and-rows-for-later)). It rests on the [player profile](player-profile.md): *"the room stuff is going to require functionality where each Kirpich player creates a profile in their game, and their stats come across and can be shown in the rooms in another UI that shows player profiles"*.
 
-Built so far: what a room stands on and Host Game can use alone — the **Wins** rule, the number entry every number in the game is entered through, and the two-player record that crosses with a player's profile — and Host Room's page with its **Game Rules** page. [Not built yet](#not-built-yet) is what the owner has decided for the rest.
+Built so far: what a room stands on and Host Game can use alone — the **Wins** rule, the number entry every number in the game is entered through, and the two-player record that crosses with a player's profile — Host Room's page with its **Game Rules** page, and the **Endless** room itself: the queue, the lobby, every match crossing through the host, the end-of-match screens and **Room Updates**. In Host Game the end-of-match screen is the rematch screen. [Not built yet](#not-built-yet) is what the owner has decided for the rest: the other two modes, watching a match, and the Room menu. How a room works in code is [`../engine/rooms.md`](../engine/rooms.md).
 
 ## Design decisions
 
@@ -55,16 +55,50 @@ Taking Wins off the room's screens moved the rules to a page of their own: *"I t
 
 A room will show who is in it, and the profile is what it shows. The card two connecting players see gained the record: *"a Win/Lose ratio in the cards now, if it fits"*, and *"won-lost is better. Win rate has no actual meaning"*. The Profile screen gained three pages, **Single Player**, **All-Time** and **Multiplayer**, and a player can keep their one-player figures from others with **Hide My 1P Stats**. All of it is [`player-profile.md`](player-profile.md#three-pages-single-player-all-time-multiplayer)'s.
 
+### The host plays the first seat, and starts the first match
+
+*"Host plays first seat."* The host is first in the queue and plays the first match against the first player to join. The host starts that match from the lobby, with Start, when it is ready, so friends can gather first: *"host starts from the lobby"*. After it, the host starts each match from the lobby or the end-of-match screen. The first of the two players in the queue is the master and clocks the handshake, and is drawn with Mario's face; everyone behind is drawn with Luigi's.
+
+### Arrivals wait; a full room refuses
+
+*"Alert waits, and search screen tells count, yes."* A player who dials a room while a match is on waits in line with no answer, and the host's alert comes up between matches — on the lobby, the end-of-match screen or Room Updates — one joiner at a time. A joiner is seated when it accepts the room on its confirm screen, which shows the room's mode and count, `endless 3 of 8`. A room with every seat taken, or promised to joiners already let in, refuses the next with **Room Is Full**, before its password is read.
+
+### The Endless queue, through the host
+
+The room built is **Endless**: the winner stays first and the loser goes to the back of the queue, and the next match is the winner against the first player waiting. Every match crosses through the host's copy, as the owner set it from the start: when the host plays, the match runs between the host and its opponent; when two joiners play, the host passes every message of their match from one to the other, unchanged and in order, and plays no part in it. While two joiners play, the host's lobby reads **B Close** alone.
+
+### The lobby
+
+The lobby, approved in the rows form, is the heading, the room's mode and count against its maximum, the rules its matches are played by, and the roster: a row a player, in queue order — their picture, their name and their won-lost record — with an arrow at the standing winner's row and arrows to scroll when more than four are seated. The host's heading reads **Hosting Room** and a joiner's **Room**, and the host's lobby offers **Start Begin  B Close** but only **B Close** while a match is being played. In the owner's hand check: *"the Host's thing needs to say "Hosting Room" instead of Room, AND it needs to *not* show "Start Begin" after the game has started, because teh host is sitting on the Room list screen right now and it says "Start Begin" at the bottom, when the Host is just "spectating""*.
+
+**Leaving asks first.** *"There needs to be a confirmation for leaving / right clicking / back buttoning out of a room, because it's too easy to do accidentally."* Every way out of the lobby — B, the right button, the back arrow, a click on B — asks **Close / The Room** on the host's and **Leave / The Room** on a joiner's, opening on No. The host closing the room hangs up on everyone in it, who each see the connection dropped.
+
+**A room shows no wins** on the lobby, the search screen or the confirm screen: a room has none.
+
+### The end-of-match screens
+
+One screen per role, with the card on the winner's: *"it'll say "You won!" or "You lost!" and then "the next challenger" and shows the user card, or "You will return to the back of the queue""*, then, over a first summary that had put the card on a notice of its own: *"THE FUCKING WIN AND LOSE SCREENS ARE TWO DIFFERENT SCREENS, YES, BUT THE FUCKING CARD GOES ON THAT FUCKING SCREEN"*. The winner's reads **You Won!** and **The Next Challenger** over that player's card. The loser's reads **You Lost!** and **You Will Return To The Back Of The Queue**. A player who watched the match reads **<Winner> Has Defeated <Loser>!** — *"So it'll be like "Player has defeated Player2!" "Next challenger": Player3 card"* — and **Next Challenger** over the card. Nobody waiting, the words and the card are left off. The host starts the next match from here with Start (**Start Next Match**); B goes back to the lobby, where the host can close the room — without it, a host left alone in a room had no way out: *"if everyone but the host leaves, the host is stuck in a loop they cannot leave"*.
+
+**In Host Game the same screen is the rematch screen**: *"the screen to play the next opponent can be reused as a rematch / replay screen"*. The same opponent is the next challenger, and the host presses Start for the next match, which begins from the height screen with the tallies cleared.
+
+**The records keep up.** In the hand check: *"these games aren't affecting the Won-Lost stats AT ALL"*. Each player's own copy recorded every match; the room's queue and cards showed the records players brought when they arrived. Now the room counts every match in its two players' records, a match left mid-way as neither won nor lost, and a Host Game's card counts each match in the other player's, so every record shown keeps up.
+
+### Room Updates, first after a match
+
+Who has left is told after a match, not during it: *"an announcement is made to everyone *after* the game has ended, as part of the end round notices ... "SoreLoser has left the room""*, on a page of its own: *"the "has left the room" notifications is its own page captioned "Room Info""*, then *"or maybe "Room Updates""*. When the winner, the host, saw nothing of a player who left (*"the winner didn't get the "___ has left" notification"*), the owner ruled: *"show room updates first after the match"*. So when anyone has left since the last match ended, **Room Updates** comes up by itself as a match ends, before the end-of-match screen, for every player and watcher alike, once; any press or click moves on. It starts no match — the owner, when it first did: *"why the hell do you think the flow has exceptions"* — and the end-of-match screen does not return to it.
+
+### A player who leaves mid-match loses it
+
+A player who leaves in the middle of a match ends it, and the other player wins, goes to their end-of-match screen as the winner and stays first in the queue. The match is recorded on the remaining player's copy as abandoned, not won.
+
 ## Not built yet
 
 What the owner has decided for the room itself, each to be shown as a picture for approval before it is built:
 
-- **The host plays the first seat.** *"Host plays first seat."* The host is the first in the queue and plays the first match against the second, and the host starts that first match from the lobby when it is ready, so friends can gather first. After that the room pairs on its own.
-- **Arrivals wait; a full room refuses.** *"Alert waits, and search screen tells count, yes."* A player who dials a room while a match is on waits, and the host's alert comes up between matches. The search screen tells a room from a game and shows how many are in it.
 - **The room's modes.** The Game Rules page's **Mode** row steps through **Knockout** (a loser is out), **Series** (a set number of games, with a **Games** row under it) and **Endless** (the queue never ends): *"Room / Knockout / Series / Endless"* — the room, and its three modes.
-- **After a match.** *"it'll say "You won!" or "You lost!" and then "the next challenger" and shows the user card, or "You will return to the back of the queue" or "You have been eliminated""*. A player who leaves is announced to everyone then, not mid-match: *"So it'll be like "Player has defeated Player2!" "Next challenger": Player3 card, "SoreLoser has left the room""*. In Host Game the same screen offers the rematch.
+- **A Knockout's loser.** The loser's end-of-match screen in a Knockout reads **You Have Been Eliminated**: *"or "You will return to the back of the queue" or "You have been eliminated""*.
 - **The host's player list.** The list of the players in the room has a form for the host with more in it: *"we need to have a host version of that player list UI for the room. Like right now there's the plan for the player list -- that same list needs to have expanded functionality only for the host, so they can remove people, and also decide the game has ended if it's endless, so a winner is declared, etc"*. The host can remove a player, and can end an Endless room's game so a winner is declared.
-- **How a Knockout or a Series ends.** *"1. Player with most matches 2. Host chooses what happens next"*.
+- **How a Knockout or a Series ends.** *"1. Player with most matches 2. Host chooses what happens next"*. The count is the room's own: *"the "most wins wins the room after the set number of games" means the wins in THAT ROOM and not the player's W-L ratio overall"*. A Series counts the matches each player wins in it, from zero when the series starts, and the player with the most when its games are played wins it; the won-lost record a player's card and profile show plays no part.
 - **Watching.** *"waiting players see the playing screens, with the winner on the left and the challenger on the right, and they can press pause to open up their own menu, and pressing select in spectator mode shows the Room menu, which will let you scroll through a list of cards for the people in the room, and when you press A / Click on one, you can view their profile."* The picture is the two-player one, with the challenger's portrait where the next piece would be and a mark in the center bar that says the player is watching: *"we don't get to see "next piece" when spectating, instead, that spot holds the portrait of the challenger"*.
 
 ## Implementation details
@@ -80,12 +114,18 @@ What the owner has decided for the room itself, each to be shown as a picture fo
 | The search and confirm lines | `kFoundWinsY` (`src/render/screens/connect/layout.h`); the rules line in `src/render/screens/connect/screen.cpp` |
 | The wire | `RulesFrame::wins`, `WelcomeFrame::wins`, `kLinkWireVersion` 9 (`src/systems/link_transport.{h,cpp}`); `Announce`, `kAnnounceSize` 20, `KIRPICH2` (`src/systems/link_discovery.{h,cpp}`) |
 | The number entry | `src/systems/number_entry.{h,cpp}` — `NumberEntry`, `numberEntryFrame`, `typeIntoNumberEntry`, `clickNumberEntry`; its picture `src/render/components/number_entry.{h,cpp}`; a number among a screen's rows, `src/systems/field_row.{h,cpp}` |
-| Tests | `tests/test_game_rules.cpp`, `tests/test_number_entry.cpp`, the wins cases in `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_connect_screens.cpp`, `tests/test_link_transport.cpp` and `tests/test_link_discovery.cpp` |
+| The room | `Room` (`src/systems/room/room.{h,cpp}`): the seats, the queue, a match's start and end, departures; `RoomState` (`src/state/room_state.h`), the room as each copy's screens read it |
+| Serving a room | `LinkTransport::serveRoom`, `holdOpen`, `startRoomMatch`, `reportResult`, and the room's eight messages (`src/systems/link_transport.{h,cpp}`) |
+| The lobby, the end-of-match screen and Room Updates | `src/render/screens/room/` — `ROOM_LOBBY`, `ROOM_RESULT`, `ROOM_UPDATES` (`include/kirpich/game_state.h`); the room's lines on every screen, `src/render/screens/connect/room_lines.{h,cpp}` |
+| A player whose opponent leaves | `opponentLeftRoom` (`src/systems/link_notice.{h,cpp}`) |
+| The records a card shows | `countMatch` (`src/systems/profile_figures.{h,cpp}`) |
+| The `!` the screens write | `kExclamationArt`, extras cell 40 (`src/render/glyph_extras.h`) |
+| Tests | `tests/test_room.cpp`, `tests/test_room_screens.cpp`, `tests/test_game_rules.cpp`, `tests/test_number_entry.cpp`, the wins cases in `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_connect_screens.cpp`, `tests/test_link_transport.cpp` and `tests/test_link_discovery.cpp` |
 
-The guide pages are [`../engine/two-player.md`](../engine/two-player.md) (the rule, the wire, the announce, the result screens) and [`../engine/input.md`](../engine/input.md) (the number entry).
+The guide pages are [`../engine/rooms.md`](../engine/rooms.md) (the room, its messages, the relay and its screens), [`../engine/two-player.md`](../engine/two-player.md) (the rule, the wire, the announce, the result screens and the end-of-match screen) and [`../engine/input.md`](../engine/input.md) (the number entry).
 
 ## Open questions / future work
 
-- **The room itself**, as [Not built yet](#not-built-yet) lists it: the lobby, the relay, the queue, the room's three modes, watching, and the Room menu that opens another player's profile.
+- **The rest of the room**, as [Not built yet](#not-built-yet) lists it: Knockout and Series with the host's choice when one ends, watching a match, and the Room menu with the host's form of the player list. Until watching is built, a seated player who is not playing waits on the lobby and is brought to the end-of-match screen when the match ends.
 - **A Series tie, and an eliminated player.** Who wins a Series that ends level, and whether a player knocked out stays to watch, are to be settled when they are built.
 - **Rooms without a playing host.** A server application that hosts a room with no game running, and tournaments on top of it, come after rooms.
