@@ -3058,13 +3058,20 @@ TEST(ConnectScreens, TheSearchScreenShowsAFoundRoomsCount) {
     GameContext game;
     game.flow.gameState = GameState::CONNECT_SEARCH;
     game.connect.found  = host;
-    r::Layers keep;
-    expectDrawn(pictureOf(game, keep), r::Glyphs("room 3 of 8", 24, 80, 8, kAtlas, kRamp), "the room line");
+    r::Layers  keep;
+    const auto roomPicture = pictureOf(game, keep);
+    expectDrawn(roomPicture, r::Glyphs("room 3 of 8", 24, 72, 8, kAtlas, kRamp), "the room line, in the wins' place");
+    // A room has no wins rule, so the wins' line holds the room's count and nothing else.
+    const std::string winsKey = r::Glyphs("wins 4", 24, 72, 8, kAtlas, kRamp)[3].key.value;
+    EXPECT_NE(named(roomPicture, winsKey).value().tile, r::Glyphs("wins 4", 24, 72, 8, kAtlas, kRamp)[3].tile)
+        << "the room's line, not the wins";
 
     game.connect.found->room = {};
     r::Layers none;
     const auto plain = pictureOf(game, none);
-    EXPECT_FALSE(named(plain, r::Glyphs("room 3 of 8", 24, 80, 8, kAtlas, kRamp)[0].key.value).has_value());
+    expectDrawn(plain, r::Glyphs("wins 4", 24, 72, 8, kAtlas, kRamp), "a game's wins");
+    EXPECT_FALSE(named(plain, r::Glyphs("room 3 of 8", 24, 72, 8, kAtlas, kRamp)[8].key.value).has_value())
+        << "no room line past the wins";
 }
 
 // The confirm screen from a room shows the room's mode and count under the rules, `connected` kept while the
@@ -3082,6 +3089,7 @@ TEST(ConnectScreens, TheConfirmScreenShowsTheRoom) {
     r::Layers  keep;
     const auto content = pictureOf(game, keep);
     expectDrawn(content, r::Glyphs("connected", 44, 56, 8, kAtlas, kRamp), "connected, with room for it");
+    expectDrawn(content, r::Glyphs("ghost on", 48, 72, 8, kAtlas, kRamp), "a room's rules: the ghost piece alone");
     expectDrawn(content, r::Glyphs("endless 3 of 8", 24, 80, 8, kAtlas, kRamp), "the room line, last");
 
     game.connect.joinedHost = kirpich::addressPlaces("a-long-host-name.example.network");

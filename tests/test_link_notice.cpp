@@ -291,8 +291,11 @@ TEST(LinkNotice, AnOpponentLeavingTheRoomHandsOverTheMatch) {
     game.room.inRoom               = true;
     sys::opponentLeftRoom(game);
     EXPECT_EQ(game.flow.gameState, GameState::ROOM_RESULT);
-    EXPECT_EQ(game.multiplayer.ourWins, 7);
-    EXPECT_EQ(game.multiplayer.theirWins, 0);
+    EXPECT_TRUE(game.roomScreen.played);
+    EXPECT_TRUE(game.roomScreen.won) << "the player left behind wins";
+    EXPECT_FALSE(game.roomScreen.reportOwed) << "the host ended the match itself";
+    EXPECT_EQ(game.multiplayer.role, SerialRole{}) << "the protocol back to boot, for the next match";
+    EXPECT_TRUE(game.multiplayer.isMultiplayer) << "still a two-player copy";
     EXPECT_FALSE(game.flow.paused);
     EXPECT_TRUE(game.audioCues.resetRequested);
     EXPECT_TRUE(game.room.inRoom) << "the room stays";

@@ -11,9 +11,10 @@
 //                   the `password` label and its field on one line; the `connect` row; the cursor
 //                   before the row it is on; the status line at the bottom.
 //   CONNECT_SEARCH  The `search` heading and the status line under it; the found host's address, its
-//                   port, its rules, `ghost` reading `on` or `off`, and `wins` and its number; and, once a
-//                   host that wants a
-//                   password is found, the `password` rows and `connect` as on the direct screen.
+//                   port, its rules, `ghost` reading `on` or `off`, and for a game `wins` and its number, or
+//                   for a room `room` and its count against its maximum, `room 3 of 8`, on the same line;
+//                   and, once a host that wants a password is found, the `password` rows and `connect` as
+//                   on the direct screen.
 //   HOST_SETUP      The `host game` heading; `mode` reading `open` or `password` with an arrow on the
 //                   side it can still step to; the `password` label and field, dimmed while open; `port`
 //                   and its number entry; `set game rules` on the last line; the cursor.
@@ -33,7 +34,10 @@
 //                   the host's address and port, with the dots after the port; the host's card.
 //   JOIN_CONFIRM    The same heading; `host`, its address and port, and `connected`; `game rules:`, and
 //                   on the line under it the ghost piece while it is on and the wins, `ghost | wins 4`; the
-//                   host's card; `a accept  b deny` at the bottom.
+//                   host's card; `a accept  b deny` at the bottom. From a room the rules line is the ghost
+//                   piece alone, `ghost on` or `ghost off` (roomRulesLine, room_lines.h beside this file),
+//                   and under it the room's mode and count, `endless 3 of 8`; `connected` is left out when
+//                   those lines would reach the card.
 //
 // Every one of them has the back arrow (BackButton) at the top left while the mouse is here, but for
 // JOIN_CONFIRM once this copy has accepted the game, when there is no going back.

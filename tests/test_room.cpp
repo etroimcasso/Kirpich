@@ -275,9 +275,45 @@ TEST(Room, TheHostsScreensReadTheRoom) {
     EXPECT_EQ(state.kind, RoomKind::ENDLESS);
     EXPECT_EQ(state.standing, 0);
     ASSERT_EQ(state.roster.size(), 4u);
-    EXPECT_EQ(state.roster[0], named("ann"));
-    EXPECT_EQ(state.roster[3], named("host"));
+    EXPECT_EQ(state.roster[0].name, named("ann").name);
+    EXPECT_EQ(state.roster[3].name, named("host").name);
     EXPECT_EQ(state.lastMatch, (MatchEnd{.winner = 0, .loser = 3, .next = 1}));
     EXPECT_FALSE(state.matchStart);
     EXPECT_TRUE(state.departures.empty());
+    EXPECT_TRUE(state.canStart) << "no match is being played and four are seated";
+    (void)room.startMatch();
+    EXPECT_FALSE(kirpich::systems::roomStateOf(room).canStart) << "while a match is played";
+}
+
+// Each match ends in its two players' records as their own copies count it: the winner's as won and the
+// loser's as lost, and one left by the other player as abandoned, neither won nor lost.
+TEST(Room, AMatchCountsInItsPlayersRecords) {
+    Room room = roomOfFour();
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann beats the host: ann, bob, cat, host
+    const auto figures = [&room](std::size_t seat) { return room.seats()[seat].profile.figures; };
+    EXPECT_EQ(figures(0).matches, 1u);
+    EXPECT_EQ(figures(0).matchesWon, 1u);
+    EXPECT_EQ(figures(0).matchesLost, 0u);
+    EXPECT_EQ(figures(3).matches, 1u);
+    EXPECT_EQ(figures(3).matchesLost, 1u);
+    EXPECT_EQ(figures(3).matchesWon, 0u);
+    EXPECT_EQ(figures(1).matches, 0u) << "a player waiting played nothing";
+
+    (void)room.startMatch();  // ann against bob
+    (void)room.depart(1);     // bob leaves mid-match
+    EXPECT_EQ(figures(0).matches, 2u);
+    EXPECT_EQ(figures(0).matchesWon, 1u) << "an abandoned match is no win";
+    EXPECT_EQ(figures(0).matchesLost, 0u);
+    EXPECT_EQ(kirpich::systems::roomStateOf(room).roster[0].figures.matches, 2u) << "the screens read it";
+}
+
+// matchPlaying says a match is being played, on the host's own copy.
+TEST(Room, TheHostsScreensKnowWhileAMatchIsPlayed) {
+    Room room = roomOfFour();
+    EXPECT_FALSE(kirpich::systems::roomStateOf(room).matchPlaying);
+    (void)room.startMatch();
+    EXPECT_TRUE(kirpich::systems::roomStateOf(room).matchPlaying);
+    (void)room.matchEnded(0);
+    EXPECT_FALSE(kirpich::systems::roomStateOf(room).matchPlaying);
 }

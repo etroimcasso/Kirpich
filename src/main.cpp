@@ -21,7 +21,9 @@
 // enable, which the cable's own state carries (state/link_state.h). docs/contracts/boot.md §4 accounts for
 // every line of the original's startup routine and what became of it.
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
@@ -95,6 +97,8 @@
 #include "render/screens/palette_rotation/screen.h"
 #include "render/screens/profile/profile.h"
 #include "render/screens/profile/screen.h"
+#include "render/screens/room/room_screens.h"
+#include "render/screens/room/screen.h"
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
@@ -405,6 +409,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // The other player's, uploaded when their profile arrives with an icon of their own. It is read only through a
     // profile that has one (LinkState::opponentProfile), so it is left in place when they go.
     kirpich::render::IconSheet opponentIcon;
+
+    // The icon of each seat of the room this copy is in, by seat, uploaded when the room names a seat whose
+    // player has one of their own (RoomState::iconsPending). A seat's sheet is read only while its player has
+    // an icon of their own, so a sheet left from an earlier player is never drawn.
+    std::array<kirpich::render::IconSheet, kirpich::systems::kRoomPlayersHigh> roomIcons{};
 
     // The icons a player can take without drawing one, read from their own extracted art. It outlives the
     // dispatcher, whose icon library handler reads the icons, and the loop that draws them.
@@ -761,6 +770,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
 
+    // A room's screens: the lobby, the end-of-match screen and Room Updates. They reach the room through the
+    // transport, which holds it on the host and hears it on a joiner.
+    const kirpich::systems::RoomWiring roomWiring{
+        .startMatch = [&transport, &game] { return transport.startRoomMatch(game); },
+        .report     = [&transport, &game](bool won) { transport.reportResult(game, won); },
+    };
+    kirpich::systems::installRoomScreens(dispatcher, roomWiring, connectWiring);
+
     // What the two screens that change the icon save with: the profile's document is written, and the icon,
     // once there is one, becomes the sheet the profile shows.
     const auto saveProfileAndIcon = [&saves, &renderer, &ownIcon](const kirpich::PlayerProfile& current) {
@@ -1018,6 +1035,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
             }
             game.link.opponentIconPending = false;
         }
+        // And so does a seat's, when the room names one: once, before anything can draw it.
+        for (const int seat : game.room.iconsPending) {
+            const auto at = static_cast<std::size_t>(seat);
+            if (seat >= 0 && at < game.room.roster.size() && at < roomIcons.size() &&
+                game.room.roster[at].iconEdited) {
+                kirpich::render::uploadIcon(renderer, roomIcons[at], game.room.roster[at].icon);
+            }
+        }
+        game.room.iconsPending.clear();
 
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
         dispatcher.tick(game, held, in.textEntered(),
@@ -1150,6 +1176,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
                 game.link.opponentProfile, opponentIcon, game.screens.cursorVisible, tiles,
                 paletteIndex, game.room);
+            submit(screen);
+            return;
+        }
+
+        // So are a room's screens, and a Host Game's end-of-match screen.
+        if (kirpich::render::roomScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::RoomScreen(
+                game.roomScreen, game.room, game.flow.gameState, game.flow.twoPlayerRules, game.multiplayer.role,
+                game.link.opponentProfile, opponentIcon, roomIcons, game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }

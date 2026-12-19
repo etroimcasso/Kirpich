@@ -12,7 +12,8 @@
 //   TWO_PLAYER_VICTORY     the victory screen's animation, until the master leaves it
 //   TWO_PLAYER_DEFEAT      the defeat screen's animation, until the master leaves it
 //   INIT_2P_GAME_3         both sides meet at a barrier again; the match goes on with the next round,
-//                          or, when a side's tally has won it, starts again from the height screen
+//                          or, when a side's tally has won it, the end-of-match screen
+//                          (ROOM_RESULT, render/screens/room/room_screens.h) follows
 //
 // A drawn round - both sides ended in the same exchange - raises no tally, and its screen hides the
 // crying loser. A match is first to the host's wins (GameRules::wins, read from GameFlowState::twoPlayerRules)
@@ -79,9 +80,11 @@ void twoPlayerDefeatScreen(GameContext& game);
 
 // GameState_1F (tetris.asm:2635-2659) — once timer1 runs out: the objects cleared, the round's
 // not-counting mark cleared, and both sides meet at the rematch barrier. Through it, the sound driver is
-// reinitialized and the copy goes to the height screen's init. Below a tally of five the next round of
-// the match starts from there at once (subsequentRound); at five the match is recorded as won or lost,
-// and a new match starts from the height screen with the tallies cleared.
+// reinitialized. Below the match's winning tally the copy goes to the height screen's init, and the next
+// round of the match starts from there at once (subsequentRound). At it the match is recorded as won or
+// lost, and the copy goes to the end-of-match screen (ROOM_RESULT, enterRoomResult in
+// render/screens/room/room_screens.h) as the match's winner or loser - in a room telling the host how it
+// ended, and in a Host Game waiting for the master to start the next match from the height screen.
 void twoPlayerRematch(GameContext& game);
 
 // ── Installer ───────────────────────────────────────────────────────────────────────────────────────

@@ -5,7 +5,7 @@
 
 ## Concept
 
-After every two-player round each copy shows who took it: the winner jumping, the loser crying, and each player's rounds won so far. When a player wins the match - four wins in the game's own match, or as many as the host set - the screen shows their name WINS!, the loser sinks into the ground in a cloud of smoke, and after a short while a new match starts from the height screen. Until then, the master presses Start to play the next round.
+After every two-player round each copy shows who took it: the winner jumping, the loser crying, and each player's rounds won so far. When a player wins the match - four wins in the game's own match, or as many as the host set - the screen shows their name WINS!, the loser sinks into the ground in a cloud of smoke, and after a short while the end-of-match screen follows: **You Won!** or **You Lost!** over the other player's card, where the master's Start begins a new match from the height screen ([`rooms.md`](rooms.md)). Until then, the master presses Start to play the next round.
 
 The screens are the game's own, drawn as it draws them. What is new on them is the player's own: their [username](player-profile.md) in place of MARIO or LUIGI, and their icon, where they have one, in place of the face on each stamp and on the jumping winner. Two-player play as a whole is [`multiplayer.md`](multiplayer.md).
 

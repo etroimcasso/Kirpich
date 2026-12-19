@@ -26,6 +26,7 @@
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
 #include "render/screens/profile/profile_state.h"
+#include "render/screens/room/room_screen_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
 #include "state/achievement_notice_state.h"
 #include "state/achievement_state.h"
@@ -111,6 +112,10 @@ struct GameContext {
     // ended, and who has left. The room itself is the host's and lives outside the game state (see
     // state/room_state.h and systems/room/room.h).
     RoomState room;
+
+    // A room's screens' own state - how far the lobby's roster is scrolled, how this copy's last match ended,
+    // and where the next match's handshake stands (see render/screens/room/room_screen_state.h).
+    RoomScreenState roomScreen;
 
     // The profile screens' own state - which row the edit profile menu's cursor is on, whether the name
     // screen is up and what has been written on it, and whether the menu is asking to reset the icon. The

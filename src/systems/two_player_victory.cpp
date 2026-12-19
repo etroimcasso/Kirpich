@@ -18,7 +18,8 @@
 #include "data/scene_sprites.h"
 #include "data/sfx.h"
 #include "data/tilemaps.h"  // kMultiplayerVictoryTopTilemap, kMultiplayerVictoryBottomTilemap
-#include "retropp/input.h"  // actionId
+#include "render/screens/room/room_screens.h"  // enterRoomResult
+#include "retropp/input.h"                      // actionId
 #include "systems/boot.h"   // clearFirstBackgroundMap
 #include "systems/game_state_dispatcher.h"
 #include "systems/menu_screens.h"     // loadSceneSprites, clearOamObjects
@@ -512,10 +513,12 @@ void twoPlayerRematch(GameContext& game) {
     game.audioCues.resetRequested = true;  // InitAudio (:2647)
     if (matchWon(multiplayer, game.flow.twoPlayerRules)) {
         recordMatchEnd(game);
-    } else {
-        multiplayer.subsequentRound = true;
+        // The match's end has a screen of its own, in a room and in a Host Game alike.
+        enterRoomResult(game, multiplayer.ourWins == winningTally(game.flow.twoPlayerRules), /*report=*/true);
+        return;
     }
-    game.flow.gameState = GameState::INIT_2P_DIFFICULTY;
+    multiplayer.subsequentRound = true;
+    game.flow.gameState         = GameState::INIT_2P_DIFFICULTY;
 }
 
 void installTwoPlayerVictoryHandlers(GameStateDispatcher& dispatcher, const PlayerProfile* profile) {

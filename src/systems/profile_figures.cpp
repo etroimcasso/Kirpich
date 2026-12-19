@@ -1,5 +1,8 @@
 #include "systems/profile_figures.h"
 
+#include <cstdint>
+#include <limits>
+
 #include "systems/achievements.h"  // achievementsUnlocked
 #include "systems/stats.h"         // lifetimeTotals
 
@@ -20,6 +23,15 @@ ProfileFigures profileFigures(const StatsState& stats, const AchievementState& a
             .matchesWon        = two.match.matchesWon,
             .matchesLost       = two.match.matchesLost,
             .twoPlayerRounds   = two.play.rounds};
+}
+
+void countMatch(ProfileFigures& figures, MatchOutcome outcome) noexcept {
+    const auto add = [](std::uint32_t& count) {
+        if (count != std::numeric_limits<std::uint32_t>::max()) ++count;
+    };
+    add(figures.matches);
+    if (outcome == MatchOutcome::WON) add(figures.matchesWon);
+    if (outcome == MatchOutcome::LOST) add(figures.matchesLost);
 }
 
 }  // namespace kirpich::systems

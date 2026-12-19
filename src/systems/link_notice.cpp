@@ -7,12 +7,12 @@
 #include <kirpich/game_state.h>
 #include <kirpich/serial_role.h>
 
-#include "retropp/input.h"  // actionId
+#include "render/screens/room/room_screens.h"  // enterRoomResult
+#include "retropp/input.h"                      // actionId
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"  // closeSettings
-#include "systems/two_player_round.h"  // winningTally
 
 namespace kirpich::systems {
 
@@ -44,9 +44,9 @@ bool outsideTwoPlayerPlay(const GameContext& game) {
     }
 }
 
-// The protocol back to boot. Whether a peer is connected, whether the serial interrupt is enabled and who
-// is on the other end are about the cable, not the conversation, and are kept.
-void resetProtocol(GameContext& game) {
+}  // namespace
+
+void returnProtocolToBoot(GameContext& game) {
     game.multiplayer.reset();
 
     LinkState&  link          = game.link;
@@ -60,6 +60,8 @@ void resetProtocol(GameContext& game) {
     link.opponentProfile     = profile;
     link.opponentIconPending = iconPending;
 }
+
+namespace {
 
 void toTitle(GameContext& game) { game.flow.gameState = GameState::INIT_TITLE_SCREEN; }
 
@@ -97,7 +99,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     if (outsideTwoPlayerPlay(game)) {
         // On the title screen the two-player flag is the cursor, so it stays where the player left it.
         const bool cursor = game.multiplayer.isMultiplayer;
-        resetProtocol(game);
+        returnProtocolToBoot(game);
         game.multiplayer.isMultiplayer = cursor;
         return;
     }
@@ -110,7 +112,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
         closeSettings(game);
     }
 
-    resetProtocol(game);
+    returnProtocolToBoot(game);
     game.room.reset();
     game.flow.paused              = false;
     game.audioCues.resetRequested = true;  // the round's music stops under the notice
@@ -125,11 +127,13 @@ void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring) {
         closeSettings(game);
     }
 
-    resetProtocol(game);
-    game.multiplayer.ourWins      = winningTally(game.flow.twoPlayerRules);
-    game.flow.paused              = false;
-    game.audioCues.resetRequested = true;
-    game.flow.gameState           = GameState::ROOM_RESULT;
+    // No barrier is waiting on this copy, so the protocol goes back to boot at once.
+    returnProtocolToBoot(game);
+    game.multiplayer.isMultiplayer = true;
+    game.flow.paused               = false;
+    game.audioCues.resetRequested  = true;
+    // The host has ended the match already: there is nothing to report.
+    enterRoomResult(game, /*won=*/true, /*report=*/false);
 }
 
 void linkNotice(GameContext& game) { dispatch(game, kNoticeBinds); }

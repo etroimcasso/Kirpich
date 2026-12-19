@@ -132,6 +132,9 @@ add_library(kirpich-lib STATIC
     render/screens/icon_editor/tool_icon.cpp
     render/screens/icon_library/icon_library.cpp
     render/screens/icon_library/screen.cpp
+    render/screens/room/room_screens.cpp
+    render/screens/room/roster.cpp
+    render/screens/room/screen.cpp
     render/screens/link_notice/link_notice.cpp
     render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp
@@ -140,6 +143,7 @@ add_library(kirpich-lib STATIC
     render/screens/controls/screen.cpp
     render/screens/connect/connect.cpp
     render/screens/connect/menu_rows.cpp
+    render/screens/connect/room_lines.cpp
     render/screens/connect/screen.cpp
     render/screens/connect/status_line.cpp
     render/screens/display_settings/screen.cpp

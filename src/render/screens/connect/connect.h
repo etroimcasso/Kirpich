@@ -256,6 +256,22 @@ void hostApproval(GameContext& game, const ConnectWiring& wiring);
 void joinWaiting(GameContext& game, const ConnectWiring& wiring);
 void joinConfirm(GameContext& game, const ConnectWiring& wiring);
 
+// The moves a room's screens share with these (render/screens/room/room_screens.h).
+//
+// raiseHostApproval: a joiner is asking: the approval screen, with the screen-change cue, which returns to
+// `returnTo` once the host has answered (ConnectState::approvalReturn).
+//
+// stopHostingToGameRules: the host stops hosting - the listener closed and every joiner hung up on - and
+// returns to the Game Rules page with the cursor on `start hosting`, the status cleared, with the
+// screen-change cue. The waiting screen's B, and a room's lobby's.
+//
+// hangUpOnHost: a joiner hangs up on its host and returns to the screen it dialed from, which reads what it
+// read before the dial; a search does not dial that host again on its own. B on the joiner's waiting and
+// confirm screens, and on a room's lobby.
+void raiseHostApproval(GameContext& game, GameState returnTo);
+void stopHostingToGameRules(GameContext& game, const ConnectWiring& wiring);
+void hangUpOnHost(GameContext& game, const ConnectWiring& wiring);
+
 // Install the ten handlers into their slots: CONNECT_MENU, CONNECT_DIRECT, CONNECT_SEARCH, HOST_SETUP,
 // HOST_ROOM_SETUP (hostSetup, which reads which page it is from ConnectState::hostingRoom), HOST_WAITING,
 // GAME_RULES, HOST_APPROVAL, JOIN_WAITING and JOIN_CONFIRM.

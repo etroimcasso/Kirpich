@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "systems/profile_figures.h"  // countMatch
+
 namespace kirpich::systems {
 
 namespace {
@@ -73,6 +75,8 @@ std::optional<MatchEnd> Room::matchEnded(int winnerSeat) {
         return std::nullopt;
     }
     const int loserSeat = winnerSeat == match_->masterSeat ? match_->slaveSeat : match_->masterSeat;
+    countMatch(seats_[static_cast<std::size_t>(winnerSeat)].profile.figures, MatchOutcome::WON);
+    countMatch(seats_[static_cast<std::size_t>(loserSeat)].profile.figures, MatchOutcome::LOST);
     Seat      loser     = std::move(seats_[static_cast<std::size_t>(loserSeat)]);
     seats_.erase(seats_.begin() + loserSeat);
     seats_.push_back(std::move(loser));
@@ -96,7 +100,9 @@ std::optional<Room::Departure> Room::depart(int peer) {
 
     Departure departure{.seat = *seat};
     if (match_ && (*seat == match_->masterSeat || *seat == match_->slaveSeat)) {
-        // The other player of the two is first now, whichever of the two left.
+        // The other player of the two is first now, whichever of the two left. Its copy counts the match as
+        // abandoned: a match, and neither won nor lost.
+        countMatch(seats_.front().profile.figures, MatchOutcome::ABANDONED);
         match_.reset();
         standing_  = 0;
         lastMatch_ = MatchEnd{.winner = 0, .loser = -1, .next = nextChallenger()};
@@ -122,6 +128,8 @@ RoomState roomStateOf(const Room& room) {
                     .maxPlayers = room.maxPlayers(),
                     .kind       = room.kind(),
                     .standing   = room.standing(),
+                    .canStart     = room.canStart(),
+                    .matchPlaying = room.match().has_value(),
                     .lastMatch  = room.lastMatch()};
     state.roster.reserve(room.seats().size());
     for (const Seat& seat : room.seats()) {

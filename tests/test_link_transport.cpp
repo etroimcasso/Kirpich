@@ -31,6 +31,15 @@
 #include "systems/opponent_field.h"
 #include "systems/serial_link.h"
 #include "systems/text_field.h"
+#include "render/screens/room/room_screens.h"
+#include "systems/game_state_dispatcher.h"
+#include "systems/gameplay.h"
+#include "systems/line_clear.h"
+#include "systems/link_notice.h"
+#include "systems/two_player_round.h"
+#include "systems/two_player_setup.h"
+#include "systems/two_player_victory.h"
+#include "retropp/input.h"
 #include "two_player_test_support.h"  // standInProfile
 
 namespace {
@@ -959,6 +968,12 @@ TEST(LinkTransport, AMatchsEndReachesEveryMember) {
     EXPECT_EQ(nameOf(bob.game.room.roster[2]), "host");
     EXPECT_EQ(r.host.game.room.lastMatch, expected);
     EXPECT_EQ(r.host.game.room.ownSeat, 2);
+    // The queue every member is sent counts the match in its two players' records.
+    for (const RoomCopy* c : {&ann, &bob, &r.host}) {
+        EXPECT_EQ(c->game.room.roster[0].figures.matches, 1u) << "ann's record, on every copy";
+        EXPECT_EQ(c->game.room.roster[0].figures.matchesWon, 1u);
+        EXPECT_EQ(c->game.room.roster[2].figures.matchesLost, 1u) << "the host's";
+    }
 
     r.host.transport.reportResult(r.host.game, true);
     settle({&r.host, &ann, &bob});
@@ -1048,13 +1063,15 @@ TEST(LinkTransport, APlayerLeavingARelayedMatchHandsItToTheOther) {
 
     ann.transport.announceLeaving();
     ASSERT_TRUE(drainAllUntil({&r.host, &bob}, [&] { return bob.game.flow.gameState == GameState::ROOM_RESULT; }));
-    EXPECT_EQ(bob.game.multiplayer.ourWins, sys::winningTally(bob.game.flow.twoPlayerRules));
+    EXPECT_TRUE(bob.game.roomScreen.won) << "the player left behind wins";
     ASSERT_TRUE(drainAllUntil({&r.host, &bob}, [&] { return bob.game.room.lastMatch.has_value(); }));
     EXPECT_EQ(bob.game.room.lastMatch, (kirpich::MatchEnd{.winner = 0, .loser = -1, .next = 1}));
     ASSERT_EQ(bob.game.room.departures.size(), 1u);
     EXPECT_EQ(nameOf(bob.game.room.departures[0]), "ann");
     EXPECT_EQ(bob.game.room.ownSeat, 0);
     ASSERT_EQ(bob.game.room.roster.size(), 2u);
+    EXPECT_EQ(bob.game.room.roster[0].figures.matches, 1u) << "the match counts in bob's record, abandoned";
+    EXPECT_EQ(bob.game.room.roster[0].figures.matchesWon, 0u);
     EXPECT_EQ(nameOf(bob.game.room.roster[1]), "host");
     EXPECT_EQ(r.room.seats().size(), 2u);
     ASSERT_EQ(r.host.game.room.departures.size(), 1u);
@@ -1125,4 +1142,152 @@ TEST(LinkTransport, TheRoomsMessagesAreTheirFields) {
               3u);
     EXPECT_EQ(sys::kNoSeat, 0xFF);
     EXPECT_EQ(sys::linkMessages().rows().size(), 21u);
+}
+
+// A player waiting who leaves while the host plays a match is told to the host with that match's end, whichever of
+// the two reports it.
+TEST(LinkTransport, AWaitingPlayerWhoLeavesIsToldToTheHostWithTheMatchsEnd) {
+    for (const bool hostReports : {true, false}) {
+        const std::string tag = hostReports ? "room host told a" : "room host told b";
+        RoomOf            r{tag, 2, 4};
+        RoomCopy          ann{"ann"};
+        RoomCopy          bob{"bob"};
+        ASSERT_TRUE(r.seat(tag, 0, ann));
+        ASSERT_TRUE(r.seat(tag, 1, bob));
+        ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against ann; bob waits
+        ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.room.matchStart.has_value(); }));
+
+        bob.transport.announceLeaving();
+        ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] { return r.room.seats().size() == 2; }));
+        EXPECT_TRUE(r.host.game.room.departures.empty()) << "told with the match's end, not before";
+
+        if (hostReports) {
+            r.host.transport.reportResult(r.host.game, true);
+        } else {
+            ann.transport.reportResult(ann.game, false);
+        }
+        ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] { return r.host.game.room.lastMatch.has_value(); }));
+        ASSERT_EQ(r.host.game.room.departures.size(), 1u) << (hostReports ? "the host reported" : "ann reported");
+        EXPECT_EQ(nameOf(r.host.game.room.departures[0]), "bob");
+        ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] { return ann.game.room.lastMatch.has_value(); }));
+        ASSERT_EQ(ann.game.room.departures.size(), 1u);
+    }
+}
+
+// A room's host and one guest over the transport, each running the game's handlers as the program does: two
+// matches end to end, either player winning the first, the host starting each as soon as it can and the master
+// pressing through the music screen as soon as it is there. The second match starts before the loser's report
+// of the first can arrive, which must not end it.
+TEST(LinkTransport, TwoMatchesInARoomRunEndToEnd) {
+    for (const bool hostWinsFirst : {true, false}) {
+        const std::string tag = hostWinsFirst ? "room end to end a" : "room end to end b";
+        RoomOf            r{tag, 1, 4};
+        RoomCopy          ann{"ann"};
+        ASSERT_TRUE(r.seat(tag, 0, ann));
+        for (RoomCopy* c : {&r.host, &ann}) {
+            c->game.multiplayer.isMultiplayer = true;
+            c->game.flow.twoPlayerRules.wins  = 1;
+            c->game.flow.gameState            = GameState::ROOM_LOBBY;
+        }
+        r.host.game.room.hosting = true;
+
+        const auto draw = two_player_test::standInDraw();
+        struct Wired {
+            sys::GameStateDispatcher dispatcher;
+            retropp::ActionSet       held;
+        };
+        Wired host, guest;
+        const auto install = [&](Wired& w, RoomCopy& c) {
+            const sys::TwoPlayerWiring wiring{.draw = draw, .garbageFold = two_player_test::standInFold()};
+            sys::installTwoPlayerSetupHandlers(w.dispatcher, wiring);
+            sys::installTwoPlayerRoundHandler(w.dispatcher, wiring);
+            sys::installTwoPlayerVictoryHandlers(w.dispatcher, nullptr);
+            sys::installGameplayHandlers(w.dispatcher, sys::GameplayWiring{.draw = draw});
+            sys::installLinkNotice(w.dispatcher);
+            sys::installRoomScreens(
+                w.dispatcher,
+                sys::RoomWiring{.startMatch = [&c] { return c.transport.startRoomMatch(c.game); },
+                                .report     = [&c](bool won) { c.transport.reportResult(c.game, won); }},
+                {});
+        };
+        install(host, r.host);
+        install(guest, ann);
+
+        const auto tick = [&] {
+            for (auto [w, c] : {std::pair{&host, &r.host}, std::pair{&guest, &ann}}) {
+                c->transport.holdOpen(c == &r.host);
+                c->transport.drain(c->game);
+                w->dispatcher.tick(c->game, w->held);
+                sys::linkBeat(c->game);
+                sys::animateLineClear(c->game, draw);
+                sys::playingFieldWipeTick(c->game, draw);
+                c->transport.send(c->game);
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        };
+        const auto runUntil = [&](const std::function<bool()>& done, int limit = 6000) {
+            for (int i = 0; i < limit; ++i) {
+                if (done()) return true;
+                tick();
+            }
+            return done();
+        };
+        const auto press = [&](Wired& w, kirpich::Action a) {
+            w.held.set(retropp::actionId(a), true);
+            tick();
+            w.held = retropp::ActionSet{};
+            tick();
+        };
+        const auto state = [](const RoomCopy& c) { return int(c.game.flow.gameState); };
+
+        for (int match = 0; match < 2; ++match) {
+            // The host starts the match from where it is: the lobby, or the end-of-match screen.
+            press(host, kirpich::Action::Start);
+            const bool music = runUntil([&] {
+                return r.host.game.flow.gameState == GameState::SELECT_2P_MUSIC &&
+                       ann.game.flow.gameState == GameState::SELECT_2P_MUSIC;
+            }, 3000);
+            ASSERT_TRUE(music) << "first " << hostWinsFirst << " match " << match << " host " << state(r.host)
+                               << " guest " << state(ann) << " room match " << r.room.match().has_value();
+            Wired& masterSide = r.host.game.multiplayer.role == SerialRole::MASTER ? host : guest;
+            press(masterSide, kirpich::Action::Start);
+            const bool height = runUntil([&] {
+                return r.host.game.flow.gameState == GameState::SELECT_2P_HEIGHT &&
+                       ann.game.flow.gameState == GameState::SELECT_2P_HEIGHT;
+            }, 3000);
+            ASSERT_TRUE(height) << "first " << hostWinsFirst << " match " << match << " host " << state(r.host)
+                                << " guest " << state(ann) << " host role " << int(r.host.game.multiplayer.role)
+                                << " guest role " << int(ann.game.multiplayer.role);
+            press(masterSide, kirpich::Action::Start);
+            ASSERT_TRUE(runUntil([&] {
+                return r.host.game.flow.gameState == GameState::TWO_PLAYER_GAME &&
+                       ann.game.flow.gameState == GameState::TWO_PLAYER_GAME;
+            }, 3000)) << "round " << state(r.host) << " " << state(ann);
+            RoomCopy& winner = (match == 0) == hostWinsFirst ? r.host : ann;
+            winner.game.multiplayer.linesGoalReached = true;
+            ASSERT_TRUE(runUntil([&] {
+                return r.host.game.flow.gameState == GameState::ROOM_RESULT &&
+                       ann.game.flow.gameState == GameState::ROOM_RESULT && r.host.game.room.canStart;
+            })) << "result host " << state(r.host) << " guest " << state(ann);
+        }
+    }
+}
+
+// A match a player leaves is reported by nobody, so the player left in it owes nothing: its report of the next
+// match ends that match.
+TEST(LinkTransport, AfterAnAbandonedMatchTheNextReportCounts) {
+    RoomOf   r{"room abandoned report", 2, 4};
+    RoomCopy ann{"ann"};
+    RoomCopy bob{"bob"};
+    ASSERT_TRUE(r.seat("room abandoned report", 0, ann));
+    ASSERT_TRUE(r.seat("room abandoned report", 1, bob));
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against ann
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.room.matchStart.has_value(); }));
+    ann.transport.announceLeaving();
+    ASSERT_TRUE(drainAllUntil({&r.host, &bob}, [&] { return !r.room.match().has_value(); }));
+
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against bob
+    ASSERT_TRUE(r.room.match().has_value());
+    r.host.transport.reportResult(r.host.game, true);
+    EXPECT_FALSE(r.room.match().has_value()) << "the host's report ends the match it played";
 }

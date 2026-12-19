@@ -114,7 +114,8 @@ inline void deliver(GameContext& from, GameContext& to) {
     if (from.link.sendRules) {
         kirpich::systems::onRulesArrived(
             to, kirpich::systems::RulesFrame{.heart = from.flow.twoPlayerHeart,
-                                             .ghost = from.flow.twoPlayerRules.ghost});
+                                             .ghost = from.flow.twoPlayerRules.ghost,
+                                             .wins  = from.flow.twoPlayerRules.wins});
         from.link.sendRules = false;
     }
     if (from.link.sendPause) {

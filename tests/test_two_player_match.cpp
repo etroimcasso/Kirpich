@@ -15,6 +15,7 @@
 
 #include "data/misc.h"
 #include "data/tilemaps.h"
+#include "render/screens/room/room_screens.h"
 #include "render/two_player_names.h"
 #include "retropp/input.h"
 #include "state/player_profile.h"
@@ -62,6 +63,7 @@ struct Copy {
         sys::installTwoPlayerVictoryHandlers(dispatcher, profile);
         sys::installGameplayHandlers(dispatcher, sys::GameplayWiring{.draw = draw});
         sys::installLinkNotice(dispatcher);
+        sys::installRoomScreens(dispatcher, {}, {});
     }
 };
 
@@ -124,6 +126,14 @@ bool onResultScreen(const GameContext& g) {
            g.flow.gameState == GameState::TWO_PLAYER_DEFEAT;
 }
 
+// From a won match's screens through the end-of-match screen, where the master's Start starts the next match,
+// to the height screen on both copies.
+void toNextMatch(Match& m) {
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::ROOM_RESULT); }));
+    masterPresses(m, Action::Start);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+}
+
 // From the music screen to the first round's play.
 void toFirstRound(Match& m) {
     ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_MUSIC); }));
@@ -172,8 +182,9 @@ TEST(TwoPlayerMatch, AWholeMatchIsPlayedToItsEnd) {
     EXPECT_EQ(m.master.game.flow.gameState, GameState::TWO_PLAYER_VICTORY);
     EXPECT_EQ(m.slave.game.flow.gameState, GameState::TWO_PLAYER_DEFEAT);
 
-    // The won match's screen leaves by itself when its beats run out, and a new match starts.
-    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    // The won match's screen leaves by itself when its beats run out, for the end-of-match screen; the
+    // master's Start there starts a new match.
+    ASSERT_NO_FATAL_FAILURE(toNextMatch(m));
     EXPECT_EQ(m.master.game.multiplayer.ourWins, 0);
     EXPECT_EQ(m.slave.game.multiplayer.theirWins, 0);
 }
@@ -187,7 +198,7 @@ TEST(TwoPlayerMatch, TheMatchIsRecordedOnBothCopies) {
     playRound(m, m.master);
     playRound(m, m.master);
     playRound(m, m.master);
-    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    ASSERT_NO_FATAL_FAILURE(toNextMatch(m));
 
     const kirpich::TwoPlayerSlice& master = m.master.game.stats.twoPlayer[kNoRules][0];
     EXPECT_EQ(master.play.rounds, 5u);
@@ -284,7 +295,7 @@ TEST(TwoPlayerMatch, AGhostMatchIsFiledUnderItsRuleOnBothCopies) {
     playRound(m, m.master);
     playRound(m, m.master);
     playRound(m, m.master);
-    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    ASSERT_NO_FATAL_FAILURE(toNextMatch(m));
 
     for (const Copy* c : {&m.master, &m.slave}) {
         const auto& table = c->game.stats.twoPlayer;
@@ -504,7 +515,7 @@ TEST(TwoPlayerMatch, TheUsernamesAreOnTheScreensOfBothCopies) {
         EXPECT_EQ(g->display.map[5][10], kirpich::kMarioWinsText[6]);
     }
 
-    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }));
+    ASSERT_NO_FATAL_FAILURE(toNextMatch(m));
     expectHeightScreen();
 }
 
@@ -552,4 +563,92 @@ TEST(TwoPlayerMatch, AnIconIsShownExactlyWhileAFaceWouldBe) {
     }
     EXPECT_GT(heightFrames, 0);
     EXPECT_GT(roundFrames, 0);
+}
+
+// A room's next match, from the end-of-match screen through the handshake, both copies on the music screen and
+// on to the height screen with the master going through the music screen at once.
+TEST(TwoPlayerMatch, ARoomsNextMatchGoesThroughTheMusicScreen) {
+    Match m;
+    for (Copy* c : {&m.master, &m.slave}) {
+        c->game.room.inRoom              = true;
+        c->game.room.roster              = {kirpich::LinkedProfile{}, kirpich::LinkedProfile{}};
+        c->game.flow.twoPlayerRules.wins = 1;
+    }
+    m.master.game.room.hosting = true;
+    m.slave.game.room.ownSeat  = 1;
+    toFirstRound(m);
+    playRound(m, m.master);
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::ROOM_RESULT); }))
+        << "master " << int(m.master.game.flow.gameState) << " slave " << int(m.slave.game.flow.gameState);
+    for (int i = 0; i < 5; ++i) frame(m);
+    m.master.game.room.matchStart = kirpich::RoomMatchStart{.opponentSeat = 1, .clocks = true};
+    m.slave.game.room.matchStart  = kirpich::RoomMatchStart{.opponentSeat = 0, .clocks = false};
+    ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_MUSIC); }, 400))
+        << int(m.master.game.flow.gameState) << " " << int(m.slave.game.flow.gameState);
+    masterPresses(m, Action::Start);
+    const bool through = runUntil(m, [&m] { return bothIn(m, GameState::SELECT_2P_HEIGHT); }, 400);
+    EXPECT_TRUE(through) << "master " << int(m.master.game.flow.gameState) << " slave "
+                         << int(m.slave.game.flow.gameState) << " slave protocol "
+                         << int(m.slave.game.multiplayer.protocolState) << " slave rx "
+                         << int(m.slave.game.multiplayer.rx);
+}
+
+// The same with the cable's bytes arriving `delay` frames late, as over a network.
+TEST(TwoPlayerMatch, ARoomsNextMatchGoesThroughTheMusicScreenLate) {
+    for (const int delay : {1, 2, 3, 5}) {
+        Match m;
+        for (Copy* c : {&m.master, &m.slave}) {
+            c->game.room.inRoom              = true;
+            c->game.room.roster              = {kirpich::LinkedProfile{}, kirpich::LinkedProfile{}};
+            c->game.flow.twoPlayerRules.wins = 1;
+        }
+        m.master.game.room.hosting = true;
+        m.slave.game.room.ownSeat  = 1;
+        toFirstRound(m);
+        playRound(m, m.master);
+        ASSERT_TRUE(runUntil(m, [&m] { return bothIn(m, GameState::ROOM_RESULT); }));
+        for (int i = 0; i < 5; ++i) frame(m);
+        m.master.game.room.matchStart = kirpich::RoomMatchStart{.opponentSeat = 1, .clocks = true};
+        m.slave.game.room.matchStart  = kirpich::RoomMatchStart{.opponentSeat = 0, .clocks = false};
+
+        struct InFlight { int due; kirpich::LinkByte byte; };
+        std::vector<InFlight> toSlave, toMaster;
+        int now = 0;
+        bool pressedStart = false;
+        const auto tick = [&] {
+            for (Copy* c : {&m.master, &m.slave}) {
+                c->dispatcher.tick(c->game, c->held);
+                sys::linkBeat(c->game);
+            }
+            for (const kirpich::LinkByte& b : m.master.game.link.outgoing) toSlave.push_back({now + delay, b});
+            for (const kirpich::LinkByte& b : m.slave.game.link.outgoing) toMaster.push_back({now + delay, b});
+            m.master.game.link.outgoing = {};
+            m.slave.game.link.outgoing  = {};
+            ++now;
+            const auto land = [now](std::vector<InFlight>& q, GameContext& to) {
+                while (!q.empty() && q.front().due <= now) {
+                    const kirpich::LinkByte b = q.front().byte;
+                    q.erase(q.begin());
+                    if (b.kind == kirpich::LinkByteKind::CLOCK) sys::onClockArrived(to, b.byte);
+                    else sys::onShiftArrived(to, b.byte);
+                }
+            };
+            land(toSlave, m.slave.game);
+            land(toMaster, m.master.game);
+            if (!pressedStart && m.master.game.flow.gameState == GameState::SELECT_2P_MUSIC) {
+                m.master.held.set(retropp::actionId(Action::Start), true);
+                pressedStart = true;
+            } else {
+                m.master.held = retropp::ActionSet{};
+            }
+        };
+        bool through = false;
+        for (int i = 0; i < 600 && !through; ++i) {
+            tick();
+            through = m.master.game.flow.gameState == GameState::SELECT_2P_HEIGHT &&
+                      m.slave.game.flow.gameState == GameState::SELECT_2P_HEIGHT;
+        }
+        EXPECT_TRUE(through) << "delay " << delay << ": master " << int(m.master.game.flow.gameState) << " slave "
+                             << int(m.slave.game.flow.gameState);
+    }
 }

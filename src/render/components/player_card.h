@@ -1,6 +1,7 @@
 #pragma once
 
-// A player's card: who the other player is, as the connect screens' notices show them.
+// A player's card: who another player is, as the connect screens' notices and a room's end-of-match screen show
+// them; and the picture a player stands for themselves by, on the card and wherever else they are listed.
 //
 // Their picture stands at the left, and three rows beside it: their name; `score` with their all-time score
 // ending at the right; and `won-lost` with their two-player record, matches won then lost, ending there too. The
@@ -38,10 +39,17 @@ struct PlayerCardLayout {
     int valueEndX = 0;
 };
 
-// The card of `profile`, laid out by `at`. The picture is a question mark (QuestionMark, keyed
+// The picture of `profile`, 16 x 16 with its top-left corner at (x, y): a question mark (QuestionMark, keyed
 // `<keyStem>-unnamed`) for a player with no username, whatever icon they have; then their icon (ProfileIcon,
 // `<keyStem>-icon`), read from `sheet`, for one who has their own; and otherwise the face of `role`
-// (RoleFace, `<keyStem>-face`). A player with no username is named `player` (kUnnamedPlayer).
+// (RoleFace, `<keyStem>-face`). The card draws it, and so does every other place a player stands for
+// themselves, as a room's roster does.
+[[nodiscard]] Sprites PlayerPicture(std::string_view keyStem, const kirpich::LinkedProfile& profile,
+                                    kirpich::SerialRole role, const IconSheet& sheet, int x, int y,
+                                    const TileAtlas& atlas, std::uint8_t ramp);
+
+// The card of `profile`, laid out by `at`: its picture (PlayerPicture) at the layout's icon corner, then the
+// three rows. A player with no username is named `player` (kUnnamedPlayer).
 [[nodiscard]] Sprites PlayerCard(std::string_view keyStem, const kirpich::LinkedProfile& profile,
                                  kirpich::SerialRole role, const IconSheet& sheet,
                                  const PlayerCardLayout& at, const TileAtlas& atlas, std::uint8_t ramp);

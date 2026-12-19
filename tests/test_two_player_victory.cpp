@@ -19,6 +19,7 @@
 #include "data/music.h"
 #include "data/sfx.h"
 #include "data/tilemaps.h"
+#include "render/screens/room/room_screens.h"
 #include "state/display_state.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
@@ -580,10 +581,52 @@ TEST(TwoPlayerVictory, TheRematchGoesOnOrStartsAgain) {
         g->multiplayer.protocolState = kirpich::SerialState::ACKNOWLEDGE;
         g->multiplayer.ourWins       = 5;
     }
+    won.slave.multiplayer.ourWins   = 0;
+    won.slave.multiplayer.theirWins = 5;
     throughBarrier(won, GameState::INIT_2P_GAME_3, sys::twoPlayerRematch);
+    // A won match has its end-of-match screen. In a Host Game the protocol stays as it is, since the next match
+    // is started over it.
     for (const GameContext* g : {&won.master, &won.slave}) {
-        EXPECT_EQ(g->flow.gameState, GameState::INIT_2P_DIFFICULTY);
-        EXPECT_FALSE(g->multiplayer.subsequentRound) << "a new match";
+        EXPECT_EQ(g->flow.gameState, GameState::ROOM_RESULT);
+        EXPECT_TRUE(g->roomScreen.played);
+        EXPECT_FALSE(g->roomScreen.reportOwed) << "nobody to report to";
+        EXPECT_NE(g->multiplayer.role, SerialRole{});
+    }
+    EXPECT_TRUE(won.master.roomScreen.won);
+    EXPECT_FALSE(won.slave.roomScreen.won);
+}
+
+// In a room a won match's end-of-match screen owes the host the result, and the protocol returns to boot for the
+// next match's handshake, the copy still a two-player one.
+TEST(TwoPlayerVictory, ARoomsMatchEndsOnTheEndOfMatchScreen) {
+    Pair won = linkedPair();
+    for (GameContext* g : {&won.master, &won.slave}) {
+        g->flow.gameState            = GameState::INIT_2P_GAME_3;
+        g->flow.timer1               = 0;
+        g->multiplayer.protocolState = kirpich::SerialState::ACKNOWLEDGE;
+        g->multiplayer.isMultiplayer = true;
+        g->room.inRoom               = true;
+    }
+    won.master.multiplayer.ourWins  = 5;
+    won.slave.multiplayer.theirWins = 5;
+    throughBarrier(won, GameState::INIT_2P_GAME_3, sys::twoPlayerRematch);
+    EXPECT_TRUE(won.master.roomScreen.won);
+    EXPECT_FALSE(won.slave.roomScreen.won);
+    for (GameContext* g : {&won.master, &won.slave}) {
+        EXPECT_EQ(g->flow.gameState, GameState::ROOM_RESULT);
+        EXPECT_TRUE(g->roomScreen.reportOwed);
+        EXPECT_TRUE(g->roomScreen.protocolResetOwed) << "not before the barrier's last code has gone out";
+
+        bool reported    = false;
+        bool reportedWon = false;
+        const sys::RoomWiring wiring{.report = [&](bool w) { reported = true; reportedWon = w; }};
+        sys::roomResult(*g, wiring, {});
+        EXPECT_TRUE(reported);
+        EXPECT_EQ(reportedWon, g == &won.master);
+        EXPECT_FALSE(g->roomScreen.reportOwed) << "once";
+        EXPECT_EQ(g->multiplayer.role, SerialRole{});
+        EXPECT_EQ(g->multiplayer.protocolState, kirpich::SerialState::HANDSHAKE);
+        EXPECT_TRUE(g->multiplayer.isMultiplayer);
     }
 }
 

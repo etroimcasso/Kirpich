@@ -270,13 +270,13 @@ inline constexpr int kStatusTopY    = 32;
                                                        : kirpich::ConnectSearchRow::CONNECT;
 }
 
-// The search screen: the found host's address, its port, its rules, its wins and, for a room, its count
-// under the status line; the password rows stand where the direct screen's do.
+// The search screen: the found host's address, its port and its rules under the status line, then a game's
+// wins or, in their place, a room's count; the password rows stand where the direct screen's do.
 inline constexpr int kFoundHostY  = 48;
 inline constexpr int kFoundPortY  = 56;
 inline constexpr int kFoundRulesY = 64;
 inline constexpr int kFoundWinsY  = kFoundRulesY + kGlyph;
-inline constexpr int kFoundRoomY  = kFoundWinsY + kGlyph;  // a room's count, while the host hosts one
+inline constexpr int kFoundRoomY  = kFoundWinsY;  // a room has no wins rule, so its count takes their line
 
 // The host's setup: the mode row with its selector, the password label and line, the port row with its
 // label and entry on one line, and `set game rules` on the last line, kLastRowY, which the Game Rules page's

@@ -27,7 +27,7 @@ Like the ghost piece, Wins belongs to the game being hosted and is not kept: Hos
 
 ### The joiner and the search are told the wins
 
-Every joiner sees the rules before it plays, and the wins are always among them: the confirm screen reads `game rules:` and under it `ghost | wins 4`, or `wins 4` alone while the ghost piece is off. A host's announce on the local network carries the wins too, so the search screen shows them under the found host's rules, and the round's own rules carry them, so both copies end the match on the same win.
+Every joiner of a game sees the rules before it plays, and the wins are always among them: the confirm screen reads `game rules:` and under it `ghost | wins 4`, or `wins 4` alone while the ghost piece is off. A host's announce on the local network carries the wins too, so the search screen shows them under the found host's rules, and the round's own rules carry them, so both copies end the match on the same win. A room shows no wins on either screen: its confirm screen's rules are the ghost piece alone, `ghost on` or `ghost off`, and its search line holds the room's count where a game's wins would be.
 
 The announce grew to twenty bytes for it, with three more for the room's mode, its count of players and its maximum, all zero for a game, so the search screen tells a room from a game and shows how many are in it. Copies from before this change neither pair with this one nor show up in its search.
 

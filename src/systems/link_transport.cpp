@@ -267,6 +267,8 @@ void LinkTransport::reopen() {
     members_.clear();
     profiles_.clear();
     relay_.reset();
+    owedReports_.clear();
+    lateReports_.clear();
 }
 
 void LinkTransport::hangUp(GameContext& game) {
@@ -777,8 +779,12 @@ void LinkTransport::serveAsRoom(GameContext& game) {
         departRoom(game, peer);
     }
 
-    // The first report of the match ends it; a later one finds no match.
+    // The first report of the match ends it; the second finds no match; a report owed for a match before this
+    // one is dropped.
     for (const net::Arrived<ResultFrame>& result : link_->arrived<ResultFrame>(LinkMessage::RESULT)) {
+        if (!takeReport(result.peer)) {
+            continue;
+        }
         const std::optional<int> seated = room_->seatOf(result.peer);
         if (room_->match() && seated && *seated <= 1) {
             finishMatch(game, result.value.won ? *seated : 1 - *seated);
@@ -845,7 +851,8 @@ void LinkTransport::seat(GameContext& game, int peer) {
 
 // A member has gone - its connection fell, or its LEFT arrived. Its connection is closed and its seat erased;
 // every member left is told (SEAT_LEFT); and when it was playing, the other player wins: the host's own copy
-// by opponentLeftRoom, a joiner by OPPONENT_LEFT, and every member is told the departures and the end.
+// by opponentLeftRoom, a joiner by OPPONENT_LEFT, and every member is sent the queue as it now stands, the
+// departures and the end.
 void LinkTransport::departRoom(GameContext& game, int peer) {
     const auto member =
         std::find_if(members_.begin(), members_.end(), [peer](const Member& m) { return m.peer == peer; });
@@ -854,6 +861,9 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
     }
     members_.erase(member);
     link_->peer(peer).close();
+    // A player who has gone owes nothing.
+    std::erase(owedReports_, peer);
+    std::erase(lateReports_, peer);
 
     const bool playingHost = accepted_ && peer == peer_;
     int        relayedOther = -1;
@@ -874,6 +884,9 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
         }
     }
     if (departure->ended) {
+        // An abandoned match is reported by nobody: the player left in it goes to its end-of-match screen
+        // with nothing to tell.
+        owedReports_.clear();
         if (playingHost) {
             stopPlaying();
             opponentLeftRoom(game, wiring_);
@@ -881,6 +894,8 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
             relay_.reset();
             expectDeclared(link_->peer(relayedOther).send(LinkMessage::OPPONENT_LEFT, OpponentLeftFrame{}));
         }
+        // The remaining player's record counts the match: every member is sent the queue with it.
+        sendRosterToAll();
         sendMatchEnd(game, *departure->ended);
     }
     syncRoom(game);
@@ -910,6 +925,10 @@ bool LinkTransport::startRoomMatch(GameContext& game) {
         expectDeclared(link_->peer(member.peer).send(LinkMessage::MATCH_START, frame));
     }
 
+    // Reports still owed for the last match are late from here on; the new match is owed its two players'.
+    lateReports_.insert(lateReports_.end(), owedReports_.begin(), owedReports_.end());
+    owedReports_ = {master.peer, slave.peer};
+
     game.room.departures.clear();
     if (master.peer == kHostSeat || slave.peer == kHostSeat) {
         const bool  hostClocks = master.peer == kHostSeat;
@@ -936,7 +955,7 @@ bool LinkTransport::startRoomMatch(GameContext& game) {
 void LinkTransport::reportResult(GameContext& game, bool won) {
     if (room_) {
         const std::optional<int> hostSeat = room_->seatOf(kHostSeat);
-        if (room_->match() && hostSeat && *hostSeat <= 1) {
+        if (takeReport(kHostSeat) && room_->match() && hostSeat && *hostSeat <= 1) {
             finishMatch(game, won ? *hostSeat : 1 - *hostSeat);
         }
         return;
@@ -944,6 +963,20 @@ void LinkTransport::reportResult(GameContext& game, bool won) {
     if (accepted_ && link_->peer(peer_).connected()) {
         expectDeclared(link_->peer(peer_).send(LinkMessage::RESULT, ResultFrame{.won = won}));
     }
+}
+
+// Whether the report from `peer` belongs to the match being played or just ended: one owed for an earlier
+// match is late, and is used up here and answered false.
+bool LinkTransport::takeReport(int peer) {
+    if (const auto late = std::find(lateReports_.begin(), lateReports_.end(), peer); late != lateReports_.end()) {
+        lateReports_.erase(late);
+        return false;
+    }
+    if (const auto owed = std::find(owedReports_.begin(), owedReports_.end(), peer); owed != owedReports_.end()) {
+        owedReports_.erase(owed);
+        return true;
+    }
+    return false;
 }
 
 // The match ends with the player at `winnerSeat` the winner: the relay stops, and every member is sent the

@@ -63,7 +63,7 @@ A room's **Mode** reads **Endless** for now, the one mode there is, and the curs
 
 The rules are not kept between games. They start from the ghost piece off, and four wins for a game, each time a setup page opens from the menu, as its mode and password do: they belong to the game being hosted, and are no setting of the player's. A host who wants them sets them.
 
-**Every joiner is shown them before it plays.** The confirm screen lists them, whichever way the joiner found the host: `game rules:`, and under it the ghost piece while it is on and always the wins, `ghost | wins 4`. A host's announce carries them too, so the search screen reads `ghost on` or `ghost off` under the found host's port, and `wins` and its number under that.
+**Every joiner is shown them before it plays.** The confirm screen lists them, whichever way the joiner found the host: `game rules:`, and under it, for a game, the ghost piece while it is on and always the wins, `ghost | wins 4`; for a room, the ghost piece alone, `ghost on` or `ghost off`, and under that the room's mode and count, `endless 3 of 8`. A host's announce carries them too, so the search screen reads `ghost on` or `ghost off` under the found host's port, and under that a game's `wins` and its number, or in their place a room's count, `room 3 of 8`.
 
 ### The cursor shows where the next click lands
 

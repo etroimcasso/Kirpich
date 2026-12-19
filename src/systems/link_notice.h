@@ -40,20 +40,22 @@ struct LinkNoticeWiring {
 // the drop, and then either returns the protocol to boot quietly (on the title screen, the copyright
 // screens, or with no role elected - the title screen's cursor is left where it was) or ends the round
 // and the match as abandoned, returns the protocol to boot, clears the pause, stops the music and
-// raises the notice.
-//
-// Returning the protocol to boot clears MultiplayerState and the cable's protocol fields - what is
-// staged, the handshake wait, the bulk transfer, the three message flags and the queued bytes - and
-// keeps LinkState::linked, serialEnabled and the other player's profile (opponentProfile and
-// opponentIconPending), which describe the cable and who is on it rather than the conversation.
-// A settings screen open over the round is closed first, so what it borrowed from the round goes back.
+// raises the notice. The protocol returns to boot as returnProtocolToBoot says. A settings screen open over
+// the round is closed first, so what it borrowed from the round goes back.
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 
 // The player this copy was playing in a room has left the room. The round and the match end as abandoned,
-// a settings screen open over the round is closed, the protocol returns to boot as peerLeft returns it, the
-// pause is cleared and the music stops; then this copy's tally is set to the match's winning tally, so the
-// room's result screen (ROOM_RESULT) reads it as the winner. The match is recorded as abandoned, not won.
+// a settings screen open over the round is closed, the protocol returns to boot with the two-player flag
+// kept, the pause is cleared and the music stops; then this copy goes to the room's end-of-match screen as the
+// winner (enterRoomResult, render/screens/room/room_screens.h). The match is recorded as abandoned, not won,
+// and nothing is reported to the host, which ended it when the other player left.
 void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring = {});
+
+// The protocol back to boot: MultiplayerState cleared, and the cable's protocol fields - what is staged, the
+// handshake wait, the bulk transfer, the three message flags and the queued bytes. LinkState::linked,
+// serialEnabled and the other player's profile (opponentProfile and opponentIconPending) are kept: they
+// describe the cable and who is on it rather than the conversation. peerLeft returns it this way.
+void returnProtocolToBoot(GameContext& game);
 
 // ── State handler ─────────────────────────────────────────────────────────────────────────────────
 

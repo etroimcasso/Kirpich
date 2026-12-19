@@ -19,6 +19,7 @@
 #include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
+#include "render/screens/connect/room_lines.h"
 #include "render/screens/connect/status_line.h"
 #include "systems/field_row.h"  // drawnRow
 #include "systems/text_field.h"
@@ -108,19 +109,6 @@ std::string winsLine(const kirpich::GameRules& rules) {
 
 std::string portLine(std::uint16_t port) { return std::string{kPortLabel} + " " + std::to_string(port); }
 
-// A room's count against its maximum: 3 of 8.
-std::string countLine(int count, int maxPlayers) {
-    return std::to_string(count) + " " + std::string{kOfWord} + " " + std::to_string(maxPlayers);
-}
-
-// A room's mode as a word.
-std::string_view kindWord(kirpich::RoomKind kind) {
-    switch (kind) {
-        case kirpich::RoomKind::ENDLESS: return kEndlessValue;
-    }
-    return kEndlessValue;
-}
-
 // A game's rules on one line, under kGameRulesLabel: the ghost piece while it is on, then the wins, with the
 // separator between.
 std::string gameRulesLine(const kirpich::GameRules& rules) {
@@ -189,10 +177,11 @@ void searchPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     p.words(kirpich::foundHostName(*ui.found), kLabelX, kFoundHostY);
     p.words(portLine(ui.found->port), kLabelX, kFoundPortY);
     p.words(rulesLine(ui.found->rules), kLabelX, kFoundRulesY);
-    p.words(winsLine(ui.found->rules), kLabelX, kFoundWinsY);
     if (ui.found->room.kind != kirpich::kNoRoomKind) {
-        p.words(std::string{kRoomLabel} + " " + countLine(ui.found->room.count, ui.found->room.maxPlayers), kLabelX,
-                kFoundRoomY);
+        p.words(std::string{kRoomLabel} + " " + roomCountLine(ui.found->room.count, ui.found->room.maxPlayers),
+                kLabelX, kFoundRoomY);
+    } else {
+        p.words(winsLine(ui.found->rules), kLabelX, kFoundWinsY);
     }
     if (!ui.found->keyed) {
         return;
@@ -300,14 +289,14 @@ void joinConfirmPicture(Picture& p, const ConnectState& ui, const kirpich::GameR
                         const std::optional<LinkedProfile>& host, const IconSheet& hostIcon,
                         const kirpich::RoomState& room) {
     const std::string port      = portLine(ui.joinedPort);
-    const std::string gameRules = gameRulesLine(rules);
+    const std::string gameRules = room.maxPlayers == 0 ? gameRulesLine(rules) : roomRulesLine(rules);
     p.heading(dialerHeading(ui));
     if (room.maxPlayers == 0) {
         p.notice(std::array{kHostWord, noticeAddress(ui.joinedHost), std::string_view{port}, kConnectedWord,
                             kGameRulesLabel, std::string_view{gameRules}});
     } else {
         const std::string roomLine =
-            std::string{kindWord(room.kind)} + " " + countLine(room.welcomeCount, room.maxPlayers);
+            std::string{roomKindWord(room.kind)} + " " + roomCountLine(room.welcomeCount, room.maxPlayers);
         const std::array full{kHostWord,       noticeAddress(ui.joinedHost),  std::string_view{port}, kConnectedWord,
                               kGameRulesLabel, std::string_view{gameRules}, std::string_view{roomLine}};
         if (noticeLineCount(full, kNoticeWidth) <= kNoticeMaxLines) {

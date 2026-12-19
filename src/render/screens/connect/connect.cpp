@@ -363,12 +363,7 @@ void backToDialer(GameContext& game, ConnectStatus status) {
 }
 
 // The player's B on either of the joiner's screens: hang up on the host, and return.
-void giveUpHost(GameContext& game, const ConnectWiring& wiring) {
-    if (wiring.cancelDial) wiring.cancelDial();
-    cue(game, SquareSfxId::CHANGE_SCREEN);
-    passOverFound(game.connect);
-    backToDialer(game, statusAfterBack(game.connect));
-}
+void giveUpHost(GameContext& game, const ConnectWiring& wiring) { hangUpOnHost(game, wiring); }
 
 // ── The menu ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -990,18 +985,11 @@ void hostWaiting(GameContext& game, const ConnectWiring& wiring) {
     ConnectState& ui = game.connect;
 
     if (ui.joinerKnocking) {
-        cue(game, SquareSfxId::CHANGE_SCREEN);
-        ui.approvalReturn = GameState::HOST_WAITING;
-        enter(game, GameState::HOST_APPROVAL);
+        raiseHostApproval(game, GameState::HOST_WAITING);
         return;
     }
     if (goesBack(game)) {
-        if (wiring.stopHosting) wiring.stopHosting();
-        ui.hostPort = 0;
-        ui.status   = ConnectStatus::IDLE;
-        ui.rulesRow = GameRulesRow::START;
-        cue(game, SquareSfxId::CHANGE_SCREEN);
-        enter(game, GameState::GAME_RULES);
+        stopHostingToGameRules(game, wiring);
         return;
     }
 
@@ -1180,6 +1168,29 @@ void joinConfirm(GameContext& game, const ConnectWiring& wiring) {
         wiring.stopSearch();
     }
     launchMultiplayer(game);
+}
+
+void raiseHostApproval(GameContext& game, GameState returnTo) {
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    game.connect.approvalReturn = returnTo;
+    enter(game, GameState::HOST_APPROVAL);
+}
+
+void stopHostingToGameRules(GameContext& game, const ConnectWiring& wiring) {
+    ConnectState& ui = game.connect;
+    if (wiring.stopHosting) wiring.stopHosting();
+    ui.hostPort = 0;
+    ui.status   = ConnectStatus::IDLE;
+    ui.rulesRow = GameRulesRow::START;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    enter(game, GameState::GAME_RULES);
+}
+
+void hangUpOnHost(GameContext& game, const ConnectWiring& wiring) {
+    if (wiring.cancelDial) wiring.cancelDial();
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    passOverFound(game.connect);
+    backToDialer(game, statusAfterBack(game.connect));
 }
 
 void installConnectScreens(GameStateDispatcher& dispatcher, ConnectWiring wiring) {

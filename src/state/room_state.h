@@ -63,6 +63,13 @@ struct RoomState {
     // The seat of the player who won the last match and stays on, until they leave; nothing before the first.
     std::optional<int> standing{};
 
+    // The host's room can start a match: two players are seated and none is being played. Only the host's copy
+    // sets it; every other copy reads false.
+    bool canStart = false;
+
+    // The host's room has a match being played. Only the host's copy sets it; every other copy reads false.
+    bool matchPlaying = false;
+
     // Who holds each seat, in queue order.
     std::vector<LinkedProfile> roster{};
 

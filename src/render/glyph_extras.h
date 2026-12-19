@@ -38,7 +38,8 @@
 //   cell 37 its undo arrow, which is its redo arrow mirrored, and
 //   cell 38 the back arrow at the top left of a screen (render/components/back_button.h);
 //   cell 39 the question mark a run of text can carry, as the first-launch screen's question does. It is a
-//           character, where cells 11-14 are a picture.
+//           character, where cells 11-14 are a picture;
+//   cell 40 the exclamation mark, as the room's end-of-match screens say `you won!`.
 //
 // Index 1 is a hole in the sheet itself (kGlyphExtraHoles), not only in the palettes a glyph is drawn
 // through, so a cell can be drawn through any palette and show nothing but its ink.
@@ -58,7 +59,7 @@ namespace kirpich::render {
 inline constexpr int kGlyphExtraSide = 8;
 
 // How many cells the sheet holds.
-inline constexpr int kGlyphExtraCount = 40;
+inline constexpr int kGlyphExtraCount = 41;
 
 using GlyphArt = std::array<std::string_view, kGlyphExtraSide>;
 
@@ -347,6 +348,18 @@ inline constexpr GlyphArt kQuestionGlyphArt{{
     "........",
 }};
 
+// The exclamation mark, in the same strokes: a bar two pixels wide over a two-pixel dot.
+inline constexpr GlyphArt kExclamationArt{{
+    "...##...",
+    "...##...",
+    "...##...",
+    "...##...",
+    "...##...",
+    "........",
+    "...##...",
+    "........",
+}};
+
 // One quarter of a picture as an 8x8 piece of art: `quarterRow` and `quarterCol` are 0 or 1.
 [[nodiscard]] constexpr GlyphArt pictureQuarter(const PictureArt& picture, std::size_t quarterRow,
                                                 std::size_t quarterCol) noexcept {
@@ -386,6 +399,7 @@ inline constexpr std::uint16_t kMenuButtonCell   = 36;
 inline constexpr std::uint16_t kUndoArrowCell    = 37;
 inline constexpr std::uint16_t kBackArrowCell    = 38;
 inline constexpr std::uint16_t kQuestionGlyphCell = 39;
+inline constexpr std::uint16_t kExclamationCell   = 40;
 
 // One glyph's index plane, row by row: 0 where the art has '#', 1 elsewhere.
 using GlyphPlane = std::array<std::uint8_t, kGlyphExtraSide * kGlyphExtraSide>;
@@ -468,6 +482,7 @@ using GlyphSheet = std::array<std::uint8_t, kGlyphExtraSheetWidth * kGlyphExtraS
         glyphIndices(kUndoArrowArt),
         glyphIndices(kBackArrowArt),
         glyphIndices(kQuestionGlyphArt),
+        glyphIndices(kExclamationArt),
     };
     GlyphSheet sheet{};
     for (std::size_t cell = 0; cell < planes.size(); ++cell) {
@@ -485,7 +500,7 @@ static_assert([] {
     for (const GlyphArt& art :
          {kAsteriskArt, kColonArt, kOpenParenArt, kCloseParenArt, kUnderscoreArt, kBarArt,
           kUnderlineArt, kGridTileArt, kMenuButtonArt, kUndoArrowArt, kBackArrowArt,
-          kQuestionGlyphArt}) {
+          kQuestionGlyphArt, kExclamationArt}) {
         for (const std::string_view row : art) {
             if (row.size() != kGlyphExtraSide) return false;
             for (const char c : row) {
@@ -508,6 +523,6 @@ static_assert([] {
     return true;
 }(), "every row of a picture's art is sixteen characters of '#' and '.'");
 
-static_assert(kQuestionGlyphCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
+static_assert(kExclamationCell + 1 == kGlyphExtraCount, "every cell is inside the sheet");
 
 }  // namespace kirpich::render

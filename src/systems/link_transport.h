@@ -37,7 +37,8 @@
 // roster again whenever the queue moves at a match's end. MATCH_START tells every member a match is
 // starting, and each of its two players whom it plays and whether it clocks. A player reports the match's
 // end with RESULT, and the first report ends it: every member is sent the departures since the last end,
-// one DEPARTED each, and MATCH_END. OPPONENT_LEFT tells a player its opponent left the room mid-match, which
+// one DEPARTED each, and MATCH_END. The other player's report, owed still, is read as the match's whenever it
+// arrives; one that arrives after the next match has started is dropped, never ending that match. OPPONENT_LEFT tells a player its opponent left the room mid-match, which
 // makes it the winner (opponentLeftRoom, systems/link_notice.h). When the host plays a match, its opponent
 // is its accepted peer, as a Host Game's joiner is; when two joiners play, every CLOCK, SHIFT, BOARD,
 // PIECE_LIST, RULES, PAUSE and FIELD one sends crosses through the host to the other, unchanged and in the
@@ -406,7 +407,8 @@ public:
     // This copy's match in a room has ended, and whether it won: a joiner reports it to the host (RESULT);
     // the host, playing, ends the room's match. The first report of a match ends it, the winner standing and
     // the loser going to the back, and every member is sent the queue as it now stands, the players who
-    // have left since the last match ended (DEPARTED), and the end (MATCH_END).
+    // have left since the last match ended (DEPARTED), and the end (MATCH_END). A report from a match the
+    // next has followed is dropped.
     void reportResult(GameContext& game, bool won);
 
     // Whether this copy dialed the other: the joiner, or the in-process end opened as the dialer.
@@ -486,6 +488,13 @@ private:
     std::vector<Member>          members_;   // joiners a room has welcomed
     std::map<int, LinkedProfile> profiles_;  // every held joiner's and member's profile, by peer
     std::optional<std::pair<int, int>> relay_;  // the two peers of a match crossing through this host
+
+    // The reports a room's match is owed: the peer of each of its two players, kHostSeat for the host's own.
+    // A report owed for a match that has since been followed by another is late, and is dropped when it
+    // arrives, so it never ends the match after it.
+    std::vector<int> owedReports_;
+    std::vector<int> lateReports_;
+    [[nodiscard]] bool takeReport(int peer);  // whether the report from `peer` is the current match's
 };
 
 }  // namespace kirpich::systems
