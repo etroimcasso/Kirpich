@@ -85,10 +85,12 @@ net::MessageMap linkMessages() {
                    &SeatFrame::achievements, &SeatFrame::playSeconds, &SeatFrame::onePlayerRounds,
                    &SeatFrame::onePlayerScore, &SeatFrame::onePlayerLines, &SeatFrame::onePlayerTetrises,
                    &SeatFrame::matches, &SeatFrame::matchesWon, &SeatFrame::matchesLost, &SeatFrame::twoPlayerRounds,
-                   &SeatFrame::singlePlayerShown)},
+                   &SeatFrame::singlePlayerShown, &SeatFrame::seriesWins, &SeatFrame::seriesLosses,
+                   &SeatFrame::eliminated)},
         {LinkMessage::SEAT_LEFT, net::wire(&SeatLeftFrame::seat)},
         {LinkMessage::ROOM,
-         net::wire(&RoomFrame::ownSeat, &RoomFrame::maxPlayers, &RoomFrame::kind, &RoomFrame::standing)},
+         net::wire(&RoomFrame::ownSeat, &RoomFrame::maxPlayers, &RoomFrame::kind, &RoomFrame::standing,
+                   &RoomFrame::games, &RoomFrame::gamesPlayed, &RoomFrame::phase, &RoomFrame::winner)},
         {LinkMessage::MATCH_START, net::wire(&MatchStartFrame::opponentSeat, &MatchStartFrame::clocks)},
         {LinkMessage::MATCH_END, net::wire(&MatchEndFrame::winner, &MatchEndFrame::loser, &MatchEndFrame::next)},
         {LinkMessage::DEPARTED, net::wire(&DepartedFrame::name)},
@@ -143,7 +145,7 @@ LinkedProfile linkedProfileOf(const ProfileFrame& frame) noexcept {
             .singlePlayerShown = frame.singlePlayerShown};
 }
 
-SeatFrame seatFrame(std::uint8_t seat, const LinkedProfile& profile) noexcept {
+SeatFrame seatFrame(std::uint8_t seat, const LinkedProfile& profile, const RoomSeatStanding& standing) noexcept {
     const ProfileFrame p = profileFrame(profile);
     return SeatFrame{.seat              = seat,
                      .name              = p.name,
@@ -160,7 +162,10 @@ SeatFrame seatFrame(std::uint8_t seat, const LinkedProfile& profile) noexcept {
                      .matchesWon        = p.matchesWon,
                      .matchesLost       = p.matchesLost,
                      .twoPlayerRounds   = p.twoPlayerRounds,
-                     .singlePlayerShown = p.singlePlayerShown};
+                     .singlePlayerShown = p.singlePlayerShown,
+                     .seriesWins        = standing.seriesWins,
+                     .seriesLosses      = standing.seriesLosses,
+                     .eliminated        = standing.eliminated};
 }
 
 LinkedProfile linkedProfileOf(const SeatFrame& frame) noexcept {
@@ -179,6 +184,11 @@ LinkedProfile linkedProfileOf(const SeatFrame& frame) noexcept {
                                         .matchesLost       = frame.matchesLost,
                                         .twoPlayerRounds   = frame.twoPlayerRounds,
                                         .singlePlayerShown = frame.singlePlayerShown});
+}
+
+RoomSeatStanding standingOf(const SeatFrame& frame) noexcept {
+    return RoomSeatStanding{
+        .seriesWins = frame.seriesWins, .seriesLosses = frame.seriesLosses, .eliminated = frame.eliminated};
 }
 
 std::optional<std::uint8_t> pairingRefusal(const HelloFrame& hello, bool hostKeyed,
@@ -600,8 +610,17 @@ void LinkTransport::applyArrivals(GameContext& game) {
                 room.maxPlayers = frame.maxPlayers;
                 room.kind       = static_cast<RoomKind>(frame.kind);
                 room.standing   = frame.standing == kNoSeat ? std::nullopt : std::optional<int>{frame.standing};
+                room.games       = frame.games;
+                room.gamesPlayed = frame.gamesPlayed;
+                room.phase       = static_cast<RoomPhase>(frame.phase);
+                room.winner      = frame.winner == kNoSeat ? std::nullopt : std::optional<int>{frame.winner};
                 room.roster.clear();
+                room.standings.clear();
                 room.iconsPending.clear();
+                // The room's tie-breaker and its end name no next challenger, as the host's room does.
+                if (room.lastMatch && room.phase != RoomPhase::PLAYING) {
+                    room.lastMatch->next.reset();
+                }
                 break;
             }
             case LinkMessage::SEAT: {
@@ -609,8 +628,10 @@ void LinkTransport::applyArrivals(GameContext& game) {
                 RoomState&       room  = game.room;
                 if (frame.seat >= room.roster.size()) {
                     room.roster.resize(static_cast<std::size_t>(frame.seat) + 1);
+                    room.standings.resize(room.roster.size());
                 }
-                room.roster[frame.seat] = linkedProfileOf(frame);
+                room.roster[frame.seat]    = linkedProfileOf(frame);
+                room.standings[frame.seat] = standingOf(frame);
                 if (frame.iconEdited) {
                     room.iconsPending.push_back(frame.seat);
                 }
@@ -840,7 +861,8 @@ void LinkTransport::seat(GameContext& game, int peer) {
     member->seated = true;
 
     sendRoster(peer);
-    const SeatFrame added = seatFrame(static_cast<std::uint8_t>(*taken), room_->seats()[*taken].profile);
+    const Seat&     seated = room_->seats()[static_cast<std::size_t>(*taken)];
+    const SeatFrame added  = seatFrame(static_cast<std::uint8_t>(*taken), seated.profile, seated.standing);
     for (const Member& other : members_) {
         if (other.seated && other.peer != peer) {
             expectDeclared(link_->peer(other.peer).send(LinkMessage::SEAT, added));
@@ -871,7 +893,8 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
         relayedOther = relay_->first == peer ? relay_->second : relay_->first;
     }
 
-    const std::optional<Room::Departure> departure = room_->depart(peer);
+    const RoomPhase                      phaseBefore = room_->phase();
+    const std::optional<Room::Departure> departure   = room_->depart(peer);
     profiles_.erase(peer);
     if (!departure) {
         return;  // welcomed and gone before it was seated
@@ -897,7 +920,20 @@ void LinkTransport::departRoom(GameContext& game, int peer) {
         // The remaining player's record counts the match: every member is sent the queue with it.
         sendRosterToAll();
         sendMatchEnd(game, *departure->ended);
+    } else if (room_->phase() != phaseBefore) {
+        // A player leaving while they waited can end a Knockout or a Series' tie: every member is sent the
+        // room as it now stands.
+        sendRosterToAll();
     }
+    syncRoom(game);
+}
+
+void LinkTransport::restartRoom(GameContext& game) {
+    if (!room_) {
+        return;
+    }
+    room_->restart();
+    sendRosterToAll();
     syncRoom(game);
 }
 
@@ -1005,14 +1041,20 @@ void LinkTransport::stopPlaying() {
 void LinkTransport::sendRoster(int peer) {
     const std::optional<int> own = room_->seatOf(peer);
     const std::optional<int> standing = room_->standing();
+    const std::optional<int> winner   = room_->winner();
     net::Peer to = link_->peer(peer);
     expectDeclared(to.send(LinkMessage::ROOM,
                            RoomFrame{.ownSeat    = static_cast<std::uint8_t>(own.value_or(0)),
                                      .maxPlayers = static_cast<std::uint8_t>(room_->maxPlayers()),
                                      .kind       = static_cast<std::uint8_t>(room_->kind()),
-                                     .standing   = standing ? static_cast<std::uint8_t>(*standing) : kNoSeat}));
+                                     .standing   = standing ? static_cast<std::uint8_t>(*standing) : kNoSeat,
+                                     .games       = static_cast<std::uint8_t>(room_->games()),
+                                     .gamesPlayed = static_cast<std::uint8_t>(room_->gamesPlayed()),
+                                     .phase       = static_cast<std::uint8_t>(room_->phase()),
+                                     .winner      = winner ? static_cast<std::uint8_t>(*winner) : kNoSeat}));
     for (std::size_t i = 0; i < room_->seats().size(); ++i) {
-        expectDeclared(to.send(LinkMessage::SEAT, seatFrame(static_cast<std::uint8_t>(i), room_->seats()[i].profile)));
+        const Seat& held = room_->seats()[i];
+        expectDeclared(to.send(LinkMessage::SEAT, seatFrame(static_cast<std::uint8_t>(i), held.profile, held.standing)));
     }
 }
 
@@ -1132,6 +1174,9 @@ void LinkTransport::applySeatLeft(GameContext& game, int seat) {
         return;
     }
     room.roster.erase(room.roster.begin() + seat);
+    if (seat < static_cast<int>(room.standings.size())) {
+        room.standings.erase(room.standings.begin() + seat);
+    }
     if (room.ownSeat > seat) {
         --room.ownSeat;
     }
@@ -1140,8 +1185,16 @@ void LinkTransport::applySeatLeft(GameContext& game, int seat) {
                         : *room.standing > seat ? std::optional<int>{*room.standing - 1}
                                                 : room.standing;
     }
+    if (room.winner) {
+        room.winner = *room.winner == seat ? std::nullopt
+                      : *room.winner > seat ? std::optional<int>{*room.winner - 1}
+                                            : room.winner;
+    }
     if (room.lastMatch) {
         room.lastMatch = afterSeatLeft(*room.lastMatch, seat, static_cast<int>(room.roster.size()));
+        if (room.phase != RoomPhase::PLAYING) {
+            room.lastMatch->next.reset();
+        }
     }
     for (std::size_t i = static_cast<std::size_t>(seat); i < room.roster.size(); ++i) {
         if (room.roster[i].iconEdited) {

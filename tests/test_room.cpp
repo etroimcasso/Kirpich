@@ -631,3 +631,25 @@ TEST(Room, AnEndlessRoomKeepsNoScore) {
     EXPECT_TRUE(room.canStart());
     EXPECT_TRUE(room.lastMatch()->next);
 }
+
+// The host's screens read each seat's standing, the games, the phase and the room's winner.
+TEST(Room, TheHostsScreensReadTheModesState) {
+    Room room = roomOfThree(RoomKind::SERIES, 2);
+    (void)room.startMatch();
+    (void)room.matchEnded(1);  // ann beats the host: ann, bob, host
+    kirpich::RoomState state = kirpich::systems::roomStateOf(room);
+    EXPECT_EQ(state.games, 2);
+    EXPECT_EQ(state.gamesPlayed, 1);
+    EXPECT_EQ(state.phase, RoomPhase::PLAYING);
+    EXPECT_FALSE(state.winner);
+    ASSERT_EQ(state.standings.size(), 3u);
+    EXPECT_EQ(state.standings[0], (kirpich::RoomSeatStanding{.seriesWins = 1}));
+    EXPECT_EQ(state.standings[2], (kirpich::RoomSeatStanding{.seriesLosses = 1}));
+
+    (void)room.startMatch();
+    (void)room.matchEnded(0);  // ann beats bob: over
+    state = kirpich::systems::roomStateOf(room);
+    EXPECT_EQ(state.phase, RoomPhase::OVER);
+    EXPECT_EQ(state.winner, 0);
+    EXPECT_FALSE(state.canStart);
+}

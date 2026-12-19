@@ -214,8 +214,9 @@ private:
     int                        nextArrival_ = 1;
 };
 
-// The room as the host's own screens read it: seated and hosting, its seat the host's, and the roster, the
-// standing winner, whether a match can start or is being played, and the last match as `room` holds them.
+// The room as the host's own screens read it: seated and hosting, its seat the host's, and the roster with
+// each seat's standing, the standing winner, whether a match can start or is being played, the games and the
+// games played, the phase, the room's winner and the last match as `room` holds them.
 // What the room's messages carry as events - the match starting, the departures told, the icons to put up -
 // is not the room's to answer and is left at its default.
 [[nodiscard]] RoomState roomStateOf(const Room& room);

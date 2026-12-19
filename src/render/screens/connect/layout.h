@@ -18,6 +18,7 @@
 
 #include "render/components/number_entry.h"  // NumberEntryLayout, kNumberEntryArrowRise, kNumberEntryGlyph
 #include "render/components/player_card.h"  // PlayerCardLayout, kScoreWord
+#include "render/components/selector_row.h"  // SelectorRowLayout, selectorArrowAt
 #include "render/components/text_field.h"  // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/connect/connect_state.h"
 #include "state/player_profile.h"  // kProfileIconSide, kUsernameLength
@@ -77,6 +78,9 @@ inline constexpr std::string_view kPortLabel = "port";
 // The wins rule's label: before its entry on the Game Rules page Host Game opens, and before the number on
 // the search screen under a found host's rules and on the confirm screen's rules line.
 inline constexpr std::string_view kWinsLabel = "wins";
+
+// A Series' games label, before its entry on the Game Rules page Host Room opens.
+inline constexpr std::string_view kGamesLabel = "games";
 
 // Host Room's max players label; a room's three modes, which the Game Rules page Host Room opens shows under
 // kModeLabel; and the room's label, which stands before the count on the search screen.
@@ -362,8 +366,9 @@ inline constexpr int kMaxPlayersEntryX = 128;
 }
 
 // The Game Rules page: a rule a line, kRulesRowPitch apart from the mode row's line, so the ghost row's value
-// and arrows stand where the setup screen's mode has them; the wins row (Host Game's) or the mode row (Host
-// Room's) on the line under it, its entry or its mode in the same column; and `start hosting` on kLastRowY.
+// and arrows stand where the setup screen's mode has them; the wins row (Host Game's) or the room's mode row
+// (Host Room's) on the line under it, its entry or its mode and arrows in the same columns; a Series' games
+// on the line under that; and `start hosting` on kLastRowY.
 inline constexpr int kRulesRowPitch = 16;
 
 // The line a row of the Game Rules page stands on.
@@ -373,6 +378,7 @@ inline constexpr int kRulesRowPitch = 16;
         case GameRulesRow::GHOST: return kModeRowY;
         case GameRulesRow::WINS:
         case GameRulesRow::MODE:  return kModeRowY + kRulesRowPitch;
+        case GameRulesRow::GAMES: return kModeRowY + 2 * kRulesRowPitch;
         case GameRulesRow::START: return kLastRowY;
     }
     return kModeRowY;
@@ -383,8 +389,26 @@ inline constexpr int kRulesRowPitch = 16;
     return {.x = kModeValueX, .y = gameRulesRowY(kirpich::GameRulesRow::WINS)};
 }
 
+// A Series' games entry: its kGamesPlaces digits on the games row's line.
+[[nodiscard]] constexpr NumberEntryLayout gamesEntry() noexcept {
+    return {.x = kModeValueX, .y = gameRulesRowY(kirpich::GameRulesRow::GAMES)};
+}
+
+// A selector row (render/components/selector_row.h) on the line at `y`, in the columns every connect screen's
+// selector shares: the label at kLabelX, the arrows either side of the value at kModeValueX. The setup screens'
+// mode, the Game Rules page's ghost piece and the room's mode are each one.
+[[nodiscard]] constexpr SelectorRowLayout selectorAt(int y) noexcept {
+    return {.labelX      = kLabelX,
+            .leftArrowX  = kModeLeftArrowX,
+            .valueX      = kModeValueX,
+            .rightArrowX = kModeRightArrowX,
+            .y           = y,
+            .arrowZ      = 30};
+}
+
 // The Game Rules rows as the mouse finds them, each the screen's whole width and one line: the wins row on
-// the page Host Game opens, the mode row on the page Host Room opens.
+// the page Host Game opens, the mode row and the games row on the page Host Room opens. Whether the games row
+// is shown is the caller's to read (gameRulesRowShown, connect.h).
 [[nodiscard]] constexpr std::optional<kirpich::GameRulesRow> gameRulesRowAt(int x, int y, bool hostingRoom) noexcept {
     using kirpich::GameRulesRow;
     const auto line = [y](int rowY) { return y >= rowY - kRowMargin && y < rowY + kGlyph + kRowMargin; };
@@ -393,6 +417,7 @@ inline constexpr int kRulesRowPitch = 16;
     }
     if (line(gameRulesRowY(GameRulesRow::GHOST))) return GameRulesRow::GHOST;
     if (line(gameRulesRowY(GameRulesRow::WINS))) return hostingRoom ? GameRulesRow::MODE : GameRulesRow::WINS;
+    if (hostingRoom && line(gameRulesRowY(GameRulesRow::GAMES))) return GameRulesRow::GAMES;
     if (line(gameRulesRowY(GameRulesRow::START))) return GameRulesRow::START;
     return std::nullopt;
 }
@@ -552,6 +577,20 @@ static_assert(hostSetupRowAt(kLabelX, hostRowY(kirpich::HostSetupRow::MAX_PLAYER
                   hostSetupRowAt(kLabelX, kLastRowY) == kirpich::HostSetupRow::RULES &&
                   hostSetupRowAt(kLabelX, hostRowY(kirpich::HostSetupRow::PORT, false)) == kirpich::HostSetupRow::PORT,
               "the mouse finds the setup screens' rows on their lines");
+static_assert(gameRulesRowY(kirpich::GameRulesRow::MODE) + kGlyph <=
+                  gameRulesRowY(kirpich::GameRulesRow::GAMES) - kNumberEntryArrowRise,
+              "the room's mode and its arrows run into the games' up arrow");
+static_assert(gamesEntry().y + kNumberEntryArrowRise + kGlyph <= kLastRowY,
+              "the games' down arrow runs into start hosting");
+static_assert(kLabelX + static_cast<int>(kGamesLabel.size()) * kGlyph <= kModeValueX - kNumberEntryGlyph,
+              "games runs into its entry's left arrow");
+static_assert(kModeValueX + (kirpich::kGamesPlaces + 1) * kNumberEntryGlyph <= kScreenWidth,
+              "the games' right arrow runs off the screen");
+static_assert(selectorAt(0).arrowZ == kArrowZ, "a selector's arrows stand at every connect arrow's depth");
+static_assert(gameRulesRowAt(kLabelX, gameRulesRowY(kirpich::GameRulesRow::GAMES), true) ==
+                      kirpich::GameRulesRow::GAMES &&
+                  !gameRulesRowAt(kLabelX, gameRulesRowY(kirpich::GameRulesRow::GAMES), false),
+              "the games row is found on Host Room's page alone");
 static_assert(gameRulesRowAt(kLabelX, gameRulesRowY(kirpich::GameRulesRow::WINS), false) ==
                       kirpich::GameRulesRow::WINS &&
                   gameRulesRowAt(kLabelX, gameRulesRowY(kirpich::GameRulesRow::MODE), true) ==

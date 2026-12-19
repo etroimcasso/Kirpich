@@ -347,8 +347,8 @@ bool approveAndLink(LinkTransport& host, GameContext& h, LinkTransport& joiner, 
 // The host's verdict: the version first, then whether the host is busy, then - only for a
 // host that wants one - the password, compared in lowercase with the padding ignored.
 TEST(LinkTransport, ThePairingVerdictReadsTheVersionThenBusyThenThePassword) {
-    EXPECT_EQ(pairingRefusal(hello("WRONG", 10), true, "secret", false), sys::kRefusedVersion);
-    EXPECT_EQ(pairingRefusal(hello("secret", 10), true, "secret", true), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("WRONG", 11), true, "secret", false), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("secret", 9), true, "secret", true), sys::kRefusedVersion) << "the last version";
     EXPECT_EQ(pairingRefusal(hello("wrong"), true, "secret", true), sys::kRefusedBusy);
     EXPECT_EQ(pairingRefusal(hello("anything"), false, "", true), sys::kRefusedBusy);
 
@@ -436,7 +436,7 @@ TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
                                           &sys::ProfileFrame::matchesLost, &sys::ProfileFrame::twoPlayerRounds,
                                           &sys::ProfileFrame::singlePlayerShown))::kSize,
               148u);
-    EXPECT_EQ(sys::kLinkWireVersion, 9);
+    EXPECT_EQ(sys::kLinkWireVersion, 10);
 }
 
 // Each copy has the other's whole profile while the host's player is still deciding: the joiner's is there
@@ -808,7 +808,9 @@ struct RoomOf {
     RoomCopy host{"host"};
     Room     room;
 
-    RoomOf(std::string_view tag, int pairs, int maxPlayers) : room(two_player_test::standInProfile("host", 100), maxPlayers) {
+    RoomOf(std::string_view tag, int pairs, int maxPlayers, RoomKind kind = RoomKind::ENDLESS,
+           int games = kirpich::systems::kGamesDefault)
+        : room(two_player_test::standInProfile("host", 100), maxPlayers, kind, games) {
         host.game.flow.gameState = GameState::ROOM_LOBBY;
         for (int i = 0; i < pairs; ++i) {
             EXPECT_EQ(host.transport.openInProcess(pairName(tag, i), false, false), retropp::net::Status::Ok);
@@ -1150,19 +1152,33 @@ TEST(LinkTransport, TheHostGoingDropsEveryMember) {
     EXPECT_FALSE(ann.game.room.inRoom);
 }
 
-// A seat and its player cross whole; the room's messages are their fields.
+// A seat, its player and where they stand cross whole; the room's messages are their fields: a ROOM eight bytes
+// behind the engine's header and a SEAT 152.
 TEST(LinkTransport, TheRoomsMessagesAreTheirFields) {
-    const LinkedProfile profile = two_player_test::standInProfile("cat", 42);
-    const sys::SeatFrame frame  = sys::seatFrame(3, profile);
+    const LinkedProfile            profile  = two_player_test::standInProfile("cat", 42);
+    const kirpich::RoomSeatStanding standing{.seriesWins = 7, .seriesLosses = 250, .eliminated = true};
+    const sys::SeatFrame frame  = sys::seatFrame(3, profile, standing);
     EXPECT_EQ(frame.seat, 3);
     EXPECT_EQ(sys::linkedProfileOf(frame), profile);
+    EXPECT_EQ(sys::standingOf(frame), standing);
+    EXPECT_EQ(sys::standingOf(sys::seatFrame(1, profile)), kirpich::RoomSeatStanding{}) << "none unless given";
+    EXPECT_EQ(decltype(retropp::net::wire(
+                  &sys::SeatFrame::seat, &sys::SeatFrame::name, &sys::SeatFrame::iconEdited, &sys::SeatFrame::icon,
+                  &sys::SeatFrame::score, &sys::SeatFrame::achievements, &sys::SeatFrame::playSeconds,
+                  &sys::SeatFrame::onePlayerRounds, &sys::SeatFrame::onePlayerScore, &sys::SeatFrame::onePlayerLines,
+                  &sys::SeatFrame::onePlayerTetrises, &sys::SeatFrame::matches, &sys::SeatFrame::matchesWon,
+                  &sys::SeatFrame::matchesLost, &sys::SeatFrame::twoPlayerRounds, &sys::SeatFrame::singlePlayerShown,
+                  &sys::SeatFrame::seriesWins, &sys::SeatFrame::seriesLosses, &sys::SeatFrame::eliminated))::kSize,
+              152u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::WelcomeFrame::version, &sys::WelcomeFrame::ghost,
                                           &sys::WelcomeFrame::wins, &sys::WelcomeFrame::kind,
                                           &sys::WelcomeFrame::count, &sys::WelcomeFrame::maxPlayers))::kSize,
               6u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::RoomFrame::ownSeat, &sys::RoomFrame::maxPlayers,
-                                          &sys::RoomFrame::kind, &sys::RoomFrame::standing))::kSize,
-              4u);
+                                          &sys::RoomFrame::kind, &sys::RoomFrame::standing, &sys::RoomFrame::games,
+                                          &sys::RoomFrame::gamesPlayed, &sys::RoomFrame::phase,
+                                          &sys::RoomFrame::winner))::kSize,
+              8u);
     EXPECT_EQ(decltype(retropp::net::wire(&sys::MatchEndFrame::winner, &sys::MatchEndFrame::loser,
                                           &sys::MatchEndFrame::next))::kSize,
               3u);
@@ -1316,4 +1332,85 @@ TEST(LinkTransport, AfterAnAbandonedMatchTheNextReportCounts) {
     ASSERT_TRUE(r.room.match().has_value());
     r.host.transport.reportResult(r.host.game, true);
     EXPECT_FALSE(r.room.match().has_value()) << "the host's report ends the match it played";
+}
+
+// A Series run to its end over three copies: every member is sent each seat's series score, the tie-breaker and the
+// room's end with its winner, as the host's room holds them. Play again sends every member the queue in arrival
+// order, the scores cleared and the room playing.
+TEST(LinkTransport, ASeriesRunsToItsEndOnEveryCopy) {
+    using kirpich::RoomPhase;
+    RoomOf   r{"room series", 2, 4, RoomKind::SERIES, 2};
+    RoomCopy ann{"ann"};
+    RoomCopy bob{"bob"};
+    ASSERT_TRUE(r.seat("room series", 0, ann));
+    ASSERT_TRUE(r.seat("room series", 1, bob));
+    EXPECT_EQ(ann.game.room.kind, RoomKind::SERIES);
+    EXPECT_EQ(ann.game.room.games, 2);
+    EXPECT_EQ(ann.game.room.phase, RoomPhase::PLAYING);
+    const auto score = [](const RoomCopy& c, std::size_t seat) {
+        const kirpich::RoomSeatStanding s = c.game.room.standings.at(seat);
+        return std::to_string(s.seriesWins) + "-" + std::to_string(s.seriesLosses);
+    };
+
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against ann
+    r.host.transport.reportResult(r.host.game, true);           // host, bob, ann
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.room.gamesPlayed == 1; }));
+    EXPECT_EQ(score(ann, 0), "1-0");
+    EXPECT_EQ(score(ann, 2), "0-1");
+
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against bob
+    r.host.transport.reportResult(r.host.game, false);          // bob wins: tied with the host
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return bob.game.room.phase == RoomPhase::TIE_BREAK; }));
+    EXPECT_EQ(nameOf(bob.game.room.roster[0]), "bob") << "the tied two at the front";
+    EXPECT_EQ(nameOf(bob.game.room.roster[1]), "host");
+    EXPECT_EQ(score(bob, 0), "1-0");
+    EXPECT_EQ(score(bob, 1), "1-1");
+    EXPECT_EQ(bob.game.room.gamesPlayed, 2);
+    EXPECT_EQ(r.host.game.room.phase, RoomPhase::TIE_BREAK);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.room.lastMatch.has_value(); }));
+    EXPECT_FALSE(ann.game.room.lastMatch->next) << "nobody is the next challenger at the tie-breaker";
+
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the tie-breaker: bob against the host
+    r.host.transport.reportResult(r.host.game, true);           // the host wins it
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.room.phase == RoomPhase::OVER; }));
+    ASSERT_TRUE(ann.game.room.winner);
+    EXPECT_EQ(nameOf(ann.game.room.roster[static_cast<std::size_t>(*ann.game.room.winner)]), "host");
+    EXPECT_EQ(r.host.game.room.winner, ann.game.room.winner);
+    EXPECT_EQ(ann.game.room.gamesPlayed, 2) << "the tie-breaker is not one of the games";
+    EXPECT_FALSE(r.host.game.room.canStart);
+
+    r.host.transport.restartRoom(r.host.game);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.room.phase == RoomPhase::PLAYING; }));
+    for (const RoomCopy* c : {&ann, &bob, &r.host}) {
+        ASSERT_EQ(c->game.room.roster.size(), 3u);
+        EXPECT_EQ(nameOf(c->game.room.roster[0]), "host") << "arrival order";
+        EXPECT_EQ(nameOf(c->game.room.roster[1]), "ann");
+        EXPECT_EQ(nameOf(c->game.room.roster[2]), "bob");
+        EXPECT_EQ(c->game.room.standings, std::vector<kirpich::RoomSeatStanding>(3)) << "the scores cleared";
+        EXPECT_EQ(c->game.room.gamesPlayed, 0);
+        EXPECT_FALSE(c->game.room.winner);
+    }
+    EXPECT_EQ(ann.game.room.ownSeat, 1);
+    EXPECT_TRUE(r.host.game.room.canStart);
+}
+
+// A player who leaves while they wait can end a Knockout: every member is sent the room's end.
+TEST(LinkTransport, AKnockoutsEndByALeavingPlayerReachesEveryMember) {
+    using kirpich::RoomPhase;
+    RoomOf   r{"room knockout", 2, 4, RoomKind::KNOCKOUT};
+    RoomCopy ann{"ann"};
+    auto     bob = std::make_unique<RoomCopy>("bob");
+    ASSERT_TRUE(r.seat("room knockout", 0, ann));
+    ASSERT_TRUE(r.seat("room knockout", 1, *bob));
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against ann
+    r.host.transport.reportResult(r.host.game, true);           // ann is out: host, bob, ann
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, bob.get()}, [&] { return ann.game.room.lastMatch.has_value(); }));
+    EXPECT_TRUE(ann.game.room.standings.at(2).eliminated);
+    EXPECT_EQ(ann.game.room.phase, RoomPhase::PLAYING);
+
+    bob.reset();
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] { return ann.game.room.phase == RoomPhase::OVER; }));
+    EXPECT_EQ(ann.game.room.winner, 0);
+    EXPECT_EQ(ann.game.room.roster.size(), 2u);
+    EXPECT_FALSE(ann.game.room.lastMatch->next);
 }

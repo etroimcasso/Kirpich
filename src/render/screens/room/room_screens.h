@@ -77,6 +77,11 @@ struct RoomWiring {
 
     // This copy's match in a room has ended, and whether it won: told to the room's host.
     std::function<void(bool won)> report;
+
+    // The room's host, on a Series or Knockout that is over: play again - every seat back in arrival order,
+    // the scores cleared - or close the room, hanging up on everyone and returning to the Game Rules page.
+    std::function<void()> restart;
+    std::function<void()> closeRoom;
 };
 
 // Onto the end-of-match screen as a player - or, in a room where anyone has left since the last match ended,

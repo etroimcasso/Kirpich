@@ -11,7 +11,7 @@
 #include "render/components/sliding_piece.h"
 #include "render/components/sprite_layer.h"
 #include "render/screens/dmg_screen/layout.h"
-#include "render/screens/dmg_screen/selector_row.h"
+#include "render/components/selector_row.h"
 
 namespace kirpich::render {
 
@@ -38,7 +38,7 @@ using kirpich::DmgScreenRow;
 // One part's row: `on` or `off`, with the arrow toward the other value.
 Sprites PartRow(DmgScreenRow row, std::string_view label, bool on, bool locked,
                 const TileAtlas& atlas, std::uint8_t ramp) {
-    return SelectorRow(row, label, on ? kOnValue : kOffValue, /*left=*/on, /*right=*/!on, locked,
+    return SelectorRow(selectorLayout(row), label, on ? kOnValue : kOffValue, /*left=*/on, /*right=*/!on, locked,
                        atlas, ramp);
 }
 
@@ -58,7 +58,7 @@ Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s, 
         SpriteLayer("dmg-content", kContentZ, {
             PageArrows("dmg", /*up=*/true, /*down=*/false, atlas, index),
             Glyphs(kHeading, kHeadingX, kHeadingY, kGlyph, atlas, index),
-            SelectorRow(DmgScreenRow::ENABLED, kEnabledLabel, enabledValue(enabled),
+            SelectorRow(selectorLayout(DmgScreenRow::ENABLED), kEnabledLabel, enabledValue(enabled),
                         /*left=*/enabled != DmgEnabled::OFF,
                         /*right=*/enabled == DmgEnabled::OFF ||
                             (enabled == DmgEnabled::ALL && kirpich::dmgCustomOffered(s)),
@@ -68,7 +68,7 @@ Layers DmgScreen(const kirpich::DmgScreenState& ui, const kirpich::Settings& s, 
             PartRow(DmgScreenRow::GRID, kGridLabel, parts.grid, locked, atlas, index),
             PartRow(DmgScreenRow::SHADOW, kShadowLabel, parts.shadow, locked, atlas, index),
             PartRow(DmgScreenRow::TEXTURE, kTextureLabel, parts.texture, locked, atlas, index),
-            SelectorRow(DmgScreenRow::CONTRAST, kContrastLabel, std::to_string(s.dmg.contrast),
+            SelectorRow(selectorLayout(DmgScreenRow::CONTRAST), kContrastLabel, std::to_string(s.dmg.contrast),
                         /*left=*/s.dmg.contrast > kirpich::kDmgContrastMin,
                         /*right=*/s.dmg.contrast < kirpich::kDmgContrastMax, locked, atlas, index),
             blinkOn ? Glyphs("-", kCursorX, rowY(ui.row), kGlyph, atlas, index) : Sprites{},

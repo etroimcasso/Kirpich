@@ -21,6 +21,7 @@
 #include <kirpich/game_state.h>
 
 #include "state/game_rules.h"
+#include "state/room_state.h"  // RoomKind
 #include "systems/number_entry.h"
 #include "systems/text_field.h"
 
@@ -36,8 +37,10 @@ inline constexpr std::uint8_t kPortLimit     = 5;
 inline constexpr std::uint8_t kWinsPlaces    = 3;
 inline constexpr std::uint32_t kHighestPort  = 65535;
 
-// Host Room's page: the most players a room seats, in two places.
+// Host Room's page: the most players a room seats, in two places; and a Series' games, in two places on the
+// Game Rules page Host Room opens.
 inline constexpr std::uint8_t kMaxPlayersPlaces = 2;
+inline constexpr std::uint8_t kGamesPlaces      = 2;
 
 // The GameRules::wins a room hosts with. A room has no wins rule - its Game Rules page holds the ghost piece and
 // the room's mode - and with this value each of its games ends at the first round won (winningTally,
@@ -69,8 +72,9 @@ enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, MAX_PLAYERS, RULES };
 
 // The Game Rules page's rows: the ghost piece; the wins entry, on the page Host Game opens alone; the room's
-// mode, on the page Host Room opens alone; and `start hosting`, last.
-enum class GameRulesRow : std::uint8_t { GHOST, WINS, MODE, START };
+// mode, on the page Host Room opens alone; a Series' games entry, on that page while the mode reads series;
+// and `start hosting`, last.
+enum class GameRulesRow : std::uint8_t { GHOST, WINS, MODE, GAMES, START };
 
 // What a joiner's screen, or the host's, is doing, and so what its status line says.
 enum class ConnectStatus : std::uint8_t {
@@ -178,6 +182,11 @@ struct ConnectState {
     // Host Room's page: the most players the room seats, kRoomPlayersLow to kRoomPlayersHigh in
     // kMaxPlayersPlaces places, opened at kRoomPlayersDefault.
     systems::NumberEntry maxPlayers{};
+
+    // The Game Rules page Host Room opens: the room's mode, opened at series; and a Series' games,
+    // kGamesLow to kGamesHigh (systems/room/room.h) in kGamesPlaces places, opened at kGamesDefault.
+    RoomKind             roomKind = RoomKind::SERIES;
+    systems::NumberEntry games{};
 
     // The rules the host sets on the Game Rules page. Not a setting and not kept between games: opening the
     // menu and opening a setup screen from it both return the ghost piece to off, and the wins to kDefaultWins

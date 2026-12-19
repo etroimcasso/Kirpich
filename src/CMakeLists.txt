@@ -105,6 +105,7 @@ add_library(kirpich-lib STATIC
     render/components/back_button.cpp
     render/components/text_field.cpp
     render/components/number_entry.cpp
+    render/components/selector_row.cpp
     render/components/name_entry.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp
@@ -149,7 +150,6 @@ add_library(kirpich-lib STATIC
     render/screens/display_settings/screen.cpp
     render/screens/dmg_screen/dmg_screen.cpp
     render/screens/dmg_screen/screen.cpp
-    render/screens/dmg_screen/selector_row.cpp
     render/screens/first_launch/first_launch.cpp
     render/screens/first_launch/screen.cpp
     render/screens/palette_editor/palette_editor.cpp

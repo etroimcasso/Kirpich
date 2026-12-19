@@ -20,6 +20,7 @@
 
 #include "render/components/piece_preview.h"     // kPiecePreviewFirstRowY, kPiecePreviewSecondRowY
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
+#include "render/components/selector_row.h"      // SelectorRowLayout
 #include "render/screens/dmg_screen/dmg_screen_state.h"
 
 namespace kirpich::render::dmg_screen {
@@ -80,6 +81,16 @@ inline constexpr std::int32_t kArrowZ   = 30;
 
 [[nodiscard]] constexpr int rowY(kirpich::DmgScreenRow row) noexcept {
     return kFirstRowY + static_cast<int>(row) * kRowPitch;
+}
+
+// A row's selector (render/components/selector_row.h), in the columns every row shares.
+[[nodiscard]] constexpr SelectorRowLayout selectorLayout(kirpich::DmgScreenRow row) noexcept {
+    return {.labelX      = kLabelX,
+            .leftArrowX  = kLeftArrowX,
+            .valueX      = kValueX,
+            .rightArrowX = kRightArrowX,
+            .y           = rowY(row),
+            .arrowZ      = kArrowZ};
 }
 
 static_assert(kHeadingX >= kBandLeft, "the heading runs into the left wall");

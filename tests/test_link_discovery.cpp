@@ -106,6 +106,18 @@ TEST(LinkDiscovery, ARoomCrossesInTheLastThreeBytes) {
     EXPECT_EQ(readAnnounce(writeAnnounce({.port = 4000}))->room, kirpich::AnnouncedRoom{}) << "a game's are zero";
 }
 
+// Every room mode crosses as its byte and reads back.
+TEST(LinkDiscovery, EveryRoomModeCrosses) {
+    for (const kirpich::RoomKind kind : kirpich::kRoomModeOrder) {
+        const auto     byte = static_cast<std::uint8_t>(kind);
+        const Announce sent{.port = 4000, .room = kirpich::AnnouncedRoom{.kind = byte, .count = 2, .maxPlayers = 4}};
+        const std::array<std::byte, kAnnounceSize> bytes = writeAnnounce(sent);
+        EXPECT_EQ(bytes[17], std::byte{byte});
+        ASSERT_TRUE(readAnnounce(bytes).has_value());
+        EXPECT_EQ(readAnnounce(bytes)->room.kind, byte);
+    }
+}
+
 // An announce from a copy before this one - sixteen bytes under "KIRPICH1" - is passed over.
 TEST(LinkDiscovery, AnEarlierCopysAnnounceIsPassedOver) {
     std::array<std::byte, 16> earlier{};

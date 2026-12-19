@@ -341,10 +341,16 @@ RoomState roomStateOf(const Room& room) {
                     .standing   = room.standing(),
                     .canStart     = room.canStart(),
                     .matchPlaying = room.match().has_value(),
+                    .games        = room.games(),
+                    .gamesPlayed  = room.gamesPlayed(),
+                    .phase        = room.phase(),
+                    .winner       = room.winner(),
                     .lastMatch  = room.lastMatch()};
     state.roster.reserve(room.seats().size());
+    state.standings.reserve(room.seats().size());
     for (const Seat& seat : room.seats()) {
         state.roster.push_back(seat.profile);
+        state.standings.push_back(seat.standing);
     }
     return state;
 }

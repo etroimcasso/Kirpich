@@ -109,8 +109,20 @@ struct RoomState {
     // The host's room has a match being played. Only the host's copy sets it; every other copy reads false.
     bool matchPlaying = false;
 
-    // Who holds each seat, in queue order.
-    std::vector<LinkedProfile> roster{};
+    // Who holds each seat, in queue order, and where each stands in the room's mode, parallel to it: a seat is
+    // its index in both.
+    std::vector<LinkedProfile>    roster{};
+    std::vector<RoomSeatStanding> standings{};
+
+    // A Series' games, and the matches played toward the room's end: a Series' games, tie-breakers not among
+    // them, or a Knockout's matches (systems/room/room.h).
+    int games       = 0;
+    int gamesPlayed = 0;
+
+    // Where the room stands toward its end, and the seat of the player who won it while it is over and they
+    // are seated.
+    RoomPhase          phase = RoomPhase::PLAYING;
+    std::optional<int> winner{};
 
     // A match the host has started, until the screen that acts on it takes it.
     std::optional<RoomMatchStart> matchStart{};

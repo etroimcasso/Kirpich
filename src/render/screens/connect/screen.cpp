@@ -15,6 +15,7 @@
 #include "render/components/notice_lines.h"
 #include "render/components/number_entry.h"
 #include "render/components/player_card.h"
+#include "render/components/selector_row.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/screens/connect/layout.h"
@@ -77,6 +78,9 @@ public:
                bool entered) {
         add(NumberEntry(key, entry, layout, entered ? NumberEntryLook::FOCUSED : NumberEntryLook::PLAIN, atlas_,
                         ramp_));
+    }
+    void selector(int y, std::string_view label, std::string_view value, bool left, bool right) {
+        add(SelectorRow(selectorAt(y), label, value, left, right, /*locked=*/false, atlas_, ramp_));
     }
     void arrow(std::string key, int x, int y, ArrowDirection direction) {
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));
@@ -197,13 +201,8 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     const auto y    = [room](HostSetupRow row) { return hostRowY(row, room); };
     p.heading(room ? kHostRoomHeading : kHostGameHeading);
 
-    p.words(kModeLabel, kLabelX, y(HostSetupRow::MODE));
-    p.words(ui.hostKeyed ? kPasswordValue : kOpenValue, kModeValueX, y(HostSetupRow::MODE));
-    if (ui.hostKeyed) {
-        p.arrow("connect-mode-left", kModeLeftArrowX, y(HostSetupRow::MODE), ArrowDirection::LEFT);
-    } else {
-        p.arrow("connect-mode-right", kModeRightArrowX, y(HostSetupRow::MODE), ArrowDirection::RIGHT);
-    }
+    p.selector(y(HostSetupRow::MODE), kModeLabel, ui.hostKeyed ? kPasswordValue : kOpenValue,
+               /*left=*/ui.hostKeyed, /*right=*/!ui.hostKeyed);
 
     const bool locked = !ui.hostKeyed;
     if (locked) {
@@ -241,21 +240,22 @@ void hostWaitingPicture(Picture& p, const ConnectState& ui, std::string_view own
     }
 }
 
-// The Game Rules page: the ghost piece; Host Game's wins, or Host Room's mode with no arrow, the one mode there
-// is; `start hosting`; the cursor; and the status line, which reads cannot host here when the port is not taken.
+// The Game Rules page: the ghost piece; Host Game's wins, or Host Room's mode with an arrow toward each mode
+// that lies that way, and a Series' games; `start hosting`; the cursor; and the status line, which reads cannot
+// host here when the port is not taken.
 void gameRulesPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
     const auto y = [](GameRulesRow row) { return gameRulesRowY(row); };
     p.heading(kGameRulesHeading);
-    p.words(kGhostLabel, kLabelX, y(GameRulesRow::GHOST));
-    p.words(onOff(ui.rules.ghost), kModeValueX, y(GameRulesRow::GHOST));
-    if (ui.rules.ghost) {
-        p.arrow("connect-ghost-left", kModeLeftArrowX, y(GameRulesRow::GHOST), ArrowDirection::LEFT);
-    } else {
-        p.arrow("connect-ghost-right", kModeRightArrowX, y(GameRulesRow::GHOST), ArrowDirection::RIGHT);
-    }
+    p.selector(y(GameRulesRow::GHOST), kGhostLabel, onOff(ui.rules.ghost), /*left=*/ui.rules.ghost,
+               /*right=*/!ui.rules.ghost);
     if (ui.hostingRoom) {
-        p.words(kModeLabel, kLabelX, y(GameRulesRow::MODE));
-        p.words(kEndlessValue, kModeValueX, y(GameRulesRow::MODE));
+        p.selector(y(GameRulesRow::MODE), kModeLabel, roomKindWord(ui.roomKind),
+                   /*left=*/ui.roomKind != kirpich::kRoomModeOrder.front(),
+                   /*right=*/ui.roomKind != kirpich::kRoomModeOrder.back());
+        if (ui.roomKind == kirpich::RoomKind::SERIES) {
+            p.words(kGamesLabel, kLabelX, y(GameRulesRow::GAMES));
+            p.entry("connect-games", ui.games, gamesEntry(), ui.fieldEntered && ui.rulesRow == GameRulesRow::GAMES);
+        }
     } else {
         p.words(kWinsLabel, kLabelX, y(GameRulesRow::WINS));
         p.entry("connect-wins", ui.wins, winsEntry(), ui.fieldEntered && ui.rulesRow == GameRulesRow::WINS);

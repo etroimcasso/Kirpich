@@ -33,9 +33,12 @@
 //
 // The last eight are a room's (systems/room/room.h). A host serving a room (serveRoom) holds every joiner
 // that passes in a line and seats each that confirms; each member is sent ROOM - its own seat, the room's
-// maximum and kind, the standing winner - and a SEAT for every seat, which make up its roster, and is sent
-// the SEAT of each player seated after it and a SEAT_LEFT for each who leaves. The host sends the whole
-// roster again whenever the queue moves at a match's end. MATCH_START tells every member a match is
+// maximum and mode, the standing winner, a Series' games and the games played, where the room stands toward
+// its end and who won it - and a SEAT for every seat, carrying its player and their series score and
+// whether they are out of a Knockout's play, which make up its roster; and it is sent the SEAT of each
+// player seated after it and a SEAT_LEFT for each who leaves. The host sends the whole roster again
+// whenever the queue moves at a match's end, when a player's leaving ends the room or its tie-breaker, and
+// when the host plays again (restartRoom). MATCH_START tells every member a match is
 // starting, and each of its two players whom it plays and whether it clocks. A player reports the match's
 // end with RESULT, and the first report ends it: every member is sent the departures since the last end,
 // one DEPARTED each, and MATCH_END. The other player's report, owed still, is used up when it arrives; one
@@ -48,8 +51,8 @@
 //
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
 // LEFT, REFUSED, CONFIRM, PAUSE, SEAT_LEFT, OPPONENT_LEFT or RESULT is four bytes, a RULES six, a MATCH_START
-// five, a MATCH_END six, a ROOM seven, a WELCOME nine, a DEPARTED eleven, a HELLO 20, a BOARD 103, a
-// PROFILE 151, a SEAT 152, a FIELD 199 and a PIECE_LIST 259.
+// five, a MATCH_END six, a WELCOME nine, a ROOM or a DEPARTED eleven, a HELLO 20, a BOARD 103, a PROFILE
+// 151, a SEAT 155, a FIELD 199 and a PIECE_LIST 259.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving a game
 // both had agreed to reaches the game as peerLeft (systems/link_notice.h), called by drain when a LEFT
@@ -113,7 +116,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 9;
+inline constexpr std::uint8_t kLinkWireVersion = 10;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -220,18 +223,26 @@ struct SeatFrame {
     std::uint32_t                               matchesLost       = 0;
     std::uint32_t                               twoPlayerRounds   = 0;
     bool                                        singlePlayerShown = true;
+    std::uint8_t                                seriesWins        = 0;      // the seat's RoomSeatStanding
+    std::uint8_t                                seriesLosses      = 0;
+    bool                                        eliminated        = false;
 };
 struct SeatLeftFrame {
     std::uint8_t seat = 0;  // the seat whose player has left; every seat behind it moves up one
 };
-// The room as one member sees it: the member's own seat, the room's maximum and kind, and the standing
-// winner's seat (kNoSeat before the first match ends). A member's roster starts over at each ROOM, and the
-// SEATs behind it fill it.
+// The room as one member sees it: the member's own seat, the room's maximum and mode, the standing winner's
+// seat (kNoSeat before the first match ends), a Series' games, the matches played toward the room's end, the
+// room's RoomPhase, and the seat of the player who won it (kNoSeat while it is not over, or they have gone).
+// A member's roster starts over at each ROOM, and the SEATs behind it fill it.
 struct RoomFrame {
-    std::uint8_t ownSeat    = 0;
-    std::uint8_t maxPlayers = 0;
-    std::uint8_t kind       = static_cast<std::uint8_t>(RoomKind::ENDLESS);
-    std::uint8_t standing   = kNoSeat;
+    std::uint8_t ownSeat     = 0;
+    std::uint8_t maxPlayers  = 0;
+    std::uint8_t kind        = static_cast<std::uint8_t>(RoomKind::ENDLESS);
+    std::uint8_t standing    = kNoSeat;
+    std::uint8_t games       = 0;
+    std::uint8_t gamesPlayed = 0;
+    std::uint8_t phase       = static_cast<std::uint8_t>(RoomPhase::PLAYING);
+    std::uint8_t winner      = kNoSeat;
 };
 // A match is starting: the seat this member plays against, kNoSeat for a member not playing it, and whether
 // this member clocks the handshake as the master.
@@ -264,10 +275,12 @@ struct ResultFrame {
 [[nodiscard]] ProfileFrame  profileFrame(const LinkedProfile& profile) noexcept;
 [[nodiscard]] LinkedProfile linkedProfileOf(const ProfileFrame& frame) noexcept;
 
-// A seat and its player as a SEAT carries them, and a SEAT that arrived as its player, read the way
-// linkedProfileOf reads a profile.
-[[nodiscard]] SeatFrame     seatFrame(std::uint8_t seat, const LinkedProfile& profile) noexcept;
-[[nodiscard]] LinkedProfile linkedProfileOf(const SeatFrame& frame) noexcept;
+// A seat, its player and where they stand as a SEAT carries them; a SEAT that arrived as its player, read the
+// way linkedProfileOf reads a profile; and the standing it carries.
+[[nodiscard]] SeatFrame        seatFrame(std::uint8_t seat, const LinkedProfile& profile,
+                                         const RoomSeatStanding& standing = {}) noexcept;
+[[nodiscard]] LinkedProfile    linkedProfileOf(const SeatFrame& frame) noexcept;
+[[nodiscard]] RoomSeatStanding standingOf(const SeatFrame& frame) noexcept;
 
 // This copy's own profile as it is sent to the other: called when a HELLO goes out and when a joiner is
 // held, so the figures are the ones that stand at the pairing. Unset, a default LinkedProfile is sent - no
@@ -408,6 +421,12 @@ public:
     // accepted peer, as a Host Game's joiner is; otherwise every message one player sends the other crosses
     // through this host unchanged and in order until the match ends. Answers whether a match started.
     bool startRoomMatch(GameContext& game);
+
+    // Play again in a Series or a Knockout that is over: the room puts every seat back in the order they
+    // arrived with the scores cleared (Room::restart), every member is sent the room as it now stands - its
+    // phase playing again - and the host's own copy is kept as the host's room is. Does nothing while this
+    // copy serves no room.
+    void restartRoom(GameContext& game);
 
     // This copy's match in a room has ended, and whether it won: a joiner reports it to the host (RESULT);
     // the host, playing, ends the room's match. The first report of a match ends it, the winner standing and

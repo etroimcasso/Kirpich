@@ -80,6 +80,8 @@ struct Probe {
     int         hostPort = -1;  // the port the last host call asked for; -1 before one
     int         roomsHosted = 0;
     int         roomMax     = -1;  // the most players the last room was asked to seat
+    std::optional<kirpich::RoomKind> roomKind{};  // the mode the last room was asked to run
+    int         roomGames   = -1;  // and its games
 
     struct Dial {
         std::string   host;
@@ -98,11 +100,14 @@ struct Probe {
                     return hostAnswer;
                 },
             .hostRoom =
-                [this](std::string_view password, std::uint16_t port, int maxPlayers) {
+                [this](std::string_view password, std::uint16_t port, int maxPlayers, kirpich::RoomKind kind,
+                       int games) {
                     ++roomsHosted;
                     hostPassword = std::string{password};
                     hostPort     = port;
                     roomMax      = maxPlayers;
+                    roomKind     = kind;
+                    roomGames    = games;
                     return hostAnswer;
                 },
             .stopHosting   = [this] { ++stoppedHosting; },
@@ -1959,8 +1964,8 @@ TEST(ConnectScreens, GameRulesDrawsTheGhostRule) {
                     "the value");
         expectDrawn(content, kirpich::render::Glyphs("-", 8, 32, 8, kAtlas, kRamp), "the cursor");
 
-        const auto left  = named(content, "connect-ghost-left");
-        const auto right = named(content, "connect-ghost-right");
+        const auto left  = named(content, "ghost-left");
+        const auto right = named(content, "ghost-right");
         EXPECT_EQ(left.has_value(), on);
         EXPECT_EQ(right.has_value(), !on);
         if (left) EXPECT_EQ(left->x, 72);
@@ -2891,9 +2896,9 @@ TEST(ConnectScreens, MaxPlayersIsANumber) {
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::MAX_PLAYERS);
 }
 
-// The Game Rules page Host Room opens: the ghost row, then the room's mode, which the cursor steps over, then start
-// hosting. There is no wins row, and the wins entry takes nothing there.
-TEST(ConnectScreens, HostRoomsGameRulesHaveTheRoomAndNoWins) {
+// The Game Rules page Host Room opens: the ghost row, the room's mode, a Series' games, then start hosting. There is
+// no wins row, and the wins entry takes nothing there.
+TEST(ConnectScreens, HostRoomsGameRulesHaveTheModeAndNoWins) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = atHostRoom(w);
@@ -2902,11 +2907,11 @@ TEST(ConnectScreens, HostRoomsGameRulesHaveTheRoomAndNoWins) {
     ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
     EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
     frame(game, w, {Action::MenuDown});
-    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START) << "over the room's mode";
-    frame(game, w, {Action::MenuUp});
-    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
-    frame(game, w, {Action::NextField});
-    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START) << "Tab steps over it too";
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::MODE);
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GAMES) << "a Series' games";
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START);
     frame(game, w, {Action::NextField});
     EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GHOST);
 
@@ -2914,13 +2919,118 @@ TEST(ConnectScreens, HostRoomsGameRulesHaveTheRoomAndNoWins) {
     game.connect.fieldEntered = true;
     EXPECT_FALSE(sys::connectFieldFocused(game)) << "no wins on a room's page";
 
-    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::WINS, false));
-    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::WINS, true));
-    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::MODE, true));
-    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::MODE, false));
-    EXPECT_FALSE(sys::gameRulesRowSelectable(GameRulesRow::MODE, true));
-    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::WINS, false));
-    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::START, true));
+    using kirpich::RoomKind;
+    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::WINS, false, RoomKind::SERIES));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::WINS, true, RoomKind::SERIES));
+    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::MODE, true, RoomKind::ENDLESS));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::MODE, false, RoomKind::SERIES));
+    EXPECT_TRUE(sys::gameRulesRowShown(GameRulesRow::GAMES, true, RoomKind::SERIES));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::GAMES, true, RoomKind::KNOCKOUT));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::GAMES, true, RoomKind::ENDLESS));
+    EXPECT_FALSE(sys::gameRulesRowShown(GameRulesRow::GAMES, false, RoomKind::SERIES));
+    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::MODE, true, RoomKind::ENDLESS));
+    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::WINS, false, RoomKind::SERIES));
+    EXPECT_TRUE(sys::gameRulesRowSelectable(GameRulesRow::START, true, RoomKind::KNOCKOUT));
+}
+
+// The room's mode opens at series and steps series, knockout, endless with Left and Right, an end stop at each end
+// and TINK on each step. Only a Series has the games row; stepping off series walks the cursor past it.
+TEST(ConnectScreens, TheRoomsModeStepsSeriesKnockoutEndless) {
+    using kirpich::RoomKind;
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostRoom(w);
+    game.connect.hostRow = HostSetupRow::RULES;
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "opening at series";
+    EXPECT_EQ(game.connect.games.value, 2u);
+    game.connect.rulesRow = GameRulesRow::MODE;
+
+    game.audioCues = {};
+    frame(game, w, {Action::MenuLeft});
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "an end stop";
+    EXPECT_NE(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {Action::MenuRight});
+    EXPECT_EQ(game.connect.roomKind, RoomKind::KNOCKOUT);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {Action::MenuDown});
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::START) << "a Knockout has no games";
+    frame(game, w, {Action::MenuUp});
+    frame(game, w, {Action::MenuRight});
+    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS);
+    game.audioCues = {};
+    frame(game, w, {Action::MenuRight});
+    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS) << "an end stop";
+    EXPECT_NE(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {Action::MenuLeft});
+    frame(game, w, {Action::MenuLeft});
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES);
+
+    // Back on the setup page and in again keeps the mode; the menu opening Host Room again returns it to series.
+    game.connect.roomKind = RoomKind::ENDLESS;
+    frame(game, w, {Action::Back});
+    ASSERT_EQ(game.flow.gameState, GameState::HOST_ROOM_SETUP);
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS);
+    EXPECT_EQ(atHostRoom(w).connect.roomKind, RoomKind::SERIES);
+}
+
+// A Series' games are a number entered as the wins are: A enters it, Up steps it, and Start from inside it hosts the
+// Series with them. Start hosting hosts the mode the page reads.
+TEST(ConnectScreens, ASeriesIsHostedWithItsGames) {
+    using kirpich::RoomKind;
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = atHostRoom(w);
+    game.connect.hostRow = HostSetupRow::RULES;
+    frame(game, w, {Action::Confirm});
+    game.connect.rulesRow = GameRulesRow::GAMES;
+    frame(game, w, {Action::Confirm});
+    EXPECT_TRUE(sys::connectFieldFocused(game)) << "A enters the games";
+    frame(game, w, {Action::MenuUp});
+    EXPECT_EQ(game.connect.games.value, 12u) << "the picked place is the tens";
+    frame(game, w, {Action::Start});
+    EXPECT_EQ(probe.roomsHosted, 1);
+    EXPECT_EQ(probe.roomKind, RoomKind::SERIES);
+    EXPECT_EQ(probe.roomGames, 12);
+    EXPECT_EQ(game.room.kind, RoomKind::SERIES);
+    EXPECT_EQ(game.room.games, 12);
+
+    Probe       other;
+    const auto  ow       = other.wiring();
+    GameContext knockout = atHostRoom(ow);
+    knockout.connect.hostRow = HostSetupRow::RULES;
+    frame(knockout, ow, {Action::Confirm});
+    knockout.connect.rulesRow = GameRulesRow::MODE;
+    frame(knockout, ow, {Action::MenuRight});
+    frame(knockout, ow, {Action::Start});
+    EXPECT_EQ(other.roomKind, RoomKind::KNOCKOUT);
+    EXPECT_EQ(knockout.room.kind, RoomKind::KNOCKOUT);
+}
+
+// A click on one of the room's mode arrows steps the mode; a click elsewhere on its line puts the cursor there.
+TEST(ConnectScreens, TheRoomsModeTakesAClickOnItsArrows) {
+    using kirpich::RoomKind;
+    Probe       probe;
+    const auto  w     = probe.wiring();
+    const auto  click = [](int x, int y) {
+        return sys::PointerState{.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+    };
+    GameContext game = atHostRoom(w);
+    game.connect.hostRow = HostSetupRow::RULES;
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::GAME_RULES);
+    frame(game, w, {}, {}, click(100, 50));
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::MODE);
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "a click off the arrows steps nothing";
+    frame(game, w, {}, {}, click(147, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::KNOCKOUT) << "the right arrow";
+    frame(game, w, {}, {}, click(75, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "the left arrow";
+    frame(game, w, {}, {}, click(60, 66));
+    EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GAMES);
+    EXPECT_TRUE(sys::connectFieldFocused(game)) << "a click enters the games";
 }
 
 // Start hosting on the Game Rules page Host Room opens hosts a room with the password, the port and max players, and
@@ -2941,6 +3051,8 @@ TEST(ConnectScreens, StartHostingARoomOpensTheLobby) {
     EXPECT_EQ(probe.roomsHosted, 1);
     EXPECT_EQ(probe.hosted, 0);
     EXPECT_EQ(probe.roomMax, 9);
+    EXPECT_EQ(probe.roomKind, kirpich::RoomKind::SERIES) << "the mode the page opens at";
+    EXPECT_EQ(probe.roomGames, 2);
     EXPECT_EQ(probe.hostPort, 0);
     EXPECT_EQ(game.flow.gameState, GameState::ROOM_LOBBY);
     EXPECT_TRUE(game.room.inRoom);
@@ -2973,7 +3085,7 @@ TEST(ConnectScreens, GameRulesReturnsToThePageThatOpenedIt) {
     EXPECT_EQ(game.connect.hostRow, HostSetupRow::RULES);
 }
 
-// The mouse finds Host Room's rows on their lines, and the Game Rules page's mode row takes no click.
+// The mouse finds Host Room's rows on their lines, and the Game Rules page's.
 TEST(ConnectScreens, HostRoomsPageTakesTheMouse) {
     Probe       probe;
     const auto  w     = probe.wiring();
@@ -2994,7 +3106,7 @@ TEST(ConnectScreens, HostRoomsPageTakesTheMouse) {
     frame(rules, w, {}, {}, click(122));
     ASSERT_EQ(rules.flow.gameState, GameState::GAME_RULES);
     frame(rules, w, {}, {}, click(50));
-    EXPECT_EQ(rules.connect.rulesRow, GameRulesRow::GHOST) << "the room's mode is not the cursor's";
+    EXPECT_EQ(rules.connect.rulesRow, GameRulesRow::MODE) << "the room's mode";
     EXPECT_FALSE(rules.connect.rules.ghost);
     frame(rules, w, {}, {}, click(122));
     EXPECT_EQ(rules.flow.gameState, GameState::ROOM_LOBBY) << "a click on start hosting";
@@ -3023,30 +3135,51 @@ TEST(ConnectScreens, HostRoomsPageDrawsItsSixLines) {
     }
 }
 
-// The Game Rules page Host Room opens, as drawn: the heading, ghost and its value at 32, mode reading endless at 48
-// with no arrow, and start hosting at 120. No wins.
-TEST(ConnectScreens, HostRoomsGameRulesDrawTheRoom) {
+// The Game Rules page Host Room opens, as drawn: the heading, ghost and its value at 32, mode at 48 reading its mode
+// with an arrow toward each mode that lies that way, a Series' games at 64, and start hosting at 120. No wins.
+TEST(ConnectScreens, HostRoomsGameRulesDrawTheMode) {
     namespace r = kirpich::render;
+    using kirpich::RoomKind;
     kirpich::ConnectState ui;
-    ui.hostingRoom     = true;
+    ui.hostingRoom = true;
     sys::openNumberEntry(ui.wins, 4, 1, 255, 3);
-    const auto content = contentOf(
-        r::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
-    expectDrawn(content, r::Glyphs("game rules", 40, 16, 8, kAtlas, kRamp), "the heading");
-    expectDrawn(content, r::Glyphs("ghost", 24, 32, 8, kAtlas, kRamp), "ghost");
-    expectDrawn(content, r::Glyphs("off", 80, 32, 8, kAtlas, kRamp), "its value");
-    expectDrawn(content, r::Glyphs("mode", 24, 48, 8, kAtlas, kRamp), "mode");
-    expectDrawn(content, r::Glyphs("endless", 80, 48, 8, kAtlas, kRamp), "endless");
-    expectDrawn(content, r::Glyphs("start hosting", 24, 120, 8, kAtlas, kRamp), "start hosting");
-    for (const retropp::Sprite& sprite : content) {
-        EXPECT_NE(sprite.y, 48 - 8) << sprite.key.value << ": no arrow over the mode's line";
-        if (sprite.y == 48) {
-            EXPECT_TRUE(sprite.x < 72 || (sprite.x >= 80 && sprite.x < 136)) << sprite.key.value << ": no arrow beside it";
-        }
-    }
-    for (const retropp::Sprite& sprite : content) {
+    sys::openNumberEntry(ui.games, 2, 2, 99, 2);
+    const auto draw = [&ui] {
+        return contentOf(r::ConnectScreen(ui, GameState::GAME_RULES, {}, {}, std::nullopt, {}, true, kAtlas, kRamp));
+    };
+    const auto arrowAt = [](const auto& content, int x) {
+        return std::ranges::any_of(content, [x](const retropp::Sprite& s) { return s.y == 48 && s.x == x; });
+    };
+
+    ui.roomKind        = RoomKind::SERIES;
+    const auto series  = draw();
+    expectDrawn(series, r::Glyphs("game rules", 40, 16, 8, kAtlas, kRamp), "the heading");
+    expectDrawn(series, r::Glyphs("ghost", 24, 32, 8, kAtlas, kRamp), "ghost");
+    expectDrawn(series, r::Glyphs("off", 80, 32, 8, kAtlas, kRamp), "its value");
+    expectDrawn(series, r::Glyphs("mode", 24, 48, 8, kAtlas, kRamp), "mode");
+    expectDrawn(series, r::Glyphs("series", 80, 48, 8, kAtlas, kRamp), "series");
+    expectDrawn(series, r::Glyphs("games", 24, 64, 8, kAtlas, kRamp), "games");
+    expectDrawn(series, r::Glyphs("start hosting", 24, 120, 8, kAtlas, kRamp), "start hosting");
+    EXPECT_FALSE(arrowAt(series, 72)) << "nothing before series";
+    EXPECT_TRUE(arrowAt(series, 144)) << "knockout after it";
+    for (const retropp::Sprite& sprite : series) {
         EXPECT_LT(sprite.y, 136) << sprite.key.value << ": nothing on the status line with nothing to say";
     }
+
+    ui.roomKind          = RoomKind::KNOCKOUT;
+    const auto knockout  = draw();
+    expectDrawn(knockout, r::Glyphs("knockout", 80, 48, 8, kAtlas, kRamp), "knockout");
+    EXPECT_TRUE(arrowAt(knockout, 72));
+    EXPECT_TRUE(arrowAt(knockout, 144));
+    for (const retropp::Sprite& sprite : knockout) {
+        EXPECT_TRUE(sprite.y <= 48 || sprite.y >= 120) << sprite.key.value << ": no games for a Knockout";
+    }
+
+    ui.roomKind         = RoomKind::ENDLESS;
+    const auto endless  = draw();
+    expectDrawn(endless, r::Glyphs("endless", 80, 48, 8, kAtlas, kRamp), "endless");
+    EXPECT_TRUE(arrowAt(endless, 72));
+    EXPECT_FALSE(arrowAt(endless, 144)) << "nothing after endless";
 }
 
 // A found room shows its count under the wins; a found game shows none.

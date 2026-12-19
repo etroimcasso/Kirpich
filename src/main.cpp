@@ -724,8 +724,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return std::nullopt;
         },
         .hostRoom = [&transport, &room, &profile, &game, &settings](
-                        std::string_view, std::uint16_t asked,
-                        int maxPlayers) -> std::optional<kirpich::systems::HostStarted> {
+                        std::string_view, std::uint16_t asked, int maxPlayers, kirpich::RoomKind kind,
+                        int games) -> std::optional<kirpich::systems::HostStarted> {
             const std::optional<std::uint16_t> port = transport.host(asked);
             if (!port) {
                 return std::nullopt;
@@ -733,7 +733,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             room = kirpich::systems::Room{
                 kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
                                        !settings.hideSinglePlayerStats),
-                maxPlayers};
+                maxPlayers, kind, games};
             transport.serveRoom(room);
             return kirpich::systems::HostStarted{.port = *port};
         },
@@ -775,6 +775,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
     const kirpich::systems::RoomWiring roomWiring{
         .startMatch = [&transport, &game] { return transport.startRoomMatch(game); },
         .report     = [&transport, &game](bool won) { transport.reportResult(game, won); },
+        .restart    = [&transport, &game] { transport.restartRoom(game); },
+        .closeRoom  = [&game, &connectWiring] { kirpich::systems::stopHostingToGameRules(game, connectWiring); },
     };
     kirpich::systems::installRoomScreens(dispatcher, roomWiring, connectWiring);
 

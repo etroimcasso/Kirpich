@@ -49,9 +49,13 @@
 // The Game Rules page holds the rules of what is about to be hosted (state/game_rules.h), a row each, and
 // only those that apply to it, then `start hosting`. From Host Game: `ghost` reads off or on, Left for off
 // and Right for on; `wins` is a number, 1 to 255 in three places, the round wins that take the match, which
-// GameRules::wins follows. From Host Room: `ghost`, and `mode`, the room's mode, which reads endless, the one
-// mode there is; the cursor steps over it. Up, Down and Tab walk the rows the cursor stands on, and it opens
-// on `ghost`. `start hosting`, and Start from any row or from inside the wins, listens on the setup screen's
+// GameRules::wins follows. From Host Room: `ghost`; `mode`, the room's mode, which Left and Right step through
+// series, knockout and endless in that order (kRoomModeOrder) with an end stop at each end, opening at series,
+// an arrow drawn toward each mode that lies that way, and a click on an arrow stepping it; and, while the
+// mode reads series, `games`, a number, 2 to 99 in two places at 2 when the page opens, the games a Series
+// plays. Stepping the mode off series with the cursor on `games` moves the cursor to `mode`. Up, Down and Tab
+// walk the rows the cursor stands on, and it opens on `ghost`. `start hosting`, and Start from any row or from
+// inside the wins or the games, listens on the setup screen's
 // port: a game goes to its waiting screen, and a room to its lobby (render/screens/room/room_screens.h). A
 // port that cannot be taken keeps the page, which reads cannot host here. B returns to the setup screen it
 // was opened from with the cursor on `set game rules`. Opening a setup screen from the menu returns the ghost
@@ -93,12 +97,12 @@
 // Backspace still held does nothing in it until it is let go; B on the row then leaves the screen. Changing
 // screens leaves the field too.
 //
-// A number - the host's port, max players, the wins - is a row of the same kind, entered by A or a click on its leftmost
+// A number - the host's port, max players, the wins, the games - is a row of the same kind, entered by A or a click on its leftmost
 // digit, or a click on the digit under it, and taking the frame as a number entry (numberEntryFrame,
 // systems/number_entry.h): Up and Down step the picked place, Left and Right move the pick, the digit keys type.
 // A and Start keep its value, B and Escape put back the value it had when it was entered, each leaving it with the
 // cursor on its row, with TINK; Start from inside a setup screen's number also opens the Game Rules page, and from
-// inside the wins starts hosting. NextField leaves it for the next row.
+// inside the wins or the games starts hosting. NextField leaves it for the next row.
 //
 // The screens reach the network only through ConnectWiring, so the logic opens no socket of its own and
 // a test drives it with stand-ins. Each screen's state is GameContext::connect.
@@ -130,9 +134,10 @@ struct ConnectWiring {
     // joiners that present `password`. Nothing when the port could not be taken.
     std::function<std::optional<HostStarted>(std::string_view password, std::uint16_t port)> host;
 
-    // Listen as host() does, and serve a room of at most `maxPlayers` players over it, the host's own player
-    // seated first. Nothing when the port could not be taken.
-    std::function<std::optional<HostStarted>(std::string_view password, std::uint16_t port, int maxPlayers)>
+    // Listen as host() does, and serve a room of at most `maxPlayers` players over it, run as `kind` - a
+    // Series of `games` games - the host's own player seated first. Nothing when the port could not be taken.
+    std::function<std::optional<HostStarted>(std::string_view password, std::uint16_t port, int maxPlayers,
+                                             RoomKind kind, int games)>
         hostRoom;
 
     // Close the listener and hang up on any joiner. Called by the waiting screen's B, and as the menu
@@ -216,13 +221,16 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
 }
 
 // Whether `row` stands on the Game Rules page opened from Host Room's page (`hostingRoom`) or from Host
-// Game's: the wins on Host Game's alone, the room's mode on Host Room's alone.
-[[nodiscard]] constexpr bool gameRulesRowShown(GameRulesRow row, bool hostingRoom) noexcept {
+// Game's, with the room's mode reading `kind`: the wins on Host Game's alone, the room's mode on Host Room's
+// alone, and the games on Host Room's while the mode reads series.
+[[nodiscard]] constexpr bool gameRulesRowShown(GameRulesRow row, bool hostingRoom, RoomKind kind) noexcept {
     switch (row) {
         case GameRulesRow::WINS:
             return !hostingRoom;
         case GameRulesRow::MODE:
             return hostingRoom;
+        case GameRulesRow::GAMES:
+            return hostingRoom && kind == RoomKind::SERIES;
         case GameRulesRow::GHOST:
         case GameRulesRow::START:
             break;
@@ -230,16 +238,16 @@ void returnToConnectMenu(GameContext& game, ConnectMenuRow row);
     return true;
 }
 
-// Whether the Game Rules page's cursor can stand on `row`: a row the page shows, but the room's mode, which
-// reads endless, the one mode there is, and takes no press.
-[[nodiscard]] constexpr bool gameRulesRowSelectable(GameRulesRow row, bool hostingRoom) noexcept {
-    return row != GameRulesRow::MODE && gameRulesRowShown(row, hostingRoom);
+// Whether the Game Rules page's cursor can stand on `row`: every row the page shows.
+[[nodiscard]] constexpr bool gameRulesRowSelectable(GameRulesRow row, bool hostingRoom, RoomKind kind) noexcept {
+    return gameRulesRowShown(row, hostingRoom, kind);
 }
 
 // Whether a connect screen's text field has been entered in the state `game` is in, and so takes the
 // keyboard: the field or number on the cursor's row - the direct screen's address or password, the search
 // screen's password while a host that wants one is found, the host's setup's password while it wants one,
-// its port or Host Room's max players, or the Game Rules page's wins - with ConnectState::fieldEntered set.
+// its port or Host Room's max players, or the Game Rules page's wins or games - with ConnectState::fieldEntered
+// set.
 // It is the connect screens' part of textFieldFocused (systems/text_input.h), which the host asks.
 [[nodiscard]] bool connectFieldFocused(const GameContext& game) noexcept;
 
