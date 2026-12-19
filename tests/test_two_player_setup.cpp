@@ -96,7 +96,12 @@ int runBulkTransfer(Pair& p) {
     return clocks;
 }
 
-// Both sides through the round init, the master's field filled, ready for the bulk transfer.
+// Run the countdown the round init starts out to its end, on one copy.
+void countDown(GameContext& game) {
+    while (game.flow.gameState == GameState::GET_READY) sys::getReadyFrame(game);
+}
+
+// Both sides through the round init and its countdown, the master's field filled, ready for the bulk transfer.
 Pair pairAtBulkTransfer(std::uint8_t masterHeight, std::uint8_t slaveHeight) {
     Pair p = linkedPair();
     for (GameContext* g : {&p.master, &p.slave}) {
@@ -109,6 +114,8 @@ Pair pairAtBulkTransfer(std::uint8_t masterHeight, std::uint8_t slaveHeight) {
     kirpich::vm::initGarbage(p.master, w.garbageFold, kirpich::vm::kMultiplayerGarbageTopRow);
     sys::initTwoPlayerRound(p.master);
     sys::initTwoPlayerRound(p.slave);
+    countDown(p.master);
+    countDown(p.slave);
     return p;
 }
 
@@ -357,7 +364,7 @@ TEST(TwoPlayerSetup, TheDifficultyInitWritesNoFaceWhereAnIconStands) {
 }
 
 // The round's own box: no face for a player with an icon of their own, whatever the other player has, on a
-// first round and on the rematch that runs the round init as its countdown ends.
+// first round and on the rematch that runs the round init in the difficulty init's tick.
 TEST(TwoPlayerSetup, TheRoundWritesNoFaceWhereAnIconStands) {
     const kirpich::PlayerProfile own   = ownProfile("eric", true);
     const kirpich::PlayerProfile plain = ownProfile("eric", false);
@@ -373,12 +380,10 @@ TEST(TwoPlayerSetup, TheRoundWritesNoFaceWhereAnIconStands) {
                     sys::TwoPlayerWiring w = wiring();
                     w.profile              = profile;
                     sys::initTwoPlayerDifficulty(game, w);
-                    ASSERT_EQ(game.flow.gameState, GameState::GET_READY);
-                    sys::beginRoundAfterCountdown(game, w);
                 } else {
                     sys::initTwoPlayerRound(game, profile);
                 }
-                ASSERT_EQ(game.flow.gameState, GameState::INIT_2P_GAME_2);
+                ASSERT_EQ(game.flow.gameState, GameState::GET_READY);
                 for (std::size_t i = 0; i < 4; ++i) {
                     EXPECT_EQ(game.engine.oam[32 + i], profile == &own ? OamEntry{} : entryOf(face[i]));
                 }
@@ -387,9 +392,10 @@ TEST(TwoPlayerSetup, TheRoundWritesNoFaceWhereAnIconStands) {
     }
 }
 
-// A rematch goes from the difficulty init into the countdown, with no send left pending, and the tick the
-// countdown ends runs the whole round init into the bulk transfer.
-TEST(TwoPlayerSetup, ARematchGoesThroughTheCountdownIntoTheRound) {
+// GameState_16 on a rematch (`jp nz, $76D` -> GameState_17.startGameplay + 3 -> `jp $828`, the whole
+// of GameState_18): one tick from the difficulty init through the round init into the countdown, with no send
+// left pending, and the bulk transfer when the countdown ends.
+TEST(TwoPlayerSetup, ARematchGoesStraightIntoTheRoundAndCountsDown) {
     Pair p = linkedPair();
     for (GameContext* g : {&p.master, &p.slave}) {
         g->multiplayer.subsequentRound = true;
@@ -406,12 +412,13 @@ TEST(TwoPlayerSetup, ARematchGoesThroughTheCountdownIntoTheRound) {
         ASSERT_EQ(g->flow.gameState, GameState::GET_READY);
         EXPECT_EQ(g->getReady, kirpich::GetReadyState{}) << "counting from 3";
         EXPECT_EQ(g->multiplayer.sendPending, 0) << "nothing goes out while it counts";
+        EXPECT_EQ(g->flow.level, 1) << "the round is laid before the count";
     }
     const auto count = [](GameContext& g) {
-        if (g.flow.gameState == GameState::GET_READY) sys::getReadyFrame(g, wiring());
+        if (g.flow.gameState == GameState::GET_READY) sys::getReadyFrame(g);
     };
-    for (int tick = 0; tick < 119; ++tick) step(p, count, count);
-    EXPECT_EQ(p.master.flow.gameState, GameState::GET_READY) << "two seconds";
+    for (int tick = 0; tick < 89; ++tick) step(p, count, count);
+    EXPECT_EQ(p.master.flow.gameState, GameState::GET_READY) << "a second and a half";
     EXPECT_EQ(p.master.multiplayer.sendPending, 0);
     step(p, count, count);
 
@@ -462,7 +469,7 @@ TEST(TwoPlayerSetup, TheHeightWalkIsTwoByThree) {
             GameContext& game = p.master;
             game.multiplayer.marioStartHeight = static_cast<std::uint8_t>(start);
             press(game, {move.action});
-            sys::selectTwoPlayerHeight(game);
+            sys::selectTwoPlayerHeight(game, wiring());
 
             const int expected = move.allowed(start) ? start + move.delta : start;
             EXPECT_EQ(game.multiplayer.marioStartHeight, expected) << start;
@@ -483,7 +490,7 @@ TEST(TwoPlayerSetup, EachSideMovesItsOwnCursorAndTheOtherSeesIt) {
     for (GameContext* g : {&p.master, &p.slave}) g->flow.timer1 = 5;
 
     press(p.master, {Action::MenuRight});
-    const auto select = [](GameContext& g) { sys::selectTwoPlayerHeight(g); };
+    const auto select = [](GameContext& g) { sys::selectTwoPlayerHeight(g, wiring()); };
     step(p, select, select);
     release(p.master);
     step(p, select, select);
@@ -511,22 +518,15 @@ TEST(TwoPlayerSetup, StartCarriesTheStartCodeAndBothSidesEnterTheRound) {
         sys::initTwoPlayerDifficulty(p.master, wiring());
         sys::initTwoPlayerDifficulty(p.slave, wiring());
         const auto select = [](GameContext& g) {
-            if (g.flow.gameState == GameState::SELECT_2P_HEIGHT) sys::selectTwoPlayerHeight(g);
+            if (g.flow.gameState == GameState::SELECT_2P_HEIGHT) sys::selectTwoPlayerHeight(g, wiring());
         };
         step(p, select, select);  // the difficulty init's own send
 
         press(p.master, {act});
-        sys::selectTwoPlayerHeight(p.master);
+        sys::selectTwoPlayerHeight(p.master, wiring());
         EXPECT_EQ(p.master.multiplayer.tx, kirpich::kSerialStartGame) << static_cast<int>(act);
         release(p.master);
         for (int i = 0; i < 4; ++i) step(p, select, select);
-
-        EXPECT_EQ(p.master.flow.gameState, GameState::GET_READY) << static_cast<int>(act);
-        EXPECT_EQ(p.slave.flow.gameState, GameState::GET_READY) << static_cast<int>(act);
-        const auto count = [](GameContext& g) {
-            if (g.flow.gameState == GameState::GET_READY) sys::getReadyFrame(g, wiring());
-        };
-        for (int tick = 0; tick < 120; ++tick) step(p, count, count);
 
         EXPECT_EQ(p.master.flow.gameState, GameState::INIT_2P_GAME) << static_cast<int>(act);
         EXPECT_EQ(p.slave.flow.gameState, GameState::INIT_2P_GAME) << static_cast<int>(act);
@@ -550,6 +550,7 @@ TEST(TwoPlayerSetup, TheRoundInitLaysBothMapsAndTheReadouts) {
         g->field.board[31][kOrigin + 9] = 0x80;
         g->flow.gameType                = GameType::TYPE_A;
         g->flow.level                   = 9;
+        g->getReady                     = kirpich::GetReadyState{.count = 1, .ticks = 7};  // a count left over
         sys::initTwoPlayerRound(*g);
     }
 
@@ -572,7 +573,8 @@ TEST(TwoPlayerSetup, TheRoundInitLaysBothMapsAndTheReadouts) {
             EXPECT_EQ(g->field.board[30][kOrigin + col], kSpace);
             EXPECT_EQ(g->field.board[31][kOrigin + col], kSpace);
         }
-        EXPECT_EQ(g->flow.gameState, GameState::INIT_2P_GAME_2);
+        EXPECT_EQ(g->flow.gameState, GameState::GET_READY) << "the countdown over the round's screen";
+        EXPECT_EQ(g->getReady, kirpich::GetReadyState{}) << "from 3";
     }
     EXPECT_EQ(p.master.display.map[5][16], 3);
     EXPECT_EQ(p.master.display.secondMap[5][16], 3);
@@ -752,7 +754,8 @@ TEST(TwoPlayerSetup, TheRoundWaitsAtTheBarrierThenStarts) {
     EXPECT_FALSE(p.slave.spriteRenderer.slots[kirpich::kPreviewPieceSlot].hidden);
 }
 
-// The installer binds each of the seven states to its handler, and the countdown to GET_READY.
+// The installer binds each of the seven states to its handler, and the countdown to GET_READY; each goes on
+// to the state after it.
 TEST(TwoPlayerSetup, TheInstallerFillsTheEightSlots) {
     sys::GameStateDispatcher dispatcher;
     sys::installTwoPlayerSetupHandlers(dispatcher, wiring());
@@ -776,13 +779,14 @@ TEST(TwoPlayerSetup, TheInstallerFillsTheEightSlots) {
     GameContext height = p.slave;
     height.multiplayer.transferCompleted = 1;
     height.multiplayer.rx                = kirpich::kSerialStartGame;
-    EXPECT_EQ(run(height, GameState::SELECT_2P_HEIGHT).flow.gameState, GameState::GET_READY);
+    EXPECT_EQ(run(height, GameState::SELECT_2P_HEIGHT).flow.gameState, GameState::INIT_2P_GAME);
+
+    EXPECT_EQ(run(p.slave, GameState::INIT_2P_GAME).flow.gameState, GameState::GET_READY);
 
     GameContext counted = p.slave;
-    counted.getReady    = kirpich::GetReadyState{.count = 0, .ticks = sys::kGoTicks - 1};
-    EXPECT_EQ(run(counted, GameState::GET_READY).flow.gameState, GameState::INIT_2P_GAME);
+    counted.getReady    = kirpich::GetReadyState{.count = 1, .ticks = sys::kGetReadyCountTicks - 1};
+    EXPECT_EQ(run(counted, GameState::GET_READY).flow.gameState, GameState::INIT_2P_GAME_2);
 
-    EXPECT_EQ(run(p.slave, GameState::INIT_2P_GAME).flow.gameState, GameState::INIT_2P_GAME_2);
     EXPECT_EQ(run(p.slave, GameState::INIT_2P_GAME_2).link.bulk, BulkStep::SYNC_BOARD);
 
     GameContext prepare = p.slave;

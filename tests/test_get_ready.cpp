@@ -1,46 +1,47 @@
 // The countdown before every two-player round - behavioral tests over its logic
-// (src/render/screens/get_ready/get_ready.h) and its picture (screen.h beside it).
+// (src/render/screens/get_ready/get_ready.h) and its picture inside a field (screen.h beside it).
 //
-// Device-free. The logic is driven tick by tick on a linked pair through the cable stand-in; the picture is a
-// pure function over the countdown's state, read back with a plain atlas. Every asserted value comes from the
-// countdown's stated behavior and its approved picture.
+// Device-free. The logic is driven tick by tick on a linked pair through the cable stand-in, from the round
+// init that starts it; the picture is a pure function of a field and a count, read back with a plain atlas.
+// Every asserted value comes from the countdown's stated behavior and its approved picture: the words stacked
+// inside each field as the pause message stacks its own, each over a dotted rule, the count under them.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <variant>
+#include <vector>
 
 #include <kirpich/action.h>
 #include <kirpich/game_state.h>
 #include <kirpich/serial_code.h>
 #include <kirpich/serial_role.h>
 
+#include "data/tilemaps.h"  // kMultiplayerGameplayTilemap
 #include "render/components/glyphs.h"
 #include "render/screens/get_ready/get_ready.h"
-#include "render/screens/get_ready/layout.h"
 #include "render/screens/get_ready/screen.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
-#include "state/playing_field_state.h"
+#include "state/display_state.h"  // TileSheet
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/link_notice.h"
+#include "systems/opponent_field.h"
 #include "systems/picture.h"
-#include "systems/two_player_round.h"
 #include "systems/two_player_setup.h"
-#include "vm/garbage_fill.h"
 
 #include "two_player_test_support.h"
 
 namespace {
 
-namespace sys    = kirpich::systems;
-namespace r      = kirpich::render;
-namespace layout = kirpich::render::get_ready;
+namespace sys = kirpich::systems;
+namespace r   = kirpich::render;
 using kirpich::Action;
 using kirpich::GameState;
 using kirpich::GetReadyState;
@@ -53,18 +54,17 @@ using two_player_test::wiring;
 // One tick of the countdown on each copy that is on it.
 void countBoth(Pair& p) {
     const auto count = [](GameContext& g) {
-        if (g.flow.gameState == GameState::GET_READY) sys::getReadyFrame(g, wiring());
+        if (g.flow.gameState == GameState::GET_READY) sys::getReadyFrame(g);
     };
     step(p, count, count);
 }
 
-// A linked pair on the countdown from its first tick, as the round start leaves it.
-Pair counting(bool rematch) {
+// A linked pair on the countdown from its first tick, as the round init leaves it.
+Pair counting() {
     Pair p = linkedPair();
     for (GameContext* g : {&p.master, &p.slave}) {
-        g->multiplayer.subsequentRound = rematch;
-        g->flow.gameState              = GameState::GET_READY;
-        g->getReady                    = GetReadyState{};
+        g->getReady = GetReadyState{.count = 1, .ticks = 12};  // a countdown left over from an earlier round
+        sys::initTwoPlayerRound(*g);
     }
     return p;
 }
@@ -92,10 +92,6 @@ r::TileAtlas makeAtlas() {
 
 const r::TileAtlas kAtlas = makeAtlas();
 
-std::span<const retropp::Sprite> contentOf(const r::Layers& layers) {
-    return std::get<retropp::SpriteContent>(layers[1].content).sprites;
-}
-
 std::optional<retropp::Sprite> find(std::span<const retropp::Sprite> sprites, std::string_view key) {
     for (const retropp::Sprite& s : sprites) {
         if (s.key.value == key) return s;
@@ -103,17 +99,42 @@ std::optional<retropp::Sprite> find(std::span<const retropp::Sprite> sprites, st
     return std::nullopt;
 }
 
-r::Sprites centered(std::string_view text, int y) {
-    return r::Glyphs(text, layout::centeredX(text), y, layout::kGlyph, kAtlas, kRamp);
+// The pause message's dotted rule, one tile under each glyph of a word: `count` tiles from (x, y), keyed
+// from `first` in the field whose first pixel is `fieldX`.
+r::Sprites rule(int fieldX, int x, int y, std::size_t count, std::size_t first) {
+    const r::ResolvedTile art = r::resolveSpriteTile(0x29, kirpich::TileSheet::GAMEPLAY, false, kAtlas, kRamp);
+    r::Sprites out;
+    for (std::size_t i = 0; i < count; ++i) {
+        out.push_back(retropp::Sprite{
+            .key     = retropp::ObjectKey{"countdown-" + std::to_string(fieldX) + "-rule-" +
+                                          std::to_string(first + i)},
+            .x       = x + 8 * static_cast<int>(i),
+            .y       = y,
+            .atlas   = art.atlas,
+            .tile    = art.cell,
+            .palette = art.palette,
+        });
+    }
+    return out;
 }
 
-// Whether the content holds exactly `expected`, sprite for sprite, by name, tile and place.
+r::Sprites words(std::string_view text, int x, int y) { return r::Glyphs(text, x, y, 8, kAtlas, kRamp); }
+
+r::Sprites joined(std::initializer_list<r::Sprites> parts) {
+    r::Sprites out;
+    for (const r::Sprites& part : parts) out.insert(out.end(), part.begin(), part.end());
+    return out;
+}
+
+// Whether `content` holds exactly `expected`, sprite for sprite, by name, art and place.
 void expectExactly(std::span<const retropp::Sprite> content, const r::Sprites& expected, std::string_view what) {
     EXPECT_EQ(content.size(), expected.size()) << what;
     for (const retropp::Sprite& want : expected) {
         const auto got = find(content, want.key.value);
         ASSERT_TRUE(got.has_value()) << what << " is missing " << want.key.value;
+        EXPECT_EQ(got->atlas, want.atlas) << what << ": " << want.key.value;
         EXPECT_EQ(got->tile, want.tile) << what << ": " << want.key.value;
+        EXPECT_EQ(got->palette, want.palette) << what << ": " << want.key.value;
         EXPECT_EQ(got->x, want.x) << what << ": " << want.key.value;
         EXPECT_EQ(got->y, want.y) << what << ": " << want.key.value;
     }
@@ -123,16 +144,31 @@ void expectExactly(std::span<const retropp::Sprite> content, const r::Sprites& e
 
 // ── The count ───────────────────────────────────────────────────────────────────────────────────
 
-// 3, 2, 1 and then `go!`, half a second each, on both copies alike.
-TEST(GetReady, CountsDownHalfASecondANumber) {
-    Pair p = counting(false);
+// The round init lays the round and starts the countdown from 3, over the round's screen: the backdrop is in
+// the map, the round's level and lines are set, and the master's rules are asked to go out before the count.
+TEST(GetReady, TheRoundIsLaidBeforeTheCount) {
+    Pair p = counting();
+    for (const GameContext* g : {&p.master, &p.slave}) {
+        EXPECT_EQ(g->flow.gameState, GameState::GET_READY);
+        EXPECT_EQ(g->getReady, GetReadyState{}) << "every round counts from 3";
+        EXPECT_EQ(g->display.map[0][0], kirpich::kMultiplayerGameplayTilemap[0][0]);
+        EXPECT_EQ(g->flow.level, 1);
+        EXPECT_EQ(g->flow.lines, 30);
+    }
+    EXPECT_TRUE(p.master.link.sendRules) << "the rules go out on the tick the round is laid";
+    EXPECT_FALSE(p.slave.link.sendRules);
+}
+
+// 3, 2 and 1, half a second each, on both copies alike; then the bulk transfer straight after the 1, the
+// countdown reset behind it.
+TEST(GetReady, CountsDownHalfASecondANumberThenTheBulkTransfer) {
+    Pair p = counting();
     struct Mark {
         int          tick;
         std::uint8_t count;
     };
     int done = 0;
-    for (const Mark mark : {Mark{29, 3}, Mark{30, 2}, Mark{59, 2}, Mark{60, 1}, Mark{89, 1}, Mark{90, 0},
-                            Mark{119, 0}}) {
+    for (const Mark mark : {Mark{29, 3}, Mark{30, 2}, Mark{59, 2}, Mark{60, 1}, Mark{89, 1}}) {
         while (done < mark.tick) {
             countBoth(p);
             ++done;
@@ -142,39 +178,17 @@ TEST(GetReady, CountsDownHalfASecondANumber) {
         EXPECT_EQ(p.master.flow.gameState, GameState::GET_READY) << "after " << mark.tick << " ticks";
     }
     countBoth(p);
-    EXPECT_EQ(p.master.flow.gameState, GameState::INIT_2P_GAME) << "the round begins at the 120th tick";
-    EXPECT_EQ(p.slave.flow.gameState, GameState::INIT_2P_GAME);
-}
-
-// A first round goes on to the round init, the master's starting garbage laid as it goes and the slave's field
-// left for the garbage that comes over the cable.
-TEST(GetReady, AFirstRoundGoesToTheRoundInitWithTheMastersGarbage) {
-    Pair p = counting(false);
-    for (int tick = 0; tick < 119; ++tick) countBoth(p);
-    for (std::size_t row = kirpich::vm::kMultiplayerGarbageTopRow; row < kirpich::kPlayingFieldRows; ++row) {
-        EXPECT_NE(p.master.field.fieldCell(row, 0), kirpich::kGarbageBlockTileBase) << "not before it ends";
-    }
-    countBoth(p);
-    ASSERT_EQ(p.master.flow.gameState, GameState::INIT_2P_GAME);
-    for (std::size_t row = kirpich::vm::kMultiplayerGarbageTopRow; row < kirpich::kPlayingFieldRows; ++row) {
-        EXPECT_EQ(p.master.field.fieldCell(row, 0), kirpich::kGarbageBlockTileBase) << row;
-        EXPECT_NE(p.slave.field.fieldCell(row, 0), kirpich::kGarbageBlockTileBase) << row;
+    for (const GameContext* g : {&p.master, &p.slave}) {
+        EXPECT_EQ(g->flow.gameState, GameState::INIT_2P_GAME_2) << "the bulk transfer at the 90th tick";
+        EXPECT_EQ(g->getReady, GetReadyState{});
     }
 }
 
-// A rematch runs the round init the tick the countdown ends, straight into the bulk transfer.
-TEST(GetReady, ARematchRunsTheRoundInitWhenItEnds) {
-    Pair p = counting(true);
-    for (int tick = 0; tick < 120; ++tick) countBoth(p);
-    EXPECT_EQ(p.master.flow.gameState, GameState::INIT_2P_GAME_2);
-    EXPECT_EQ(p.slave.flow.gameState, GameState::INIT_2P_GAME_2);
-    EXPECT_EQ(p.master.flow.level, 1);
-}
-
-// No press moves the countdown on or holds it back, and nothing crosses the cable while it counts.
+// No press moves the countdown on or holds it back, the pause cannot be taken, and no byte crosses the cable
+// while it counts.
 TEST(GetReady, NoPressActsAndNothingIsSent) {
-    Pair p = counting(false);
-    for (int tick = 0; tick < 100; ++tick) {
+    Pair p = counting();
+    for (int tick = 0; tick < 80; ++tick) {
         retropp::ActionSet all;
         for (const Action a : {Action::Start, Action::Confirm, Action::Back, Action::MenuUp, Action::MenuLeft}) {
             all.set(retropp::actionId(a), true);
@@ -186,68 +200,71 @@ TEST(GetReady, NoPressActsAndNothingIsSent) {
         EXPECT_EQ(p.master.multiplayer.transferCompleted, 0) << "no byte crossed, tick " << tick;
         EXPECT_EQ(p.slave.multiplayer.transferCompleted, 0) << "no byte crossed, tick " << tick;
         EXPECT_FALSE(p.master.flow.paused);
+        EXPECT_FALSE(p.slave.flow.paused);
     }
-    EXPECT_EQ(p.master.getReady, (GetReadyState{.count = 0, .ticks = 10}));
+    EXPECT_EQ(p.master.getReady, (GetReadyState{.count = 1, .ticks = 20}));
     EXPECT_EQ(p.master.flow.gameState, GameState::GET_READY);
 }
 
-// Both copies leave the height screen for the countdown on the transfer that carries the start code.
-TEST(GetReady, TheHeightScreensStartLeadsHere) {
-    Pair p = linkedPair();
-    sys::initTwoPlayerDifficulty(p.master, wiring());
-    sys::initTwoPlayerDifficulty(p.slave, wiring());
-    const auto select = [](GameContext& g) {
-        if (g.flow.gameState == GameState::SELECT_2P_HEIGHT) sys::selectTwoPlayerHeight(g);
-    };
-    step(p, select, select);
-    p.master.getReady.count = 1;  // a countdown left over from an earlier round
-    p.master.joypad.pressed.set(retropp::actionId(Action::Start), true);
-    sys::selectTwoPlayerHeight(p.master);
-    p.master.joypad.pressed = {};
-    for (int i = 0; i < 4; ++i) step(p, select, select);
-    for (const GameContext* g : {&p.master, &p.slave}) {
-        EXPECT_EQ(g->flow.gameState, GameState::GET_READY);
-        EXPECT_EQ(g->getReady, GetReadyState{}) << "every round counts from 3";
-    }
+// The round's screen is up while it counts: the screen stands at the left with the other field beside it, and
+// each copy's field crosses as in play.
+TEST(GetReady, TheRoundIsOnScreenAndTheFieldCrosses) {
+    Pair p = counting();
+    EXPECT_EQ(sys::pictureFor(p.master), sys::Picture::TWO_PLAYER);
+    EXPECT_TRUE(sys::twoPlayerRoundOnScreen(p.master));
+    EXPECT_TRUE(sys::fieldCrossesThisTick(p.master));
+    EXPECT_TRUE(sys::fieldCrossesThisTick(p.slave));
 }
 
 // ── The picture ─────────────────────────────────────────────────────────────────────────────────
 
-// `get ready` at y 60 and the digit centered on the line under it at 76, for 3, 2 and 1; `go!` alone at 68.
-TEST(GetReady, ThePictureByCount) {
+// Inside the round's own field, from x 16, for 3, 2 and 1: `get` at (44, 24) over its rule at 32, `ready` at
+// (36, 40) over its rule at 48, and the count at (52, 72) - each centered across the field's eighty pixels.
+TEST(GetReady, TheCountInTheOwnField) {
     for (const std::uint8_t count : {std::uint8_t{3}, std::uint8_t{2}, std::uint8_t{1}}) {
-        const r::Layers layers = r::GetReadyScreen(GetReadyState{.count = count}, kAtlas, kRamp);
-        ASSERT_EQ(layers.size(), 2u);
-        EXPECT_EQ(layers[1].z, layout::kGetReadyContentZ);
-        r::Sprites expected = centered("get ready", 60);
-        const r::Sprites digit = centered(std::string(1, static_cast<char>('0' + count)), 76);
-        expected.insert(expected.end(), digit.begin(), digit.end());
-        expectExactly(contentOf(layers), expected, "the count");
-        EXPECT_EQ(digit[0].x, 76) << "the digit centered on the screen";
+        const r::Sprites shown = r::FieldCountdown(16, count, kAtlas, kRamp);
+        expectExactly(shown,
+                      joined({words("get", 44, 24), rule(16, 44, 32, 3, 0), words("ready", 36, 40),
+                              rule(16, 36, 48, 5, 3),
+                              words(std::string(1, static_cast<char>('0' + count)), 52, 72)}),
+                      "the count");
     }
-    const r::Layers layers = r::GetReadyScreen(GetReadyState{.count = 0}, kAtlas, kRamp);
-    expectExactly(contentOf(layers), centered("go!", 68), "go!");
 }
 
-// The countdown is the screen up on GET_READY, and on INIT_2P_GAME until that handler draws the round; it is
-// drawn in the two-player picture, centered, not where a round stands.
-TEST(GetReady, WhereItIsDrawn) {
-    EXPECT_TRUE(r::getReadyShown(GameState::GET_READY));
-    EXPECT_TRUE(r::getReadyShown(GameState::INIT_2P_GAME));
-    EXPECT_FALSE(r::getReadyShown(GameState::SELECT_2P_HEIGHT));
-    EXPECT_FALSE(r::getReadyShown(GameState::INIT_2P_GAME_2));
-    GameContext game;
-    game.multiplayer.isMultiplayer = true;
-    game.flow.gameState            = GameState::GET_READY;
-    EXPECT_EQ(sys::pictureFor(game), sys::Picture::TWO_PLAYER);
-    EXPECT_FALSE(sys::twoPlayerRoundOnScreen(game));
+// The other player's field, from x 168, holds the same words at the same rows, 152 pixels further right.
+TEST(GetReady, TheOtherField) {
+    expectExactly(r::FieldCountdown(168, 2, kAtlas, kRamp),
+                  joined({words("get", 196, 24), rule(168, 196, 32, 3, 0), words("ready", 188, 40),
+                          rule(168, 188, 48, 5, 3), words("2", 204, 72)}),
+                  "the other field's count");
 }
+
+// No sprite in one field shares a name with one in the other, so the two never ease into each other.
+TEST(GetReady, EveryNameIsItsOwn) {
+    std::vector<std::string> names;
+    for (const int field : {16, 168}) {
+        for (const retropp::Sprite& s : r::FieldCountdown(field, 1, kAtlas, kRamp)) names.push_back(s.key.value);
+    }
+    std::sort(names.begin(), names.end());
+    EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end());
+}
+
+// The countdown is drawn on GET_READY alone: the height screen is still up on INIT_2P_GAME, and the round
+// goes on without it from INIT_2P_GAME_2.
+TEST(GetReady, WhereItIsDrawn) {
+    EXPECT_TRUE(r::countdownShown(GameState::GET_READY));
+    EXPECT_FALSE(r::countdownShown(GameState::SELECT_2P_HEIGHT));
+    EXPECT_FALSE(r::countdownShown(GameState::INIT_2P_GAME));
+    EXPECT_FALSE(r::countdownShown(GameState::INIT_2P_GAME_2));
+}
+
+// ── Around it ───────────────────────────────────────────────────────────────────────────────────
 
 // The installer puts the countdown into GET_READY.
 TEST(GetReady, TheInstallerFillsItsSlot) {
     sys::GameStateDispatcher dispatcher;
     sys::installTwoPlayerSetupHandlers(dispatcher, wiring());
-    Pair p = counting(false);
+    Pair p = counting();
     dispatcher.tick(p.master, retropp::ActionSet{});
     EXPECT_EQ(p.master.getReady.ticks, 1);
 }
@@ -255,7 +272,7 @@ TEST(GetReady, TheInstallerFillsItsSlot) {
 // The other copy going while this one counts ends it as it ends any two-player screen past the title: the match
 // abandoned and the dropped-link notice up.
 TEST(GetReady, ADropEndsIt) {
-    Pair p = counting(false);
+    Pair p = counting();
     countBoth(p);
     sys::peerLeft(p.slave);
     EXPECT_EQ(p.slave.flow.gameState, GameState::LINK_DROPPED);

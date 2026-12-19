@@ -6,23 +6,23 @@
 
 namespace kirpich::systems {
 
-void getReadyFrame(GameContext& game, const TwoPlayerWiring& wiring) {
+void getReadyFrame(GameContext& game) {
     GetReadyState& countdown = game.getReady;
     ++countdown.ticks;
-    if (countdown.count > 0) {
-        if (countdown.ticks >= kGetReadyCountTicks) {
-            --countdown.count;
-            countdown.ticks = 0;
-        }
+    if (countdown.ticks < kGetReadyCountTicks) {
         return;
     }
-    if (countdown.ticks >= kGoTicks) {
-        beginRoundAfterCountdown(game, wiring);
+    if (countdown.count > 1) {
+        --countdown.count;
+        countdown.ticks = 0;
+        return;
     }
+    countdown.reset();
+    game.flow.gameState = GameState::INIT_2P_GAME_2;
 }
 
-void installGetReady(GameStateDispatcher& dispatcher, TwoPlayerWiring wiring) {
-    dispatcher.setHandler(GameState::GET_READY, [wiring](GameContext& g) { getReadyFrame(g, wiring); });
+void installGetReady(GameStateDispatcher& dispatcher) {
+    dispatcher.setHandler(GameState::GET_READY, getReadyFrame);
 }
 
 }  // namespace kirpich::systems

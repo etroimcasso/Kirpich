@@ -87,6 +87,7 @@
 #include "render/screens/dmg_screen/screen.h"
 #include "render/screens/first_launch/first_launch.h"
 #include "render/screens/first_launch/screen.h"
+#include "render/screens/get_ready/layout.h"
 #include "render/screens/get_ready/screen.h"
 #include "render/screens/icon_editor/icon_editor.h"
 #include "render/screens/icon_editor/screen.h"
@@ -1194,14 +1195,6 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
-        // So is the countdown before a two-player round.
-        if (kirpich::render::getReadyShown(game.flow.gameState)) {
-            retropp::FrameDrawState screen;
-            screen.layers = kirpich::render::GetReadyScreen(game.getReady, tiles, paletteIndex);
-            submit(screen);
-            return;
-        }
-
         // And the profile screens. The figures are read from the records as the frame is built, so what is on
         // the screen is what the statistics and the achievements hold.
         if (kirpich::render::profileScreenShown(game.flow.gameState)) {
@@ -1432,6 +1425,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
             if (kirpich::systems::twoPlayerRoundOnScreen(game)) {
                 add(kirpich::render::RoundIcon(ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
                                                paletteIndex));
+            }
+            // The countdown before the round, inside both fields.
+            if (kirpich::render::countdownShown(game.flow.gameState)) {
+                namespace get_ready = kirpich::render::get_ready;
+                add(kirpich::render::FieldCountdown(get_ready::kOwnFieldX, game.getReady.count, tiles,
+                                                    paletteIndex));
+                add(kirpich::render::FieldCountdown(get_ready::kOtherFieldX, game.getReady.count, tiles,
+                                                    paletteIndex));
             }
             if (kirpich::render::twoPlayerResultShown(game)) {
                 const kirpich::GameRules& rules = game.flow.twoPlayerRules;

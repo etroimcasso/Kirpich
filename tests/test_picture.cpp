@@ -140,12 +140,12 @@ TEST(Picture, TheSettingsKeepThePictureTheyWereOpenedOver) {
 
 // ── What shares it ────────────────────────────────────────────────────────────────────────────────
 
-// The round is up from the tick that drew it to the tick that draws the result screen over it. The
-// height screen is still up while INIT_2P_GAME waits to run, and the final board is while the result
-// screen's init waits out its delay.
+// The round is up from the tick that drew it - the countdown is counted over it - to the tick that draws
+// the result screen over it. The height screen is still up while INIT_2P_GAME waits to run, and the final
+// board is while the result screen's init waits out its delay.
 TEST(Picture, TheRoundIsOnScreenFromItsDrawingToTheResultScreens) {
     for (const GameState state :
-         {GameState::INIT_2P_GAME_2, GameState::PREPARE_GARBAGE, GameState::TWO_PLAYER_GAME,
+         {GameState::GET_READY, GameState::INIT_2P_GAME_2, GameState::PREPARE_GARBAGE, GameState::TWO_PLAYER_GAME,
           GameState::TWO_PLAYER_END_JINGLE, GameState::INIT_2P_VICTORY, GameState::INIT_2P_DEFEAT}) {
         EXPECT_TRUE(twoPlayerRoundOnScreen(at(state))) << static_cast<int>(state);
     }

@@ -191,7 +191,8 @@ Sprites tallyDigits(std::string_view keyStem, std::uint8_t wins, std::size_t row
 }  // namespace
 
 bool twoPlayerHeightScreenShown(const systems::GameContext& game) noexcept {
-    return game.flow.gameState == GameState::SELECT_2P_HEIGHT;
+    return game.flow.gameState == GameState::SELECT_2P_HEIGHT ||
+           game.flow.gameState == GameState::INIT_2P_GAME;
 }
 
 bool twoPlayerHeightFacesShown(const systems::GameContext& game) noexcept {
