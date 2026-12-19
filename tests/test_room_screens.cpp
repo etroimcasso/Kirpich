@@ -26,6 +26,7 @@
 
 #include "data/sfx.h"
 #include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/glyphs.h"
 #include "render/components/player_card.h"
 #include "render/components/question_mark.h"
@@ -62,7 +63,7 @@ using two_player_test::standInProfile;
 // The room and the network, as the screens reach them: what each seam was asked.
 struct Probe {
     bool              startAnswer = true;
-    int               starts = 0, stoppedHosting = 0, cancels = 0, announced = 0;
+    int               starts = 0, stoppedHosting = 0, cancels = 0, announced = 0, restarts = 0, closes = 0;
     std::vector<bool> reports;
 
     sys::RoomWiring room() {
@@ -71,7 +72,9 @@ struct Probe {
                 ++starts;
                 return startAnswer;
             },
-            .report = [this](bool won) { reports.push_back(won); },
+            .report    = [this](bool won) { reports.push_back(won); },
+            .restart   = [this] { ++restarts; },
+            .closeRoom = [this] { ++closes; },
         };
     }
     sys::ConnectWiring connect() {
@@ -96,6 +99,8 @@ void run(GameContext& game, Probe& probe) {
         case GameState::ROOM_LOBBY:   sys::roomLobby(game, room, connect); return;
         case GameState::ROOM_RESULT:  sys::roomResult(game, room, connect); return;
         case GameState::ROOM_UPDATES: sys::roomUpdates(game, room, connect); return;
+        case GameState::ROOM_TIE_BREAK: sys::roomTieBreak(game, room, connect); return;
+        case GameState::ROOM_CHOICE: sys::roomChoice(game, room, connect); return;
         default: FAIL() << "not a room screen: " << static_cast<int>(game.flow.gameState);
     }
 }
@@ -211,10 +216,12 @@ r::Sprites centered(std::string_view text, int y) {
 
 // ── Which states draw here ──────────────────────────────────────────────────────────────────────
 
-TEST(RoomScreens, TheThreeStatesDrawHere) {
+TEST(RoomScreens, TheFiveStatesDrawHere) {
     EXPECT_TRUE(r::roomScreenShown(GameState::ROOM_LOBBY));
     EXPECT_TRUE(r::roomScreenShown(GameState::ROOM_RESULT));
     EXPECT_TRUE(r::roomScreenShown(GameState::ROOM_UPDATES));
+    EXPECT_TRUE(r::roomScreenShown(GameState::ROOM_TIE_BREAK));
+    EXPECT_TRUE(r::roomScreenShown(GameState::ROOM_CHOICE));
     EXPECT_FALSE(r::roomScreenShown(GameState::HOST_ROOM_SETUP));
     EXPECT_FALSE(r::roomScreenShown(GameState::HOST_APPROVAL));
     EXPECT_FALSE(r::roomScreenShown(GameState::TWO_PLAYER_VICTORY));
@@ -437,7 +444,8 @@ TEST(RoomScreens, TheHostsLobbyAnnounces) {
 
 // A joiner asking to come in raises the host's approval over whichever room screen is up, and it returns there.
 TEST(RoomScreens, AJoinerAskingRaisesTheApproval) {
-    for (const GameState state : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES}) {
+    for (const GameState state : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
+                                  GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE}) {
         Probe       probe;
         GameContext host            = inRoom({"host", "ann"}, true, state);
         host.connect.joinerKnocking = true;
@@ -859,7 +867,7 @@ TEST(RoomScreens, AHostGameMastersClickStartsTheNextMatch) {
 
 // ── The installer ───────────────────────────────────────────────────────────────────────────────
 
-TEST(RoomScreens, TheInstallerFillsTheThreeSlots) {
+TEST(RoomScreens, TheInstallerFillsTheFiveSlots) {
     Probe                    probe;
     sys::GameStateDispatcher dispatcher;
     sys::installRoomScreens(dispatcher, probe.room(), probe.connect());
@@ -876,4 +884,344 @@ TEST(RoomScreens, TheInstallerFillsTheThreeSlots) {
     dispatcher.tick(updates, retropp::ActionSet{});
     dispatcher.tick(updates, actionSet({Action::Back}));
     EXPECT_EQ(updates.flow.gameState, GameState::ROOM_RESULT);
+
+    GameContext tie = inRoom({"host", "ann"}, true, GameState::ROOM_TIE_BREAK);
+    tie.room.phase  = kirpich::RoomPhase::TIE_BREAK;
+    dispatcher.tick(tie, actionSet({Action::Start}));
+    EXPECT_EQ(probe.starts, 2);
+
+    GameContext choice = inRoom({"host", "ann"}, true, GameState::ROOM_CHOICE);
+    choice.room.phase  = kirpich::RoomPhase::OVER;
+    dispatcher.tick(choice, actionSet({Action::Confirm}));
+    EXPECT_EQ(probe.restarts, 1);
+}
+
+// ── The room's tie-breaker and its end ──────────────────────────────────────────────────────────
+
+namespace {
+
+// A room of `names` at `phase`, as this copy holds it, each seat with no series wins or losses.
+GameContext roomAt(std::initializer_list<std::string_view> names, bool hosting, GameState state,
+                   kirpich::RoomPhase phase, kirpich::RoomKind kind = kirpich::RoomKind::SERIES) {
+    GameContext game = inRoom(names, hosting, state);
+    game.room.kind   = kind;
+    game.room.phase  = phase;
+    game.room.standings.resize(game.room.roster.size());
+    return game;
+}
+
+bool drawn(std::span<const retropp::Sprite> content, std::string_view text, int y) {
+    return find(content, centered(text, y)[0].key.value).has_value() &&
+           find(content, centered(text, y)[0].key.value)->y == y;
+}
+
+}  // namespace
+
+// A Knockout's loser is eliminated: `you have been eliminated`, wrapped from y 64, in place of the queue line.
+TEST(RoomScreens, AKnockoutsLoserIsEliminated) {
+    GameContext game = roomAt({"ann", "bob", "cid"}, false, GameState::ROOM_RESULT, kirpich::RoomPhase::PLAYING,
+                              kirpich::RoomKind::KNOCKOUT);
+    sys::enterRoomResult(game, false, true);
+    game.room.lastMatch = kirpich::MatchEnd{.winner = 0, .loser = 2, .next = 1};
+    r::Layers  layers   = screenOf(game);
+    const auto content  = contentOf(layers);
+    expectDrawn(content, centered("you lost!", 32), "you lost");
+    expectDrawn(content, centered("you have been", 64), "the elimination's first line");
+    expectDrawn(content, centered("eliminated", 72), "its second");
+    EXPECT_FALSE(drawn(content, "you will return to", 64)) << "no queue to return to";
+}
+
+// A match that brings the room to its tie-breaker or its end shows no `start next match`, though two seats
+// could play, and the host's Start moves on rather than starting one.
+TEST(RoomScreens, TheRoomsEndShowsNoStartNextMatch) {
+    for (const kirpich::RoomPhase phase : {kirpich::RoomPhase::TIE_BREAK, kirpich::RoomPhase::OVER}) {
+        Probe       probe;
+        GameContext host = roomAt({"host", "ann", "bob"}, true, GameState::ROOM_RESULT, phase);
+        sys::enterRoomResult(host, true, true);
+        host.room.canStart  = true;
+        host.room.lastMatch = kirpich::MatchEnd{.winner = 0, .loser = 2, .next = std::nullopt};
+        {
+            r::Layers layers = screenOf(host);
+            EXPECT_FALSE(drawn(contentOf(layers), "start next match", 132));
+        }
+        frame(host, probe);
+        frame(host, probe, {Action::Start});
+        EXPECT_EQ(probe.starts, 0);
+        EXPECT_EQ(host.flow.gameState, phase == kirpich::RoomPhase::TIE_BREAK ? GameState::ROOM_TIE_BREAK
+                                                                              : GameState::ROOM_CHOICE);
+        EXPECT_EQ(host.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    }
+}
+
+// Every press moves every copy on from the end-of-match screen to the room's tie-breaker or its end; nothing
+// takes it to the lobby, and nothing moves it on without a press.
+TEST(RoomScreens, EveryPressMovesOnToTheRoomsEnd) {
+    struct Press {
+        std::initializer_list<Action> actions;
+        sys::PointerState             mouse;
+    };
+    const std::array<Press, 6> presses{{{{Action::Confirm}, {}},
+                                        {{Action::Start}, {}},
+                                        {{Action::Back}, {}},
+                                        {{}, click(80, 100)},
+                                        {{}, click(80, 100, true)},
+                                        {{}, click(6, 6)}}};
+    for (const Press& press : presses) {
+        Probe       probe;
+        GameContext game = roomAt({"ann", "bob", "cid"}, false, GameState::ROOM_RESULT, kirpich::RoomPhase::OVER);
+        game.room.ownSeat   = 2;
+        game.room.lastMatch = kirpich::MatchEnd{.winner = 0, .loser = 1, .next = std::nullopt};
+        sys::enterRoomResult(game, false, true);
+        frame(game, probe);
+        ASSERT_EQ(game.flow.gameState, GameState::ROOM_RESULT) << "nothing moves on by itself";
+        frame(game, probe, press.actions, press.mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::ROOM_CHOICE);
+        EXPECT_TRUE(game.roomScreen.endShown);
+    }
+}
+
+// The tie-breaker screen: the lobby's heading, `the series is tied!`, `tie breaker` over the first two seats' rows
+// ending with their series records, and the host's `start begin`; a joiner's has no presses.
+TEST(RoomScreens, TheTieBreakerScreen) {
+    GameContext host = roomAt({"ann", "bob", "cid"}, true, GameState::ROOM_TIE_BREAK, kirpich::RoomPhase::TIE_BREAK);
+    host.room.standings[0] = kirpich::RoomSeatStanding{.seriesWins = 2, .seriesLosses = 1};
+    host.room.standings[1] = kirpich::RoomSeatStanding{.seriesWins = 2, .seriesLosses = 1};
+    host.room.standings[2] = kirpich::RoomSeatStanding{.seriesWins = 0, .seriesLosses = 2};
+    {
+        r::Layers  layers  = screenOf(host);
+        const auto content = contentOf(layers);
+        expectDrawn(content, centered("hosting room", 16), "the host's heading");
+        expectDrawn(content, centered("the series is tied!", 32), "the tie");
+        expectDrawn(content, centered("tie breaker", 56), "tie breaker");
+        expectDrawn(content, r::TieBreakRows(host.room.roster, host.room.standings, kNoIcons, kAtlas, kRamp),
+                    "the tied players");
+        expectDrawn(content, r::Glyphs("2-1", 152 - 3 * layout::kGlyph, 72, layout::kGlyph, kAtlas, kRamp),
+                    "the first tied player's series record");
+        expectDrawn(content, r::Glyphs("bob", layout::kRosterNameX, 88, layout::kGlyph, kAtlas, kRamp),
+                    "the second tied player, a row under");
+        EXPECT_FALSE(find(content, "room-tie-2-icon").has_value()) << "two rows";
+        expectDrawn(content, centered("start begin", 132), "the host's presses");
+    }
+    GameContext joiner = roomAt({"ann", "bob"}, false, GameState::ROOM_TIE_BREAK, kirpich::RoomPhase::TIE_BREAK);
+    r::Layers   layers = screenOf(joiner);
+    expectDrawn(contentOf(layers), centered("room", 16), "a joiner's heading");
+    EXPECT_FALSE(drawn(contentOf(layers), "start begin", 132)) << "a joiner waits for the host";
+}
+
+// The tie-breaker's rows draw a seat's series wins and losses, never the player's lifetime record.
+TEST(RoomScreens, TheTieBreakersRowsReadTheSeriesRecord) {
+    std::vector<LinkedProfile> roster{named("ann", 40, 2), named("bob", 1, 30)};
+    const std::vector<kirpich::RoomSeatStanding> standings{{.seriesWins = 1, .seriesLosses = 3},
+                                                          {.seriesWins = 3, .seriesLosses = 1}};
+    const r::Sprites rows = r::TieBreakRows(roster, standings, kNoIcons, kAtlas, kRamp);
+    EXPECT_EQ(r::seriesRecordText(standings[0]), "1-3");
+    expectDrawn(rows, r::Glyphs("1-3", 152 - 3 * layout::kGlyph, 72, layout::kGlyph, kAtlas, kRamp), "ann's");
+    expectDrawn(rows, r::Glyphs("3-1", 152 - 3 * layout::kGlyph, 88, layout::kGlyph, kAtlas, kRamp), "bob's");
+    for (const retropp::Sprite& sprite : rows) {
+        EXPECT_NE(sprite.y, 104) << "two rows, no third";
+    }
+}
+
+// The host's Start, or a click on the presses' line, begins the tie-breaker; a joiner's does nothing.
+TEST(RoomScreens, TheHostStartsTheTieBreaker) {
+    Probe       probe;
+    GameContext host = roomAt({"host", "ann"}, true, GameState::ROOM_TIE_BREAK, kirpich::RoomPhase::TIE_BREAK);
+    frame(host, probe, {Action::Start});
+    EXPECT_EQ(probe.starts, 1);
+    frame(host, probe, {}, click(140, 134));
+    EXPECT_EQ(probe.starts, 2);
+    EXPECT_EQ(host.flow.gameState, GameState::ROOM_TIE_BREAK);
+
+    GameContext joiner = roomAt({"host", "ann"}, false, GameState::ROOM_TIE_BREAK, kirpich::RoomPhase::TIE_BREAK);
+    frame(joiner, probe, {Action::Start});
+    frame(joiner, probe, {}, click(80, 134));
+    EXPECT_EQ(probe.starts, 2);
+    EXPECT_FALSE(joiner.roomScreen.asking);
+}
+
+// Every way out of the tie-breaker screen asks first, as the lobby does, under its heading.
+TEST(RoomScreens, LeavingTheTieBreakerAsksFirst) {
+    for (const sys::PointerState mouse : {sys::PointerState{}, click(80, 80, true), click(6, 6)}) {
+        Probe       probe;
+        GameContext host = roomAt({"host", "ann"}, true, GameState::ROOM_TIE_BREAK, kirpich::RoomPhase::TIE_BREAK);
+        if (mouse.onScreen) {
+            frame(host, probe, {}, mouse);
+        } else {
+            frame(host, probe, {Action::Back});
+        }
+        EXPECT_TRUE(host.roomScreen.asking);
+        {
+            r::Layers layers = screenOf(host);
+            EXPECT_EQ(layers[1].key.value, "room-question");
+        }
+        frame(host, probe, {Action::MenuRight});
+        frame(host, probe, {Action::Confirm});  // "yes"
+        EXPECT_EQ(host.flow.gameState, GameState::GAME_RULES);
+        EXPECT_EQ(probe.stoppedHosting, 1);
+        EXPECT_EQ(host.room, kirpich::RoomState{});
+    }
+}
+
+// The choice screen names who won the room, by its mode, and gives the host its two rows with the cursor before
+// the chosen one; a joiner waits for the host.
+TEST(RoomScreens, TheChoiceScreensWords) {
+    GameContext host  = roomAt({"mario", "luigi"}, true, GameState::ROOM_CHOICE, kirpich::RoomPhase::OVER);
+    host.room.winner  = 0;
+    host.roomScreen.mouseHere = true;
+    {
+        r::Layers  layers  = screenOf(host);
+        const auto content = contentOf(layers);
+        expectDrawn(content, centered("hosting room", 16), "the host's heading");
+        expectDrawn(content, centered("mario wins the", 32), "the series' winner, first line");
+        expectDrawn(content, centered("series!", 40), "its second");
+        expectDrawn(content, r::Glyphs("play again", 24, 72, layout::kGlyph, kAtlas, kRamp), "play again");
+        expectDrawn(content, r::Glyphs("close room", 24, 88, layout::kGlyph, kAtlas, kRamp), "close room");
+        expectDrawn(content, r::Glyphs("-", 8, 72, layout::kGlyph, kAtlas, kRamp), "the cursor on play again");
+        EXPECT_FALSE(find(content, r::BackButton(true, kAtlas, kRamp)[0].key.value).has_value())
+            << "the host's has no back arrow";
+    }
+    host.room.kind          = kirpich::RoomKind::KNOCKOUT;
+    host.roomScreen.chooseClose = true;
+    {
+        r::Layers  layers  = screenOf(host);
+        const auto content = contentOf(layers);
+        expectDrawn(content, centered("mario is the last", 32), "the last standing, first line");
+        expectDrawn(content, centered("one standing!", 40), "its second");
+        expectDrawn(content, r::Glyphs("-", 8, 88, layout::kGlyph, kAtlas, kRamp), "the cursor on close room");
+    }
+    host.room.winner.reset();
+    {
+        r::Layers layers = screenOf(host);
+        EXPECT_FALSE(drawn(contentOf(layers), "mario is the last", 32)) << "nobody seated won it";
+    }
+
+    GameContext joiner = roomAt({"mario", "luigi"}, false, GameState::ROOM_CHOICE, kirpich::RoomPhase::OVER);
+    joiner.room.winner = 1;
+    joiner.roomScreen.mouseHere = true;
+    r::Layers  layers  = screenOf(joiner);
+    const auto content = contentOf(layers);
+    expectDrawn(content, centered("room", 16), "a joiner's heading");
+    expectDrawn(content, centered("luigi wins the", 32), "the winner");
+    expectDrawn(content, centered("waiting for the host", 72), "a joiner waits");
+    expectDrawn(content, r::BackButton(true, kAtlas, kRamp), "a joiner's back arrow");
+    for (const retropp::Sprite& sprite : content) {
+        EXPECT_NE(sprite.y, 88) << "no rows on a joiner's";
+    }
+    const retropp::Sprite cursor = r::Glyphs("-", 8, 72, layout::kGlyph, kAtlas, kRamp)[0];
+    const auto            at8    = find(content, cursor.key.value);
+    EXPECT_FALSE(at8 && at8->tile == cursor.tile) << "no cursor on a joiner's: the line's own letter stands there";
+}
+
+// The host's choice: Up and Down move the cursor with end stops and TINK; A takes the row - play again restarts
+// the room, close room closes it and forgets it.
+TEST(RoomScreens, TheHostsChoice) {
+    Probe       probe;
+    GameContext host = roomAt({"host", "ann"}, true, GameState::ROOM_CHOICE, kirpich::RoomPhase::OVER);
+    frame(host, probe, {Action::MenuUp});
+    EXPECT_FALSE(host.roomScreen.chooseClose);
+    EXPECT_EQ(host.audioCues.square, SquareSfxId{}) << "an end stop says nothing";
+    frame(host, probe, {Action::MenuDown});
+    EXPECT_TRUE(host.roomScreen.chooseClose);
+    EXPECT_EQ(host.audioCues.square, SquareSfxId::TINK);
+    frame(host, probe, {Action::MenuDown});
+    EXPECT_EQ(host.audioCues.square, SquareSfxId{}) << "an end stop says nothing";
+    frame(host, probe, {Action::MenuUp});
+    EXPECT_FALSE(host.roomScreen.chooseClose);
+
+    frame(host, probe, {Action::Confirm});
+    EXPECT_EQ(probe.restarts, 1);
+    EXPECT_EQ(probe.closes, 0);
+    EXPECT_EQ(host.flow.gameState, GameState::ROOM_CHOICE) << "the room's playing again takes it to the lobby";
+
+    frame(host, probe, {Action::MenuDown});
+    frame(host, probe, {Action::Confirm});
+    EXPECT_EQ(probe.closes, 1);
+    EXPECT_EQ(host.room, kirpich::RoomState{}) << "the room is forgotten";
+    EXPECT_FALSE(host.roomScreen.asking) << "no question first";
+}
+
+// The mouse on the host's choice: moving onto a row puts the cursor there, a click takes it, and the right button
+// does nothing.
+TEST(RoomScreens, TheHostsChoiceTakesTheMouse) {
+    Probe       probe;
+    GameContext host = roomAt({"host", "ann"}, true, GameState::ROOM_CHOICE, kirpich::RoomPhase::OVER);
+    sys::PointerState over{.cursor = {40, 90}, .onScreen = true, .moved = true};
+    frame(host, probe, {}, over);
+    EXPECT_TRUE(host.roomScreen.chooseClose);
+    EXPECT_EQ(probe.closes, 0);
+    frame(host, probe, {}, click(80, 80, true));
+    frame(host, probe, {}, click(6, 6));
+    EXPECT_FALSE(host.roomScreen.asking);
+    EXPECT_EQ(host.flow.gameState, GameState::ROOM_CHOICE);
+    frame(host, probe, {}, click(40, 73));
+    EXPECT_EQ(probe.restarts, 1);
+    EXPECT_FALSE(host.roomScreen.chooseClose);
+    frame(host, probe, {}, click(150, 89));
+    EXPECT_EQ(probe.closes, 1);
+}
+
+// A joiner's choice screen waits: A and Start do nothing, and every way out asks before leaving the room.
+TEST(RoomScreens, AJoinersChoiceWaits) {
+    for (const sys::PointerState mouse : {sys::PointerState{}, click(80, 80, true), click(6, 6)}) {
+        Probe       probe;
+        GameContext joiner        = roomAt({"host", "ann"}, false, GameState::ROOM_CHOICE, kirpich::RoomPhase::OVER);
+        joiner.connect.joinedFrom = GameState::CONNECT_SEARCH;
+        frame(joiner, probe, {Action::Confirm});
+        frame(joiner, probe, {Action::Start});
+        frame(joiner, probe, {}, click(40, 73));
+        EXPECT_EQ(probe.restarts + probe.closes, 0);
+        EXPECT_FALSE(joiner.roomScreen.asking);
+        if (mouse.onScreen) {
+            frame(joiner, probe, {}, mouse);
+        } else {
+            frame(joiner, probe, {Action::Back});
+        }
+        EXPECT_TRUE(joiner.roomScreen.asking);
+        frame(joiner, probe, {Action::MenuRight});
+        frame(joiner, probe, {Action::Confirm});  // "yes"
+        EXPECT_EQ(joiner.flow.gameState, GameState::CONNECT_SEARCH);
+        EXPECT_EQ(probe.cancels, 1);
+    }
+}
+
+// Both screens follow the room: playing again takes every copy to the lobby with the roster from its front, and a
+// tie a departure settled gives way to the choice.
+TEST(RoomScreens, TheRoomsEndFollowsTheRoom) {
+    for (const GameState state : {GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE}) {
+        Probe       probe;
+        GameContext game       = roomAt({"ann", "bob", "cid", "dan", "eve"}, false, state, kirpich::RoomPhase::PLAYING);
+        game.roomScreen.scroll   = 1;
+        game.roomScreen.endShown = true;
+        frame(game, probe);
+        EXPECT_EQ(game.flow.gameState, GameState::ROOM_LOBBY);
+        EXPECT_EQ(game.roomScreen.scroll, 0);
+        EXPECT_FALSE(game.roomScreen.endShown);
+    }
+    Probe       probe;
+    GameContext game = roomAt({"ann", "bob"}, false, GameState::ROOM_TIE_BREAK, kirpich::RoomPhase::OVER);
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::ROOM_CHOICE);
+}
+
+// A copy on the lobby when the room has stopped playing is taken on to the tie-breaker or the end, once: a seated
+// player who does not play the tie-breaker waits for it on the lobby.
+TEST(RoomScreens, TheLobbyTakesACopyToTheRoomsEndOnce) {
+    Probe       probe;
+    GameContext game = roomAt({"ann", "bob", "cid"}, false, GameState::ROOM_LOBBY, kirpich::RoomPhase::TIE_BREAK);
+    game.room.ownSeat = 2;
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::ROOM_TIE_BREAK);
+
+    game.room.matchStart = kirpich::RoomMatchStart{};  // the tie-breaker, without this copy
+    frame(game, probe);
+    ASSERT_EQ(game.flow.gameState, GameState::ROOM_LOBBY);
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::ROOM_LOBBY) << "it waits for the tie-breaker on the lobby";
+
+    game.room.phase = kirpich::RoomPhase::PLAYING;
+    frame(game, probe);
+    EXPECT_FALSE(game.roomScreen.endShown);
+    game.room.phase = kirpich::RoomPhase::OVER;
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::ROOM_CHOICE) << "a room that stops again is shown again";
 }

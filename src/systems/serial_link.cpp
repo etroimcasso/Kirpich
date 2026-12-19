@@ -22,8 +22,8 @@ bool isMaster(const GameContext& game) { return game.multiplayer.role == SerialR
 // slave, so this side is the master; the MASTER code means the other side clocked as a master, so this
 // side is the slave; anything else leaves the role as it was. The connect screens elect the same way:
 // a copy on one is a copy at its title with the cable in, and the joiner's confirm screen is where the
-// host's handshake reaches it. A room's lobby, end-of-match screen and Room Updates page elect the same way:
-// a room's next match is clocked from them. A copy that is on its way to the title screen does nothing, and
+// host's handshake reaches it. A room's lobby, end-of-match screen, Room Updates page, tie-breaker screen and
+// choice screen elect the same way: a room's next match is clocked from them. A copy that is on its way to the title screen does nothing, and
 // neither does a copy showing the dropped-link notice, which goes there on the player's press. A copy
 // anywhere else goes to
 // the title screen - a byte arriving while it is not there means the other side has gone back to its
@@ -44,6 +44,8 @@ void handshake(GameContext& game, std::uint8_t byte) {
         case GameState::ROOM_LOBBY:
         case GameState::ROOM_RESULT:
         case GameState::ROOM_UPDATES:
+        case GameState::ROOM_TIE_BREAK:
+        case GameState::ROOM_CHOICE:
             if (byte == static_cast<std::uint8_t>(SerialRole::SLAVE)) {
                 game.multiplayer.role = SerialRole::MASTER;
             } else if (byte == static_cast<std::uint8_t>(SerialRole::MASTER)) {

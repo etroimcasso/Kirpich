@@ -89,10 +89,13 @@ TEST(Picture, EveryTwoPlayerStateTakesTheWiderPicture) {
     }
 }
 
-// A room's result screen and its Room Updates page follow the result screens into the wide picture.
+// A room's result screen, its Room Updates page, its tie-breaker screen and its choice screen follow the result
+// screens into the wide picture.
 TEST(Picture, ARoomsEndOfMatchScreensTakeTheWiderPicture) {
     EXPECT_EQ(pictureFor(at(GameState::ROOM_RESULT)), Picture::TWO_PLAYER);
     EXPECT_EQ(pictureFor(at(GameState::ROOM_UPDATES)), Picture::TWO_PLAYER);
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_TIE_BREAK)), Picture::TWO_PLAYER);
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_CHOICE)), Picture::TWO_PLAYER);
 }
 
 // The title screen's two-player flag is its cursor, so it says nothing about the picture.

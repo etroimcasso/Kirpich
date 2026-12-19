@@ -81,7 +81,8 @@ const LinkedProfile* seatProfile(const kirpich::RoomState& room, std::optional<i
     return &room.roster[static_cast<std::size_t>(*seat)];
 }
 
-// The lobby's heading: the host's `hosting room`, a joiner's `room`. The question to leave stands under it too.
+// The heading of the lobby, the tie-breaker screen and the choice screen: the host's `hosting room`, a joiner's
+// `room`. The question to leave stands under it too.
 std::string_view lobbyHeading(const kirpich::RoomState& room) {
     return room.hosting ? kHostingRoomHeading : kRoomHeading;
 }
@@ -108,7 +109,8 @@ void roomResultPicture(Picture& p, const kirpich::RoomScreenState& ui, const kir
 
     if (ui.played && !ui.won) {
         p.centered(kYouLost, kResultWordsY);
-        p.lines(std::array{kBackOfTheQueue}, kFateWordsY, kFateWidth);
+        p.lines(std::array{room.kind == kirpich::RoomKind::KNOCKOUT ? kEliminated : kBackOfTheQueue}, kFateWordsY,
+                kFateWidth);
     } else {
         if (ui.played) {
             p.centered(kYouWon, kResultWordsY);
@@ -129,7 +131,8 @@ void roomResultPicture(Picture& p, const kirpich::RoomScreenState& ui, const kir
             p.card(*challenger, SerialRole::SLAVE, sheetFor(roomIcons, *next));
         }
     }
-    if (room.hosting && room.canStart) {
+    // While the match has brought the room to its tie-breaker or its end, the next match starts from there.
+    if (room.hosting && room.canStart && room.phase == kirpich::RoomPhase::PLAYING) {
         p.centered(kStartNextMatch, kNoticePressesY);
     }
 }
@@ -163,17 +166,48 @@ void updatesPicture(Picture& p, const kirpich::RoomState& room) {
     }
 }
 
+void tieBreakPicture(Picture& p, const kirpich::RoomState& room, std::span<const IconSheet> roomIcons) {
+    p.centered(lobbyHeading(room), kScreenHeadingY);
+    p.centered(kSeriesIsTied, kTieWordsY);
+    p.centered(kTieBreaker, kTieBreakerWordsY);
+    p.add(TieBreakRows(room.roster, room.standings, roomIcons, p.atlas(), p.ramp()));
+    if (room.hosting) {
+        p.centered(kTieBreakHostPresses, kNoticePressesY);
+    }
+}
+
+void choicePicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, bool blinkOn) {
+    p.centered(lobbyHeading(room), kScreenHeadingY);
+    if (const LinkedProfile* winner = seatProfile(room, room.winner)) {
+        const std::string line = std::string{nameOf(*winner)} + " " +
+                                 std::string{room.kind == kirpich::RoomKind::KNOCKOUT ? kLastOneStanding
+                                                                                      : kWinsTheSeries};
+        p.lines(std::array{std::string_view{line}}, kResultWordsY, kFateWidth);
+    }
+    if (!room.hosting) {
+        p.centered(kWaitingForTheHost, kChoiceFirstRowY);
+        return;
+    }
+    p.add(Glyphs(kPlayAgain, connect::kLabelX, choiceRowY(false), kGlyph, p.atlas(), p.ramp()));
+    p.add(Glyphs(kCloseRoom, connect::kLabelX, choiceRowY(true), kGlyph, p.atlas(), p.ramp()));
+    if (blinkOn) {
+        p.add(Glyphs(connect::kCursor, connect::kCursorX, choiceRowY(ui.chooseClose), kGlyph, p.atlas(), p.ramp()));
+    }
+}
+
 }  // namespace
 
 bool roomScreenShown(GameState state) noexcept {
-    return state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT || state == GameState::ROOM_UPDATES;
+    return state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT || state == GameState::ROOM_UPDATES ||
+           state == GameState::ROOM_TIE_BREAK || state == GameState::ROOM_CHOICE;
 }
 
 Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, GameState state,
                   const kirpich::GameRules& rules, SerialRole role, const std::optional<LinkedProfile>& other,
                   const IconSheet& otherIcon, std::span<const IconSheet> roomIcons, bool blinkOn,
                   const TileAtlas& atlas, std::uint8_t ramp) {
-    if (state == GameState::ROOM_LOBBY && ui.asking) {
+    if (ui.asking && (state == GameState::ROOM_LOBBY || state == GameState::ROOM_TIE_BREAK ||
+                      state == GameState::ROOM_CHOICE)) {
         return {
             BackgroundLayer("room-backdrop", 0, Backdrop(atlas, ramp)),
             YesNoQuestion("room-question", lobbyHeading(room), room.hosting ? kCloseFirstLine : kLeaveFirstLine,
@@ -197,6 +231,15 @@ Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& 
         case GameState::ROOM_UPDATES:
             p.add(BackButton(ui.mouseHere, atlas, ramp));
             updatesPicture(p, room);
+            break;
+        case GameState::ROOM_TIE_BREAK:
+            p.add(BackButton(ui.mouseHere, atlas, ramp));
+            tieBreakPicture(p, room, roomIcons);
+            break;
+        case GameState::ROOM_CHOICE:
+            // The host's ways out are its two rows; a joiner's back arrow asks to leave, as the lobby's does.
+            if (!room.hosting) p.add(BackButton(ui.mouseHere, atlas, ramp));
+            choicePicture(p, ui, room, blinkOn);
             break;
         default:
             break;

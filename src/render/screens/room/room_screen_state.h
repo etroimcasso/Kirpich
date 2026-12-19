@@ -1,7 +1,8 @@
 #pragma once
 
 // What a room's screens are showing: how far the lobby's roster is scrolled, how the match this copy has just
-// played ended, and where the next match's handshake stands.
+// played ended, whether it has been shown the room's tie-breaker or end, the host's row on the choice screen,
+// and where the next match's handshake stands.
 //
 // This is the screens' own state, not the room's. Who is seated and what the host has told this copy are in
 // state/room_state.h. It is a GameContext member of its own, because the screens own their whole state space
@@ -22,8 +23,8 @@ struct RoomScreenState {
     // The mouse is over the picture, so the back arrow is drawn (mouseHereNow, systems/back_button.h).
     bool mouseHere = false;
 
-    // The lobby is asking whether to leave the room - for the host, to close it - and the answer the cursor is
-    // on. It opens on "no".
+    // The screen is asking whether to leave the room - for the host, to close it - and the answer the cursor is
+    // on. It opens on "no". The lobby, the tie-breaker screen and a joiner's choice screen ask.
     bool asking    = false;
     bool answerYes = false;
 
@@ -49,6 +50,14 @@ struct RoomScreenState {
     // This copy has been shown the end of the last match (RoomState::lastMatch), so the lobby does not bring it
     // there again. Cleared once no match has ended since the last one started.
     bool resultShown = false;
+
+    // This copy has been taken on to the tie-breaker screen or the choice screen for the room as it stands, so
+    // the lobby does not bring it there again - a seated player who does not play the tie-breaker waits for it
+    // on the lobby. Cleared when a match ends and when the room is playing again.
+    bool endShown = false;
+
+    // The host's row on the choice screen: `close room`, or `play again` while false.
+    bool chooseClose = false;
 
     // This copy has taken up the match the host started (RoomState::matchStart): its opponent is named, and
     // the handshake is under way.

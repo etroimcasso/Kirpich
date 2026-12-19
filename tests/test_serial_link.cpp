@@ -194,10 +194,11 @@ TEST(SerialLink, TheTitleScreenElectsRoles) {
     EXPECT_EQ(dialer.link.handshakeWait, 0);
 }
 
-// A room's next match is clocked from its lobby, its result screen or its Room Updates page, and each elects
-// a role as the title screen does.
+// A room's next match is clocked from its lobby, its result screen, its Room Updates page, its tie-breaker screen
+// or its choice screen, and each elects a role as the title screen does.
 TEST(SerialLink, TheRoomsScreensElectRoles) {
-    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES}) {
+    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
+                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE}) {
         GameContext dialer = atTitle();
         GameContext dialed = atTitle();
         dialer.flow.gameState = screen;

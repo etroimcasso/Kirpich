@@ -25,9 +25,11 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::TWO_PLAYER_VICTORY:
         case GameState::TWO_PLAYER_DEFEAT:
         case GameState::LINK_DROPPED:
-        // The end-of-match screen and Room Updates follow the result screens in their picture.
+        // The end-of-match screen, Room Updates and the room's end follow the result screens in their picture.
         case GameState::ROOM_RESULT:
         case GameState::ROOM_UPDATES:
+        case GameState::ROOM_TIE_BREAK:
+        case GameState::ROOM_CHOICE:
             return Picture::TWO_PLAYER;
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:

@@ -1025,7 +1025,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const GameState state = game.flow.gameState;
             transport.holdOpen(game.room.hosting &&
                                (state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT ||
-                                state == GameState::ROOM_UPDATES || state == GameState::HOST_APPROVAL));
+                                state == GameState::ROOM_UPDATES || state == GameState::ROOM_TIE_BREAK ||
+                                state == GameState::ROOM_CHOICE || state == GameState::HOST_APPROVAL));
         }
         transport.drain(game);
 

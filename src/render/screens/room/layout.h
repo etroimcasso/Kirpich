@@ -1,8 +1,8 @@
 #pragma once
 
-// Where a room's three screens put things, in viewport pixels, and every word they draw.
+// Where a room's five screens put things, in viewport pixels, and every word they draw.
 //
-// The three are laid out as the connect screens' notices are, and share their places
+// The five are laid out as the connect screens' notices are, and share their places
 // (render/screens/connect/layout.h): a heading at the top, centered lines under it, the card in its box near
 // the bottom, and the presses on the bottom line.
 //
@@ -12,6 +12,10 @@
 //                      standing winner's row marked; the presses
 //   the end-of-match   what the match came to for this copy, and the next challenger's card
 //   Room Updates       the heading `room updates`, and a passage per player who has left
+//   the tie-breaker    the lobby's heading; `the series is tied!`; `tie breaker` over the two tied players' rows,
+//                      each ending with the player's series wins and losses; the host's presses
+//   the choice         the lobby's heading; who won the room; the host's two rows with the cursor before the
+//                      chosen one, or a joiner's `waiting for the host`
 //
 // The checks at the bottom keep everything inside the screen and clear of the rest. Shared by the screen
 // function, by the logic, which finds what the mouse is over, and by the tests that read it back.
@@ -64,6 +68,7 @@ inline constexpr std::string_view kYouLost           = "you lost!";
 inline constexpr std::string_view kTheNextChallenger = "the next challenger";
 inline constexpr std::string_view kNextChallenger    = "next challenger";
 inline constexpr std::string_view kBackOfTheQueue    = "you will return to the back of the queue";
+inline constexpr std::string_view kEliminated        = "you have been eliminated";
 inline constexpr std::string_view kHasDefeated       = "has defeated";
 inline constexpr std::string_view kHasWon            = "has won!";
 inline constexpr std::string_view kStartNextMatch    = "start next match";
@@ -71,6 +76,18 @@ inline constexpr std::string_view kPushStart         = "push start";
 
 // A Room Updates passage: the player's name, then this.
 inline constexpr std::string_view kHasLeftTheRoom = "has left the room";
+
+// The tie-breaker screen, and the host's presses on it.
+inline constexpr std::string_view kSeriesIsTied        = "the series is tied!";
+inline constexpr std::string_view kTieBreaker          = "tie breaker";
+inline constexpr std::string_view kTieBreakHostPresses = "start begin";
+
+// The choice screen: the winner's name, then the line for the room's mode; the host's two rows; a joiner's line.
+inline constexpr std::string_view kWinsTheSeries     = "wins the series!";
+inline constexpr std::string_view kLastOneStanding   = "is the last one standing!";
+inline constexpr std::string_view kPlayAgain         = "play again";
+inline constexpr std::string_view kCloseRoom         = "close room";
+inline constexpr std::string_view kWaitingForTheHost = "waiting for the host";
 
 // ── The lobby ───────────────────────────────────────────────────────────────────────────────────
 
@@ -134,6 +151,41 @@ inline constexpr int kUpdatesFirstY   = 32;
 inline constexpr int kUpdatesWidth    = 20;
 inline constexpr int kUpdatesMaxLines = (kNoticePressesY - kUpdatesFirstY) / kResultLineStep;
 
+// ── The tie-breaker ─────────────────────────────────────────────────────────────────────────────
+
+// `the series is tied!`, `tie breaker`, and the two tied players' rows, a roster row each, kRosterPitch apart
+// from kTieRowsFirstY.
+inline constexpr int kTieWordsY        = 32;
+inline constexpr int kTieBreakerWordsY = 56;
+inline constexpr int kTieRowsFirstY    = 72;
+inline constexpr int kTieRows          = 2;
+
+// ── The choice ──────────────────────────────────────────────────────────────────────────────────
+
+// Who won the room, wrapped to kFateWidth from kResultWordsY; the host's `play again` and `close room` at
+// connect::kLabelX, kChoiceRowPitch apart from kChoiceFirstRowY, the cursor before the chosen one at
+// connect::kCursorX; a joiner's `waiting for the host`, centered on the first row's line.
+inline constexpr int kChoiceFirstRowY = 72;
+inline constexpr int kChoiceRowPitch  = 16;
+
+[[nodiscard]] constexpr int choiceRowY(bool close) noexcept {
+    return close ? kChoiceFirstRowY + kChoiceRowPitch : kChoiceFirstRowY;
+}
+
+// The host's row under a pixel - true for `close room`, false for `play again` - its line and connect::kRowMargin
+// above and below it, across the screen; nothing off both.
+[[nodiscard]] constexpr std::optional<bool> choiceRowAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    const auto line = [y](int rowY) {
+        return y >= rowY - connect::kRowMargin && y < rowY + kGlyph + connect::kRowMargin;
+    };
+    if (line(choiceRowY(false))) return false;
+    if (line(choiceRowY(true))) return true;
+    return std::nullopt;
+}
+
 // ── Depths ──────────────────────────────────────────────────────────────────────────────────────
 
 // The content draws over the backdrop; the arrows stand above the glyphs and the pictures inside it.
@@ -158,6 +210,24 @@ static_assert(kCardY + kCardHeight <= kNoticePressesY, "the card runs into the p
 static_assert(kFateWordsY + 3 * kResultLineStep <= kNoticePressesY, "the loser's fate runs into the presses");
 static_assert(kUpdatesFirstY + kUpdatesMaxLines * kResultLineStep <= kNoticePressesY,
               "the departures run into the presses");
+static_assert(kTieWordsY + kGlyph <= kTieBreakerWordsY, "`the series is tied!` runs into `tie breaker`");
+static_assert(kTieBreakerWordsY + kGlyph <= kTieRowsFirstY, "`tie breaker` runs into the first tied player");
+static_assert(kTieRowsFirstY + kTieRows * kRosterPitch <= kNoticePressesY, "the tied players run into the presses");
+static_assert(static_cast<int>(kSeriesIsTied.size()) * kGlyph <= kScreenWidth,
+              "`the series is tied!` is wider than the screen");
+static_assert(kResultWordsY + kResultMaxLines * kResultLineStep <= kChoiceFirstRowY - kResultLineStep,
+              "who won the room runs into the host's rows");
+static_assert(choiceRowY(true) + kGlyph <= kNoticePressesY, "`close room` runs into the presses");
+static_assert(choiceRowY(false) + kGlyph + connect::kRowMargin <= choiceRowY(true) - connect::kRowMargin,
+              "the host's two rows' lines overlap");
+static_assert(connect::kLabelX + static_cast<int>(kPlayAgain.size()) * kGlyph <= kScreenWidth,
+              "`play again` runs off the screen");
+static_assert(static_cast<int>(kWaitingForTheHost.size()) * kGlyph <= kScreenWidth,
+              "`waiting for the host` is wider than the screen");
+static_assert(choiceRowAt(connect::kLabelX, choiceRowY(false)) == false &&
+                  choiceRowAt(connect::kLabelX, choiceRowY(true)) == true &&
+                  !choiceRowAt(connect::kLabelX, kResultWordsY),
+              "the host's rows are found on their lines alone");
 static_assert(static_cast<int>(kTheNextChallenger.size()) * kGlyph <= kScreenWidth,
               "`the next challenger` is wider than the screen");
 static_assert(static_cast<int>(kLobbyHostPresses.size()) * kGlyph <= kScreenWidth,

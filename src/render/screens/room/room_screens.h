@@ -1,6 +1,7 @@
 #pragma once
 
-// A room's screens' logic: the lobby, the end-of-match screen and the Room Updates page. They draw nothing
+// A room's screens' logic: the lobby, the end-of-match screen, the Room Updates page, the tie-breaker screen and
+// the choice screen. They draw nothing
 // and name no drawing type - each picture is a function of the room and the screens' state, built by
 // RoomScreen (screen.h beside this file).
 //
@@ -17,7 +18,10 @@
 //                  lobby is as it was. Every other way out - the back arrow, the right button, a click on the
 //                  presses' B - asks the same.
 //
-// While a match is being played the host's lobby shows only `b close`, and its Start does nothing.
+// While a match is being played the host's lobby shows only `b close`, and its Start does nothing. A room that has
+// stopped playing - a seat leaving settled a Knockout or a tie, or this copy was seated after it stopped - takes a
+// copy on the lobby on to the tie-breaker screen or the choice screen, once: a seated player who does not play the
+// tie-breaker waits for it on the lobby.
 //
 // The end-of-match screen (ROOM_RESULT) follows every match in a room, and every match of a Host Game. A
 // player in a room reaches it from the match's last result screen (enterRoomResult) and tells the room's
@@ -25,7 +29,8 @@
 // says the match has ended. It shows what the match came to for this copy:
 //
 //   the winner     `you won!`, and over the card of the player it meets next `the next challenger`
-//   the loser      `you lost!`, and `you will return to the back of the queue`
+//   the loser      `you lost!`, and `you will return to the back of the queue` - in a Knockout `you have been
+//                  eliminated`
 //   a watcher      `<winner> has defeated <loser>!`, and over the card `next challenger`
 //   Host Game      the winner's screen or `you lost!`, both with the other player's card over `the next
 //                  challenger`, and `push start` on the master's
@@ -36,24 +41,52 @@
 //   B              in a room, the lobby, where the host can close the room and a joiner leave it; a Host
 //                  Game's end-of-match screen takes no B
 //
+// When the match has brought a Series to its tie-breaker, or a Series or a Knockout to its end, the screen shows
+// no `start next match`, and A, Start, B, a click anywhere, the right button or the back arrow move every copy
+// on to the tie-breaker screen or the choice screen; the lobby is not reached from it until the room plays again.
+//
 // Room Updates (ROOM_UPDATES) names every player who has left since the last match ended. While anyone has, it
 // comes up by itself as a match ends, ahead of the end-of-match screen - for a player, a watcher and the host
 // alike - and A, B, Start, a click, the right button or the back arrow moves on to the end-of-match screen, the
 // same for every copy, once a match. The next match starts only from the end-of-match screen.
 //
-// On all three a room's next match is taken up as the host tells it (RoomState::matchStart): a copy that plays
+// The tie-breaker screen (ROOM_TIE_BREAK) comes up when a Series' games are played with two or more players tied
+// for the most wins. It names the two tied players who play the tie-breaker - the room has moved them to the
+// front of the queue - and their wins and losses in the series.
+//
+//   Start          the host: begin the tie-breaker match; a click on the presses' line does the same
+//   B              asks first, as on the lobby: the host's `close the room`, a joiner's `leave the room`; the
+//                  back arrow and the right button ask the same
+//
+// The choice screen (ROOM_CHOICE) comes up when a Series or a Knockout has ended. It names who won the room.
+//
+//   Up, Down       the host: the cursor between `play again` and `close room`, with TINK, stopping at either
+//                  end
+//   A              the host: take the row - `play again` puts every seat back in arrival order with the scores
+//                  cleared, and every copy goes to the lobby; `close room` hangs up on everyone, with no question
+//                  first, and returns the host to the Game Rules page on `start hosting`
+//   B              a joiner, who waits for the host: asks first, as on the lobby, and leaves the room on "yes";
+//                  the host's B does nothing, its two rows being its ways out
+//
+// Both follow the room: once the host plays again every copy goes to the lobby, the roster from its front, and a
+// tie a departure has settled gives way to the choice screen.
+//
+// On all five a room's next match is taken up as the host tells it (RoomState::matchStart): a copy that plays
 // it clocks the handshake when it is the master, or answers the master's clock, and both go to the music
 // screen; a copy that does not play it waits on the lobby, and its end brings it to the end-of-match screen,
 // once a match: a copy that goes back to the lobby from there stays.
-// The host raises its approval screen over any of the three when a joiner asks to come in, and the approval
+// The host raises its approval screen over any of the five when a joiner asks to come in, and the approval
 // returns to the screen it was raised over.
 //
-// The mouse: the back arrow at the top left of the lobby, of a room's end-of-match screen and of Room Updates
-// (systems/back_button.h), and the right button anywhere on them, go back as B does. A click on the lobby's
+// The mouse: the back arrow at the top left of the lobby, of a room's end-of-match screen, of Room Updates, of the
+// tie-breaker screen and of a joiner's choice screen (systems/back_button.h), and the right button anywhere on
+// them, go back as B does. A click on the lobby's
 // presses gives the half it lands on - the host's left half Start and its right half B, or either half B while
 // only `b close` or a joiner's `b leave` shows - and a click on a scroll arrow scrolls. The question takes the
 // mouse as every question does. On the end-of-match screen a click on the presses' line is Start for the
-// room's host and for a Host Game's master; on Room Updates any click moves on.
+// room's host and for a Host Game's master; on Room Updates any click moves on. On the tie-breaker screen a click
+// on the presses' line is the host's Start. On the host's choice screen moving onto a row puts the cursor there and
+// a click on a row takes it; the host's has no back arrow, and its right button does nothing.
 //
 // The screens reach the room only through RoomWiring and the network through ConnectWiring
 // (render/screens/connect/connect.h), so a test drives them with stand-ins. Their own state is
@@ -102,8 +135,10 @@ void enterRoomResult(GameContext& game, bool won, bool report);
 void roomLobby(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomResult(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomUpdates(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
+void roomTieBreak(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
+void roomChoice(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 
-// Install the three handlers into ROOM_LOBBY, ROOM_RESULT and ROOM_UPDATES.
+// Install the five handlers into ROOM_LOBBY, ROOM_RESULT, ROOM_UPDATES, ROOM_TIE_BREAK and ROOM_CHOICE.
 void installRoomScreens(GameStateDispatcher& dispatcher, RoomWiring room, ConnectWiring connect);
 
 }  // namespace kirpich::systems

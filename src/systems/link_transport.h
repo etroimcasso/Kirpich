@@ -412,7 +412,7 @@ public:
     // ends it.
     void serveRoom(Room& room);
 
-    // Whether the room's host is on a screen that can ask its player about a joiner: the room's three screens
+    // Whether the room's host is on a screen that can ask its player about a joiner: the room's five screens
     // and the approval raised over one of them. The frame sets it before every drain.
     void holdOpen(bool open) noexcept;
 

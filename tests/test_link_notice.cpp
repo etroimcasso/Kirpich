@@ -267,7 +267,8 @@ TEST(LinkNotice, TheInstallerFillsTheSlot) {
 // A copy waiting in a room has no role elected, and the host going still takes it to the notice, wherever
 // in the room it is; the room is forgotten.
 TEST(LinkNotice, TheHostGoingTakesEveryRoomScreenToTheNotice) {
-    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES}) {
+    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
+                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE}) {
         GameContext game;
         game.flow.gameState = screen;
         game.room.inRoom    = true;

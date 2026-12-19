@@ -15,6 +15,7 @@
 #include "render/screens/room/roster.h"  // rosterScrollLimit
 #include "retropp/input.h"               // actionId
 #include "systems/back_button.h"
+#include "systems/field_row.h"  // showRowCursor
 #include "systems/game_state_dispatcher.h"
 #include "systems/link_discovery.h"  // kAnnounceEveryTicks
 #include "systems/link_notice.h"     // returnProtocolToBoot
@@ -36,7 +37,7 @@ bool pressed(const GameContext& game, Action action) {
 
 void cue(GameContext& game, SquareSfxId sound) { game.audioCues.square = sound; }
 
-// Onto another of the three screens: the cursor shown and the blink armed, with the screen-change cue.
+// Onto another of the room's screens: the cursor shown and the blink armed, with the screen-change cue.
 void moveTo(GameContext& game, GameState state) {
     game.roomScreen.asking     = false;
     game.screens.cursorVisible = true;
@@ -140,6 +141,38 @@ bool raisedApproval(GameContext& game) {
     return true;
 }
 
+// ── The room's tie-breaker and its end ───────────────────────────────────────────────────────────
+
+// The screen the room's mode puts a copy on once it has stopped playing: the tie-breaker's while its Series is
+// tied, the choice's once it is over.
+GameState roomEndScreen(const RoomState& room) {
+    return room.phase == RoomPhase::TIE_BREAK ? GameState::ROOM_TIE_BREAK : GameState::ROOM_CHOICE;
+}
+
+// On to the tie-breaker or the room's end, the choice's cursor on `play again`.
+void toRoomEnd(GameContext& game) {
+    game.roomScreen.endShown    = true;
+    game.roomScreen.chooseClose = false;
+    moveTo(game, roomEndScreen(game.room));
+}
+
+// The tie-breaker screen and the choice screen follow the room: once the host has played again it is playing,
+// and every copy goes to the lobby, the roster from its front; a tie a departure has settled is over, and the
+// tie-breaker screen gives way to the choice. Returns whether it took the frame.
+bool followRoomPhase(GameContext& game) {
+    if (game.room.phase == RoomPhase::PLAYING) {
+        game.roomScreen.scroll   = 0;
+        game.roomScreen.endShown = false;
+        moveTo(game, GameState::ROOM_LOBBY);
+        return true;
+    }
+    if (roomEndScreen(game.room) != game.flow.gameState) {
+        toRoomEnd(game);
+        return true;
+    }
+    return false;
+}
+
 // ── The lobby ─────────────────────────────────────────────────────────────────────────────────────
 
 // Scroll the roster a row; beyond either end it stays, and says nothing.
@@ -153,13 +186,14 @@ void scrollRoster(GameContext& game, int delta) {
     cue(game, SquareSfxId::TINK);
 }
 
-// Every way out of the lobby asks first: the shared question, opening on "no".
+// Every way out of the lobby, the tie-breaker screen and a joiner's choice screen asks first: the shared
+// question, opening on "no".
 void askToLeave(GameContext& game) {
     game.roomScreen.asking = true;
     openYesNoQuestion(game, game.roomScreen.answerYes);
 }
 
-// The lobby's way out, once the question has had its "yes": the host stops hosting and returns to the Game
+// The way out of a room's screen, once the question has had its "yes": the host stops hosting and returns to the Game
 // Rules page; a joiner hangs up and returns to the screen it dialed from. The room is forgotten either way.
 void leaveLobby(GameContext& game, const ConnectWiring& connect) {
     if (game.room.hosting) {
@@ -178,6 +212,7 @@ void toResultAsWatcher(GameContext& game) {
     ui.won              = false;
     ui.reportOwed       = false;
     ui.resultShown      = true;
+    ui.endShown         = false;
     ui.updatesShown     = !game.room.departures.empty();
     moveTo(game, ui.updatesShown ? GameState::ROOM_UPDATES : GameState::ROOM_RESULT);
 }
@@ -229,7 +264,7 @@ bool lobbyPointerFrame(GameContext& game, const RoomWiring& room) {
     return false;
 }
 
-// The question's frame: "yes" leaves the room; "no" and B return to the lobby as it was.
+// The question's frame: "yes" leaves the room; "no" and B return to the screen as it was.
 void leaveQuestionFrame(GameContext& game, const ConnectWiring& connect) {
     RoomScreenState&     ui     = game.roomScreen;
     const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
@@ -242,6 +277,48 @@ void leaveQuestionFrame(GameContext& game, const ConnectWiring& connect) {
     }
     ui.asking = false;
     closeYesNoQuestion(game, ui.answerYes);
+}
+
+// Whether this frame's presses move on from the end-of-match screen while the room is at its tie-breaker or its
+// end: A, Start, B, a click anywhere, the right button or the back arrow.
+bool movesOnToRoomEnd(const GameContext& game) {
+    const PointerState& mouse = game.joypad.pointer;
+    return pressed(game, Action::Confirm) || pressed(game, Action::Start) || pressed(game, Action::Back) ||
+           mouseGoesBack(mouse) || (mouse.onScreen && mouse.clicked);
+}
+
+// The host's choice once its Series or Knockout is over: play again, or close the room - every player hung up on,
+// and the host back on the Game Rules page with the room forgotten.
+void choose(GameContext& game, const RoomWiring& wiring, bool close) {
+    if (!close) {
+        if (wiring.restart) wiring.restart();
+        return;
+    }
+    if (wiring.closeRoom) wiring.closeRoom();
+    game.room.reset();
+    game.roomScreen.reset();
+}
+
+// The mouse on the host's choice screen: moving onto a row puts the cursor there, and a click on one takes it.
+// Returns whether the mouse took the frame.
+bool choicePointerFrame(GameContext& game, const RoomWiring& wiring) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen || !(mouse.moved || mouse.clicked)) {
+        return false;
+    }
+    const std::optional<bool> over = layout::choiceRowAt(mouse.cursor.x, mouse.cursor.y);
+    if (!over) {
+        return false;
+    }
+    if (*over != game.roomScreen.chooseClose) {
+        game.roomScreen.chooseClose = *over;
+        showRowCursor(game);
+    }
+    if (mouse.clicked) {
+        choose(game, wiring, *over);
+        return true;
+    }
+    return false;
 }
 
 // ── The end-of-match screen ───────────────────────────────────────────────────────────────────────
@@ -305,6 +382,14 @@ void roomLobby(GameContext& game, const RoomWiring& room, const ConnectWiring& c
         toResultAsWatcher(game);
         return;
     }
+    // A room that has stopped playing - a seat leaving settled a Knockout or a tie, or this copy was seated after
+    // it stopped - takes a copy on to its tie-breaker or its end, once.
+    if (game.room.phase == RoomPhase::PLAYING) {
+        ui.endShown = false;
+    } else if (!ui.endShown) {
+        toRoomEnd(game);
+        return;
+    }
     if (game.room.hosting && (ui.tick - 1) % kAnnounceEveryTicks == 0 && connect.announce) {
         connect.announce();
     }
@@ -347,6 +432,11 @@ void roomResult(GameContext& game, const RoomWiring& room, const ConnectWiring&)
         return;
     }
 
+    // A match that has brought the room to its tie-breaker or its end moves every copy on to it, on any press.
+    if (game.room.phase != RoomPhase::PLAYING) {
+        if (movesOnToRoomEnd(game)) toRoomEnd(game);
+        return;
+    }
     if (pressed(game, Action::Back) || mouseGoesBack(game.joypad.pointer)) {
         moveTo(game, GameState::ROOM_LOBBY);
         return;
@@ -370,6 +460,55 @@ void roomUpdates(GameContext& game, const RoomWiring& room, const ConnectWiring&
     }
 }
 
+void roomTieBreak(GameContext& game, const RoomWiring& room, const ConnectWiring& connect) {
+    beginFrame(game);
+    if (raisedApproval(game) || followMatchStart(game) || followRoomPhase(game)) {
+        return;
+    }
+    if (game.roomScreen.asking) {
+        leaveQuestionFrame(game, connect);
+        return;
+    }
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
+        askToLeave(game);
+        return;
+    }
+    if (game.room.hosting && (pressed(game, Action::Start) || clickedPresses(game))) {
+        startNextMatch(room);
+    } else if (pressed(game, Action::Back)) {
+        askToLeave(game);
+    }
+}
+
+void roomChoice(GameContext& game, const RoomWiring& room, const ConnectWiring& connect) {
+    beginFrame(game);
+    if (raisedApproval(game) || followMatchStart(game) || followRoomPhase(game)) {
+        return;
+    }
+    RoomScreenState& ui = game.roomScreen;
+    if (!game.room.hosting) {
+        if (ui.asking) {
+            leaveQuestionFrame(game, connect);
+        } else if (pressed(game, Action::Back) || mouseGoesBack(game.joypad.pointer)) {
+            askToLeave(game);
+        }
+        return;
+    }
+    if (choicePointerFrame(game, room)) {
+        return;
+    }
+    if (pressed(game, Action::MenuUp) && ui.chooseClose) {
+        ui.chooseClose = false;
+        cue(game, SquareSfxId::TINK);
+    } else if (pressed(game, Action::MenuDown) && !ui.chooseClose) {
+        ui.chooseClose = true;
+        cue(game, SquareSfxId::TINK);
+    } else if (pressed(game, Action::Confirm)) {
+        choose(game, room, ui.chooseClose);
+    }
+}
+
 void installRoomScreens(GameStateDispatcher& dispatcher, RoomWiring room, ConnectWiring connect) {
     const auto install = [&dispatcher, &room, &connect](GameState state,
                                                         void (*handler)(GameContext&, const RoomWiring&,
@@ -379,6 +518,8 @@ void installRoomScreens(GameStateDispatcher& dispatcher, RoomWiring room, Connec
     install(GameState::ROOM_LOBBY, roomLobby);
     install(GameState::ROOM_RESULT, roomResult);
     install(GameState::ROOM_UPDATES, roomUpdates);
+    install(GameState::ROOM_TIE_BREAK, roomTieBreak);
+    install(GameState::ROOM_CHOICE, roomChoice);
 }
 
 }  // namespace kirpich::systems
