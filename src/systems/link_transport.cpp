@@ -373,6 +373,15 @@ void LinkTransport::decline() {
     knocking_ = -1;
 }
 
+void LinkTransport::stopHosting() {
+    if (room_) {
+        for (const Member& member : members_) {
+            expectDeclared(link_->peer(member.peer).send(LinkMessage::REMOVED, RemovedFrame{.reason = kRoomClosed}));
+        }
+    }
+    reopen();
+}
+
 void LinkTransport::confirm() {
     if (!accepted_ || !link_->peer(peer_).connected()) {
         return;
@@ -740,7 +749,11 @@ void LinkTransport::apply(GameContext& game, const PeerMessage& message) {
                 static_assert(std::is_same_v<Frame, RemovedFrame>);
                 // This copy hangs up as it reads why, so the host's own hang-up is never read as a drop; what
                 // still waited goes with the link.
-                removedByHost(game, wiring_);
+                if (frame.reason == kRoomClosed) {
+                    roomClosedByHost(game, wiring_);
+                } else {
+                    removedByHost(game, wiring_);
+                }
                 reopen();
                 game.link.linked = false;
             }

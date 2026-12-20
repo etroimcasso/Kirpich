@@ -63,6 +63,13 @@ void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring = {});
 // itself is the transport's, which hangs up as it calls this.
 void removedByHost(GameContext& game, const LinkNoticeWiring& wiring = {});
 
+// The room's host has closed the room. As removedByHost - a round and a match under way end as abandoned, the
+// screens over them close, the protocol returns to boot, the room is forgotten, the pause is cleared and the
+// music stops - but the game goes to LINK_DROPPED with LinkState::roomClosedByHost set, whose notice reads GAME
+// ENDED BY HOST. It is not a dropped link, and is not counted as one. The link is the transport's, which hangs
+// up as it calls this.
+void roomClosedByHost(GameContext& game, const LinkNoticeWiring& wiring = {});
+
 // The protocol back to boot: MultiplayerState cleared, and the cable's protocol fields - what is staged, the
 // handshake wait, the bulk transfer, the three message flags and the queued bytes. LinkState::linked,
 // serialEnabled and the other player's profile (opponentProfile and opponentIconPending) are kept: they

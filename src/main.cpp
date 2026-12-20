@@ -741,7 +741,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             transport.serveRoom(room);
             return kirpich::systems::HostStarted{.port = *port};
         },
-        .stopHosting   = [&transport] { transport.reopen(); },
+        .stopHosting   = [&transport] { transport.stopHosting(); },
         .approveJoiner = [&transport, &game] { transport.approve(game); },
         .declineJoiner = [&transport] { transport.decline(); },
         .announce      = [&discovery, &game] {
@@ -1177,7 +1177,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         // room's host removed sees: the icon and three lines.
         if (kirpich::render::linkNoticeShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
-            screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex);
+            screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex, game.link.roomClosedByHost);
             submit(screen);
             return;
         }

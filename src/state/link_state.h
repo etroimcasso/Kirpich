@@ -125,6 +125,7 @@ struct ScreenFrame {
 };
 
 struct LinkState {
+    bool roomClosedByHost = false;  // the dropped-link notice is up because the room's host closed the room (systems/link_notice.h)
     bool linked = false;            // a peer is accepted and connected (systems/link_transport.h); the transport writes it each tick
     bool serialEnabled = true;      // the serial interrupt is enabled (rIE bit 3); the one-player config screen disables it, and boot and every frame with the two-player flag set enable it
     std::uint8_t staged = 0;        // the shift register: what the other side reads at the next transfer

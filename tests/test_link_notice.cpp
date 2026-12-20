@@ -431,3 +431,63 @@ TEST(LinkNotice, AnOpponentLeavingTheRoomHandsOverTheMatch) {
     EXPECT_TRUE(game.audioCues.resetRequested);
     EXPECT_TRUE(game.room.inRoom) << "the room stays";
 }
+
+// A room its host closed: the round and the match end as abandoned and the room is forgotten, as for a removed
+// player, but the copy goes to the dropped-link notice reading GAME ENDED BY HOST. It is no dropped link, and the
+// host's hang-up after it is read as nothing.
+TEST(LinkNotice, ARoomClosedByItsHostRaisesTheNoticeAsNoDrop) {
+    GameContext game       = midRound();
+    game.room.inRoom       = true;
+    game.room.roster.resize(3);
+    game.roomScreen.played = true;
+    sys::roomClosedByHost(game, sys::LinkNoticeWiring{.now = [] { return 3 * kSecond; }});
+
+    EXPECT_EQ(game.flow.gameState, GameState::LINK_DROPPED);
+    EXPECT_TRUE(game.link.roomClosedByHost);
+    EXPECT_FALSE(game.flow.paused);
+    EXPECT_TRUE(game.audioCues.resetRequested);
+    EXPECT_EQ(game.multiplayer, kirpich::MultiplayerState{}) << "the protocol back to boot";
+    EXPECT_EQ(game.room, kirpich::RoomState{});
+    EXPECT_EQ(game.roomScreen, kirpich::RoomScreenState{});
+    EXPECT_FALSE(game.stats.match.active);
+    EXPECT_EQ(game.stats.twoPlayer[kirpich::twoPlayerRuleSet(false, {})][2].match.matchesAbandoned, 1u);
+    EXPECT_EQ(game.stats.linkDrops, 0u) << "a closed room is not a dropped link";
+
+    sys::peerLeft(game);
+    EXPECT_EQ(game.stats.linkDrops, 0u) << "the host hanging up after is no drop";
+    EXPECT_TRUE(game.link.roomClosedByHost);
+
+    // A link that drops afterward is a dropped link again, and reads CONNECTION DROPPED.
+    GameContext later              = midRound();
+    later.link.roomClosedByHost    = true;
+    sys::peerLeft(later);
+    EXPECT_EQ(later.flow.gameState, GameState::LINK_DROPPED);
+    EXPECT_FALSE(later.link.roomClosedByHost);
+    EXPECT_EQ(later.stats.linkDrops, 1u);
+}
+
+// The closed room's notice: the dropped-link notice's icon and places, with GAME ENDED over BY HOST.
+TEST(LinkNotice, TheClosedRoomsNoticeReadsGameEndedByHost) {
+    const render::TileAtlas atlas  = standInAtlas();
+    for (const bool closed : {false, true}) {
+        const render::Layers layers = render::LinkNotice(atlas, 0, closed);
+        ASSERT_EQ(layers.size(), 2u);
+        const auto&           content = std::get<retropp::SpriteContent>(layers[1].content);
+        const render::Sprites sprites(content.sprites.begin(), content.sprites.end());
+
+        render::Sprites expected = render::WarningIcon(16, 56, atlas, 0);
+        const std::array<std::string_view, 2> words =
+            closed ? std::array<std::string_view, 2>{"game ended", "by host"}
+                   : std::array<std::string_view, 2>{"connection", "dropped"};
+        for (std::size_t line = 0; line < words.size(); ++line) {
+            const render::Sprites run = render::Glyphs(words[line], 40, 56 + 12 * static_cast<int>(line), 8, atlas, 0);
+            expected.insert(expected.end(), run.begin(), run.end());
+        }
+        ASSERT_EQ(sprites.size(), expected.size()) << closed;
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_EQ(sprites[i].x, expected[i].x) << closed << " " << i;
+            EXPECT_EQ(sprites[i].y, expected[i].y) << closed << " " << i;
+            EXPECT_EQ(sprites[i].tile, expected[i].tile) << closed << " " << i;
+        }
+    }
+}

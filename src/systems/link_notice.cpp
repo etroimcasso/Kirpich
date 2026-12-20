@@ -160,6 +160,12 @@ void removedByHost(GameContext& game, const LinkNoticeWiring& wiring) {
     game.flow.gameState           = GameState::REMOVED_BY_HOST;
 }
 
+void roomClosedByHost(GameContext& game, const LinkNoticeWiring& wiring) {
+    removedByHost(game, wiring);
+    game.link.roomClosedByHost = true;
+    game.flow.gameState        = GameState::LINK_DROPPED;
+}
+
 void linkNotice(GameContext& game) { dispatch(game, kNoticeBinds); }
 
 void installLinkNotice(GameStateDispatcher& dispatcher) {

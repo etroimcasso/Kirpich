@@ -289,7 +289,7 @@ TEST(Spectating, TheWatchersMessagesAreTheirFields) {
     EXPECT_EQ(Screen::kSize, 608u);
     EXPECT_EQ(net::kFrameHeaderBytes + Screen::kSize, 611u);
     EXPECT_EQ(decltype(net::wire(&sys::RemovedFrame::reason))::kSize, 1u);
-    EXPECT_EQ(sys::kLinkWireVersion, 12);
+    EXPECT_EQ(sys::kLinkWireVersion, 13);
     EXPECT_EQ(kirpich::kScreenCells, 360u);
     EXPECT_EQ(kirpich::kNoCountdown, 0xFF);
 }

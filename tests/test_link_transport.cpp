@@ -348,8 +348,8 @@ bool approveAndLink(LinkTransport& host, GameContext& h, LinkTransport& joiner, 
 // The host's verdict: the version first, then whether the host is busy, then - only for a
 // host that wants one - the password, compared in lowercase with the padding ignored.
 TEST(LinkTransport, ThePairingVerdictReadsTheVersionThenBusyThenThePassword) {
-    EXPECT_EQ(pairingRefusal(hello("WRONG", 13), true, "secret", false), sys::kRefusedVersion);
-    EXPECT_EQ(pairingRefusal(hello("secret", 11), true, "secret", true), sys::kRefusedVersion) << "the last version";
+    EXPECT_EQ(pairingRefusal(hello("WRONG", 14), true, "secret", false), sys::kRefusedVersion);
+    EXPECT_EQ(pairingRefusal(hello("secret", 12), true, "secret", true), sys::kRefusedVersion) << "the last version";
     EXPECT_EQ(pairingRefusal(hello("wrong"), true, "secret", true), sys::kRefusedBusy);
     EXPECT_EQ(pairingRefusal(hello("anything"), false, "", true), sys::kRefusedBusy);
 
@@ -437,7 +437,7 @@ TEST(LinkTransport, ThePairingsMessagesAreTheirFields) {
                                           &sys::ProfileFrame::matchesLost, &sys::ProfileFrame::twoPlayerRounds,
                                           &sys::ProfileFrame::singlePlayerShown))::kSize,
               148u);
-    EXPECT_EQ(sys::kLinkWireVersion, 12);
+    EXPECT_EQ(sys::kLinkWireVersion, 13);
 }
 
 // Each copy has the other's whole profile while the host's player is still deciding: the joiner's is there
@@ -1585,4 +1585,30 @@ TEST(LinkTransport, AMatchMarkedTheLastEndsTheRoomOnEveryCopy) {
         EXPECT_EQ(nameOf(c->game.room.roster[0]), "ann");
     }
     EXPECT_FALSE(r.host.transport.startRoomMatch(r.host.game)) << "no match until the host plays again";
+}
+
+// The host closing its room tells every member first: each copy hangs up as it reads why and shows the notice
+// reading GAME ENDED BY HOST, with no dropped link counted - the room forgotten, the host's hang-up read as
+// nothing.
+TEST(LinkTransport, AClosedRoomTellsEveryMember) {
+    RoomOf   r{"room closed", 2, 4};
+    RoomCopy ann{"ann"};
+    RoomCopy bob{"bob"};
+    ASSERT_TRUE(r.seat("room closed", 0, ann));
+    ASSERT_TRUE(r.seat("room closed", 1, bob));
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return bob.game.room.roster.size() == 3; }));
+
+    r.host.transport.stopHosting();
+    ASSERT_TRUE(drainAllUntil({&ann, &bob}, [&] {
+        return ann.game.flow.gameState == GameState::LINK_DROPPED &&
+               bob.game.flow.gameState == GameState::LINK_DROPPED;
+    }));
+    for (int i = 0; i < 10; ++i) settle({&ann, &bob});
+    for (const RoomCopy* c : {&ann, &bob}) {
+        EXPECT_TRUE(c->game.link.roomClosedByHost);
+        EXPECT_FALSE(c->game.link.linked);
+        EXPECT_FALSE(c->transport.accepted());
+        EXPECT_EQ(c->game.room, kirpich::RoomState{});
+        EXPECT_EQ(c->game.stats.linkDrops, 0u);
+    }
 }

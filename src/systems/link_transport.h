@@ -142,7 +142,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 12;
+inline constexpr std::uint8_t kLinkWireVersion = 13;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
@@ -160,8 +160,10 @@ inline constexpr std::uint8_t kNoSeat = 0xFF;
 // Why the player this copy was playing in a room is gone, as an OPPONENT_LEFT carries it.
 inline constexpr std::uint8_t kLeftTheRoom = 1;
 
-// Why a room's host is hanging up on a seated player, as a REMOVED carries it.
+// Why a room's host is hanging up on a member, as a REMOVED carries it: the member's player removed, or the room
+// closed (stopHosting), which hangs up on everyone.
 inline constexpr std::uint8_t kRemovedByHost = 1;
+inline constexpr std::uint8_t kRoomClosed    = 2;
 
 // The drains a refused joiner has to read its REFUSED and go before the host hangs up on it, a second of
 // ticks. Hanging up drops what has not been sent yet, so it never follows the REFUSED at once.
@@ -380,6 +382,12 @@ public:
     // drop detection disarmed. The way a listener or a dial is given up, and the way a copy hangs up on
     // a peer it has: the other copy's next drain sees the connection gone, and this copy reads nothing.
     void reopen();
+
+    // Stop hosting: while this copy serves a room, every member - seated, or welcomed and deciding - is sent
+    // REMOVED with kRoomClosed first, so their copies read the room closed rather than a dropped link; then
+    // reopen(). The link writes what was sent on its way out. A Host Game, a dial and a room's host's quit, reset
+    // or closing of the game hang up with no word, and the other copies read a dropped link.
+    void stopHosting();
 
     // Hang up on everything, as reopen does, and read this copy as unlinked at once
     // (LinkState::linked false) rather than at the next drain. The reset chord calls it before it
