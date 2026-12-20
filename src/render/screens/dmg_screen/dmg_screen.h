@@ -32,8 +32,9 @@
 //
 // Every row is a selector (systems/selector.h), its options what row_options.h beside this file says. The
 // screen takes the mouse with no back arrow: the right button anywhere leaves as B does; a click on the up arrow
-// leaves as Up on the first row does; moving onto a row puts the cursor there; and a click on a row cycles it to
-// its next option, from the last back to the first - a locked row takes no change.
+// leaves as Up on the first row does; moving onto a row puts the cursor there; and a click on a row is its
+// selector's click - on an arrow a step that way, on its words the next option, from the last back to the first -
+// a locked row takes no change.
 //
 // The buttons are one dispatch table, so what a button does is data a reader sees in one place. The screen's
 // own state is GameContext::dmgScreen.

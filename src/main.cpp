@@ -105,11 +105,13 @@
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
+#include "render/screens/carousel/screen.h"
+#include "render/screens/list/screen.h"
+#include "render/screens/mode_screen/screen.h"
 #include "render/screens/settings/reset_confirm.h"
 #include "render/screens/settings/screen.h"
-#include "render/settings_overlay.h"
+#include "render/screens/stats_pages/screen.h"
 #include "render/sprites.h"
-#include "render/stats_pages.h"
 #include "render/tile_atlas.h"
 #include "render/two_player_names.h"
 #include "render/two_player_pause.h"
@@ -689,8 +691,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             },
         });
 
-    // The screens a settings row opens: the ghost piece's, the fixes carousel, and the new-modes
-    // screen. What each one says and which flag it binds belong to the unit
+    // The screens a settings row opens: the ghost piece's, the fixes carousel, the name digits' and the
+    // new-modes screen. What each one says and which flag it binds belong to the unit
     // (systems/enhancement_screens.h); what arrives from here is the settings they edit and the
     // seam a change fires, which is the same one every settings row already uses.
     const auto settingChanged = [&] {
@@ -1293,6 +1295,42 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
+        // The screens the settings screen's enhancement rows open: the carousels, each showing what its instance
+        // was installed with, and the new-modes screen.
+        if (kirpich::render::carouselScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::CarouselScreen(
+                game.screens, kirpich::systems::carouselWiringFor(game.flow.gameState),
+                game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::modeScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ModeScreen(game.screens, kirpich::systems::modeScreenWiring(),
+                                                        game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The statistics screen, showing what its instance was installed with, and the pages its rows open.
+        if (kirpich::render::listScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ListScreen(game.screens, game,
+                                                        kirpich::systems::listWiringFor(game.flow.gameState),
+                                                        game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::statsPagesShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::StatsPagesScreen(
+                game.screens, game.stats, kirpich::systems::achievementsUnlocked(game),
+                kirpich::systems::achievementsTotal(), game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
         // The screens built from their own components, picked by the state the game is in. Each one
         // reads the settings it shows straight from the player's settings, so a change made from
         // outside it - the fullscreen shortcut - is on the screen the frame it happens.
@@ -1392,49 +1430,6 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto values =
                 kirpich::render::riseValueSprites(selection, tiles, paletteIndex);
             sprites.insert(sprites.end(), values.begin(), values.end());
-        }
-
-        // A carousel's option arrows are the same stood-up selector, drawn under the same rule:
-        // only where there is an option in that direction. Each instance reports its own count.
-        if (game.flow.gameState == kirpich::GameState::FIXES_SCREEN ||
-            game.flow.gameState == kirpich::GameState::GHOST_SCREEN ||
-            game.flow.gameState == kirpich::GameState::NAME_DIGITS_SCREEN ||
-            game.flow.gameState == kirpich::GameState::STATS_SCREEN) {
-            std::size_t count = kirpich::systems::kGhostOptionCount;
-            if (game.flow.gameState == kirpich::GameState::FIXES_SCREEN) {
-                count = kirpich::systems::kFixesOptionCount;
-            } else if (game.flow.gameState == kirpich::GameState::NAME_DIGITS_SCREEN) {
-                count = kirpich::systems::kNameDigitsOptionCount;
-            } else if (game.flow.gameState == kirpich::GameState::STATS_SCREEN) {
-                count = kirpich::systems::kStatsOptionCount;
-            }
-            const auto arrows = kirpich::render::carouselArrows(game.screens, paletteIndex,
-                                                                tiles, count);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-        }
-
-        // A list screen's two end indicators, under the same rule: only where there is more list
-        // that way. How long the list is was recorded by the screen as it painted.
-        if (game.flow.gameState == kirpich::GameState::STATS_MENU) {
-            const auto arrows =
-                kirpich::render::listArrows(game.screens, paletteIndex, tiles);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-        }
-
-        // A paged screen's two arrows, under the same rule again: only where there is another page.
-        if (game.flow.gameState == kirpich::GameState::STATS_PAGE) {
-            const auto arrows =
-                kirpich::render::statsPageArrows(game.screens, paletteIndex, tiles);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-        }
-
-        // The seven shapes on a statistics pieces page. They are the game's own piece art, several
-        // tiles wide and see-through at their lightest shade, so they are placed by pixel beside the
-        // counts the page writes into the map rather than written into cells themselves.
-        if (kirpich::render::statsPieceShapesShown(game.flow.gameState, game.screens)) {
-            const auto shapes =
-                kirpich::render::statsPieceShapeSprites(game.screens, tiles, paletteIndex);
-            sprites.insert(sprites.end(), shapes.begin(), shapes.end());
         }
 
         // The two players on the cartridge's two-player screens: an icon where a player's face would be, the

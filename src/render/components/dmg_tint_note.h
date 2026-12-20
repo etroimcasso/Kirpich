@@ -3,7 +3,7 @@
 // The words that say the palette is held by the DMG look's tint: "(dmg tint)", through the ramp's dim
 // font palette. Drawn while the palette is locked (paletteLocked, src/state/settings.h); the settings
 // screen places it under its palette row, where the rotation note otherwise stands
-// (render/settings_overlay.h).
+// (SettingsScreen, render/screens/settings/screen.h).
 
 #include <cstdint>
 #include <string_view>

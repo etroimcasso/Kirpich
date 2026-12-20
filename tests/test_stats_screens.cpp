@@ -24,9 +24,13 @@
 #include "state/settings.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
+#include "layer_test_support.h"
+#include "render/screens/list/screen.h"
+#include "render/screens/stats_pages/screen.h"
+#include "render/screens/stats_pages/stats_pages.h"
+#include "systems/achievements.h"
 #include "systems/list_screen.h"
 #include "systems/settings_screen.h"
-#include "systems/stats_pages.h"
 #include "systems/stats_screens.h"
 #include "systems/title_screens.h"
 
@@ -64,26 +68,30 @@ void press(GameContext& game, std::initializer_list<Action> as) {
     game.joypad.held    = actionSet(as);
 }
 
-// Open a screen at its init slot and press one action on it, through the dispatcher the way a frame
-// does. Three ticks: the init runs and writes the loop state, an empty tick puts the loop handler
-// live with nothing held, then the action arrives as a fresh press against that empty previous set.
-void openAndPress(GameStateDispatcher& dispatcher, GameContext& game, GameState init,
-                  Action action) {
-    game.flow.gameState = init;
-    dispatcher.tick(game, retropp::ActionSet{});
+// Put the game in a screen's state and press one action on it, through the dispatcher the way a frame
+// does. Two ticks: an empty one with nothing held, then the action as a fresh press against that empty
+// previous set.
+void openAndPress(GameStateDispatcher& dispatcher, GameContext& game, GameState state, Action action) {
+    game.flow.gameState = state;
     dispatcher.tick(game, retropp::ActionSet{});
     dispatcher.tick(game, actionSet({action}));
 }
 
-// The text a map row holds from `col`, decoded back through the charmap, trailing spaces dropped.
-std::string_view rowText(const BackgroundMap& map, std::size_t row, std::size_t col,
-                         std::size_t width, std::string_view candidate) {
-    const auto glyphs = kirpich::encodeCharmapText(candidate);
-    if (!glyphs || glyphs->size() > width) return {};
-    for (std::size_t i = 0; i < glyphs->size(); ++i) {
-        if (map[row][col + i] != static_cast<std::uint8_t>((*glyphs)[i])) return {};
-    }
-    return candidate;
+// What the statistics screen and the pages draw for `game`, through the marked atlas.
+layer_test::Sprites drawnList(const GameContext& game) {
+    return layer_test::contentOf(kirpich::render::ListScreen(
+        game.screens, game, kirpich::systems::listWiringFor(GameState::STATS_MENU), game.screens.cursorVisible,
+        layer_test::markedAtlas(), 0));
+}
+layer_test::Sprites drawnPage(const GameContext& game) {
+    return layer_test::contentOf(kirpich::render::StatsPagesScreen(
+        game.screens, game.stats, kirpich::systems::achievementsUnlocked(game), kirpich::systems::achievementsTotal(),
+        game.screens.cursorVisible, layer_test::markedAtlas(), 0));
+}
+
+// Whether `text` is drawn from cell (row, col).
+bool textAt(const layer_test::Sprites& sprites, std::string_view text, std::size_t row, std::size_t col) {
+    return layer_test::shows(sprites, text, static_cast<int>(col) * 8, static_cast<int>(row) * 8);
 }
 
 // One frame of the title screen with the given press and the given setting.
@@ -136,7 +144,7 @@ TEST(StatsScreens, TheToggleMovesTheShowStatsFlagAndNoOther) {
     }
 
     GameContext game;
-    openAndPress(dispatcher, game, GameState::INIT_STATS_SCREEN, Action::MenuRight);
+    openAndPress(dispatcher, game, GameState::STATS_SCREEN, Action::MenuRight);
 
     EXPECT_TRUE(settings.showStats);
     EXPECT_EQ(changed, 1) << "the host's seam did not fire";
@@ -146,7 +154,7 @@ TEST(StatsScreens, TheToggleMovesTheShowStatsFlagAndNoOther) {
     EXPECT_EQ(settings, onlyThisOne) << "the toggle reached a flag that is not its own";
 
     // And off again, which is the other end of the same row.
-    openAndPress(dispatcher, game, GameState::INIT_STATS_SCREEN, Action::MenuLeft);
+    openAndPress(dispatcher, game, GameState::STATS_SCREEN, Action::MenuLeft);
     EXPECT_FALSE(settings.showStats);
     EXPECT_EQ(changed, 2);
 }
@@ -165,15 +173,13 @@ TEST(StatsScreens, EveryRowOfTheStatsScreenLeadsSomewhere) {
 
     for (std::size_t row = 0; row < std::size(kRows); ++row) {
         GameContext game;
-        game.flow.gameState = GameState::INIT_STATS_MENU;
+        kirpich::systems::openStatsMenu(game);
         dispatcher.tick(game, retropp::ActionSet{});
         ASSERT_EQ(game.flow.gameState, GameState::STATS_MENU);
 
         // Every row is on the screen, one to a line, in the order they are named.
         for (std::size_t i = 0; i < std::size(kRows); ++i) {
-            EXPECT_EQ(rowText(game.display.map, kListFirstRow + i, kTextCol, 16, kRows[i]),
-                      kRows[i])
-                << "row " << i;
+            EXPECT_TRUE(textAt(drawnList(game), kRows[i], kListFirstRow + i, kTextCol)) << "row " << i;
         }
 
         // Walk to this row and act on it.
@@ -196,7 +202,7 @@ TEST(StatsScreens, EveryRowOfTheStatsScreenLeadsSomewhere) {
             continue;
         }
 
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_STATS_PAGE)
+        EXPECT_EQ(game.flow.gameState, GameState::STATS_PAGE)
             << kRows[row] << " did not open its branch";
         EXPECT_EQ(game.screens.statsBranch, row) << "the branch that opened is not the row taken";
 
@@ -211,8 +217,7 @@ TEST(StatsScreens, EveryRowOfTheStatsScreenLeadsSomewhere) {
         const auto branch = kirpich::systems::statsBranchOf(static_cast<std::uint8_t>(row));
         const std::string_view heading = kirpich::systems::statsPageTitle(branch, 0);
         const std::size_t      titleCol = (20 - heading.size()) / 2;
-        EXPECT_EQ(rowText(game.display.map, kirpich::systems::kScreenTitleRow, titleCol, 20, heading),
-                  heading)
+        EXPECT_TRUE(textAt(drawnPage(game), heading, kirpich::systems::kScreenTitleRow, titleCol))
             << "the branch's first page is not headed by what it holds";
 
         // And B comes back to the screen that opened it rather than leaving the tree.
@@ -232,7 +237,7 @@ TEST(StatsScreens, TheScreenKeepsItsRowWhileABranchTurnsItsPages) {
     kirpich::systems::installStatsScreens(dispatcher, settings, {}, SettingsWiring{});
 
     GameContext game;
-    game.flow.gameState = GameState::INIT_STATS_MENU;
+    kirpich::systems::openStatsMenu(game);
     dispatcher.tick(game, retropp::ActionSet{});
 
     // Down to "mode c", which is the fourth row.
@@ -261,8 +266,7 @@ TEST(StatsScreens, TheScreenKeepsItsRowWhileABranchTurnsItsPages) {
 
     // And the screen is drawn with its cursor still on that row.
     dispatcher.tick(game, retropp::ActionSet{});
-    EXPECT_EQ(game.display.map[kListFirstRow + 3][1],
-              static_cast<std::uint8_t>(kirpich::CharTile::HYPHEN));
+    EXPECT_TRUE(textAt(drawnList(game), "-", kListFirstRow + 3, 1));
 }
 
 // (4) With the statistics off, the title screen's bottom row is the settings item alone, in the place
@@ -313,7 +317,7 @@ TEST(StatsScreens, TheBottomRowHoldsBothItemsUnderThePlayerColumns) {
 
     // Start on the stats item opens the statistics, not the settings.
     titleFrame(game, /*showStats=*/true, {Action::Start});
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_STATS_MENU);
+    EXPECT_EQ(game.flow.gameState, GameState::STATS_MENU);
     EXPECT_EQ(game.screens.screenStackDepth, 1u) << "and records where to come back to";
     EXPECT_EQ(game.screens.screenStack[0], GameState::TITLE_SCREEN);
 
@@ -374,11 +378,11 @@ TEST(StatsScreens, TheAllTimeRowOpensThePagesDirectlyAtTheWholeGame) {
         }
         game.screens.statsFilter = kirpich::StatFilter{.players = kirpich::StatPlayers::TWO,
                                                        .heart   = kirpich::StatScope::HEART};
-        game.flow.gameState      = GameState::INIT_STATS_MENU;
-        dispatcher.tick(game, retropp::ActionSet{});  // init -> STATS_MENU
+        kirpich::systems::openStatsMenu(game);
+        dispatcher.tick(game, retropp::ActionSet{});  // a frame of it
         dispatcher.tick(game, retropp::ActionSet{});
         dispatcher.tick(game, actionSet({Action::Confirm}));  // "all time" (row 0)
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_STATS_PAGE) << "heart played: " << heartPlayed;
+        EXPECT_EQ(game.flow.gameState, GameState::STATS_PAGE) << "heart played: " << heartPlayed;
         EXPECT_EQ(game.screens.statsFilter, kirpich::StatFilter{})
             << "the filter did not open on all / all";
         EXPECT_EQ(game.screens.statsBranch,
@@ -394,12 +398,41 @@ TEST(StatsScreens, TakingARowPutsTheGhostRowBackAtAll) {
 
     GameContext game;
     game.screens.statsGhost = kirpich::StatGhost::ON;
-    game.flow.gameState     = GameState::INIT_STATS_MENU;
-    dispatcher.tick(game, retropp::ActionSet{});  // init -> STATS_MENU
+    kirpich::systems::openStatsMenu(game);
+    dispatcher.tick(game, retropp::ActionSet{});  // a frame of it
     dispatcher.tick(game, retropp::ActionSet{});
     dispatcher.tick(game, actionSet({Action::Confirm}));
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_STATS_PAGE);
+    EXPECT_EQ(game.flow.gameState, GameState::STATS_PAGE);
     EXPECT_EQ(game.screens.statsGhost, kirpich::StatGhost::ALL);
+}
+
+// (8) The statistics tree borrows the title screen's frame timer and lifts the demo gate while it is up, so its
+// cues sound after an attract demo, and B out of it gives both back - with the title screen's map and objects
+// never touched.
+TEST(StatsScreens, TheTreeBorrowsTheTimerAndTheDemoGateAndGivesThemBack) {
+    Settings            settings;
+    GameStateDispatcher dispatcher;
+    kirpich::systems::installStatsScreens(dispatcher, settings, {}, SettingsWiring{});
+
+    GameContext game;
+    game.flow.gameState    = GameState::TITLE_SCREEN;
+    game.flow.timer1       = 37;
+    game.demo.activeDemo   = kirpich::ActiveDemo::TYPE_A;
+    game.display.map[3][3] = 0x2A;
+    game.engine.oam[0]     = OamEntry{.y = kBottomRowY, .x = kSettingsAloneX, .tile = 0x2C};
+    const auto mapBefore   = game.display.map;
+    const auto oamBefore   = game.engine.oam;
+
+    kirpich::systems::openStatsMenu(game);
+    EXPECT_EQ(game.demo.activeDemo, kirpich::ActiveDemo::NONE) << "the tree's cues would be swallowed";
+
+    press(game, {Action::Back});
+    kirpich::systems::listScreen(game, kirpich::systems::listWiringFor(GameState::STATS_MENU));
+    EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
+    EXPECT_EQ(game.flow.timer1, 37);
+    EXPECT_EQ(game.demo.activeDemo, kirpich::ActiveDemo::TYPE_A);
+    EXPECT_EQ(game.display.map, mapBefore);
+    EXPECT_EQ(game.engine.oam, oamBefore);
 }
 
 }  // namespace

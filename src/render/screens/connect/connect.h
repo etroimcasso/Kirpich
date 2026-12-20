@@ -15,8 +15,8 @@
 //
 // Every screen takes the mouse. Moving it onto a row the cursor can stand on puts the cursor there, cueing nothing,
 // and its left button does what A does on that row - on a field's or a number's row it enters it; on a selector - the
-// setup screens' `mode`, the Game Rules page's `ghost` and the room's `mode` - it turns to the next option, from the
-// last back to the first (cycleSelector, systems/selector.h). The back arrow at the top left (systems/back_button.h) leaves the screen as B
+// setup screens' `mode`, the Game Rules page's `ghost` and the room's `mode` - it is the selector's click
+// (selectorClick, systems/selector.h): a step on an arrow, and on the words the next option, the last back to the first. The back arrow at the top left (systems/back_button.h) leaves the screen as B
 // does, from the menu to the title screen, whatever is entered. The right button anywhere goes back one step, as B
 // does: out of an entered field, the cursor kept on its row, out of an entered number with its value put back, and
 // with nothing entered off the screen as the arrow does. On a notice that asks, the left button on either half of the presses' line

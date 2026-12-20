@@ -3,7 +3,7 @@
 // The Display settings screen: its layers.
 //
 // A backdrop of tiles, and over it the "display" heading, the fullscreen, size, scaling and aspect
-// rows with their values and arrows, the blinking cursor on the row it is on, and the down arrow at
+// rows - each the shared selector (render/components/selector.h) - with their values and arrows, the blinking cursor on the row it is on, and the down arrow at
 // its foot, saying the DMG screen is below. A locked row - the window size fullscreen, the scaling in
 // a window, the aspect fullscreen at integer or in the two-player picture - is drawn dimmed, with no
 // arrows. Every part is read

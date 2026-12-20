@@ -10,7 +10,7 @@ How Kirpich draws the original handheld's screen over its picture: one custom po
 | The screen that sets them | `src/render/screens/dmg_screen/` — see [The screen](#the-screen) |
 | The piece the screen slides | `src/render/components/sliding_piece.h` / `.cpp` |
 | The palette held to the handheld's green | `paletteLocked` and `paletteIndexOf` in `src/state/settings.h` — see [The palette lock](#the-palette-lock) |
-| The notes on the settings screen | `src/render/components/dmg_note.h` and `dmg_tint_note.h`, placed by `src/render/settings_overlay.h` |
+| The notes on the settings screen | `src/render/components/dmg_note.h` and `dmg_tint_note.h`, placed by `SettingsScreen` (`src/render/screens/settings/screen.h`) |
 | Where the host registers it, submits it and sets the grid | `src/main.cpp` |
 | The build scan that compiles the stage | `retropp_autocompile_shaders(kirpich-lib)` in `src/CMakeLists.txt` |
 

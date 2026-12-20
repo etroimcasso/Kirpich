@@ -3009,9 +3009,10 @@ TEST(ConnectScreens, ASeriesIsHostedWithItsGames) {
     EXPECT_EQ(knockout.room.kind, RoomKind::KNOCKOUT);
 }
 
-// A click on the room's mode cycles it - series, knockout, endless and back to series - as a click on the ghost row
-// gives it its other value; a click on the games row enters the games.
-TEST(ConnectScreens, AClickCyclesTheRoomsMode) {
+// A click on the room's mode's words cycles it - series, knockout, endless and back to series - as a click on the
+// ghost row gives it its other value; a click on an arrow steps that way, the arrow's column at either end doing
+// nothing; a click on the games row enters the games.
+TEST(ConnectScreens, AClickOnTheWordsCyclesTheRoomsModeAndAnArrowStepsIt) {
     using kirpich::RoomKind;
     Probe       probe;
     const auto  w     = probe.wiring();
@@ -3028,9 +3029,17 @@ TEST(ConnectScreens, AClickCyclesTheRoomsMode) {
     EXPECT_EQ(game.connect.roomKind, RoomKind::KNOCKOUT);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     frame(game, w, {}, {}, click(30, 50));
-    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS) << "anywhere on the row";
+    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS) << "anywhere on the row's words";
     frame(game, w, {}, {}, click(147, 50));
-    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "from the last back to the first";
+    EXPECT_EQ(game.connect.roomKind, RoomKind::ENDLESS) << "the right arrow at the last mode is its end stop";
+    frame(game, w, {}, {}, click(100, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "the words, from the last back to the first";
+    frame(game, w, {}, {}, click(76, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "the left arrow at the first mode is its end stop";
+    frame(game, w, {}, {}, click(147, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::KNOCKOUT) << "the right arrow steps on";
+    frame(game, w, {}, {}, click(76, 50));
+    EXPECT_EQ(game.connect.roomKind, RoomKind::SERIES) << "the left arrow steps back";
     frame(game, w, {}, {}, click(60, 66));
     EXPECT_EQ(game.connect.rulesRow, GameRulesRow::GAMES);
     EXPECT_TRUE(sys::connectFieldFocused(game)) << "a click enters the games";

@@ -2,7 +2,7 @@
 
 // The words that say the picture takes the original handheld's look: "(dmg mode)", through the ramp's
 // dim font palette. Drawn while the look is ALL or CUSTOM (DmgEnabled, src/state/settings.h); the
-// settings screen places it under its display row (render/settings_overlay.h).
+// settings screen places it under its display row (SettingsScreen, render/screens/settings/screen.h).
 
 #include <cstdint>
 #include <string_view>

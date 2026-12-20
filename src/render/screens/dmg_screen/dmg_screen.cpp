@@ -13,11 +13,12 @@
 #include "retropp/input.h"  // actionId
 #include "state/display_settings_state.h"
 #include "state/settings.h"
-#include "render/screens/dmg_screen/layout.h"       // rowAt, upArrowAt
+#include "render/screens/dmg_screen/layout.h"       // rowAt
 #include "render/screens/dmg_screen/row_options.h"
 #include "systems/display_settings_screen.h"  // openDisplaySettings
 #include "systems/field_row.h"                // pointAtRow
 #include "systems/game_state_dispatcher.h"
+#include "systems/page_arrows.h"              // pageUpArrowAt
 #include "systems/selector.h"
 
 namespace kirpich::systems {
@@ -49,10 +50,9 @@ void moveRow(GameContext& game, int delta) {
     game.audioCues.square = SquareSfxId::TINK;
 }
 
-// Change the row the cursor is on (systems/selector.h): a `step` of -1 or +1 steps it, as Left and Right do, and
-// 0 cycles it, as a click on its row does. A locked row takes no change and cues nothing, and an end stop does
-// nothing.
-void changeRow(GameContext& game, const SettingsWiring& wiring, int step) {
+// Change the row the cursor is on, its selector, by what happened to it (systems/selector.h). A locked row takes
+// no change and cues nothing.
+void changeRow(GameContext& game, const SettingsWiring& wiring, SelectorInput input) {
     const Settings      current = wiring.current();
     const DmgScreenRow  row     = game.dmgScreen.row;
     const DmgRowOptions options = dmgRowOptions(current, row);
@@ -60,16 +60,13 @@ void changeRow(GameContext& game, const SettingsWiring& wiring, int step) {
         return;
     }
     int index = options.index;
-    if (step == 0) {
-        cycleSelector(game, index, options.count);
-    } else if (!stepSelector(game, index, options.count, step)) {
-        return;
+    if (changeSelector(game, index, options.count, input)) {
+        changeSettings(game, wiring, withDmgRowOption(current, row, index));
     }
-    changeSettings(game, wiring, withDmgRowOption(current, row, index));
 }
 
 // The mouse, ahead of the buttons: the right button leaves, as B does, a click on the up arrow leaves as Up on the
-// first row does, moving onto a row puts the cursor there, and a click on a row changes it to its next option.
+// first row does, moving onto a row puts the cursor there, and a click on a row is its selector's click.
 // Answers whether one of its buttons was the frame's.
 bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
     DmgScreenState&     ui    = game.dmgScreen;
@@ -78,7 +75,7 @@ bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
         leave(game);
         return true;
     }
-    if (mouse.onScreen && mouse.clicked && render::dmg_screen::upArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+    if (mouse.onScreen && mouse.clicked && pageUpArrowAt(mouse.cursor.x, mouse.cursor.y)) {
         leave(game);
         return true;
     }
@@ -86,7 +83,7 @@ bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
     if (!pointAtRow(game, ui.row, pointed, render::dmg_screen::rowAt(mouse.cursor.x, mouse.cursor.y), false)) {
         return false;
     }
-    changeRow(game, wiring, 0);
+    changeRow(game, wiring, selectorClick(render::dmg_screen::selectorLayout(ui.row), mouse.cursor.x));
     return true;
 }
 
@@ -113,8 +110,8 @@ struct Bind {
 constexpr std::array kBinds{
     Bind{Action::MenuUp, [](GameContext& g, const SettingsWiring&) { moveRow(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const SettingsWiring&) { moveRow(g, +1); }},
-    Bind{Action::MenuLeft, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, -1); }},
-    Bind{Action::MenuRight, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, +1); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, selectorPress(-1)); }},
+    Bind{Action::MenuRight, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, selectorPress(+1)); }},
     Bind{Action::Back, [](GameContext& g, const SettingsWiring&) { leave(g); }},
 };
 

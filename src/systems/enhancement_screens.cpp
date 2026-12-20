@@ -81,14 +81,13 @@ constexpr std::string_view kNameDigitsDescription[] = {
 
 // ── The option tables, and what keeps them alive ───────────────────────────────────────────────────
 //
-// A carousel's wiring carries its options as a borrowed span, and installCarouselHandlers copies
-// that wiring into both of the handlers it installs — so the table has to outlive the dispatcher.
+// A carousel's wiring carries its options as a borrowed span, and installCarouselHandlers records
+// that wiring for its handler and its screen function — so the table has to outlive the dispatcher.
 // A table also cannot be static: every option holds a pointer into one particular Settings, and a
 // second install against a second Settings would find the first one's flags.
 //
-// So each table is allocated on install and its owner rides in the `changed` seam that every copy of
-// the wiring carries. The table then lives exactly as long as a handler that can read it, and goes
-// when the dispatcher does.
+// So each table is allocated on install and its owner rides in the `changed` seam the recorded wiring
+// carries. The table then lives as long as that wiring, and goes when the instance is installed again.
 
 using FixesTable      = std::array<CarouselOption, kFixesOptionCount>;
 using GhostTable      = std::array<CarouselOption, kGhostOptionCount>;
@@ -129,12 +128,12 @@ std::shared_ptr<const NameDigitsTable> makeNameDigitsOptions(Settings& settings)
 // Install one carousel instance whose option table this unit owns — see the note above for what the
 // captured owner is doing.
 template <typename Table>
-void installOwnedCarousel(GameStateDispatcher& dispatcher, GameState init, GameState loop,
+void installOwnedCarousel(GameStateDispatcher& dispatcher, GameState loop,
                           std::shared_ptr<const Table> options, std::function<void()> changed,
                           SettingsWiring settings) {
     const std::span<const CarouselOption> view{*options};
     installCarouselHandlers(
-        dispatcher, init, loop,
+        dispatcher, loop,
         CarouselWiring{.options = view,
                        .changed =
                            [owner = std::move(options), changed = std::move(changed)] {
@@ -154,8 +153,7 @@ void installOwnedCarousel(GameStateDispatcher& dispatcher, GameState init, GameS
 
 void installEnhancementScreens(GameStateDispatcher& dispatcher, Settings& settings,
                                std::function<void()> changed, SettingsWiring settingsWiring) {
-    // No preview drawing on the mode screen. It draws from the font alone so that it reads the same
-    // whichever tile art is loaded behind it, and a font of letters cannot draw a playing field.
+    // No preview drawing on the mode screen: it has words and a switch and nothing more.
     //
     // Its body span points at this file's own static array and installModeScreenHandlers copies the
     // wiring by value, so nothing here needs the option tables' keep-alive treatment.
@@ -167,14 +165,13 @@ void installEnhancementScreens(GameStateDispatcher& dispatcher, Settings& settin
                               },
                               settingsWiring);
 
-    installOwnedCarousel(dispatcher, GameState::INIT_FIXES_SCREEN, GameState::FIXES_SCREEN,
-                         makeFixesOptions(settings), changed, settingsWiring);
+    installOwnedCarousel(dispatcher, GameState::FIXES_SCREEN, makeFixesOptions(settings), changed,
+                         settingsWiring);
 
-    installOwnedCarousel(dispatcher, GameState::INIT_GHOST_SCREEN, GameState::GHOST_SCREEN,
-                         makeGhostOptions(settings), changed, settingsWiring);
+    installOwnedCarousel(dispatcher, GameState::GHOST_SCREEN, makeGhostOptions(settings), changed,
+                         settingsWiring);
 
-    installOwnedCarousel(dispatcher, GameState::INIT_NAME_DIGITS_SCREEN,
-                         GameState::NAME_DIGITS_SCREEN, makeNameDigitsOptions(settings),
+    installOwnedCarousel(dispatcher, GameState::NAME_DIGITS_SCREEN, makeNameDigitsOptions(settings),
                          std::move(changed), std::move(settingsWiring));
 }
 

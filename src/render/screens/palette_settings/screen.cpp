@@ -5,15 +5,15 @@
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
-#include "render/components/option_row.h"
+#include "render/components/cell_grid.h"
 #include "render/components/page_arrows.h"
 #include "render/components/piece_preview.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/palettes.h"                  // kShadeRampCount
 #include "render/screens/palette_settings/layout.h"
 #include "render/screens/palette_settings/ramp_swatch.h"
-#include "systems/palette_settings_screen.h"  // paletteCanStep
-#include "systems/palette_walk.h"             // paletteChoiceOf, paletteChoiceText
+#include "systems/palette_walk.h"             // paletteChoiceOf, paletteChoiceText, paletteWalkPlace
 
 namespace kirpich::render {
 
@@ -28,20 +28,20 @@ static_assert(kirpich::kCustomPaletteSlotCount <= 99,
 
 Layers PaletteSettingsScreen(const kirpich::Settings& s, const kirpich::CustomPalettes& palettes,
                              bool blinkOn, const TileAtlas& atlas) {
-    const std::uint8_t index = kirpich::paletteIndexOf(s);
-    // The ramp's number, `C` and the saved slot as two digits, or `C` alone.
+    const std::uint8_t index  = kirpich::paletteIndexOf(s);
+    const bool         locked = kirpich::paletteLocked(s);
+    // The ramp's number, `C` and the saved slot as two digits, or `C` alone; the locked value while locked.
     const std::string value =
-        systems::paletteChoiceText(systems::paletteChoiceOf(s, &palettes));
+        locked ? std::string{kLockedValue} : systems::paletteChoiceText(systems::paletteChoiceOf(s, &palettes));
+    // Where the settings stand on the walk, so the arrows stand where a step can go.
+    const systems::PaletteWalkPlace place = systems::paletteWalkPlace(s, &palettes);
 
     return {
         BackgroundLayer("palette-backdrop", 0, Backdrop(atlas, index)),
         SpriteLayer("palette-content", kContentZ, {
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
-            kirpich::paletteLocked(s)
-                ? DimOptionRow("palette", kLockedValue, kPaletteLine, atlas, index)
-                : OptionRow("palette", value, kPaletteLine,
-                            systems::paletteCanStep(s, &palettes, -1),
-                            systems::paletteCanStep(s, &palettes, +1), atlas, index),
+            Selector(optionRowLayout(kPaletteLine), kPaletteLabel, value, place.index, place.count, locked, atlas,
+                     index),
             blinkOn ? Glyphs("-", kCursorX, kCursorY, kPitch, atlas, index) : Sprites{},
             PiecePreview("palette-piece", atlas, index),
             PageArrows("palette", /*up=*/true, /*down=*/true, atlas, index),

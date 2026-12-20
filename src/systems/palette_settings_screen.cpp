@@ -14,7 +14,8 @@
 #include "retropp/input.h"                                 // actionId
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"         // keyRepeatFire
-#include "systems/palette_walk.h"  // PaletteChoice, paletteChoiceOf, nextPaletteChoice
+#include "systems/palette_walk.h"  // PaletteChoice, paletteWalkPlace, paletteChoiceAtPlace
+#include "systems/selector.h"      // changeSelector, selectorPress
 
 namespace kirpich::systems {
 
@@ -24,17 +25,22 @@ bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
 }
 
-// The selector steps the settings along the palette walk (src/systems/palette_walk.h), from where the
-// settings stand on it.
-void stepPalette(GameContext& game, const SettingsWiring& wiring, const CustomPaletteWiring& custom,
-                 int delta) {
+// Change the palette row, its selector (systems/selector.h), by what happened to it: the selector's index is
+// where the settings stand on the palette walk (paletteWalkPlace, src/systems/palette_walk.h), and the stop it
+// lands on is applied.
+void changePalette(GameContext& game, const SettingsWiring& wiring, const CustomPaletteWiring& custom,
+                   SelectorInput input) {
     if (paletteLocked(wiring.current())) {
         return;  // the DMG look holds the palette; a press changes nothing and says nothing
     }
-    const std::optional<PaletteChoice> target = nextPaletteChoice(
-        paletteChoiceOf(wiring.current(), custom.palettes), custom.palettes, delta);
-    if (!target) {
+    const PaletteWalkPlace place = paletteWalkPlace(wiring.current(), custom.palettes);
+    int                    index = place.index;
+    if (!changeSelector(game, index, place.count, input)) {
         return;  // an end stop moves nothing and says nothing
+    }
+    const std::optional<PaletteChoice> target = paletteChoiceAtPlace(wiring.current(), custom.palettes, index);
+    if (!target) {
+        return;
     }
 
     Settings next = wiring.current();
@@ -54,9 +60,7 @@ void stepPalette(GameContext& game, const SettingsWiring& wiring, const CustomPa
         next.customPalette = false;
     }
 
-    // A move between two slots changes no setting, so the cue is the step's own rather than
-    // changeSettings', which cues only what it stores.
-    game.audioCues.square = SquareSfxId::TINK;
+    // A move between two slots changes no setting; the selector has cued it.
     changeSettings(game, wiring, next);
 }
 
@@ -106,7 +110,7 @@ bool stepHeldDirection(GameContext& game, const SettingsWiring& wiring,
         const bool isHeld    = game.joypad.held.test(retropp::actionId(action));
         if (isPressed || isHeld) {
             if (keyRepeatFire(game.flow.keyRepeatTimer, isPressed, isHeld)) {
-                stepPalette(game, wiring, custom, delta);
+                changePalette(game, wiring, custom, selectorPress(delta));
             }
             return true;
         }
@@ -123,10 +127,6 @@ void openPaletteSettings(GameContext& game) {
     // it steps, rather than whatever was left on the timer.
     game.flow.keyRepeatTimer = 0;
     game.flow.gameState      = GameState::PALETTE_SETTINGS;
-}
-
-bool paletteCanStep(const Settings& settings, const CustomPalettes* palettes, int delta) noexcept {
-    return nextPaletteChoice(paletteChoiceOf(settings, palettes), palettes, delta).has_value();
 }
 
 void paletteSettingsScreen(GameContext& game, const SettingsWiring& wiring,

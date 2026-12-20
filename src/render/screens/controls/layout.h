@@ -3,7 +3,7 @@
 // Where the Controls screen puts things.
 //
 // The screen is a grid of the background's eight-pixel cells, the one every settings screen is laid
-// out on (systems/settings_screen.h, converted to pixels by render/components/option_row.h): the heading on the
+// out on (systems/settings_screen.h, converted to pixels by render/components/cell_grid.h): the heading on the
 // shared heading row, and the first button on the row every settings screen puts its first option on.
 // Eight buttons do not fit the settings pages' three-line spacing on an eighteen-line screen, so they
 // stand one per line. Shared by the screen function and by the tests that read it back.
@@ -19,7 +19,7 @@
 #include <string_view>
 
 #include "render/background.h"  // kVisibleCols, kVisibleRows
-#include "render/components/option_row.h"
+#include "render/components/cell_grid.h"
 #include "render/screens/controls/names.h"
 #include "state/controls.h"
 #include "state/controls_screen_state.h"

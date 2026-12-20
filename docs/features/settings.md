@@ -29,7 +29,7 @@ Four pages, each named for what it holds: the screens for the window, the palett
 | settings 1 | `controls` | opens the controls screen: a key and a controller button for each of the Game Boy's eight buttons ([`controls.md`](controls.md)) |
 | settings 1 | `exit game` | asks first |
 | enhancements 1 | `ghost` | `►`, opens the ghost piece's own screen ([`ghost-piece.md`](ghost-piece.md)); dimmed and locked over a two-player round, where the host's rule decides |
-| enhancements 1 | `new modes` | `►`, opens a screen of its own |
+| enhancements 1 | `new modes` | `►`, opens a screen of its own ([`type-c-rising-floor.md`](type-c-rising-floor.md#how-it-is-reached)) |
 | enhancements 1 | `fixes` | `►`, opens the fixes carousel |
 | enhancements 1 | `stats` | `►`, opens the statistics switch's own screen |
 | enhancements 2 | `name digits` | `►`, opens the name-digits screen ([`name-entry-digits.md`](name-entry-digits.md)) |
@@ -84,7 +84,7 @@ The row for the achievements reads `reset achvmnts` because a label starts at co
 
 **During a round, the palette can follow the level.** With a palette rotation on, the round's own states — play, the game-over screens, the Type B ending and the two launch scenes — draw through the palette for the level the round shows, modulo ten, and every menu and settings screen draws through the palette chosen here. Opening the settings from a paused round therefore shows the chosen palette, and returning shows the level's again ([`palette-rotation.md`](palette-rotation.md)).
 
-**The screen borrows the caller's screen rather than rebuilding it.** Opening the settings screen copies the background map the display is reading and the object buffer, and leaving puts both back. That is what makes returning to a paused round exact: nothing has to know how to reconstruct a paused screen, because the paused screen was never lost. The settings screen itself is drawn over the caller's screen without writing into it, so it is up from the frame it opens on. The screens its enhancement rows open do paint over the map being displayed, which is also the one nothing else is writing — during a round the game keeps drawing into the other — and putting the caller's screen back on the way out is what takes their paint away.
+**The screen is drawn over the caller's screen, never into it.** The settings screen and every screen it opens are drawn as layers and write neither the background map nor the objects, so the caller's screen is untouched the whole time they are up. That is what makes returning to a paused round exact: nothing has to know how to reconstruct a paused screen, because the paused screen was never lost. Each screen is up from the frame it opens on. What the settings screen does borrow is the frame timer its cursor blinks on and the sound driver's demo gate, which it lifts so its sounds play after an attract demo; both are given back as it closes. The owner's ruling, when the screens its rows open still painted the map: *"The PROPER SOLUTION IS TO ACTUALLY MAKE THEM DECLARATIVE"* — so they were, and the copy of the caller's screen went with them.
 
 **The mouse does what the pad does, on the same rows.** A row is found anywhere between the lines above and below it, so the rows touch and the mouse is never between two of them, and a click on a row is A on that row, a dimmed row included. Gameplay never takes the mouse; the screens around it do.
 

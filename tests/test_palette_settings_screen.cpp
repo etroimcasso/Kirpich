@@ -37,9 +37,17 @@
 #include "state/settings.h"
 #include "systems/game_context.h"
 #include "systems/palette_settings_screen.h"
+#include "systems/palette_walk.h"
 #include "systems/settings_screen.h"
 
 namespace {
+
+// Whether the palette walk can step `delta` from where the settings stand: its own answer, which the
+// Palette screen's arrows must agree with.
+bool walkCanStep(const kirpich::Settings& s, const kirpich::CustomPalettes* palettes, int delta) {
+    return kirpich::systems::nextPaletteChoice(kirpich::systems::paletteChoiceOf(s, palettes), palettes, delta)
+        .has_value();
+}
 
 using kirpich::Action;
 using kirpich::CustomPalettes;
@@ -511,12 +519,12 @@ TEST(PaletteSettingsScreen, TheValueReadsTheSlotAsTwoDigits) {
 TEST(PaletteSettingsScreen, ArrowsAgreeWithTheWalkAtEveryStop) {
     const auto arrows = [](const Settings& s, const CustomPalettes& p) {
         const auto content = contentOf(draw(s, p));
-        return std::pair{named(content, "scroller-5-left").has_value(),
-                         named(content, "scroller-5-right").has_value()};
+        return std::pair{named(content, "palette-left").has_value(),
+                         named(content, "palette-right").has_value()};
     };
     const auto canStep = [](const Settings& s, const CustomPalettes& p) {
-        return std::pair{kirpich::systems::paletteCanStep(s, &p, -1),
-                         kirpich::systems::paletteCanStep(s, &p, +1)};
+        return std::pair{walkCanStep(s, &p, -1),
+                         walkCanStep(s, &p, +1)};
     };
     const CustomPalettes three = threeSlots();
 
@@ -551,8 +559,8 @@ TEST(PaletteSettingsScreen, ArrowsAgreeWithTheWalkAtEveryStop) {
 
     // The arrows' own cells, and the left one flipped, unchanged by the walk growing.
     const auto content = contentOf(draw(3));
-    const auto left    = named(content, "scroller-5-left");
-    const auto right   = named(content, "scroller-5-right");
+    const auto left    = named(content, "palette-left");
+    const auto right   = named(content, "palette-right");
     ASSERT_TRUE(left && right);
     EXPECT_EQ(left->x, kLeftArrowX);
     EXPECT_TRUE(left->flipX);
@@ -621,8 +629,8 @@ TEST(PaletteSettingsScreen, ANullPaletteWiringLeavesTheScreenAsItWas) {
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
 
     const Settings custom{.shadeRamp = 12, .customPalette = true};
-    EXPECT_FALSE(kirpich::systems::paletteCanStep(custom, nullptr, +1));
-    EXPECT_TRUE(kirpich::systems::paletteCanStep(custom, nullptr, -1));
+    EXPECT_FALSE(walkCanStep(custom, nullptr, +1));
+    EXPECT_TRUE(walkCanStep(custom, nullptr, -1));
 
     probe.settings = custom;
     press(game, {Action::MenuLeft});
@@ -798,7 +806,7 @@ TEST(PaletteSettingsScreen, TheRowReadsTheNumberFromTheValueColumn) {
 TEST(PaletteSettingsScreen, ArrowsStandOnlyWhereThePaletteCanStep) {
     const auto arrows = [](std::uint8_t ramp) {
         const auto content = contentOf(draw(ramp));
-        return std::pair{named(content, "scroller-5-left"), named(content, "scroller-5-right")};
+        return std::pair{named(content, "palette-left"), named(content, "palette-right")};
     };
 
     auto [left, right] = arrows(0);
@@ -965,8 +973,8 @@ TEST(PaletteSettingsScreen, TheDmgTintLocksTheSelectorToDmg) {
         EXPECT_EQ(got->tile, want.tile);
         EXPECT_EQ(got->palette, kAtlas.palettes[green].fontSpriteDim) << "drawn faded";
     }
-    EXPECT_FALSE(named(content, "scroller-5-left")) << "a locked row has no arrows";
-    EXPECT_FALSE(named(content, "scroller-5-right")) << "a locked row has no arrows";
+    EXPECT_FALSE(named(content, "palette-left")) << "a locked row has no arrows";
+    EXPECT_FALSE(named(content, "palette-right")) << "a locked row has no arrows";
 
     // CUSTOM with the tint off: the lock lifts, and the player's ramp is back with its arrows.
     Settings open        = probe.settings;
@@ -974,6 +982,6 @@ TEST(PaletteSettingsScreen, TheDmgTintLocksTheSelectorToDmg) {
     open.dmg.custom.tint = false;
     const auto unlocked  = contentOf(draw(open, kNoSlots));
     expectValue(unlocked, std::to_string(kPlayerRamp + 1), kPlayerRamp);
-    EXPECT_TRUE(named(unlocked, "scroller-5-left"));
-    EXPECT_TRUE(named(unlocked, "scroller-5-right"));
+    EXPECT_TRUE(named(unlocked, "palette-left"));
+    EXPECT_TRUE(named(unlocked, "palette-right"));
 }

@@ -7,12 +7,14 @@
 #include <kirpich/game_state.h>
 
 #include "data/sfx.h"                              // SquareSfxId
+#include "render/screens/display_settings/row_options.h"  // displayRowOptions, withDisplayRowOption
 #include "render/screens/dmg_screen/dmg_screen.h"  // openDmgScreen
 #include "retropp/input.h"                         // actionId
 #include "state/display_settings_state.h"
 #include "state/settings.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/picture.h"  // pictureFor
+#include "systems/selector.h"  // changeSelector, selectorPress
 
 namespace kirpich::systems {
 
@@ -38,39 +40,21 @@ void moveRow(GameContext& game, int delta) {
     game.audioCues.square    = SquareSfxId::TINK;
 }
 
-// Change the value on the row the cursor is on. Right turns fullscreen on, steps the size up, sets
-// the scaling to integer and the aspect to wide; left does the opposite.
-//
-// A locked row takes no change: the window size fullscreen, where there is no window; the scaling in
-// a window, which is sized to its picture; and the aspect fullscreen at integer and over a two-player
-// pause, both of which draw square pixels (windowScaleLocked, scalingLocked and aspectLocked, state/settings.h). Left and Right on a
-// locked row change nothing and cue nothing.
-void changeValue(GameContext& game, const SettingsWiring& wiring, int delta) {
-    Settings next = wiring.current();
-    switch (game.displaySettings.row) {
-        case DisplaySettingsRow::FULLSCREEN:
-            next.fullscreen = delta > 0;
-            break;
-        case DisplaySettingsRow::WINDOW_SCALE:
-            if (windowScaleLocked(next)) {
-                return;
-            }
-            next.windowScale = clampWindowScale(static_cast<int>(next.windowScale) + delta);
-            break;
-        case DisplaySettingsRow::SCALING:
-            if (scalingLocked(next)) {
-                return;
-            }
-            next.scaling = delta > 0 ? FullscreenScaling::INTEGER : FullscreenScaling::FIT;
-            break;
-        case DisplaySettingsRow::ASPECT:
-            if (aspectLocked(next, pictureFor(game) == Picture::TWO_PLAYER)) {
-                return;
-            }
-            next.aspect = delta > 0 ? FullscreenAspect::WIDE : FullscreenAspect::SQUARE;
-            break;
+// Change the row the cursor is on, its selector, by what happened to it (systems/selector.h): Right turns
+// fullscreen on, steps the size up, sets the scaling to integer and the aspect to wide, and Left does the
+// opposite. A locked row (displayRowOptions) takes no change and cues nothing.
+void changeRow(GameContext& game, const SettingsWiring& wiring, SelectorInput input) {
+    const Settings           current = wiring.current();
+    const DisplaySettingsRow row     = game.displaySettings.row;
+    const DisplayRowOptions  options =
+        displayRowOptions(current, row, pictureFor(game) == Picture::TWO_PLAYER);
+    if (options.locked) {
+        return;
     }
-    changeSettings(game, wiring, next);
+    int index = options.index;
+    if (changeSelector(game, index, options.count, input)) {
+        changeSettings(game, wiring, withDisplayRowOption(current, row, index));
+    }
 }
 
 using Effect = void (*)(GameContext&, const SettingsWiring&);
@@ -83,8 +67,8 @@ struct Bind {
 constexpr std::array kBinds{
     Bind{Action::MenuUp, [](GameContext& g, const SettingsWiring&) { moveRow(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const SettingsWiring&) { moveRow(g, +1); }},
-    Bind{Action::MenuLeft, [](GameContext& g, const SettingsWiring& w) { changeValue(g, w, -1); }},
-    Bind{Action::MenuRight, [](GameContext& g, const SettingsWiring& w) { changeValue(g, w, +1); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, selectorPress(-1)); }},
+    Bind{Action::MenuRight, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, selectorPress(+1)); }},
     Bind{Action::Back, [](GameContext& g, const SettingsWiring& w) { returnToSettings(g, w); }},
 };
 

@@ -30,6 +30,8 @@ The row is the only one on its settings page, `enhancements 2`, and the four res
 the other enhancement switches, rather than as a value in a row — the ghost piece's own screen is the
 nearest, one option with its switch and the prose under it.
 
+The screen takes the mouse as its siblings do: moving onto the enable row shows the cursor, a click on its words turns the switch and a click on its arrow turns it the way it points, and the right button or a click on the back arrow at the top left returns to the settings screen.
+
 The page breaks are declared rather than divided: the settings screen's rows keep their order, and a
 table names the row each page begins at. A page of one row in the middle could not be said by
 dividing the row's number by four.
@@ -56,8 +58,8 @@ symbols and the space are where the cartridge has them.
 | The wheel | `src/systems/high_scores.cpp` — `wheelUp` and `wheelDown` take whether the digits are on; `enterTopScore` and `installHighScoreHandlers` take the settings |
 | The screen | `src/systems/enhancement_screens.{h,cpp}` — the third carousel instance, `kNameDigitsOptionCount`, and its description |
 | The row and its page | `src/state/screen_ui_state.h` — `SettingsRow::NAME_DIGITS`, `kSettingsFirstRowOfPage`; `src/systems/settings_screen.cpp` — its label, its arrow, its opener and the page's title |
-| The game states | `include/kirpich/game_state.h` — `INIT_NAME_DIGITS_SCREEN`, `NAME_DIGITS_SCREEN` |
-| The host | `src/main.cpp` — the settings handed to the top-score install, and the screen's option arrows |
+| The game state | `include/kirpich/game_state.h` — `NAME_DIGITS_SCREEN` |
+| The host | `src/main.cpp` — the settings handed to the top-score install, and the carousel's picture (`CarouselScreen`, `src/render/screens/carousel/`) |
 
 Adding it grew the settings document from nine bytes to ten, at **schema version 8**, with a registered
 `7 → 8` migration that appends the flag as off. A version 7 document migrates on the way in rather than

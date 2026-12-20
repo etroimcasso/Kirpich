@@ -12,18 +12,19 @@
 #include <kirpich/game_state.h>
 
 #include "data/sfx.h"        // SquareSfxId
-#include "render/screens/settings/layout.h"  // rowAt, upArrowAt, downArrowAt
+#include "render/screens/settings/layout.h"  // rowAt
 #include "retropp/input.h"   // actionId
-#include "state/display_state.h"
 #include "state/screen_ui_state.h"
 #include "systems/back_button.h"  // mouseGoesBack, mouseHereNow, mouseHereOnOpening
 #include "systems/boot.h"  // softReset
+#include "systems/carousel_screen.h"          // openCarouselScreen
 #include "systems/controls_screen.h"          // openControlsSettings
 #include "systems/display_settings_screen.h"  // openDisplaySettings
 #include "systems/field_row.h"                // pointAtRow
 #include "systems/game_state_dispatcher.h"
+#include "systems/mode_screen.h"              // openModeScreen
+#include "systems/page_arrows.h"              // pageUpArrowAt, pageDownArrowAt
 #include "systems/palette_settings_screen.h"  // openPaletteSettings
-#include "systems/menu_screens.h"  // clearOamObjects
 #include "systems/picture.h"       // settingsOverTwoPlayerRound
 #include "systems/title_screens.h"  // refreshTitleScreenObjects
 #include "systems/yes_no_question.h"  // twoChoiceFrame
@@ -31,10 +32,6 @@
 namespace kirpich::systems {
 
 namespace {
-
-// Object coordinates are offset from the screen's by (8, 16).
-constexpr std::uint8_t kObjectOriginX = 8;
-constexpr std::uint8_t kObjectOriginY = 16;
 
 bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
@@ -243,21 +240,6 @@ void leaveSettings(GameContext& game, const SettingsWiring& wiring) {
     }
 }
 
-// A scroller row's two arrows: the left one, mirrored, on `leftCol`, and the right one on the column
-// every row shares. An arrow is placed only where the value can still move that way; the other entry
-// is emptied.
-void placeArrowPair(GameContext& game, std::size_t entry, std::size_t line, std::size_t leftCol,
-                    bool left, bool right) {
-    const auto arrow = [line](std::size_t col, bool flip) {
-        return OamEntry{.y     = static_cast<std::uint8_t>(line * 8 + kObjectOriginY),
-                        .x     = static_cast<std::uint8_t>(col * 8 + kObjectOriginX),
-                        .tile  = kSelectorTile,
-                        .xflip = flip};
-    };
-    game.engine.oam[entry]     = left ? arrow(leftCol, /*flip=*/true) : OamEntry{};
-    game.engine.oam[entry + 1] = right ? arrow(kOptionRightArrowCol, /*flip=*/false) : OamEntry{};
-}
-
 // Move the cursor one row, across a page break when the row is on the next page. A move cues the menu
 // move; an end stop moves nothing and says nothing.
 void moveCursor(GameContext& game, int delta) {
@@ -276,9 +258,9 @@ void openRowScreen(GameContext& game, const SettingsWiring& wiring) {
     if (settingsRowLocked(row, wiring.current(), settingsOverTwoPlayerRound(game))) {
         return;
     }
-    const auto openScreen = [&game](GameState init) {
+    const auto openCarousel = [&game](GameState loop) {
         game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
-        game.flow.gameState   = init;
+        openCarouselScreen(game, loop);
     };
     switch (row) {
         case SettingsRow::DISPLAY:
@@ -294,19 +276,20 @@ void openRowScreen(GameContext& game, const SettingsWiring& wiring) {
             openControlsSettings(game);
             return;
         case SettingsRow::GHOST_PIECE:
-            openScreen(GameState::INIT_GHOST_SCREEN);
+            openCarousel(GameState::GHOST_SCREEN);
             return;
         case SettingsRow::NEW_MODES:
-            openScreen(GameState::INIT_MODE_SCREEN);
+            game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+            openModeScreen(game);
             return;
         case SettingsRow::FIXES:
-            openScreen(GameState::INIT_FIXES_SCREEN);
+            openCarousel(GameState::FIXES_SCREEN);
             return;
         case SettingsRow::STATS:
-            openScreen(GameState::INIT_STATS_SCREEN);
+            openCarousel(GameState::STATS_SCREEN);
             return;
         case SettingsRow::NAME_DIGITS:
-            openScreen(GameState::INIT_NAME_DIGITS_SCREEN);
+            openCarousel(GameState::NAME_DIGITS_SCREEN);
             return;
         case SettingsRow::EXIT_GAME:
         case SettingsRow::RESET_SCORES:
@@ -344,13 +327,13 @@ bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
         return true;
     }
     const std::uint8_t page = settingsPageOf(game.screens.settingsRow);
-    if (mouse.onScreen && mouse.clicked && layout::upArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+    if (mouse.onScreen && mouse.clicked && pageUpArrowAt(mouse.cursor.x, mouse.cursor.y)) {
         if (page > 0) {
             turnToPage(game, static_cast<std::uint8_t>(page - 1));
         }
         return true;
     }
-    if (mouse.onScreen && mouse.clicked && layout::downArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+    if (mouse.onScreen && mouse.clicked && pageDownArrowAt(mouse.cursor.x, mouse.cursor.y)) {
         if (page + 1 < kSettingsPageCount) {
             turnToPage(game, static_cast<std::uint8_t>(page + 1));
         }
@@ -435,16 +418,6 @@ std::string_view settingsPageTitle(std::uint8_t page) {
     return pageTitle(page);
 }
 
-void placeScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
-                         bool right) {
-    placeArrowPair(game, entry, line, kOptionLeftArrowCol, left, right);
-}
-
-void placeWideScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
-                             bool right) {
-    placeArrowPair(game, entry, line, kWideOptionLeftArrowCol, left, right);
-}
-
 void blinkScreenCursor(GameContext& game) {
     if (game.flow.timer1 != 0) {
         return;
@@ -468,14 +441,9 @@ bool changeSettings(GameContext& game, const SettingsWiring& wiring, const Setti
     return true;
 }
 
-void saveCallerScreen(GameContext& game) {
+void enterPortScreen(GameContext& game) {
     ScreenUiState& ui = game.screens;
-
-    ui.savedMap    = game.display.displayedMap();
-    ui.savedOam    = game.engine.oam;
-    ui.savedTimer1 = game.flow.timer1;
-    ui.savedSheet  = game.display.sheet;
-    clearOamObjects(game);
+    ui.savedTimer1    = game.flow.timer1;
 
     // Lift the driver's demo gate for as long as a port screen is up. It is still set after an
     // attract demo has played - nothing clears it until a round starts - and while it is set the
@@ -483,26 +451,11 @@ void saveCallerScreen(GameContext& game) {
     // session. See the note on ScreenUiState::savedActiveDemo.
     ui.savedActiveDemo   = game.demo.activeDemo;
     game.demo.activeDemo = ActiveDemo::NONE;
-
-    // The set the game's own selector arrow is a tile of. Selecting it is an assignment - every set
-    // is already uploaded - and a screen drawn from the font reads the same either way.
-    game.display.sheet = TileSheet::COPYRIGHT_TITLE;
 }
 
-void restoreCallerScreen(GameContext& game) {
-    ScreenUiState& ui = game.screens;
-
-    game.display.displayedMap() = ui.savedMap;
-    game.display.sheet          = ui.savedSheet;
-    game.engine.oam             = ui.savedOam;
-    // The objects are back where they were, but nothing on screen has been theirs for however long
-    // the screen was up, so none of them has a past for the renderer to ease them from.
-    game.oamSources.reset();
-
-    game.flow.timer1 = ui.savedTimer1;
-
-    // The caller's demo gate, back as it was.
-    game.demo.activeDemo = ui.savedActiveDemo;
+void leavePortScreen(GameContext& game) {
+    game.flow.timer1     = game.screens.savedTimer1;
+    game.demo.activeDemo = game.screens.savedActiveDemo;
 }
 
 void returnToSettings(GameContext& game, const SettingsWiring&) {
@@ -518,7 +471,7 @@ void openSettings(GameContext& game) {
 
     ui.settingsReturn = game.flow.gameState;
     ui.settingsOpen   = true;
-    saveCallerScreen(game);
+    enterPortScreen(game);
 
     ui.settingsRow       = SettingsRow::DISPLAY;
     ui.cursorVisible     = true;
@@ -530,7 +483,7 @@ void openSettings(GameContext& game) {
 }
 
 void closeSettings(GameContext& game) {
-    restoreCallerScreen(game);
+    leavePortScreen(game);
     game.screens.settingsOpen = false;
     game.flow.gameState       = game.screens.settingsReturn;
 }

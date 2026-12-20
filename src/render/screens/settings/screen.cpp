@@ -6,9 +6,10 @@
 #include "render/components/dmg_note.h"
 #include "render/components/dmg_tint_note.h"
 #include "render/components/glyphs.h"
-#include "render/components/option_row.h"
+#include "render/components/cell_grid.h"
 #include "render/components/page_arrows.h"
 #include "render/components/rotation_note.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/screens/settings/layout.h"
 #include "systems/settings_screen.h"  // settingsRowLabel, settingsRowLocked, settingsRowReach, settingsPageTitle
@@ -19,8 +20,10 @@ using namespace settings_screen;
 
 namespace {
 
-// The rows of page `page`, in the order the cursor walks them: each its label on its line, and its right arrow
-// while it opens a screen; a locked row its label dimmed.
+// The rows of page `page`, in the order the cursor walks them. Each is the shared selector with no option: its
+// label on its line, and its right arrow while it opens a screen - a selector at the first of two places - or
+// no arrow on a row that asks a question - a selector of one place. A locked row is the selector locked, its
+// label dimmed.
 Sprites SettingsRows(std::uint8_t page, const kirpich::Settings& s, bool overTwoPlayerRound,
                      const TileAtlas& atlas, std::uint8_t ramp) {
     Sprites rows;
@@ -29,12 +32,10 @@ Sprites SettingsRows(std::uint8_t page, const kirpich::Settings& s, bool overTwo
         if (kirpich::settingsPageOf(row) != page) {
             continue;
         }
-        const std::size_t line = systems::settingsRowLine(row);
-        const Sprites     item =
-            systems::settingsRowLocked(row, s, overTwoPlayerRound)
-                ? DimOptionRow(systems::settingsRowLabel(row), {}, line, atlas, ramp)
-                : OptionRow(systems::settingsRowLabel(row), {}, line, /*left=*/false,
-                            systems::settingsRowReach(row, s, overTwoPlayerRound).right, atlas, ramp);
+        const bool    opens = systems::settingsRowReach(row, s, overTwoPlayerRound).right;
+        const Sprites item  = Selector(optionRowLayout(systems::settingsRowLine(row)), systems::settingsRowLabel(row),
+                                       {}, 0, opens ? 2 : 1, systems::settingsRowLocked(row, s, overTwoPlayerRound),
+                                       atlas, ramp);
         rows.insert(rows.end(), item.begin(), item.end());
     }
     return rows;

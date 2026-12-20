@@ -1,8 +1,9 @@
-// The carousel screen — behavioral tests over src/systems/carousel_screen.h, with the fixes
-// instance's dispatch slots standing in for any instance's.
+// The carousel screen — behavioral tests over its logic (src/systems/carousel_screen.h) and its picture
+// (src/render/screens/carousel/screen.h), with the fixes instance's state standing in for any instance's.
 //
-// Device-free: the handlers are pure logic over the game-state aggregate and the wiring's seams.
-// The screen is the port's own, so every asserted value comes from the surface's stated contract.
+// Device-free: the handler is pure logic over the game-state aggregate and the wiring's seams, and the
+// picture is read back from the layers the screen function returns. The screen is the port's own, so every
+// asserted value comes from the surface's stated contract.
 
 #include <gtest/gtest.h>
 
@@ -10,45 +11,55 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string_view>
-#include <variant>
 
 #include <kirpich/action.h>
-#include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "layer_test_support.h"
 #include "render/components/glyphs.h"
+#include "render/components/page_arrows.h"
+#include "render/screens/carousel/screen.h"
 #include "render/screens/settings/layout.h"
 #include "render/screens/settings/screen.h"
-#include "render/settings_overlay.h"
-#include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "state/display_state.h"
 #include "state/screen_ui_state.h"
 #include "systems/carousel_screen.h"
 #include "systems/game_context.h"
+#include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"
 
 namespace {
 
 using kirpich::Action;
-using kirpich::BackgroundMap;
-using kirpich::CharTile;
 using kirpich::GameState;
 using kirpich::systems::CarouselOption;
 using kirpich::systems::CarouselWiring;
 using kirpich::systems::GameContext;
 using kirpich::systems::SettingsWiring;
+using layer_test::anyAt;
+using layer_test::arrowAt;
+using layer_test::contentOf;
+using layer_test::has;
+using layer_test::keyed;
+using layer_test::markedAtlas;
+using layer_test::mouseAt;
+using layer_test::onLine;
+using layer_test::shows;
+using layer_test::Sprites;
 
-// The layout the screen draws, pinned here so a move shows up as a test change rather than silently.
-constexpr std::size_t kTitleRow  = 2;
-constexpr std::size_t kEnableRow = 5;  // the settings screen's own first scroller row
-constexpr std::size_t kBodyFirst = 7;
-constexpr std::size_t kLabelCol  = 3;
-constexpr std::size_t kValueCol  = kirpich::systems::kOptionValueCol;
-constexpr std::size_t kCursorCol = 1;
-
-constexpr auto kSpace  = static_cast<std::uint8_t>(CharTile::SPACE);
-constexpr auto kCursor = static_cast<std::uint8_t>(CharTile::HYPHEN);
+// The layout the screen draws, pinned here in pixels so a move shows up as a test change rather than silently.
+constexpr int kTitleY      = 16;   // the heading row, line 2
+constexpr int kEnableY     = 40;   // the settings screen's first row, line 5
+constexpr int kBodyFirstY  = 56;   // line 7
+constexpr int kLabelX      = 24;   // column 3
+constexpr int kValueX      = 120;  // column 15
+constexpr int kLeftArrowX  = 104;  // column 13
+constexpr int kRightArrowX = 152;  // column 19
+constexpr int kCursorX     = 8;    // column 1
+constexpr int kPageArrowX  = 80;   // column 10
+constexpr int kPageUpY     = 8;    // line 1, above the title
+constexpr int kPageDownY   = 128;  // line 16, below the body
 
 retropp::ActionSet actionSet(std::initializer_list<Action> as) {
     retropp::ActionSet s;
@@ -63,18 +74,7 @@ void press(GameContext& game, std::initializer_list<Action> as) {
     game.joypad.held    = actionSet(as);
 }
 
-void expectGlyphs(const BackgroundMap& map, std::size_t row, std::size_t col,
-                  std::initializer_list<CharTile> expected) {
-    std::size_t i = 0;
-    for (const CharTile tile : expected) {
-        EXPECT_EQ(map[row][col + i], static_cast<std::uint8_t>(tile))
-            << "row " << row << " col " << (col + i);
-        ++i;
-    }
-}
-
-// A two-option instance whose flags and change count the tests can watch. The titles are chosen so
-// the two screens differ at the title row's first written cell.
+// A two-option instance whose flags and change count the tests can watch.
 struct Probe {
     bool first  = false;
     bool second = false;
@@ -93,56 +93,67 @@ struct Probe {
     }
 };
 
-// A context sitting on the carousel, entered through the instance's own init slot.
-void open(GameContext& game, const CarouselWiring& wiring) {
-    kirpich::systems::initCarouselScreen(game, wiring, GameState::FIXES_SCREEN);
+// A context sitting on the carousel, opened the way the settings screen opens it.
+void open(GameContext& game) {
+    kirpich::systems::openCarouselScreen(game, GameState::FIXES_SCREEN);
 }
 
-// (1) The init paints the FIRST option's whole screen: its title centred at the title row, the
-// enable row in the settings screen's scroller geometry with the value off, the body centred from
-// its first row, the cursor on the enable row - and it starts at the first option even when a
-// previous visit left the index elsewhere.
-TEST(CarouselScreen, InitPaintsTheFirstOptionsScreen) {
+// What the carousel draws for `game` with `wiring` behind it.
+Sprites drawn(const GameContext& game, const CarouselWiring& wiring) {
+    return contentOf(kirpich::render::CarouselScreen(game.screens, wiring, game.screens.cursorVisible,
+                                                     markedAtlas(), 0));
+}
+
+// (1) Opening shows the FIRST option's whole screen at once: its title centered on the heading row, the enable row
+// in the settings screen's geometry with the value off and only the right arrow, the body centered from its first
+// line, the cursor on the enable row and nowhere else, the down arrow - and nothing anywhere else. It starts at the
+// first option even when a previous visit left the index elsewhere, and writes neither the map nor the objects.
+TEST(CarouselScreen, OpeningShowsTheFirstOptionsScreen) {
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
 
     game.screens.carouselOption = 1;  // a stale index from an earlier visit
     game.engine.oam[5]          = kirpich::OamEntry{.y = 0x40, .x = 0x40, .tile = 0x21};
-    open(game, wiring);
+    game.display.map[3][3]      = 0x2A;
+    const auto oamBefore        = game.engine.oam;
+    const auto mapBefore        = game.display.map;
+    open(game);
 
     EXPECT_EQ(game.flow.gameState, GameState::FIXES_SCREEN);
     EXPECT_EQ(game.screens.carouselOption, 0u);
+    EXPECT_EQ(game.engine.oam, oamBefore) << "the screen places no objects";
+    EXPECT_EQ(game.display.map, mapBefore) << "the screen writes no map";
 
-    using C = CharTile;
-    const BackgroundMap& map = game.display.map;
-    // "alpha" is five cells, centred in twenty: columns 7-11.
-    expectGlyphs(map, kTitleRow, 7,
-                 {C::LETTER_A, C::LETTER_L, C::LETTER_P, C::LETTER_H, C::LETTER_A});
-    expectGlyphs(map, kEnableRow, kLabelCol,
-                 {C::LETTER_E, C::LETTER_N, C::LETTER_A, C::LETTER_B, C::LETTER_L, C::LETTER_E});
-    expectGlyphs(map, kEnableRow, kValueCol, {C::LETTER_O, C::LETTER_F, C::LETTER_F});
-    // "one line" is eight cells, centred: columns 6-13.
-    expectGlyphs(map, kBodyFirst, 6,
-                 {C::LETTER_O, C::LETTER_N, C::LETTER_E, C::SPACE, C::LETTER_L, C::LETTER_I,
-                  C::LETTER_N, C::LETTER_E});
-    EXPECT_EQ(map[kEnableRow][kCursorCol], kCursor);
-
-    // The buffer was emptied on the way in; what stands in it now is the enable row's right arrow
-    // (the option is off, so only "on" is reachable) and nothing else.
-    EXPECT_EQ(game.engine.oam[5], kirpich::OamEntry{});
-    EXPECT_EQ(game.engine.oam[0], kirpich::OamEntry{}) << "off has no left arrow";
-    EXPECT_NE(game.engine.oam[1], kirpich::OamEntry{}) << "on is reachable, so the right arrow is";
+    const Sprites sprites = drawn(game, wiring);
+    const auto    atlas   = markedAtlas();
+    // "alpha" is five cells, centered in twenty: column 7. "one line" is eight: column 6.
+    const Sprites parts[] = {
+        kirpich::render::Glyphs("alpha", 56, kTitleY, 8, atlas, 0),
+        kirpich::render::Glyphs("enable", kLabelX, kEnableY, 8, atlas, 0),
+        kirpich::render::Glyphs("off", kValueX, kEnableY, 8, atlas, 0),
+        kirpich::render::Glyphs("one line", 48, kBodyFirstY, 8, atlas, 0),
+        kirpich::render::Glyphs("two line", 48, kBodyFirstY + 8, 8, atlas, 0),
+        kirpich::render::Glyphs("-", kCursorX, kEnableY, 8, atlas, 0),
+        kirpich::render::PageArrows("carousel", false, true, atlas, 0),
+    };
+    std::size_t expected = 0;
+    for (const Sprites& part : parts) {
+        EXPECT_TRUE(has(sprites, part));
+        expected += part.size();
+    }
+    EXPECT_TRUE(arrowAt(sprites, kRightArrowX, kEnableY)) << "on is reachable, so the right arrow is";
+    EXPECT_FALSE(arrowAt(sprites, kLeftArrowX, kEnableY)) << "off has no left arrow";
+    EXPECT_EQ(sprites.size(), expected + 1) << "nothing is drawn but these and the right arrow";
 }
 
-// (2) Right turns the shown option on and left turns it off - the flag, the sound, the seam, the
-// value cells and the arrows all move together, and a press toward the value already held is an end
-// stop that fires none of them.
+// (2) Right turns the shown option on and left turns it off - the flag, the sound, the seam, the value and the
+// arrows all move together, and a press toward the value already held is an end stop that fires none of them.
 TEST(CarouselScreen, LeftAndRightToggleTheShownOption) {
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
 
     const SettingsWiring settings{};
     press(game, {Action::MenuRight});
@@ -151,12 +162,13 @@ TEST(CarouselScreen, LeftAndRightToggleTheShownOption) {
     EXPECT_FALSE(probe.second) << "the option on show is the one that toggles";
     EXPECT_EQ(probe.changed, 1);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    using C = CharTile;
-    expectGlyphs(game.display.map, kEnableRow, kValueCol, {C::LETTER_O, C::LETTER_N});
-    EXPECT_EQ(game.display.map[kEnableRow][kValueCol + 2], kSpace)
-        << "the value field's third cell is blanked, or off would show through as onf";
-    EXPECT_NE(game.engine.oam[0], kirpich::OamEntry{}) << "off is reachable now";
-    EXPECT_EQ(game.engine.oam[1], kirpich::OamEntry{}) << "and on is not";
+    {
+        const Sprites sprites = drawn(game, wiring);
+        EXPECT_TRUE(shows(sprites, "on", kValueX, kEnableY));
+        EXPECT_FALSE(anyAt(sprites, kValueX + 16, kEnableY)) << "the value's third cell is empty, or on reads onf";
+        EXPECT_TRUE(arrowAt(sprites, kLeftArrowX, kEnableY)) << "off is reachable now";
+        EXPECT_FALSE(arrowAt(sprites, kRightArrowX, kEnableY)) << "and on is not";
+    }
 
     // The end stop: already on, right says and does nothing.
     game.audioCues = kirpich::systems::AudioCues{};
@@ -174,15 +186,15 @@ TEST(CarouselScreen, LeftAndRightToggleTheShownOption) {
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
 }
 
-// (3) Down moves to the next option and repaints the WHOLE screen - a different option is a
-// different screen, so the new title and body stand where the old ones stood - and each end of the
-// walk is an end stop that moves nothing and says nothing.
+// (3) Down moves to the next option and the WHOLE screen changes - a different option is a different screen, so the
+// new title and body stand where the old ones stood and nothing of the old ones is left - and each end of the walk is
+// an end stop that moves nothing and says nothing.
 TEST(CarouselScreen, UpAndDownWalkTheOptions) {
     GameContext game;
     Probe       probe;
-    probe.second       = true;  // so the move must repaint the value too
+    probe.second       = true;  // so the move must change the value too
     const auto  wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
 
     const SettingsWiring settings{};
 
@@ -198,20 +210,17 @@ TEST(CarouselScreen, UpAndDownWalkTheOptions) {
     EXPECT_EQ(game.screens.carouselOption, 1u);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
 
-    using C = CharTile;
-    const BackgroundMap& map = game.display.map;
-    // "beta" is four cells, centred in twenty: columns 8-11 - and the cell "alpha" began in is
-    // space again, which is what proves the title was repainted rather than overwritten in place.
-    expectGlyphs(map, kTitleRow, 8, {C::LETTER_B, C::LETTER_E, C::LETTER_T, C::LETTER_A});
-    EXPECT_EQ(map[kTitleRow][7], kSpace);
-    // The second option's body stands where the first one's stood...
-    expectGlyphs(map, kBodyFirst, 4,
-                 {C::LETTER_O, C::LETTER_T, C::LETTER_H, C::LETTER_E, C::LETTER_R, C::SPACE,
-                  C::LETTER_P, C::LETTER_R, C::LETTER_O, C::LETTER_S, C::LETTER_E});
-    // ...and its own value: the second flag was seeded on.
-    expectGlyphs(map, kEnableRow, kValueCol, {C::LETTER_O, C::LETTER_N});
-    EXPECT_EQ(map[kBodyFirst + 1][kLabelCol], kSpace)
-        << "the first option's second body line is gone";
+    {
+        const Sprites sprites = drawn(game, wiring);
+        // "beta" is four cells, centered in twenty: column 8 - and nothing stands where "alpha" began.
+        EXPECT_TRUE(shows(sprites, "beta", 64, kTitleY));
+        EXPECT_FALSE(anyAt(sprites, 56, kTitleY));
+        // The second option's body stands where the first one's stood: "other prose", eleven cells, column 4.
+        EXPECT_TRUE(shows(sprites, "other prose", 32, kBodyFirstY));
+        // ...and its own value: the second flag was seeded on.
+        EXPECT_TRUE(shows(sprites, "on", kValueX, kEnableY));
+        EXPECT_EQ(onLine(sprites, kBodyFirstY + 8), 0u) << "the first option's second body line is gone";
+    }
 
     // The bottom end stop.
     game.audioCues = kirpich::systems::AudioCues{};
@@ -226,17 +235,16 @@ TEST(CarouselScreen, UpAndDownWalkTheOptions) {
     kirpich::systems::carouselScreen(game, wiring, settings);
     EXPECT_EQ(game.screens.carouselOption, 0u);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    expectGlyphs(map, kTitleRow, 7,
-                 {C::LETTER_A, C::LETTER_L, C::LETTER_P, C::LETTER_H, C::LETTER_A});
+    EXPECT_TRUE(shows(drawn(game, wiring), "alpha", 56, kTitleY));
 }
 
-// (4) Left and right act on the option ON SHOW: after a move, the toggle reaches the second flag
-// and leaves the first alone.
+// (4) Left and right act on the option ON SHOW: after a move, the toggle reaches the second flag and leaves the
+// first alone.
 TEST(CarouselScreen, TheToggleFollowsTheWalk) {
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
 
     const SettingsWiring settings{};
     press(game, {Action::MenuDown});
@@ -249,56 +257,61 @@ TEST(CarouselScreen, TheToggleFollowsTheWalk) {
     EXPECT_EQ(probe.changed, 1);
 }
 
-// (5) The option arrows follow the walk under the range-end law, and they are the game's own
-// selector stood on end - up ABOVE the title (outside what the option owns, so it cannot read as
-// the description scrolling) and down below the body. With one option neither is drawn.
+// (5) The option arrows follow the walk under the range-end law, and they are the game's own selector stood on end
+// - up ABOVE the title (outside what the option owns, so it cannot read as the description scrolling) and down below
+// the body, in the ramp's object palette. With one option neither is drawn.
 TEST(CarouselScreen, OptionArrowsFollowTheRangeEndLaw) {
-    kirpich::render::TileAtlas atlas;
-    atlas.copyrightTitle = static_cast<retropp::AtlasId>(22);
-    for (std::size_t ramp = 0; ramp < kirpich::render::kShadeRampCount; ++ramp) {
-        atlas.palettes[ramp].sprite0 = static_cast<retropp::PaletteId>(70 + ramp);
-    }
-    const auto expected = kirpich::render::resolveSpriteTile(
-        0x58, kirpich::TileSheet::COPYRIGHT_TITLE, false, atlas, 0);
+    const auto atlas    = markedAtlas();
+    const auto selector = kirpich::render::resolveSpriteTile(kirpich::kSelectorTile,
+                                                             kirpich::TileSheet::COPYRIGHT_TITLE, false, atlas, 0);
+    const std::array<CarouselOption, 3> three{};
+    const std::array<CarouselOption, 1> one{};
 
     kirpich::ScreenUiState ui;
+    const auto arrowsOf = [&](const CarouselWiring& wiring, std::uint8_t ramp = 0) {
+        Sprites arrows;
+        for (const retropp::Sprite& s : contentOf(kirpich::render::CarouselScreen(ui, wiring, false, atlas, ramp))) {
+            if (s.key.value.starts_with("carousel-")) arrows.push_back(s);
+        }
+        return arrows;
+    };
 
     // One option: nowhere to go, nothing drawn.
-    ui.carouselOption = 0;
-    EXPECT_TRUE(kirpich::render::carouselArrows(ui, 0, atlas, 1).empty());
+    EXPECT_TRUE(arrowsOf(CarouselWiring{.options = one}).empty());
 
     // The first of three: only down, below the body.
     {
-        const auto arrows = kirpich::render::carouselArrows(ui, 0, atlas, 3);
+        const Sprites arrows = arrowsOf(CarouselWiring{.options = three});
         ASSERT_EQ(arrows.size(), 1u);
-        EXPECT_EQ(arrows[0].tile, expected.cell) << "the game's own selector, not a new shape";
+        EXPECT_EQ(arrows[0].key.value, "carousel-down");
+        EXPECT_EQ(arrows[0].tile, selector.cell) << "the game's own selector, not a new shape";
         EXPECT_EQ(arrows[0].rotation, retropp::Rotation::Rot90);
-        EXPECT_EQ(arrows[0].y, static_cast<int>(kirpich::systems::kPageDownArrowRow) * 8);
+        EXPECT_EQ(arrows[0].y, kPageDownY);
     }
 
     // The middle: both, with up standing ABOVE the title row.
     ui.carouselOption = 1;
     {
-        const auto arrows = kirpich::render::carouselArrows(ui, 0, atlas, 3);
+        const Sprites arrows = arrowsOf(CarouselWiring{.options = three});
         ASSERT_EQ(arrows.size(), 2u);
+        EXPECT_EQ(arrows[0].key.value, "carousel-up");
         EXPECT_EQ(arrows[0].rotation, retropp::Rotation::Rot270);
-        EXPECT_EQ(arrows[0].y, static_cast<int>(kirpich::systems::kPageUpArrowRow) * 8);
-        EXPECT_LT(arrows[0].y, static_cast<int>(kTitleRow) * 8)
-            << "the up arrow sits above the title, or it reads as the description scrolling";
+        EXPECT_EQ(arrows[0].y, kPageUpY);
+        EXPECT_LT(arrows[0].y, kTitleY) << "the up arrow sits above the title, or it reads as the description scrolling";
         EXPECT_EQ(arrows[1].rotation, retropp::Rotation::Rot90);
     }
 
     // The last: only up.
     ui.carouselOption = 2;
     {
-        const auto arrows = kirpich::render::carouselArrows(ui, 0, atlas, 3);
+        const Sprites arrows = arrowsOf(CarouselWiring{.options = three});
         ASSERT_EQ(arrows.size(), 1u);
         EXPECT_EQ(arrows[0].rotation, retropp::Rotation::Rot270);
     }
 
-    // Whichever ramp is on, an arrow is coloured by that ramp's object palette.
+    // Whichever ramp is on, an arrow is colored by that ramp's object palette.
     for (std::uint8_t ramp = 0; ramp < kirpich::render::kShadeRampCount; ++ramp) {
-        const auto arrows = kirpich::render::carouselArrows(ui, ramp, atlas, 3);
+        const Sprites arrows = arrowsOf(CarouselWiring{.options = three}, ramp);
         ASSERT_EQ(arrows.size(), 1u);
         EXPECT_EQ(arrows[0].palette, static_cast<retropp::PaletteId>(70 + ramp)) << "ramp " << +ramp;
     }
@@ -315,7 +328,7 @@ TEST(CarouselScreen, BackReturnsToTheSettingsScreen) {
     const SettingsWiring settingsWiring{.settings = &settings};
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    open(game, wiring);
+    open(game);
 
     press(game, {Action::Back});
     kirpich::systems::carouselScreen(game, wiring, settingsWiring);
@@ -327,50 +340,194 @@ TEST(CarouselScreen, BackReturnsToTheSettingsScreen) {
     namespace layout = kirpich::render::settings_screen;
     const kirpich::render::TileAtlas atlas;
     const auto layers  = kirpich::render::SettingsScreen(game.screens, settings, false, true, atlas, 0);
-    const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
     const auto heading = kirpich::render::Glyphs("settings 1", layout::titleX(0), layout::kTitleY,
                                                  layout::kPitch, atlas, 0);
-    ASSERT_FALSE(heading.empty());
-    for (const retropp::Sprite& glyph : heading) {
-        bool found = false;
-        for (const retropp::Sprite& sprite : sprites) {
-            found = found || (sprite.x == glyph.x && sprite.y == glyph.y && sprite.tile == glyph.tile);
-        }
-        EXPECT_TRUE(found) << "x " << glyph.x;
-    }
+    EXPECT_TRUE(has(contentOf(layers), heading));
 }
 
-// (7) Each screen-opening row on the settings screen's second page opens its own screen's init slot
-// - by the right arrow it carries, and by Confirm and Start - and each lands on its own: the ghost
-// row on the ghost screen, the fixes row on the fixes screen, and the new-modes row on the mode
-// screen it has always opened.
+// (7) Each screen-opening row on the settings screen's second page opens its own screen at once - by the right arrow
+// it carries, and by Confirm and Start - and each lands on its own: the ghost row on the ghost screen, the fixes row
+// on the fixes screen, and the new-modes row on the mode screen it has always opened.
 TEST(CarouselScreen, TheOpeningRowsEachOpenTheirOwnScreen) {
     kirpich::Settings    settings;
     const SettingsWiring settingsWiring{.settings = &settings};
 
     struct Opener {
         kirpich::SettingsRow row;
-        GameState            init;
+        GameState            state;
     };
-    for (const Opener opener : {Opener{kirpich::SettingsRow::GHOST_PIECE,
-                                       GameState::INIT_GHOST_SCREEN},
-                                Opener{kirpich::SettingsRow::FIXES, GameState::INIT_FIXES_SCREEN},
-                                Opener{kirpich::SettingsRow::NEW_MODES,
-                                       GameState::INIT_MODE_SCREEN}}) {
+    for (const Opener opener : {Opener{kirpich::SettingsRow::GHOST_PIECE, GameState::GHOST_SCREEN},
+                                Opener{kirpich::SettingsRow::FIXES, GameState::FIXES_SCREEN},
+                                Opener{kirpich::SettingsRow::NEW_MODES, GameState::MODE_SCREEN}}) {
         for (const Action action : {Action::MenuRight, Action::Confirm, Action::Start}) {
             GameContext game;
             game.flow.gameState = GameState::TITLE_SCREEN;
             kirpich::systems::openSettings(game);
 
-            game.screens.settingsRow = opener.row;
+            game.screens.settingsRow   = opener.row;
+            game.screens.cursorVisible = false;
+            game.flow.timer1           = 3;  // mid-blink, so the opening has to arm it
             press(game, {action});
             kirpich::systems::settingsScreen(game, settingsWiring);
 
-            EXPECT_EQ(game.flow.gameState, opener.init)
-                << "row " << static_cast<int>(opener.row) << " action "
-                << static_cast<int>(action);
+            EXPECT_EQ(game.flow.gameState, opener.state)
+                << "row " << static_cast<int>(opener.row) << " action " << static_cast<int>(action);
             EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+            EXPECT_TRUE(game.screens.cursorVisible) << "the cursor is shown as the screen opens";
+            EXPECT_EQ(game.flow.timer1, kirpich::systems::kScreenBlinkFrames) << "with the blink armed";
         }
+    }
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// (8) The back arrow is drawn only while the mouse is over the picture: not on opening with a mouse that has never
+// moved, from the first move over the picture, and not once it has left.
+TEST(CarouselScreen, TheBackArrowIsDrawnOnlyWhileTheMouseIsHere) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    open(game);
+    EXPECT_FALSE(keyed(drawn(game, wiring), "back-button"));
+
+    press(game, {});
+    game.joypad.pointer = mouseAt(60, 100);
+    kirpich::systems::carouselScreen(game, wiring, SettingsWiring{});
+    EXPECT_TRUE(keyed(drawn(game, wiring), "back-button"));
+
+    game.joypad.pointer = kirpich::systems::PointerState{};
+    kirpich::systems::carouselScreen(game, wiring, SettingsWiring{});
+    EXPECT_FALSE(keyed(drawn(game, wiring), "back-button"));
+}
+
+// (9) The right button anywhere over the picture, and a click on the back arrow, return to the settings screen as B
+// does.
+TEST(CarouselScreen, TheRightButtonAndTheBackArrowReturn) {
+    for (const auto mouse : {mouseAt(90, 100, false, true), mouseAt(6, 6, true)}) {
+        GameContext game;
+        Probe       probe;
+        const auto  wiring = probe.wiring();
+        kirpich::Settings    settings;
+        const SettingsWiring settingsWiring{.settings = &settings};
+        game.flow.gameState = GameState::TITLE_SCREEN;
+        kirpich::systems::openSettings(game);
+        open(game);
+
+        press(game, {});
+        game.joypad.pointer = mouse;
+        kirpich::systems::carouselScreen(game, wiring, settingsWiring);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << "x " << mouse.cursor.x;
+        EXPECT_FALSE(probe.first) << "the click did not reach the option";
+    }
+}
+
+// (10) A click on a page arrow that is drawn moves to the option that way, as Up and Down do; a click on one that is
+// not drawn does nothing and says nothing.
+TEST(CarouselScreen, AClickOnAnOptionArrowMoves) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    open(game);
+    const SettingsWiring settings{};
+    press(game, {});
+
+    game.joypad.pointer = mouseAt(kPageArrowX + 3, kPageUpY + 3, true);
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_EQ(game.screens.carouselOption, 0u) << "no option above the first, and no up arrow";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    game.joypad.pointer = mouseAt(kPageArrowX + 3, kPageDownY + 3, true);
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_EQ(game.screens.carouselOption, 1u);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    game.audioCues      = kirpich::systems::AudioCues{};
+    game.joypad.pointer = mouseAt(kPageArrowX + 3, kPageDownY + 3, true);
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_EQ(game.screens.carouselOption, 1u) << "the down arrow is not drawn on the last option";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    game.joypad.pointer = mouseAt(kPageArrowX, kPageUpY, true);
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_EQ(game.screens.carouselOption, 0u);
+    EXPECT_FALSE(probe.first) << "an arrow moves; it does not toggle";
+}
+
+// (11) Moving onto the enable row shows the cursor at once; a click on its words turns the option to its other
+// value and fires the seam once; a click on an arrow's column steps that way, doing nothing at the end it names;
+// the band reaches the line above the row; a click off the band does nothing.
+TEST(CarouselScreen, AClickOnTheEnableRowTogglesIt) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    open(game);
+    const SettingsWiring settings{};
+    press(game, {});
+
+    game.screens.cursorVisible = false;
+    game.joypad.pointer        = mouseAt(kLabelX, kEnableY + 10);
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_TRUE(game.screens.cursorVisible) << "moving onto the row shows the cursor";
+    EXPECT_FALSE(probe.first) << "moving is not clicking";
+
+    game.joypad.pointer = mouseAt(kLabelX, kEnableY, true);
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_TRUE(probe.first);
+    EXPECT_EQ(probe.changed, 1);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    game.joypad.pointer = mouseAt(kRightArrowX + 4, kEnableY, true);  // on already: the right arrow's end stop
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_TRUE(probe.first) << "an arrow steps; it does not wrap";
+    EXPECT_EQ(probe.changed, 1);
+
+    game.joypad.pointer = mouseAt(kLeftArrowX + 4, kEnableY - 8, true);  // the band's top line, at the left arrow
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_FALSE(probe.first) << "the left arrow steps to off";
+    EXPECT_EQ(probe.changed, 2);
+
+    game.joypad.pointer = mouseAt(kLabelX, kBodyFirstY, true);  // the body, below the band
+    kirpich::systems::carouselScreen(game, wiring, settings);
+    EXPECT_FALSE(probe.first);
+    EXPECT_EQ(probe.changed, 2);
+}
+
+// (12) A visit to a carousel through the real handlers leaves the caller's map and objects exactly as they were -
+// the title screen's and a paused round's: the carousel writes into neither while it is up.
+TEST(CarouselScreen, AVisitLeavesTheCallerUntouched) {
+    for (const GameState caller : {GameState::TITLE_SCREEN, GameState::NORMAL_GAMEPLAY}) {
+        kirpich::Settings                   settings;
+        const SettingsWiring                settingsWiring{.settings = &settings};
+        kirpich::systems::GameStateDispatcher dispatcher;
+        kirpich::systems::installSettingsHandlers(dispatcher, settingsWiring);
+        Probe probe;
+        kirpich::systems::installCarouselHandlers(dispatcher, GameState::GHOST_SCREEN, probe.wiring(),
+                                                  settingsWiring);
+
+        GameContext game;
+        game.flow.gameState    = caller;
+        game.display.map[4][7] = 0x2B;
+        game.engine.oam[2]     = kirpich::OamEntry{.y = 0x30, .x = 0x50, .tile = 0x12};
+        const auto mapBefore   = game.display.displayedMap();
+        const auto oamBefore   = game.engine.oam;
+
+        kirpich::systems::openSettings(game);
+        game.screens.settingsRow = kirpich::SettingsRow::GHOST_PIECE;
+        dispatcher.tick(game, retropp::ActionSet{});
+        dispatcher.tick(game, actionSet({Action::Confirm}));
+        ASSERT_EQ(game.flow.gameState, GameState::GHOST_SCREEN);
+        dispatcher.tick(game, retropp::ActionSet{});
+        dispatcher.tick(game, actionSet({Action::MenuRight}));
+        EXPECT_EQ(game.display.displayedMap(), mapBefore) << "nothing painted the caller's map";
+        dispatcher.tick(game, retropp::ActionSet{});
+        dispatcher.tick(game, actionSet({Action::Back}));
+        ASSERT_EQ(game.flow.gameState, GameState::SETTINGS);
+        kirpich::systems::closeSettings(game);
+
+        EXPECT_EQ(game.flow.gameState, caller);
+        EXPECT_EQ(game.display.displayedMap(), mapBefore);
+        EXPECT_EQ(game.engine.oam, oamBefore);
+        EXPECT_TRUE(probe.first) << "the visit did what it was for";
     }
 }
 

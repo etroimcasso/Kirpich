@@ -1,9 +1,9 @@
-// The paged screen — behavioral tests over src/systems/page_screen.h, with the statistics branch's
-// dispatch slots standing in for any instance's.
+// The paged screen — behavioral tests over its logic (src/systems/page_screen.h) and its frame
+// (src/render/screens/page/page_frame.h), with the statistics pages' state standing in for any instance's.
 //
-// Device-free: the handlers are pure logic over the game-state aggregate and the wiring's seams. The
-// screen is the port's own, so every asserted value comes from the surface's stated contract rather
-// than from tetris.asm.
+// Device-free: the handler is pure logic over the game-state aggregate and the wiring's seams, and the
+// picture is read back from the sprites the frame returns, with a synthetic page under it. The screen is
+// the port's own, so every asserted value comes from the surface's stated contract.
 
 #include <gtest/gtest.h>
 
@@ -15,33 +15,36 @@
 #include <vector>
 
 #include <kirpich/action.h>
-#include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "layer_test_support.h"
+#include "render/components/glyphs.h"
+#include "render/screens/page/page_frame.h"
 #include "retropp/input.h"
-#include "state/display_state.h"
 #include "systems/game_context.h"
 #include "systems/page_screen.h"
-#include "systems/screen_stack.h"
 #include "systems/settings_screen.h"
 
 namespace {
 
 using kirpich::Action;
-using kirpich::BackgroundMap;
-using kirpich::CharTile;
 using kirpich::GameState;
 using kirpich::systems::GameContext;
 using kirpich::systems::PageWiring;
+using layer_test::anyAt;
+using layer_test::keyed;
+using layer_test::markedAtlas;
+using layer_test::mouseAt;
+using layer_test::shows;
+using layer_test::Sprites;
 
-// The layout the screen draws, pinned here so a move shows up as a test change rather than silently.
-constexpr std::size_t kTitleRow   = 2;
-constexpr std::size_t kMarkerCol  = 3;
-constexpr std::size_t kMarkerRow  = 5;
-constexpr std::size_t kScreenRows = 18;
-constexpr std::size_t kScreenCols = 20;
-
-constexpr auto kSpace = static_cast<std::uint8_t>(CharTile::SPACE);
+// The layout the frame draws, pinned here in pixels so a move shows up as a test change rather than silently.
+constexpr int kTitleY     = 16;  // the heading row, line 2
+constexpr int kMarkerX    = 24;  // where the synthetic page draws its mark
+constexpr int kMarkerY    = 40;  // page n at line 5 + n
+constexpr int kPageArrowX = 80;
+constexpr int kPageUpY    = 8;
+constexpr int kPageDownY  = 128;
 
 retropp::ActionSet actionSet(std::initializer_list<Action> as) {
     retropp::ActionSet s;
@@ -57,14 +60,8 @@ void press(GameContext& game, std::initializer_list<Action> as) {
 }
 
 // An instance whose length the test chooses and whose every call is recorded.
-//
-// Each page paints one cell on a line of its own - page n at row kMarkerRow + n - so a repaint can be
-// read out of the map: after a turn the page just left must have taken its own cell with it, which is
-// what makes "a different page is a different screen" an assertion rather than a claim.
 struct Probe {
     std::size_t              pages = 0;
-    std::vector<std::size_t> painted;
-    std::vector<std::string> titled;
     int                      backs = 0;
 
     // The vertical steps the page was offered, and whether it says it took them.
@@ -73,6 +70,10 @@ struct Probe {
 
     // The horizontal steps, which the screen has no meaning of its own for.
     std::vector<int> adjusted;
+
+    // The frames the page's own mouse was offered, and whether it says it took the click.
+    int  pointed      = 0;
+    bool consumePoint = false;
 
     // Each page's own name, held so a string_view handed back stays valid.
     std::vector<std::string> names;
@@ -86,56 +87,69 @@ struct Probe {
     PageWiring wiring() {
         return PageWiring{
             .count = [this](const GameContext&) { return pages; },
-            .title =
-                [this](const GameContext&, std::size_t page) {
-                    titled.push_back(names[page]);
-                    return std::string_view{names[page]};
-                },
-            .paintPage =
-                [this](GameContext& game, std::size_t page) {
-                    painted.push_back(page);
-                    game.display.displayedMap()[kMarkerRow + page][kMarkerCol] =
-                        static_cast<std::uint8_t>(CharTile::LETTER_X);
-                },
-            .back = [this](GameContext&) { ++backs; },
+            .title = [this](const GameContext&, std::size_t page) { return std::string_view{names[page]}; },
+            .back  = [this](GameContext&) { ++backs; },
             .walk =
                 [this](GameContext&, std::size_t, int delta) {
                     walked.push_back(delta);
                     return consumeWalk;
                 },
-            .adjust = [this](GameContext&, std::size_t,
-                             int delta) { adjusted.push_back(delta); },
+            .adjust = [this](GameContext&, std::size_t, int delta) { adjusted.push_back(delta); },
+            .point =
+                [this](GameContext&) {
+                    ++pointed;
+                    return consumePoint;
+                },
         };
     }
 };
 
-void open(GameContext& game, const PageWiring& wiring) {
-    kirpich::systems::initPageScreen(game, wiring, GameState::STATS_PAGE);
+// What an instance with this probe draws: the frame, and a page that marks itself with an `x` on a line of its own
+// - page n on line 5 + n - so a turn can be read off the picture.
+Sprites drawn(const GameContext& game, const Probe& probe) {
+    const std::size_t page = game.screens.statsPage;
+    Sprites out = kirpich::render::PageFrame("p", probe.names[page], page, probe.pages, game.screens.pageMouseHere,
+                                             markedAtlas(), 0);
+    const Sprites mark =
+        kirpich::render::Glyphs("x", kMarkerX, kMarkerY + 8 * static_cast<int>(page), 8, markedAtlas(), 0);
+    out.insert(out.end(), mark.begin(), mark.end());
+    return out;
+}
+
+void open(GameContext& game) {
+    game.flow.gameState = GameState::STATS_MENU;
+    kirpich::systems::openPageScreen(game, GameState::STATS_PAGE);
 }
 
 void step(GameContext& game, const PageWiring& wiring, std::initializer_list<Action> as) {
-    game.audioCues = kirpich::systems::AudioCues{};
+    game.audioCues      = kirpich::systems::AudioCues{};
+    game.joypad.pointer = kirpich::systems::PointerState{};
     press(game, as);
     kirpich::systems::pageScreen(game, wiring);
 }
 
-// (1) The instance opens on its first page whatever the last one was left showing, paints it, records
-// how many pages there are for the render bridge, and hands control to its loop slot.
-TEST(PageScreen, TheInitOpensOnTheFirstPageAndRecordsTheCount) {
+void mouse(GameContext& game, const PageWiring& wiring, kirpich::systems::PointerState pointer) {
+    game.audioCues = kirpich::systems::AudioCues{};
+    press(game, {});
+    game.joypad.pointer = pointer;
+    kirpich::systems::pageScreen(game, wiring);
+}
+
+// (1) The instance opens on its first page whatever the last one was left showing, with the blink armed, entered
+// through the navigation stack.
+TEST(PageScreen, OpeningShowsTheFirstPage) {
     GameContext game;
     Probe       probe{4};
-    const auto  wiring = probe.wiring();
 
-    game.screens.statsPage      = 3;  // a stale page from an earlier visit
-    game.screens.statsPageCount = 9;
-    open(game, wiring);
+    game.screens.statsPage = 3;  // a stale page from an earlier visit
+    game.flow.timer1       = 2;
+    open(game);
 
     EXPECT_EQ(game.flow.gameState, GameState::STATS_PAGE);
     EXPECT_EQ(game.screens.statsPage, 0u) << "an instance opens on its first page";
-    EXPECT_EQ(game.screens.statsPageCount, 4u) << "the screen records what it drew";
-    EXPECT_EQ(probe.painted, std::vector<std::size_t>{0});
-    EXPECT_EQ(game.display.map[kMarkerRow][kMarkerCol],
-              static_cast<std::uint8_t>(CharTile::LETTER_X));
+    EXPECT_EQ(game.flow.timer1, kirpich::systems::kScreenBlinkFrames);
+    EXPECT_EQ(game.screens.screenStackDepth, 1u);
+    EXPECT_TRUE(shows(drawn(game, probe), "x", kMarkerX, kMarkerY));
 }
 
 // (2) Up and down turn pages, with an end stop at each end that moves nothing and says nothing.
@@ -143,7 +157,7 @@ TEST(PageScreen, PagesTurnBothWaysAndStopAtBothEnds) {
     GameContext game;
     Probe       probe{3};
     const auto  wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
 
     // Up on the first page is an end stop.
     step(game, wiring, {Action::MenuUp});
@@ -165,85 +179,63 @@ TEST(PageScreen, PagesTurnBothWaysAndStopAtBothEnds) {
     EXPECT_EQ(game.screens.statsPage, 1u);
 }
 
-// (3) A turn repaints the whole screen rather than adding to it: the cell the page just left painted
-// is gone, because a different page is a different screen.
-TEST(PageScreen, ATurnRepaintsTheWholeScreen) {
+// (3) A turn changes the whole screen rather than adding to it: the page just left is gone, because a different
+// page is a different screen.
+TEST(PageScreen, ATurnChangesTheWholeScreen) {
     GameContext game;
     Probe       probe{2};
     const auto  wiring = probe.wiring();
-    open(game, wiring);
-
-    const BackgroundMap& map = game.display.map;
-    ASSERT_EQ(map[kMarkerRow][kMarkerCol], static_cast<std::uint8_t>(CharTile::LETTER_X));
+    open(game);
+    ASSERT_TRUE(shows(drawn(game, probe), "x", kMarkerX, kMarkerY));
 
     step(game, wiring, {Action::MenuDown});
-    EXPECT_EQ(map[kMarkerRow][kMarkerCol], kSpace) << "the page just left is still on the screen";
-    EXPECT_EQ(map[kMarkerRow + 1][kMarkerCol], static_cast<std::uint8_t>(CharTile::LETTER_X));
+    const Sprites sprites = drawn(game, probe);
+    EXPECT_FALSE(anyAt(sprites, kMarkerX, kMarkerY)) << "the page just left is still on the screen";
+    EXPECT_TRUE(shows(sprites, "x", kMarkerX, kMarkerY + 8));
 }
 
-// (4) The heading is the page's own name, on the row every screen in this family uses, and everything
-// the screen and its page did not write is empty.
-TEST(PageScreen, TheHeadingNamesTheCurrentPageAndNothingElseIsWritten) {
+// (4) The heading is the page's own name, centered on the row every screen in this family uses; the frame draws
+// nothing but the heading and the arrows that have somewhere to go - no cursor, no body.
+TEST(PageScreen, TheHeadingNamesTheCurrentPageAndTheFrameDrawsNothingElse) {
     GameContext game;
     Probe       probe{3};
     const auto  wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
 
-    EXPECT_EQ(kTitleRow, kirpich::systems::kScreenTitleRow);
-
-    using C = CharTile;
-    const BackgroundMap& map = game.display.map;
-
-    // "p0" is two cells, centred in twenty: columns 9-10.
-    EXPECT_EQ(map[kTitleRow][9], static_cast<std::uint8_t>(C::LETTER_P));
-    EXPECT_EQ(map[kTitleRow][10], static_cast<std::uint8_t>(C::DIGIT_0));
-
-    const auto written = [](std::size_t row, std::size_t col) {
-        if (row == kTitleRow) return col == 9 || col == 10;
-        return row == kMarkerRow && col == kMarkerCol;
-    };
-    for (std::size_t row = 0; row < kScreenRows; ++row) {
-        for (std::size_t col = 0; col < kScreenCols; ++col) {
-            if (written(row, col)) continue;
-            EXPECT_EQ(map[row][col], kSpace) << "row " << row << " col " << col;
-        }
-    }
+    // "p0" is two cells, centered in twenty: column 9.
+    const Sprites frame = kirpich::render::PageFrame("p", "p0", 0, 3, false, markedAtlas(), 0);
+    EXPECT_TRUE(shows(frame, "p0", 72, kTitleY));
+    EXPECT_TRUE(keyed(frame, "p-down"));
+    EXPECT_FALSE(keyed(frame, "p-up"));
+    EXPECT_EQ(frame.size(), 2u + 1u) << "the heading's two glyphs and the down arrow";
 
     // And the heading follows the page rather than naming the branch.
     step(game, wiring, {Action::MenuDown});
-    EXPECT_EQ(map[kTitleRow][10], static_cast<std::uint8_t>(C::DIGIT_1));
+    EXPECT_TRUE(shows(drawn(game, probe), "p1", 72, kTitleY));
 }
 
-// (5) The paint seam is handed exactly the page on display and no other, once a frame.
-TEST(PageScreen, ThePaintSeamIsHandedTheCurrentPageAndNoOther) {
+// (5) A count that has shortened brings the page back inside it before anything else happens in the frame.
+TEST(PageScreen, ThePageIsBroughtInsideAShorterCount) {
     GameContext game;
     Probe       probe{4};
     const auto  wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
+    for (int i = 0; i < 3; ++i) step(game, wiring, {Action::MenuDown});
+    ASSERT_EQ(game.screens.statsPage, 3u);
 
-    probe.painted.clear();
+    probe.pages = 2;
     step(game, wiring, {});
-    EXPECT_EQ(probe.painted, std::vector<std::size_t>{0});
-
-    probe.painted.clear();
-    step(game, wiring, {Action::MenuDown});
-    EXPECT_EQ(probe.painted, std::vector<std::size_t>{1});
-
-    probe.painted.clear();
-    step(game, wiring, {Action::MenuDown});
-    step(game, wiring, {});
-    EXPECT_EQ(probe.painted, (std::vector<std::size_t>{2, 2}));
+    EXPECT_EQ(game.screens.statsPage, 1u);
 }
 
-// (6) B goes back through the seam when there is one, and pops the navigation stack when there is
-// not - which is what every branch of the statistics tree wants and what keeps a page from being a
-// dead end by default.
+// (6) B goes back through the seam when there is one, and pops the navigation stack when there is not - which is
+// what every branch of the statistics tree wants and what keeps a page from being a dead end by default.
 TEST(PageScreen, BackUsesTheSeamOrPopsTheStack) {
     {
         GameContext game;
         Probe       probe{2};
         const auto  wiring = probe.wiring();
-        open(game, wiring);
+        open(game);
 
         step(game, wiring, {Action::Back});
         EXPECT_EQ(probe.backs, 1);
@@ -254,25 +246,22 @@ TEST(PageScreen, BackUsesTheSeamOrPopsTheStack) {
     Probe       probe{2};
     PageWiring  wiring = probe.wiring();
     wiring.back        = {};
-
-    game.flow.gameState = GameState::STATS_PAGE;
-    ASSERT_TRUE(kirpich::systems::pushScreen(game, GameState::STATS_MENU));
-    open(game, wiring);
+    open(game);
 
     step(game, wiring, {Action::Back});
-    EXPECT_EQ(game.flow.gameState, GameState::STATS_PAGE);
+    EXPECT_EQ(game.flow.gameState, GameState::STATS_MENU);
     EXPECT_EQ(game.screens.screenStackDepth, 0u);
     EXPECT_EQ(probe.backs, 0);
 }
 
-// (7) A page that owns rows takes the vertical step first, and only a step it did not take turns the
-// page. Left and right reach the page too, and the screen has no meaning of its own for them.
+// (7) A page that owns rows takes the vertical step first, and only a step it did not take turns the page. Left
+// and right reach the page too, and the screen has no meaning of its own for them.
 TEST(PageScreen, ThePageIsOfferedTheStepBeforeThePageTurns) {
     GameContext game;
     Probe       probe{3};
     probe.consumeWalk = true;
     const auto wiring = probe.wiring();
-    open(game, wiring);
+    open(game);
 
     step(game, wiring, {Action::MenuDown});
     EXPECT_EQ(probe.walked, std::vector<int>{+1});
@@ -291,6 +280,71 @@ TEST(PageScreen, ThePageIsOfferedTheStepBeforeThePageTurns) {
     step(game, wiring, {Action::MenuRight});
     EXPECT_EQ(probe.adjusted, (std::vector<int>{-1, +1}));
     EXPECT_EQ(game.screens.statsPage, 1u) << "left and right are the page's, not the screen's";
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// (8) A click on a page arrow that is drawn turns the page as the pad's turn does - without offering the step to
+// the page's own walk, so a page's rows are left where they are - and a click on one that is not drawn does nothing.
+TEST(PageScreen, AClickOnAPageArrowTurnsThePage) {
+    GameContext game;
+    Probe       probe{2};
+    probe.consumeWalk = true;  // a walk that would take every step
+    const auto wiring = probe.wiring();
+    open(game);
+
+    mouse(game, wiring, mouseAt(kPageArrowX + 4, kPageUpY + 4, true));
+    EXPECT_EQ(game.screens.statsPage, 0u) << "no page before the first, no up arrow";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    mouse(game, wiring, mouseAt(kPageArrowX + 4, kPageDownY + 4, true));
+    EXPECT_EQ(game.screens.statsPage, 1u);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    EXPECT_TRUE(probe.walked.empty()) << "the arrow is the screen's turn, not the page's walk";
+
+    mouse(game, wiring, mouseAt(kPageArrowX + 4, kPageDownY + 4, true));
+    EXPECT_EQ(game.screens.statsPage, 1u) << "no page after the last, no down arrow";
+
+    mouse(game, wiring, mouseAt(kPageArrowX, kPageUpY, true));
+    EXPECT_EQ(game.screens.statsPage, 0u);
+    EXPECT_EQ(probe.pointed, 0) << "a click an arrow took is not offered to the page";
+}
+
+// (9) The page's own mouse is offered every frame the arrows and the way back did not take, and when it takes the
+// frame's click the buttons are not read.
+TEST(PageScreen, ThePagesOwnMouseIsOfferedAfterTheArrows) {
+    GameContext game;
+    Probe       probe{3};
+    const auto  wiring = probe.wiring();
+    open(game);
+
+    mouse(game, wiring, mouseAt(40, 60));
+    EXPECT_EQ(probe.pointed, 1);
+
+    probe.consumePoint  = true;
+    game.joypad.pointer = mouseAt(40, 60, true);
+    press(game, {Action::MenuDown});
+    kirpich::systems::pageScreen(game, wiring);
+    EXPECT_EQ(probe.pointed, 2);
+    EXPECT_EQ(game.screens.statsPage, 0u) << "the page took the frame, so Down was not read";
+}
+
+// (10) The right button anywhere and a click on the back arrow go back as B does; the back arrow is drawn only
+// while the mouse is over the picture.
+TEST(PageScreen, TheMouseGoesBack) {
+    for (const auto pointer : {mouseAt(90, 100, false, true), mouseAt(6, 6, true)}) {
+        GameContext game;
+        Probe       probe{2};
+        const auto  wiring = probe.wiring();
+        open(game);
+        EXPECT_FALSE(keyed(drawn(game, probe), "back-button"));
+
+        mouse(game, wiring, mouseAt(60, 100));
+        EXPECT_TRUE(keyed(drawn(game, probe), "back-button"));
+
+        mouse(game, wiring, pointer);
+        EXPECT_EQ(probe.backs, 1) << "x " << pointer.cursor.x;
+    }
 }
 
 }  // namespace

@@ -109,37 +109,72 @@ TEST(Selector, ALockedSelectorIsDimmedWithNoArrows) {
 
 // Left and Right step through the options with an end stop at each end that does nothing and says nothing.
 TEST(Selector, AStepStopsAtEitherEnd) {
+    using kirpich::systems::changeSelector;
+    using kirpich::systems::selectorPress;
     GameContext game;
     int         index = 0;
-    EXPECT_FALSE(kirpich::systems::stepSelector(game, index, 3, -1));
+    EXPECT_FALSE(changeSelector(game, index, 3, selectorPress(-1)));
     EXPECT_EQ(index, 0);
     EXPECT_NE(game.audioCues.square, SquareSfxId::TINK);
-    EXPECT_TRUE(kirpich::systems::stepSelector(game, index, 3, +1));
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorPress(+1)));
     EXPECT_EQ(index, 1);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
-    EXPECT_TRUE(kirpich::systems::stepSelector(game, index, 3, +1));
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorPress(+1)));
     game.audioCues = {};
-    EXPECT_FALSE(kirpich::systems::stepSelector(game, index, 3, +1));
+    EXPECT_FALSE(changeSelector(game, index, 3, selectorPress(+1)));
     EXPECT_EQ(index, 2);
     EXPECT_NE(game.audioCues.square, SquareSfxId::TINK);
 }
 
-// A click cycles to the next option, from the last back to the first; a selector of two gives its other option.
-TEST(Selector, AClickCyclesThroughTheOptions) {
+// A click on the words cycles to the next option, from the last back to the first; a selector of two gives its
+// other option, and a selector of one has nothing to cycle to.
+TEST(Selector, AClickOnTheWordsCyclesThroughTheOptions) {
+    using kirpich::systems::changeSelector;
+    using kirpich::systems::selectorClick;
+    constexpr SelectorLayout layout{.labelX = 24, .leftArrowX = 104, .valueX = 120, .rightArrowX = 152, .y = 48};
     GameContext game;
     int         index = 0;
-    kirpich::systems::cycleSelector(game, index, 3);
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorClick(layout, 24)));  // the label
     EXPECT_EQ(index, 1);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
-    kirpich::systems::cycleSelector(game, index, 3);
-    kirpich::systems::cycleSelector(game, index, 3);
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorClick(layout, 120)));  // the option
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorClick(layout, 0)));    // the row's left margin
     EXPECT_EQ(index, 0) << "the first after the last";
     int two = 1;
-    kirpich::systems::cycleSelector(game, two, 2);
+    EXPECT_TRUE(changeSelector(game, two, 2, selectorClick(layout, 130)));
     EXPECT_EQ(two, 0);
     int one = 0;
     game.audioCues = {};
-    kirpich::systems::cycleSelector(game, one, 1);
+    EXPECT_FALSE(changeSelector(game, one, 1, selectorClick(layout, 24)));
     EXPECT_EQ(one, 0);
     EXPECT_NE(game.audioCues.square, SquareSfxId::TINK) << "nothing to cycle to";
+}
+
+// A click on an arrow steps that way, as Left and Right do: the left arrow back, the right arrow on, and either
+// one's column where its arrow is not drawn is that end's stop, changing nothing and saying nothing. Each arrow
+// is its glyph's width; the pixel past it is the row's words again.
+TEST(Selector, AClickOnAnArrowStepsThatWay) {
+    using kirpich::render::selectorClickStep;
+    using kirpich::systems::changeSelector;
+    using kirpich::systems::selectorClick;
+    constexpr SelectorLayout layout{.labelX = 24, .leftArrowX = 104, .valueX = 120, .rightArrowX = 152, .y = 48};
+    static_assert(selectorClickStep(layout, 104) == -1 && selectorClickStep(layout, 111) == -1);
+    static_assert(selectorClickStep(layout, 103) == 0 && selectorClickStep(layout, 112) == 0);
+    static_assert(selectorClickStep(layout, 152) == +1 && selectorClickStep(layout, 159) == +1);
+    static_assert(selectorClickStep(layout, 151) == 0 && selectorClickStep(layout, 160) == 0);
+
+    GameContext game;
+    int         index = 1;
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorClick(layout, 155)));
+    EXPECT_EQ(index, 2);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    game.audioCues = {};
+    EXPECT_FALSE(changeSelector(game, index, 3, selectorClick(layout, 155))) << "the right arrow's column at the end";
+    EXPECT_EQ(index, 2) << "a click there does not wrap";
+    EXPECT_NE(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorClick(layout, 106)));
+    EXPECT_TRUE(changeSelector(game, index, 3, selectorClick(layout, 106)));
+    EXPECT_EQ(index, 0);
+    EXPECT_FALSE(changeSelector(game, index, 3, selectorClick(layout, 106))) << "the left arrow's column at the start";
+    EXPECT_EQ(index, 0);
 }

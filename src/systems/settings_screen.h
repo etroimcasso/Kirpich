@@ -12,9 +12,10 @@
 //
 // The settings screen is opened from three places - the title screen's settings item, A in a paused round, and
 // Start while a room's match is watched - and returns to whichever one it came from. Opening it enters SETTINGS at
-// once, so it is drawn from the frame it opens on. It also saves the caller's whole screen (saveCallerScreen below),
-// and leaving puts that screen back: a paused round comes back with its paused screen, its hidden piece objects and
-// its music exactly as they were.
+// once, so it is drawn from the frame it opens on. Neither it nor any screen it opens writes the caller's map or
+// objects, and it borrows the frame timer and the demo gate (enterPortScreen below) and gives them back as it
+// closes: a paused round comes back with its paused screen, its hidden piece objects and its music exactly as they
+// were.
 //
 // The font has no colon, no slash and no question mark, which is why a page heading reads "settings 1" and every
 // question is asked without one.
@@ -40,7 +41,7 @@ class GameStateDispatcher;
 // all read their geometry from here, so a row on one of them lines up with a row on any other.
 //
 // Cells, not pixels: (row, column) of the screen's grid of eight-pixel cells, the grid the background map is laid
-// out on. A component that places sprites multiplies by the cell's eight pixels (src/render/components/option_row.h).
+// out on. A component that places sprites multiplies by the cell's eight pixels (src/render/components/cell_grid.h).
 
 // An option row's place on its page. Every page lays its rows out the same way, and so does every
 // screen the page opens.
@@ -55,8 +56,9 @@ inline constexpr std::size_t kSettingsRowStride = 3;
 inline constexpr std::size_t kLabelCol  = 3;
 inline constexpr std::size_t kCursorCol = 1;
 
-// Every row that holds a choice is a scroller: an arrow, the value, an arrow. One geometry for all of
-// them, so the arrows line up down the screen instead of each row placing its own.
+// Every row that holds a choice is a selector (render/components/selector.h): an arrow, the value, an
+// arrow. One geometry for all of them, so the arrows line up down the screen instead of each row placing
+// its own; render/components/cell_grid.h turns these columns into a selector's layout.
 //
 // The value starts at the field's first cell and runs right, so every value begins in the same column
 // and the rows read as one list - "off", "on", "4x" and a palette number all start where "off" starts.
@@ -64,7 +66,7 @@ inline constexpr std::size_t kCursorCol = 1;
 //
 // The arrows sit at fixed columns rather than beside the text, so they stay put as a value changes
 // width. A row whose value cannot go further that way simply has no arrow on that side. The left arrow
-// clears the longest label a scroller row carries: "fullscreen" is ten cells from column 3 and so ends
+// clears the longest label an option row carries: "fullscreen" is ten cells from column 3 and so ends
 // on column 12.
 inline constexpr std::size_t kOptionLeftArrowCol  = 13;
 inline constexpr std::size_t kOptionValueCol      = 15;
@@ -169,18 +171,6 @@ struct SettingsWiring {
 
 // ── Shared with the screens the settings screen opens ─────────────────────────────────────────────
 
-// Place one scroller row's two arrows into object entries `entry` and `entry + 1`, at the map row
-// `line`: the left arrow on kOptionLeftArrowCol, the right on kOptionRightArrowCol. An arrow is placed
-// only where the value can still move that way; the other entry is emptied, so the ends of a range
-// are visible rather than something a player finds by pressing.
-void placeScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
-                         bool right);
-
-// The same for a wide row: the left arrow on kWideOptionLeftArrowCol, the right on
-// kOptionRightArrowCol, with the same two entries and the same end-of-range rule.
-void placeWideScrollerArrows(GameContext& game, std::size_t entry, std::size_t line, bool left,
-                             bool right);
-
 // The interval the cursor holds for between toggles, in frames - the one the game's own selection
 // screens blink on. A screen arms the frame timer with it as it opens.
 inline constexpr std::uint8_t kScreenBlinkFrames = 16;
@@ -201,44 +191,36 @@ bool changeSettings(GameContext& game, const SettingsWiring& wiring, const Setti
 // Hand control back to the settings screen, the cursor still on the row that opened the screen being left, shown at
 // once with the blink armed, and the back arrow shown if the mouse is over the picture. Cues the screen change. Used
 // by the screens it opens - the confirm, the Display, Palette and Controls screens, the carousels and the mode
-// screen. It saves nothing: the caller's screen was saved when the settings screen opened, and opening it again would
-// save the screen being left as the caller's.
+// screen. It borrows nothing: the settings screen borrowed the caller's timer and demo gate when it opened
+// (enterPortScreen), and borrowing again would take the screen being left's timer as the caller's.
 void returnToSettings(GameContext& game, const SettingsWiring& wiring);
 
-// Take the caller's whole screen, and put it back.
+// Borrow what a port screen needs from the screen it is opened over, and give it back.
 //
-// Saving copies the background map the display is reading, the object buffer, the frame timer and the tile sheet
-// into ScreenUiState, then does what every port screen needs before it draws: it empties the object buffer, selects
-// the copyright-and-title art (the set the game's own selector arrow is a tile of), and lifts the sound driver's demo
-// gate for as long as the screen is up (see ScreenUiState::savedActiveDemo for why). Restoring puts every one of them
-// back and forgets every object's past position (GameContext::oamSources), so nothing on screen eases in from where
-// it stood before. It does not choose a state to hand control to - that is the caller's, because the screens that
-// use this leave in different directions.
+// Every port screen is drawn as layers and writes neither the caller's background map nor its object buffer, so the
+// caller's picture is still there, untouched, when the port screen closes. What a port screen does change is the
+// frame timer, which its cursor blinks on, and the sound driver's demo gate, which it lifts for as long as it is up
+// (see ScreenUiState::savedActiveDemo for why). Entering saves both into ScreenUiState and lifts the gate; leaving
+// puts both back. Neither chooses a state to hand control to - that is the caller's, because the screens that use
+// this leave in different directions.
 //
-// Two screens call the pair: the settings screen and the statistics menu (systems/stats_screens.h). The settings
-// screen is drawn as layers and reads none of what it saves except the timer, which its cursor blinks on, and the
-// demo gate. It saves the rest because the screens its rows open - the ghost, new-modes, fixes, stats and
-// name-digits screens - paint the background map and place their arrows as objects against the copyright-and-title
-// sheet, and the caller's screen has to be whole again when the settings screen closes. The statistics screens do
-// the same for themselves.
-//
-// One saved screen serves every port screen, because only one of them is ever up. A screen opened on top of another
-// does NOT save again: what it covers belongs to the screen it was opened from, and saving it would store that
-// screen as the one the player returns to.
-void saveCallerScreen(GameContext& game);
-void restoreCallerScreen(GameContext& game);
+// Two screens call the pair: the settings screen, around everything its rows open, and the statistics screen
+// (systems/stats_screens.h), around the statistics tree. A screen opened on top of another does NOT enter again:
+// the timer it would save is the screen below's, not the caller's.
+void enterPortScreen(GameContext& game);
+void leavePortScreen(GameContext& game);
 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────────
 
-// Open the settings screen from whatever is up: remember the current state as the one to return to, save the
-// caller's screen (saveCallerScreen), put the cursor on the display row, shown with the blink armed, note whether
+// Open the settings screen from whatever is up: remember the current state as the one to return to, borrow the
+// caller's timer and demo gate (enterPortScreen), put the cursor on the display row, shown with the blink armed, note whether
 // the mouse is over the picture, cue the screen change, and enter SETTINGS. The screen is drawn from the frame this
 // is called on. Called by the title screen's settings item, by A in a paused round, and by Start while a room's
 // match is watched.
 void openSettings(GameContext& game);
 
-// Take the settings screen down, or whichever screen it has opened, with no press: the caller's screen put back
-// (restoreCallerScreen) and the caller's state dispatched next. Changes already made stay made. Leaving with B comes
+// Take the settings screen down, or whichever screen it has opened, with no press: the caller's timer and demo gate
+// given back (leavePortScreen) and the caller's state dispatched next. Changes already made stay made. Leaving with B comes
 // through here; so do a two-player round resuming underneath (twoPlayerPauseBeat, systems/two_player_round.h), the
 // other copy leaving (peerLeft, systems/link_notice.h) and a watched match ending. Call it only while
 // ScreenUiState::settingsOpen is set.

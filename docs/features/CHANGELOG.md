@@ -8,6 +8,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-20
+
+- **Settings screen**, **Ghost piece**, **Type C**, **Fixes screen**, **Name digits** and **Statistics** ✅ → ✅ — the screens the settings screen's enhancement rows open and the statistics screens take the mouse. On the ghost, new modes, fixes, stats and name digits screens a click on the switch's row turns it, and a click on a fixes option's arrow moves to it; on the statistics screen a click on a row opens it; on a branch's pages a click on the up or down arrow turns the page, moving onto a picker row puts the cursor there, and a click on it changes its value to the next one, wrapping round to `all`. On every one of them the right button and the back arrow at the top left go back. Every port screen is now drawn as layers over the screen it is opened from and writes nothing into it, so nothing is copied and put back on the way out, and no screen opened from the settings screen shows another for a frame as it opens. Every option row is the one shared option row: the settings, Display, Palette and statistics rows and the enhancement screens' switch draw and step exactly as the connect screens' rows do. On every option row that takes the mouse, a click on one of its arrows steps it that way, and a click on its words moves it to the next option, wrapping round.
+
 ## 2026-12-19
 
 - **Settings screen** ✅ → ✅ — the settings screen takes the mouse: moving onto a row puts the cursor there, a click on a row opens its screen or asks its question, a click on a page's up or down arrow turns to that page, and the back arrow at the top left, shown while the mouse is over the picture, leaves it, as the right button does. The screen is up from the frame it is opened on.

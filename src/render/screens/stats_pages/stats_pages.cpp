@@ -1,18 +1,23 @@
-#include "systems/stats_pages.h"
-
-#include "systems/achievements.h"  // achievementsUnlocked / achievementsTotal
+#include "render/screens/stats_pages/stats_pages.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
+#include <optional>
 
-#include <kirpich/char_tile.h>
 #include <kirpich/music_type.h>
 
-#include "data/sfx.h"              // SquareSfxId
-#include "systems/readouts.h"      // drawNumber
-#include "systems/rising_floor.h"  // kTypeCRiseValues
-#include "systems/screen.h"        // writeMapText
+#include "data/sfx.h"                                // SquareSfxId
+#include "render/components/glyphs.h"
+#include "render/components/heart_glyph.h"
+#include "render/components/cell_grid.h"            // optionPixels, optionRowLayout, wideOptionRowLayout
+#include "render/components/selector.h"
+#include "render/screens/stats_pages/layout.h"       // pickerRowAt
+#include "render/screens/stats_pages/pieces_grid.h"
+#include "render/screens/stats_pages/stat_line.h"
+#include "systems/field_row.h"                       // pointAtRow
+#include "systems/rising_floor.h"                    // kTypeCRiseValues
+#include "systems/selector.h"                        // changeSelector, selectorPress, selectorClick
 
 namespace kirpich::systems {
 
@@ -44,19 +49,10 @@ static_assert(kModePiecesPage == std::size(kModeTitles) - 1 &&
 // slot shown as though it did would read as a real one.
 constexpr std::string_view kNothingYet = "none";
 
-constexpr auto kCursorGlyph = static_cast<std::uint8_t>(CharTile::HYPHEN);
-
-// The heart that marks heart mode: beside a heart position on a picker, and beside an all-time
-// record sourced from a heart round. It is a background-map tile rather than text - the glyph has no
-// letter, so writeMapText cannot spell it - and the stats screens draw their own opaque background,
-// so the tile shows on its own without the sprite the difficulty-screen indicator needs over borrowed
-// art.
-constexpr auto kHeartGlyph = static_cast<std::uint8_t>(CharTile::HEART);
-
 // ── Short values, carried by value ────────────────────────────────────────────────────────────────
 //
-// A page's values are worked out as it is drawn and written straight into the map, so nothing has to
-// outlive the call that draws it - which is the property the paged screen is built around.
+// A page's values are worked out as it is drawn and drawn at once, so nothing has to outlive the call
+// that draws it - which is the property the paged screen is built around.
 
 struct ShortText {
     std::array<char, 16> chars{};
@@ -127,9 +123,7 @@ unsigned riseValueAt(std::uint8_t index) {
 // or "c-7-12" for the two picked with a second value, and "2p-3" for a two-player round, which is
 // picked by its start height alone.
 //
-// The separator is a hyphen because the font has no slash. It also has no colon and no question mark;
-// what it does have inside the range both tile sets share is letters, digits, a period and a hyphen,
-// and text a build cannot spell writes nothing at all (writeMapText, systems/screen.h).
+// The separator is a hyphen because the font has no slash.
 ShortText combinationText(const RoundCombination& at) {
     ShortText text;
 
@@ -253,7 +247,7 @@ static_assert(std::ranges::all_of(kPlayersWords,
                                   [](std::string_view word) {
                                       return word.size() <= kWideOptionValueWidth;
                                   }),
-              "every players value fits the wide scroller's field");
+              "every players value fits the wide row's field");
 
 std::size_t axisCount(StatsBranch branch, std::size_t row, bool heartUnlocked) noexcept {
     switch (branch) {
@@ -372,8 +366,8 @@ ShortText pickerValueText(StatsBranch branch, const ScreenUiState& ui, std::size
     if (row == 1 && branch == StatsBranch::MODE_C) {
         return numberText(riseValueAt(value));
     }
-    // A heart level or height reads as its own number - the heart is the glyph paintPicker draws
-    // after it, not part of the number itself.
+    // A heart level or height reads as its own number - the heart is the glyph the picker draws after
+    // it, not part of the number itself.
     if (isHeartPosition(branch, row, value, heartUnlocked)) {
         const std::size_t axis = branch == StatsBranch::TWO_PLAYER ? kStatVariants : kStatLevels;
         return numberText(value - static_cast<std::uint32_t>(axis));
@@ -381,69 +375,85 @@ ShortText pickerValueText(StatsBranch branch, const ScreenUiState& ui, std::size
     return numberText(value);
 }
 
-// The picker's rows, in the settings screen's own scroller columns: the label, the value, an arrow
-// at each end there is somewhere to go, and the cursor beside the row the player is on. The All Time
-// rows' values are words up to eight cells long, wider than the three-cell field, so they take the wide
-// scroller shape; every other row's values are numbers, `all`, `off` and `on`, and take the narrow one.
-void paintPicker(GameContext& game, StatsBranch branch) {
-    const ScreenUiState& ui            = game.screens;
-    BackgroundMap&       map           = game.display.displayedMap();
-    const std::size_t    rows          = statsPickerRowCount(branch);
-    const bool           heartUnlocked = heartEverRecorded(game.stats);
-    const bool           wide          = branch == StatsBranch::ALL_TIME;
-    const std::size_t    valueCol      = wide ? kWideOptionValueCol : kOptionValueCol;
+// Where picker row `row` of `branch` stands: the shared selector on the settings screen's columns, on the row's
+// line, the All Time rows in the wide layout. The picture and the click both read it.
+render::SelectorLayout pickerLayout(StatsBranch branch, std::size_t row) {
+    const std::size_t line = kStatsPickerFirstRow + kStatsPickerStride * row;
+    return branch == StatsBranch::ALL_TIME ? render::wideOptionRowLayout(line) : render::optionRowLayout(line);
+}
+
+// The picker's rows, each the shared selector on the settings screen's own columns: the label, the value,
+// an arrow at each end there is somewhere to go, and the cursor beside the row the player is on. A row's
+// places are its axis's values and `all` after them. The All Time rows' values are words up to eight cells
+// long, wider than the three-cell field, so they take the wide layout; every other row's values are
+// numbers, `all`, `off` and `on`, and take the narrow one.
+render::Sprites pickerSprites(const ScreenUiState& ui, const StatsState& stats, StatsBranch branch, bool blinkOn,
+                              const render::TileAtlas& atlas, std::uint8_t ramp) {
+    render::Sprites   out;
+    const auto        add           = [&out](const render::Sprites& part) {
+        out.insert(out.end(), part.begin(), part.end());
+    };
+    const std::size_t rows          = statsPickerRowCount(branch);
+    const bool        heartUnlocked = heartEverRecorded(stats);
 
     for (std::size_t row = 0; row < rows; ++row) {
-        const std::size_t  line  = kStatsPickerFirstRow + kStatsPickerStride * row;
-        const std::uint8_t value = axisValue(ui, branch, row);
+        const render::SelectorLayout layout = pickerLayout(branch, row);
+        const std::uint8_t           value  = axisValue(ui, branch, row);
+        const ShortText              text   = pickerValueText(branch, ui, row, heartUnlocked);
 
-        writeMapText(map, line, kStatsLabelCol, pickerLabel(branch, row));
-        const ShortText text = pickerValueText(branch, ui, row, heartUnlocked);
-        writeMapText(map, line, valueCol, text.view());
+        const std::size_t count = axisCount(branch, row, heartUnlocked);
+        add(render::Selector(layout, pickerLabel(branch, row), text.view(), static_cast<int>(axisPosition(value, count)),
+                             static_cast<int>(count) + 1, /*locked=*/false, atlas, ramp));
 
         // A heart position wears the heart in the cell after its value.
         if (isHeartPosition(branch, row, value, heartUnlocked)) {
-            map[line][valueCol + text.size] = kHeartGlyph;
+            add(render::HeartGlyph(layout.valueX + render::optionPixels(text.size), layout.y, atlas, ramp));
         }
 
-        const std::size_t count    = axisCount(branch, row, heartUnlocked);
-        const std::size_t position = axisPosition(value, count);
-        const bool        left     = position > 0;
-        const bool        right    = position + 1 <= count;
-        if (wide) {
-            placeWideScrollerArrows(game, row * 2, line, left, right);
-        } else {
-            placeScrollerArrows(game, row * 2, line, left, right);
-        }
-
-        if (row == ui.statsPickerRow && ui.cursorVisible) {
-            map[line][kStatsCursorCol] = kCursorGlyph;
+        if (row == ui.statsPickerRow && blinkOn) {
+            add(render::Glyphs("-", render::optionPixels(kStatsCursorCol), layout.y, render::kOptionCell, atlas, ramp));
         }
     }
+    return out;
 }
 
 // ── The pages themselves ──────────────────────────────────────────────────────────────────────────
 //
 // Every page's figures start at kStatsModeFirstLine, under the picker, one to a row.
 
-void paintPieceCounts(BackgroundMap& map, const std::array<std::uint32_t, kPieceKindCount>& counts) {
-    for (std::size_t kind = 0; kind < kPieceKindCount; ++kind) {
-        const StatsPieceSlot slot = statsPieceSlot(kind);
-        drawNumber(map, statsPieceCountLine(slot.row), kStatsPieceCols[slot.column], counts[kind],
-                   kStatsPieceCountPairs);
+// A page's sprites, gathered line by line as the page's figures are worked out.
+struct PageLines {
+    const render::TileAtlas& atlas;
+    std::uint8_t             ramp = 0;
+    render::Sprites          out;
+
+    void add(const render::Sprites& part) { out.insert(out.end(), part.begin(), part.end()); }
+
+    // One labeled figure, and one labeled piece of text (render/screens/stats_pages/stat_line.h).
+    void figure(std::size_t line, std::string_view label, std::uint32_t value, std::uint8_t digitPairs) {
+        add(render::StatLine(label, value, digitPairs, line, atlas, ramp));
     }
-}
+    void text(std::size_t line, std::string_view label, std::string_view value) {
+        add(render::StatTextLine(label, value, line, atlas, ramp));
+    }
 
-// The heart that marks an all-time record as a single heart round's. It sits one cell past the shared
-// value column, in the right margin every value stops short of, and is drawn only while the heart row
-// reads `all` - under `normal` or `heart` the whole page is one heart choice and a per-record mark
-// would say nothing. The players row does not change whether a heart record wears its heart.
-void markAllTimeHeart(BackgroundMap& map, std::size_t line) {
-    map[line][kStatsValueEndCol + 1] = kHeartGlyph;
-}
+    // The seven shapes and their counts.
+    void pieces(const std::array<std::uint32_t, kPieceKindCount>& counts) {
+        add(render::PiecesGrid(counts, atlas, ramp));
+    }
 
-void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t page,
-                      StatFilter filter, std::size_t unlocked, std::size_t total) {
+    // The heart that marks an all-time record as a single heart round's. It sits one cell past the shared
+    // value column, in the right margin every value stops short of, and is drawn only while the heart row
+    // reads `all` - under `normal` or `heart` the whole page is one heart choice and a per-record mark
+    // would say nothing. The players row does not change whether a heart record wears its heart.
+    void allTimeHeart(std::size_t line) {
+        add(render::HeartGlyph(render::optionPixels(kStatsValueEndCol + 1), render::optionPixels(line), atlas,
+                               ramp));
+    }
+};
+
+void allTimePage(PageLines& lines, const StatsState& stats, std::size_t page, StatFilter filter,
+                 std::size_t unlocked, std::size_t total) {
     const StatSlice   life       = lifetimeTotals(stats, filter);
     const bool        whole      = filter == StatFilter{};
     const bool        heartMarks = filter.heart == StatScope::ALL;
@@ -458,14 +468,14 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
             // view leads with its own round time instead. Every other figure here (the round time,
             // the longest round and its combination) is the filter's own.
             if (whole) {
-                statTextLine(map, line++, "program",
+                lines.text(line++, "program",
                              formatDuration(stats.applicationSeconds).view());
             }
-            statTextLine(map, line++, "rounds", formatDuration(life.seconds).view());
-            statTextLine(map, line++, "longest", formatDuration(best.seconds).view());
-            statTextLine(map, line, "at", best.any ? combinationText(best.at).view() : kNothingYet);
+            lines.text(line++, "rounds", formatDuration(life.seconds).view());
+            lines.text(line++, "longest", formatDuration(best.seconds).view());
+            lines.text(line, "at", best.any ? combinationText(best.at).view() : kNothingYet);
             if (heartMarks && best.any && best.at.heart) {
-                markAllTimeHeart(map, line);
+                lines.allTimeHeart(line);
             }
             // How much of the achievement set has been earned. Like the program time above it, it
             // belongs to the whole game rather than to one filter, so it shows only while both rows
@@ -476,7 +486,7 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
             // label owns kStatsLabelCol through kStatsValueEndCol less the figure's own five cells,
             // and anything longer is overwritten by the figure.
             if (whole) {
-                statTextLine(map, line + 1, kAchievementsLabel,
+                lines.text(line + 1, kAchievementsLabel,
                              unlockedText(unlocked, total).view());
             }
             return;
@@ -491,29 +501,29 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
             const auto modeRounds = [&](GameType type) {
                 return onePlayer ? roundsFor(stats, type, filter.heart) : 0u;
             };
-            statLine(map, first + 0, "rounds", life.rounds, 3);
-            statLine(map, first + 1, "mode a", modeRounds(GameType::TYPE_A), 3);
-            statLine(map, first + 2, "mode b", modeRounds(GameType::TYPE_B), 3);
-            statLine(map, first + 3, "mode c", modeRounds(GameType::TYPE_C), 3);
-            statLine(map, first + 4, kTwoPlayerName,
+            lines.figure(first + 0, "rounds", life.rounds, 3);
+            lines.figure(first + 1, "mode a", modeRounds(GameType::TYPE_A), 3);
+            lines.figure(first + 2, "mode b", modeRounds(GameType::TYPE_B), 3);
+            lines.figure(first + 3, "mode c", modeRounds(GameType::TYPE_C), 3);
+            lines.figure(first + 4, kTwoPlayerName,
                      twoPlayer ? twoPlayerRounds(stats, filter.heart, statGhostOf(filter.players))
                                : 0u,
                      3);
             return;
         }
         case 2:
-            statLine(map, first + 0, "score", life.score, 5);
-            statLine(map, first + 1, "lines", life.lines, 3);
-            statLine(map, first + 2, "drops", life.drops, 3);
+            lines.figure(first + 0, "score", life.score, 5);
+            lines.figure(first + 1, "lines", life.lines, 3);
+            lines.figure(first + 2, "drops", life.drops, 3);
             return;
         case 3:
-            statLine(map, first + 0, "singles", life.singles, 3);
-            statLine(map, first + 1, "doubles", life.doubles, 3);
-            statLine(map, first + 2, "triples", life.triples, 3);
-            statLine(map, first + 3, "tetrises", life.tetrises, 3);
+            lines.figure(first + 0, "singles", life.singles, 3);
+            lines.figure(first + 1, "doubles", life.doubles, 3);
+            lines.figure(first + 2, "triples", life.triples, 3);
+            lines.figure(first + 3, "tetrises", life.tetrises, 3);
             return;
         case kAllTimePiecesPage:
-            paintPieceCounts(map, life.pieces);
+            lines.pieces(life.pieces);
             return;
         default: break;
     }
@@ -527,30 +537,30 @@ void paintAllTimePage(BackgroundMap& map, const StatsState& stats, std::size_t p
     // Favorite mode is a mode and favorite music is global, so neither is heart-split and neither
     // wears the heart. Only the preferred level, which is one identifiable level, does. The level is
     // a one-player answer, so under the players row's `two` and `2p ghost` it reads `none`.
-    statTextLine(map, first + 0, "mode", mode.any ? modeName : kNothingYet);
-    statTextLine(map, first + 1, "music", music.any ? musicName(music.type) : kNothingYet);
-    statTextLine(map, first + 2, "level", level.any ? numberText(level.level).view() : kNothingYet);
+    lines.text(first + 0, "mode", mode.any ? modeName : kNothingYet);
+    lines.text(first + 1, "music", music.any ? musicName(music.type) : kNothingYet);
+    lines.text(first + 2, "level", level.any ? numberText(level.level).view() : kNothingYet);
     if (heartMarks && level.any && level.heart) {
-        markAllTimeHeart(map, first + 2);
+        lines.allTimeHeart(first + 2);
     }
 }
 
-void paintModePage(GameContext& game, StatsBranch branch, std::size_t page) {
-    BackgroundMap&  map    = game.display.displayedMap();
-    const StatSlice totals = totalsForSelection(game.stats, statsSelection(game.screens, branch));
+void modePage(PageLines& lines, const ScreenUiState& ui, const StatsState& stats, StatsBranch branch,
+              std::size_t page) {
+    const StatSlice totals = totalsForSelection(stats, statsSelection(ui, branch));
 
     if (page == kModePiecesPage) {
-        paintPieceCounts(map, totals.pieces);
+        lines.pieces(totals.pieces);
         return;
     }
 
-    statLine(map, kStatsModeFirstLine + 0, "rounds", totals.rounds, 3);
-    statTextLine(map, kStatsModeFirstLine + 1, "played", formatDuration(totals.seconds).view());
-    statTextLine(map, kStatsModeFirstLine + 2, "longest",
+    lines.figure(kStatsModeFirstLine + 0, "rounds", totals.rounds, 3);
+    lines.text(kStatsModeFirstLine + 1, "played", formatDuration(totals.seconds).view());
+    lines.text(kStatsModeFirstLine + 2, "longest",
                  formatDuration(totals.longestRoundSeconds).view());
-    statLine(map, kStatsModeFirstLine + 3, "score", totals.score, 5);
-    statLine(map, kStatsModeFirstLine + 4, "lines", totals.lines, 3);
-    statLine(map, kStatsModeFirstLine + 5, "drops", totals.drops, 3);
+    lines.figure(kStatsModeFirstLine + 3, "score", totals.score, 5);
+    lines.figure(kStatsModeFirstLine + 4, "lines", totals.lines, 3);
+    lines.figure(kStatsModeFirstLine + 5, "drops", totals.drops, 3);
 }
 
 TwoPlayerSelection twoPlayerSelection(const ScreenUiState& ui) noexcept {
@@ -559,9 +569,8 @@ TwoPlayerSelection twoPlayerSelection(const ScreenUiState& ui) noexcept {
 
 // The 2p branch's pages. Every count a two-player round or match keeps is on one of them; the
 // labels are nine cells or fewer, so each clears a three-pair value ending at kStatsValueEndCol.
-void paintTwoPlayerPage(GameContext& game, std::size_t page) {
-    BackgroundMap&        map    = game.display.displayedMap();
-    const TwoPlayerSlice  totals = twoPlayerTotals(game.stats, twoPlayerSelection(game.screens));
+void twoPlayerPage(PageLines& lines, const ScreenUiState& ui, const StatsState& stats, std::size_t page) {
+    const TwoPlayerSlice  totals = twoPlayerTotals(stats, twoPlayerSelection(ui));
     const StatSlice&      play   = totals.play;
     const TwoPlayerCounts& match = totals.match;
     const std::size_t     first  = kStatsModeFirstLine;
@@ -570,82 +579,85 @@ void paintTwoPlayerPage(GameContext& game, std::size_t page) {
         case 0:
             // No score line: a two-player round scores nothing, and a 0 shown as a figure would read
             // as a real answer.
-            statLine(map, first + 0, "rounds", play.rounds, 3);
-            statTextLine(map, first + 1, "played", formatDuration(play.seconds).view());
-            statTextLine(map, first + 2, "longest",
+            lines.figure(first + 0, "rounds", play.rounds, 3);
+            lines.text(first + 1, "played", formatDuration(play.seconds).view());
+            lines.text(first + 2, "longest",
                          formatDuration(play.longestRoundSeconds).view());
-            statLine(map, first + 3, "lines", play.lines, 3);
-            statLine(map, first + 4, "drops", play.drops, 3);
+            lines.figure(first + 3, "lines", play.lines, 3);
+            lines.figure(first + 4, "drops", play.drops, 3);
             return;
         case 1:
             // Each total is followed by its two ways: a round is won by this side's lines or by the
             // other side topping out, and lost by this side topping out or by the other side's lines.
             // The two lines under a total carry no "by" - the order says it, and "by top out" would
             // run into the value.
-            statLine(map, first + 0, "won", match.roundsWon, 3);
-            statLine(map, first + 1, "lines", match.wonByLines, 3);
-            statLine(map, first + 2, "top out", match.wonByTopOut, 3);
-            statLine(map, first + 3, "lost", match.roundsLost, 3);
-            statLine(map, first + 4, "top out", match.lostByTopOut, 3);
-            statLine(map, first + 5, "lines", match.lostByLines, 3);
-            statLine(map, first + 6, "drawn", match.roundsDrawn, 3);
+            lines.figure(first + 0, "won", match.roundsWon, 3);
+            lines.figure(first + 1, "lines", match.wonByLines, 3);
+            lines.figure(first + 2, "top out", match.wonByTopOut, 3);
+            lines.figure(first + 3, "lost", match.roundsLost, 3);
+            lines.figure(first + 4, "top out", match.lostByTopOut, 3);
+            lines.figure(first + 5, "lines", match.lostByLines, 3);
+            lines.figure(first + 6, "drawn", match.roundsDrawn, 3);
             return;
         case 2:
-            statLine(map, first + 0, "matches", match.matches, 3);
-            statLine(map, first + 1, "won", match.matchesWon, 3);
-            statLine(map, first + 2, "lost", match.matchesLost, 3);
-            statLine(map, first + 3, "abandoned", match.matchesAbandoned, 3);
-            statLine(map, first + 4, "longest", match.longestMatchRounds, 3);
+            lines.figure(first + 0, "matches", match.matches, 3);
+            lines.figure(first + 1, "won", match.matchesWon, 3);
+            lines.figure(first + 2, "lost", match.matchesLost, 3);
+            lines.figure(first + 3, "abandoned", match.matchesAbandoned, 3);
+            lines.figure(first + 4, "longest", match.longestMatchRounds, 3);
             // A dropped link belongs to no start height - it can happen before one is chosen - so
             // this count is drawn whatever the picker reads, as the program time is drawn whatever
             // the All Time filter's own figures are.
-            statLine(map, first + 5, "link lost", game.stats.linkDrops, 3);
+            lines.figure(first + 5, "link lost", stats.linkDrops, 3);
             return;
         case 3:
-            statLine(map, first + 0, "sent", match.garbageRowsSent, 3);
-            statLine(map, first + 1, "received", match.garbageRowsReceived, 3);
+            lines.figure(first + 0, "sent", match.garbageRowsSent, 3);
+            lines.figure(first + 1, "received", match.garbageRowsReceived, 3);
             return;
         case 4:
-            statLine(map, first + 0, "sent", match.attacksSent, 3);
-            statLine(map, first + 1, "received", match.attacksReceived, 3);
+            lines.figure(first + 0, "sent", match.attacksSent, 3);
+            lines.figure(first + 1, "received", match.attacksReceived, 3);
             return;
         case 5:
-            statLine(map, first + 0, "mario", match.roundsAsMario, 3);
-            statLine(map, first + 1, "luigi", match.roundsAsLuigi, 3);
+            lines.figure(first + 0, "mario", match.roundsAsMario, 3);
+            lines.figure(first + 1, "luigi", match.roundsAsLuigi, 3);
             return;
         default:
-            paintPieceCounts(map, play.pieces);
+            lines.pieces(play.pieces);
             return;
     }
 }
 
-void paintStatsPage(GameContext& game, std::size_t page) {
+// Change the value on picker row `row`, the selector whose places are `all` and then the axis's values, by
+// what happened to it (systems/selector.h); a change writes the axis value back.
+void changePickerRow(GameContext& game, std::size_t row, SelectorInput input) {
     const StatsBranch branch = statsBranchOf(game.screens.statsBranch);
-
-    // The achievements are their own screen (systems/achievements_screen.h), which the chooser opens
-    // directly, so that branch never reaches the paged readout.
-    if (branch == StatsBranch::ACHIEVEMENTS) {
-        return;
+    ScreenUiState&    ui     = game.screens;
+    const int         places = static_cast<int>(axisCount(branch, row, heartEverRecorded(game.stats))) + 1;
+    int position = static_cast<int>(axisPosition(axisValue(ui, branch, row), static_cast<std::size_t>(places - 1)));
+    if (changeSelector(game, position, places, input)) {
+        setAxisValue(ui, branch, row, axisValueAt(static_cast<std::size_t>(position)));
     }
+}
 
-    paintPicker(game, branch);
-
-    switch (branch) {
-        case StatsBranch::ALL_TIME:
-            paintAllTimePage(game.display.displayedMap(), game.stats, page,
-                             game.screens.statsFilter, achievementsUnlocked(game),
-                             achievementsTotal());
-            return;
-        case StatsBranch::TWO_PLAYER:
-            paintTwoPlayerPage(game, page);
-            return;
-        case StatsBranch::MODE_A:
-        case StatsBranch::MODE_B:
-        case StatsBranch::MODE_C:
-        case StatsBranch::ACHIEVEMENTS:
-            break;
+// The mouse on a page: moving onto a picker row puts the cursor there, shown at once; a click puts it
+// there and is the row's selector's click - an arrow steps the value that way, anywhere else cycles it.
+// Answers whether the frame's click was its.
+bool pointAtPicker(GameContext& game) {
+    const StatsBranch   branch = statsBranchOf(game.screens.statsBranch);
+    const PointerState& mouse  = game.joypad.pointer;
+    std::optional<std::uint8_t> over;
+    if (const std::optional<std::size_t> row = render::stats_pages::pickerRowAt(mouse.cursor.x, mouse.cursor.y);
+        row && *row < statsPickerRowCount(branch)) {
+        over = static_cast<std::uint8_t>(*row);
     }
-    paintModePage(game, branch, page);
+    std::optional<std::uint8_t> pointed;  // nothing on this screen is entered
+    if (!pointAtRow(game, game.screens.statsPickerRow, pointed, over, false)) {
+        return false;
+    }
+    changePickerRow(game, game.screens.statsPickerRow,
+                    selectorClick(pickerLayout(branch, game.screens.statsPickerRow), mouse.cursor.x));
+    return true;
 }
 
 // ── Walking and changing ──────────────────────────────────────────────────────────────────────────
@@ -690,26 +702,14 @@ bool walkStatsPage(GameContext& game, std::size_t page, int delta) {
     return true;
 }
 
-// Left and right move the value on the row the cursor is on, with the end stops every scroller in the
-// game has.
+// Left and right step the value on the row the cursor is on, through its selector.
 void adjustStatsPicker(GameContext& game, std::size_t /*page*/, int delta) {
     const StatsBranch branch = statsBranchOf(game.screens.statsBranch);
     const std::size_t rows   = statsPickerRowCount(branch);
     if (rows == 0) {
         return;
     }
-
-    ScreenUiState&    ui  = game.screens;
-    const std::size_t row = std::min<std::size_t>(ui.statsPickerRow, rows - 1);
-
-    const std::size_t count = axisCount(branch, row, heartEverRecorded(game.stats));
-    const int position = static_cast<int>(axisPosition(axisValue(ui, branch, row), count)) + delta;
-    if (position < 0 || position > static_cast<int>(count)) {
-        return;
-    }
-
-    setAxisValue(ui, branch, row, axisValueAt(static_cast<std::size_t>(position)));
-    game.audioCues.square = SquareSfxId::TINK;
+    changePickerRow(game, std::min<std::size_t>(game.screens.statsPickerRow, rows - 1), selectorPress(delta));
 }
 
 }  // namespace
@@ -804,25 +804,6 @@ std::array<std::uint32_t, kPieceKindCount> statsPieceCounts(const StatsState&   
     return lifetimeTotals(stats, ui.statsFilter).pieces;
 }
 
-void statLine(BackgroundMap& map, std::size_t line, std::string_view label, std::uint32_t value,
-              std::uint8_t digitPairs) {
-    writeMapText(map, line, kStatsLabelCol, label);
-
-    const std::size_t width = std::size_t{2} * digitPairs;
-    const std::size_t col   = width > kStatsValueEndCol ? 0 : kStatsValueEndCol + 1 - width;
-    drawNumber(map, line, col, value, digitPairs);
-}
-
-void statTextLine(BackgroundMap& map, std::size_t line, std::string_view label,
-                  std::string_view value) {
-    writeMapText(map, line, kStatsLabelCol, label);
-
-    const std::size_t col = value.size() > kStatsValueEndCol + 1 - kStatsLabelCol
-                                ? kStatsLabelCol
-                                : kStatsValueEndCol + 1 - value.size();
-    writeMapText(map, line, col, value);
-}
-
 PageWiring statsPageWiring() {
     return PageWiring{
         .count = [](const GameContext& game) {
@@ -832,13 +813,49 @@ PageWiring statsPageWiring() {
             [](const GameContext& game, std::size_t page) {
                 return statsPageTitle(statsBranchOf(game.screens.statsBranch), page);
             },
-        .paintPage = [](GameContext& game, std::size_t page) { paintStatsPage(game, page); },
         // B leaves the branch for the screen that opened it, which is what an unset seam does.
         .walk = [](GameContext& game, std::size_t page,
                    int delta) { return walkStatsPage(game, page, delta); },
         .adjust = [](GameContext& game, std::size_t page,
                      int delta) { adjustStatsPicker(game, page, delta); },
+        .point = [](GameContext& game) { return pointAtPicker(game); },
     };
 }
 
 }  // namespace kirpich::systems
+
+namespace kirpich::render {
+
+Sprites StatsPicker(const kirpich::ScreenUiState& ui, const kirpich::StatsState& stats, systems::StatsBranch branch,
+                    bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
+    // The achievements are their own screen (systems/achievements_screen.h), which the chooser opens
+    // directly, so that branch never reaches the paged readout.
+    if (branch == systems::StatsBranch::ACHIEVEMENTS) {
+        return {};
+    }
+    return systems::pickerSprites(ui, stats, branch, blinkOn, atlas, ramp);
+}
+
+Sprites StatsPage(const kirpich::ScreenUiState& ui, const kirpich::StatsState& stats, systems::StatsBranch branch,
+                  std::size_t page, std::size_t achievementsUnlocked, std::size_t achievementsTotal,
+                  const TileAtlas& atlas, std::uint8_t ramp) {
+    systems::PageLines lines{.atlas = atlas, .ramp = ramp, .out = {}};
+    switch (branch) {
+        case systems::StatsBranch::ACHIEVEMENTS:
+            return {};
+        case systems::StatsBranch::ALL_TIME:
+            systems::allTimePage(lines, stats, page, ui.statsFilter, achievementsUnlocked, achievementsTotal);
+            break;
+        case systems::StatsBranch::TWO_PLAYER:
+            systems::twoPlayerPage(lines, ui, stats, page);
+            break;
+        case systems::StatsBranch::MODE_A:
+        case systems::StatsBranch::MODE_B:
+        case systems::StatsBranch::MODE_C:
+            systems::modePage(lines, ui, stats, branch, page);
+            break;
+    }
+    return std::move(lines.out);
+}
+
+}  // namespace kirpich::render

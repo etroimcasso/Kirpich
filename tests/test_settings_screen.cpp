@@ -23,7 +23,6 @@
 
 #include "render/components/back_button.h"
 #include "render/components/glyphs.h"
-#include "render/components/scroller_arrows.h"
 #include "render/glyph_extras.h"
 #include "render/palettes.h"
 #include "render/screens/settings/layout.h"
@@ -261,9 +260,10 @@ TEST(SettingsScreen, OpeningRemembersTheCaller) {
 
 // ── The screen itself ─────────────────────────────────────────────────────────────────────────────
 
-// (2) Opening saves the caller's whole screen, empties the object buffer, and enters the screen's own
-// state with the cursor at the top - in one call, on the caller's tick. It writes nothing into the map.
-TEST(SettingsScreen, OpeningSavesTheCallerScreenAndEntersAtOnce) {
+// (2) Opening saves the caller's frame timer and enters the screen's own state with the cursor at the
+// top - in one call, on the caller's tick. It writes nothing into the map, the object buffer or the
+// tile sheet: the caller's picture stays as it was, under the screen's layers.
+TEST(SettingsScreen, OpeningSavesTheTimerAndTheDemoGateAndEntersAtOnce) {
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
@@ -280,18 +280,12 @@ TEST(SettingsScreen, OpeningSavesTheCallerScreenAndEntersAtOnce) {
 
     openFrom(game, wiring, GameState::TITLE_SCREEN);
 
-    EXPECT_TRUE(game.screens.savedMap == callerMap);
-    EXPECT_EQ(game.screens.savedOam[0].tile, 0x58);
     EXPECT_EQ(game.screens.savedTimer1, 99);
-    EXPECT_EQ(game.screens.savedSheet, kirpich::TileSheet::GAMEPLAY);
 
-    // The buffer is emptied, so the caller's objects do not sit over this screen, and the
-    // copyright-and-title art is selected for the screens the rows open.
-    EXPECT_EQ(game.engine.oam[0].tile, 0u);
-    EXPECT_EQ(game.engine.oam[0].y, 0u);
-    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::COPYRIGHT_TITLE);
-
-    // Nothing is painted: the map is still the caller's.
+    // The caller's picture is left as it was: its objects, its art and its map.
+    EXPECT_EQ(game.engine.oam[0].tile, 0x58);
+    EXPECT_EQ(game.engine.oam[0].y, 0x80);
+    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY);
     EXPECT_TRUE(game.display.map == callerMap);
 
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
@@ -494,7 +488,8 @@ TEST(SettingsScreen, ScrollArrowsAreTheGamesOwnSelector) {
     // Enter from a paused round, which has the gameplay art loaded.
     game.display.sheet = kirpich::TileSheet::GAMEPLAY;
     openFrom(game, wiring, GameState::NORMAL_GAMEPLAY);
-    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::COPYRIGHT_TITLE);
+    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY)
+        << "the caller's art stays selected: the arrow names the art it is drawn from";
 
     // The row opens a screen, so it carries the right arrow and nothing to its left.
     const auto selector = kirpich::render::resolveSpriteTile(kSelectorTile, kirpich::TileSheet::COPYRIGHT_TITLE,
@@ -512,7 +507,7 @@ TEST(SettingsScreen, ScrollArrowsAreTheGamesOwnSelector) {
     }
     EXPECT_TRUE(right);
 
-    // The last page has no opener, and leaving puts the caller's art back.
+    // The last page has no opener, and leaving finds the caller's art as it was.
     game.screens.settingsRow = SettingsRow::RESET_SCORES;
     sprites = drawn(game, probe.settings);
     for (const int y : {kFirstY, kSecondY, kThirdY, kFourthY}) {
@@ -522,7 +517,7 @@ TEST(SettingsScreen, ScrollArrowsAreTheGamesOwnSelector) {
 
     press(game, {Action::Back});
     kirpich::systems::settingsScreen(game, wiring);
-    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY) << "the caller's art comes back";
+    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY) << "the caller's art is as it was";
 }
 
 // (6d) A row that opens a screen carries a right arrow, and every other row carries none - no row
@@ -792,7 +787,7 @@ TEST(SettingsScreen, ThePageBreaksAreDeclared) {
         game.screens.settingsRow = SettingsRow::NAME_DIGITS;
         press(game, {act});
         kirpich::systems::settingsScreen(game, wiring);
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_NAME_DIGITS_SCREEN) << "action " << int(act);
+        EXPECT_EQ(game.flow.gameState, GameState::NAME_DIGITS_SCREEN) << "action " << int(act);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
     }
 }
@@ -1239,11 +1234,11 @@ TEST(SettingsScreen, TheConfirmIsDrawnFromItsFirstFrame) {
 
 // ── Leaving ───────────────────────────────────────────────────────────────────────────────────────
 
-// (11) The headline: leaving puts the caller's screen back exactly. Asserted from both entries and
-// as a whole-machine comparison, so a field the screen forgot to restore fails here rather than
-// being noticed on a running build.
+// (11) The headline: leaving finds the caller's screen exactly as it was, and gives back the timer and
+// the demo gate. Asserted from both entries, so a field the screen forgot to give back or a picture it
+// touched fails here rather than being noticed on a running build.
 TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
-    // From the title screen: the first map is the one shown, and it comes back cell for cell.
+    // From the title screen: the first map is the one shown, and it is there cell for cell.
     {
         GameContext game;
         Probe       probe;
@@ -1259,7 +1254,6 @@ TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
         game.flow.timer1   = 61;
         const GameContext before = game;
 
-        game.oamSources.entries[0] = kirpich::OamSource{.drawn = true, .slot = 3};
         kirpich::systems::openSettings(game);
         for (int frame = 0; frame < 3; ++frame) {
             press(game, {});
@@ -1271,27 +1265,23 @@ TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
         EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
         EXPECT_TRUE(game.display.map == before.display.map);
         EXPECT_EQ(game.flow.timer1, before.flow.timer1);
-        EXPECT_EQ(game.display.sheet, before.display.sheet);
         EXPECT_EQ(game.demo.activeDemo, before.demo.activeDemo);
         EXPECT_FALSE(game.screens.settingsOpen);
-        EXPECT_EQ(game.oamSources, kirpich::OamSourceTable{})
-            << "no object put back has a past to ease from";
 
-        // The objects are the exception, and deliberately so. The title screen's are derived from the
-        // settings, and the player may have changed those while this screen was up - so they are laid
-        // down again for the settings as they now stand rather than put back as they were found.
+        // The title screen's objects are derived from the settings, and the player may have changed
+        // those while this screen was up - so they are laid down again for the settings as they now
+        // stand rather than left as they were found.
         //
-        // Asserted as a fixed point: laying them down again changes nothing. The snapshot is not one,
-        // which is what makes this fail if the buffer is ever restored verbatim again.
+        // Asserted as a fixed point: laying them down again changes nothing. The objects as found are
+        // not one, which is what makes this fail if leaving ever stops laying them down.
         GameContext relaid = game;
         kirpich::systems::refreshTitleScreenObjects(relaid, probe.settings.showStats);
         EXPECT_TRUE(game.engine.oam == relaid.engine.oam)
             << "the title's objects are not the row the current settings ask for";
     }
 
-    // From a paused round: the second map is the one shown, so that is the one saved and restored,
-    // the display stays on it, and the first map - which the frame's other beats keep writing - is
-    // never touched at all.
+    // From a paused round: the second map is the one shown, and the display stays on it; neither it
+    // nor the first map - which the frame's other beats keep writing - is touched at all.
     {
         GameContext game;
         Probe       probe;
@@ -1314,7 +1304,6 @@ TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
         // While the screen is up neither map is written: it is drawn as layers over them.
         EXPECT_TRUE(game.display.map == liveBefore) << "the live map must be left alone";
         EXPECT_TRUE(game.display.secondMap == pausedBefore) << "and so must the paused one";
-        EXPECT_TRUE(game.screens.savedMap == pausedBefore) << "the paused screen is the one saved";
         EXPECT_EQ(game.display.displayed, DisplayedMap::SECOND);
 
         press(game, {Action::Back});
@@ -1469,12 +1458,11 @@ TEST(SettingsScreen, PausedRoundOpensWithConfirm) {
 
 // ── A visit to a screen a row opens ───────────────────────────────────────────────────────────────
 
-// (11c) The screens the enhancement rows open paint the map and place their arrows as objects, and leave
-// their paint behind when they go back to the settings screen. The settings screen saved the caller's
-// whole screen when it opened, so closing it puts that screen back exactly: from a paused round, the
-// paused screen, its objects and the live map are as they were, with nothing of the visited screen on
-// them. Swept over the ghost screen and the new-modes screen, the two kinds of screen these rows open.
-TEST(SettingsScreen, AVisitToAPaintedScreenLeavesTheCallerExactly) {
+// (11c) The screens the enhancement rows open are drawn as layers, like the settings screen, and write
+// neither the map nor the objects while they are up, so closing the settings screen finds the caller's
+// screen exactly as it was: from a paused round, the paused screen, its objects and the live map. Swept
+// over the ghost screen and the new-modes screen, the two kinds of screen these rows open.
+TEST(SettingsScreen, AVisitToAnEnhancementScreenLeavesTheCallerExactly) {
     for (const SettingsRow visited : {SettingsRow::GHOST_PIECE, SettingsRow::NEW_MODES}) {
         GameContext         game;
         GameStateDispatcher dispatcher;
@@ -1500,9 +1488,10 @@ TEST(SettingsScreen, AVisitToAPaintedScreenLeavesTheCallerExactly) {
         kirpich::systems::openSettings(game);
         game.screens.settingsRow = visited;
         dispatcher.tick(game, actionSet({Action::Confirm}));  // opens the row's screen
-        dispatcher.tick(game, retropp::ActionSet{});          // its init paints
+        dispatcher.tick(game, retropp::ActionSet{});          // a frame of it
         ASSERT_NE(game.flow.gameState, GameState::SETTINGS) << "row " << int(visited);
-        EXPECT_FALSE(game.display.secondMap == pausedBefore) << "the visited screen paints the map";
+        EXPECT_TRUE(game.display.secondMap == pausedBefore) << "the visited screen writes no map";
+        EXPECT_TRUE(game.display.map == liveBefore) << "row " << int(visited);
 
         dispatcher.tick(game, actionSet({Action::Back}));  // back to the settings screen
         ASSERT_EQ(game.flow.gameState, GameState::SETTINGS) << "row " << int(visited);
@@ -1667,7 +1656,7 @@ TEST(SettingsScreen, AClickOnARowDoesWhatADoes) {
     for (const Case& c : {Case{SettingsRow::DISPLAY, 40, GameState::DISPLAY_SETTINGS},
                           Case{SettingsRow::CONTROLS, kRightArrowX + 4, GameState::CONTROLS_SETTINGS},
                           Case{SettingsRow::EXIT_GAME, 60, GameState::RESET_CONFIRM},
-                          Case{SettingsRow::FIXES, 60, GameState::INIT_FIXES_SCREEN},
+                          Case{SettingsRow::FIXES, 60, GameState::FIXES_SCREEN},
                           Case{SettingsRow::RESET_ALL, 10, GameState::RESET_CONFIRM}}) {
         GameContext game;
         Probe       probe;

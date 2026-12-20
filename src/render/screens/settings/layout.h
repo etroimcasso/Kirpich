@@ -3,7 +3,7 @@
 // Where the settings screen puts things, in viewport pixels, and where the mouse finds them.
 //
 // Every position is derived from the cell grid the settings screens share (systems/settings_screen.h, through
-// render/components/option_row.h): the heading centered on the heading row, each row's label from the label column
+// render/components/cell_grid.h): the heading centered on the heading row, each row's label from the label column
 // on its line, the cursor on the cursor column, the right arrow on the column every row shares, the page arrows where
 // every screen in the family stands them (render/components/page_arrows.h). Shared by the screen function, by the
 // settings screen's handler, which asks it where the mouse is, and by the tests that read the screen back.
@@ -13,7 +13,7 @@
 #include <optional>
 
 #include "render/background.h"             // kVisibleCols, kVisibleRows
-#include "render/components/option_row.h"  // optionPixels, optionHeadingX, kOptionCursorX
+#include "render/components/cell_grid.h"  // optionPixels, optionHeadingX, kOptionCursorX
 #include "render/components/page_arrows.h" // kPageArrowX, kPageUpArrowY, kPageDownArrowY, kPageArrowCell
 #include "state/screen_ui_state.h"         // SettingsRow, settingsPageOf
 #include "systems/settings_screen.h"       // settingsRowLine, settingsPageTitle, kLabelCol
@@ -74,15 +74,7 @@ inline constexpr int kPaletteNoteY = optionPixels(systems::settingsRowLine(kirpi
     return std::nullopt;
 }
 
-// The page arrows (render/components/page_arrows.h), for the mouse: each its own eight-pixel square.
-[[nodiscard]] constexpr bool upArrowAt(int x, int y) noexcept {
-    return x >= kPageArrowX && x < kPageArrowX + kPageArrowCell && y >= kPageUpArrowY &&
-           y < kPageUpArrowY + kPageArrowCell;
-}
-[[nodiscard]] constexpr bool downArrowAt(int x, int y) noexcept {
-    return x >= kPageArrowX && x < kPageArrowX + kPageArrowCell && y >= kPageDownArrowY &&
-           y < kPageDownArrowY + kPageArrowCell;
-}
+// The page arrows are found where every screen's are (systems/page_arrows.h).
 
 static_assert(optionPixels(systems::settingsRowLine(kirpich::SettingsRow::DISPLAY) - 1) >=
                   kTitleY + kPitch,
@@ -101,8 +93,5 @@ static_assert(rowAt(0, 0, optionPixels(systems::settingsRowLine(kirpich::Setting
                   rowAt(2, 0, rowY(kirpich::SettingsRow::NAME_DIGITS)) == kirpich::SettingsRow::NAME_DIGITS &&
                   !rowAt(2, 0, rowY(kirpich::SettingsRow::PALETTE)),
               "the mouse finds each row on its band, and only on its page");
-static_assert(upArrowAt(kPageArrowX, kPageUpArrowY) && !upArrowAt(kPageArrowX + kPageArrowCell, kPageUpArrowY) &&
-                  downArrowAt(kPageArrowX, kPageDownArrowY) && !downArrowAt(kPageArrowX, kPageUpArrowY),
-              "the mouse finds each page arrow on its own square");
 
 }  // namespace kirpich::render::settings_screen

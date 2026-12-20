@@ -48,21 +48,16 @@ struct CustomPaletteWiring {
 
 // Enter the screen with the cursor shown, the shared blink armed and the key repeat zeroed, so a
 // direction still held from the screen before waits out the whole repeat. It writes no background map,
-// saves no caller and empties no object buffer - the picture is the screen's components, and the
-// settings screen it was opened from repaints itself when the player comes back.
+// saves no caller and empties no object buffer - the picture is the screen's components, and leaving returns
+// to the settings screen it was opened from.
 void openPaletteSettings(GameContext& game);
-
-// Whether the selector can move one step in `delta`'s direction (negative is left) from the palette
-// the settings name, over the built-in ramps and the present slots of `palettes` (none when it is
-// null). The screen's step and its arrows both ask this, so an arrow stands exactly where a press
-// would move.
-[[nodiscard]] bool paletteCanStep(const Settings& settings, const CustomPalettes* palettes,
-                                  int delta) noexcept;
 
 // One frame: blink the cursor, then read MenuLeft and MenuRight on the key repeat - a press steps at
 // once, a hold steps again 23 frames later and every 9 after that, Left read ahead of Right, and a held
 // direction is the whole frame's input. MenuRight steps to the next palette and MenuLeft to the
-// previous one, through changeSettings - so a step past either end is an end stop. Otherwise the input
+// previous one: each is a press of the palette row's selector (changeSelector, systems/selector.h) over the
+// places of the walk (paletteWalkPlace), so a step past either end is an end stop, and the stop it lands on is
+// stored through changeSettings. Otherwise the input
 // table: MenuUp opens the rotation screen and MenuDown the palette editor, each with the
 // screen-change cue, and Back returns to the settings screen.
 void paletteSettingsScreen(GameContext& game, const SettingsWiring& wiring,

@@ -1,12 +1,15 @@
 // The statistics screens' two-player content - behavioral tests over the 2p branch's pages and its
-// height and ghost picker (src/systems/stats_pages.h), the All Time branch's players and heart picker, and the
+// height and ghost picker (src/render/screens/stats_pages/stats_pages.h), the All Time branch's players and heart picker, and the
 // two-player answers the all-time pages give.
 //
-// Device-free: the pages are pure logic over the game-state aggregate. The screens are the port's own,
-// so every asserted value comes from the surface's stated contract rather than from tetris.asm.
+// Device-free: the pages are pure logic over the game-state aggregate, and the picture is read back from the
+// layers StatsPagesScreen returns - its text and hearts into the cell grid (layer_test::cellsOf), its picker
+// arrows into the object entries they once were (Screen::oam). The screens are the port's own, so every asserted
+// value comes from the surface's stated contract.
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -25,11 +28,15 @@
 #include "state/stats_state.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
+#include "layer_test_support.h"
+#include "render/screens/list/screen.h"
+#include "render/screens/stats_pages/screen.h"
+#include "render/screens/stats_pages/stats_pages.h"
 #include "systems/list_screen.h"
 #include "systems/page_screen.h"
 #include "systems/settings_screen.h"
 #include "systems/stats.h"
-#include "systems/stats_pages.h"
+#include "systems/achievements.h"
 #include "systems/stats_screens.h"
 
 namespace {
@@ -65,8 +72,8 @@ constexpr auto kSpace = static_cast<std::uint8_t>(CharTile::SPACE);
 constexpr auto kZero  = static_cast<std::uint8_t>(CharTile::DIGIT_0);
 constexpr auto kHeart = static_cast<std::uint8_t>(CharTile::HEART);
 
-// A Game Boy object's x is its screen x plus eight, so a scroller arrow on cell column `col` stands at
-// this x.
+// A Game Boy object's x is its screen x plus eight, so a scroller arrow on cell column `col` is read back
+// (Screen::oam) at this x.
 constexpr std::uint8_t arrowX(std::size_t col) {
     return static_cast<std::uint8_t>(col * 8 + 8);
 }
@@ -124,7 +131,7 @@ struct Screen {
         game.screens.statsPickerRow = 0;
         game.screens.statsFilter    = StatFilter{};
         game.screens.statsGhost     = StatGhost::ALL;
-        kirpich::systems::initPageScreen(game, wiring, GameState::STATS_PAGE);
+        kirpich::systems::openPageScreen(game, GameState::STATS_PAGE);
     }
 
     void show(std::size_t page) {
@@ -139,7 +146,38 @@ struct Screen {
         kirpich::systems::pageScreen(game, wiring);
     }
 
-    [[nodiscard]] const BackgroundMap& map() const { return game.display.map; }
+    // What the screen draws, and its text and hearts read back into the cell grid.
+    [[nodiscard]] layer_test::Sprites sprites() const {
+        return layer_test::contentOf(kirpich::render::StatsPagesScreen(
+            game.screens, game.stats, kirpich::systems::achievementsUnlocked(game),
+            kirpich::systems::achievementsTotal(), game.screens.cursorVisible, layer_test::markedAtlas(), 0));
+    }
+    [[nodiscard]] BackgroundMap map() const { return layer_test::cellsOf(sprites()); }
+
+    // The picker's arrows laid out as the object entries they once were: entry 2r is row r's left arrow and 2r + 1
+    // its right, each at its screen place plus the hardware's (8, 16); an arrow not drawn is an empty entry.
+    [[nodiscard]] std::array<kirpich::OamEntry, 4> oam() const {
+        std::array<kirpich::OamEntry, 4> entries{};
+        // A selector names its arrows `<label>-left` and `<label>-right`; the row is the line it stands on.
+        const auto endsWith = [](std::string_view key, std::string_view tail) {
+            return key.size() >= tail.size() && key.substr(key.size() - tail.size()) == tail;
+        };
+        for (const retropp::Sprite& s : sprites()) {
+            for (std::size_t row = 0; row < 2; ++row) {
+                const int y = static_cast<int>(8 * (kStatsPickerFirstRow + kirpich::systems::kStatsPickerStride * row));
+                const std::size_t entry = s.y != y                       ? 4
+                                          : endsWith(s.key.value, "-left")  ? 2 * row
+                                          : endsWith(s.key.value, "-right") ? 2 * row + 1
+                                                                            : 4;
+                if (entry < 4) {
+                    entries[entry] = kirpich::OamEntry{.y    = static_cast<std::uint8_t>(s.y + 16),
+                                                       .x    = static_cast<std::uint8_t>(s.x + 8),
+                                                       .tile = kirpich::kSelectorTile};
+                }
+            }
+        }
+        return entries;
+    }
 };
 
 // A two-player record whose every count is distinct, so a figure printed under the wrong label cannot
@@ -190,10 +228,12 @@ TEST(StatsTwoPlayerPages, The2pRowSitsBetweenModeCAndAchievements) {
 
     GameContext game;
     game.achievements.unlocked[0].unlocked = true;
-    game.flow.gameState                    = GameState::INIT_STATS_MENU;
+    kirpich::systems::openStatsMenu(game);
     dispatcher.tick(game, retropp::ActionSet{});
 
-    const auto& map = game.display.displayedMap();
+    const BackgroundMap map = layer_test::cellsOf(layer_test::contentOf(kirpich::render::ListScreen(
+        game.screens, game, kirpich::systems::listWiringFor(GameState::STATS_MENU), true, layer_test::markedAtlas(),
+        0)));
     using kirpich::systems::kListFirstRow;
     using kirpich::systems::kListTextCol;
     EXPECT_TRUE(holdsText(map, kListFirstRow + 3, kListTextCol, "mode c"));
@@ -208,7 +248,7 @@ TEST(StatsTwoPlayerPages, The2pRowSitsBetweenModeCAndAchievements) {
     }
     dispatcher.tick(game, retropp::ActionSet{});
     dispatcher.tick(game, actionSet({Action::Confirm}));
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_STATS_PAGE);
+    EXPECT_EQ(game.flow.gameState, GameState::STATS_PAGE);
     EXPECT_EQ(game.screens.statsBranch, static_cast<std::uint8_t>(StatsBranch::TWO_PLAYER));
 }
 
@@ -277,36 +317,34 @@ TEST(StatsTwoPlayerPages, TheGhostRowStepsAllOffOn) {
     Screen screen;
     screen.open(StatsBranch::TWO_PLAYER);
     ASSERT_EQ(kirpich::systems::statsPickerRowCount(StatsBranch::TWO_PLAYER), 2u);
-    const auto&       map  = screen.map();
-    const auto&       oam  = screen.game.engine.oam;
     const std::size_t line = kStatsPickerFirstRow + kirpich::systems::kStatsPickerStride;
 
     screen.game.screens.statsVariant = 2;
     screen.step({Action::MenuDown});
     ASSERT_EQ(screen.game.screens.statsPickerRow, 1u);
-    EXPECT_TRUE(holdsText(map, line, kStatsLabelCol, "ghost"));
-    EXPECT_TRUE(holdsText(map, line, kOptionValueCol, "all"));
-    EXPECT_EQ(oam[2], kirpich::OamEntry{}) << "nowhere left of all";
-    EXPECT_EQ(oam[3].x, arrowX(kOptionRightArrowCol));
+    EXPECT_TRUE(holdsText(screen.map(), line, kStatsLabelCol, "ghost"));
+    EXPECT_TRUE(holdsText(screen.map(), line, kOptionValueCol, "all"));
+    EXPECT_EQ(screen.oam()[2], kirpich::OamEntry{}) << "nowhere left of all";
+    EXPECT_EQ(screen.oam()[3].x, arrowX(kOptionRightArrowCol));
 
     screen.step({Action::MenuLeft});
     EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::ALL) << "an end stop";
 
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::OFF);
-    EXPECT_TRUE(holdsText(map, line, kOptionValueCol, "off"));
-    EXPECT_EQ(oam[2].x, arrowX(kOptionLeftArrowCol));
+    EXPECT_TRUE(holdsText(screen.map(), line, kOptionValueCol, "off"));
+    EXPECT_EQ(screen.oam()[2].x, arrowX(kOptionLeftArrowCol));
 
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::ON);
-    EXPECT_TRUE(holdsText(map, line, kOptionValueCol, "on"));
-    EXPECT_EQ(map[line][kOptionValueCol + 2], kSpace) << "a shorter value leaves nothing behind";
-    EXPECT_EQ(oam[3], kirpich::OamEntry{}) << "the far end has no right arrow";
+    EXPECT_TRUE(holdsText(screen.map(), line, kOptionValueCol, "on"));
+    EXPECT_EQ(screen.map()[line][kOptionValueCol + 2], kSpace) << "a shorter value leaves nothing behind";
+    EXPECT_EQ(screen.oam()[3], kirpich::OamEntry{}) << "the far end has no right arrow";
 
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsGhost, StatGhost::ON) << "an end stop";
     EXPECT_EQ(screen.game.screens.statsVariant, 2) << "the ghost row moved the height";
-    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kOptionValueCol, "2"));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kOptionValueCol, "2"));
 }
 
 // (4c) The figures and the shape counts follow the ghost row at the height the other row reads.
@@ -389,24 +427,23 @@ TEST(StatsTwoPlayerPages, TheFiguresPageHasNoScore) {
     Screen screen;
     screen.game.stats.twoPlayer[kNoRules][0] = twoPlayerSliceAt(1000);
     screen.open(StatsBranch::TWO_PLAYER);
-    const auto& map  = screen.map();
     const auto  play = twoPlayerSliceAt(1000).play;
 
-    EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 0, kStatsLabelCol, "rounds"));
-    EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 0), "  1001");
-    EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 1, kStatsLabelCol, "played"));
-    EXPECT_TRUE(holdsValue(map, kStatsModeFirstLine + 1,
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 0, kStatsLabelCol, "rounds"));
+    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 0), "  1001");
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 1, kStatsLabelCol, "played"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 1,
                            kirpich::systems::formatDuration(play.seconds).view()));
-    EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 2, kStatsLabelCol, "longest"));
-    EXPECT_TRUE(holdsValue(map, kStatsModeFirstLine + 2,
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 2, kStatsLabelCol, "longest"));
+    EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 2,
                            kirpich::systems::formatDuration(play.longestRoundSeconds).view()));
-    EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 3, kStatsLabelCol, "lines"));
-    EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 3), "  1006");
-    EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 4, kStatsLabelCol, "drops"));
-    EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 4), "  1004");
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 3, kStatsLabelCol, "lines"));
+    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 3), "  1006");
+    EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 4, kStatsLabelCol, "drops"));
+    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 4), "  1004");
 
     for (std::size_t line = kStatsModeFirstLine; line < kirpich::systems::kPageDownArrowRow; ++line) {
-        EXPECT_FALSE(holdsText(map, line, kStatsLabelCol, "score")) << "line " << line;
+        EXPECT_FALSE(holdsText(screen.map(), line, kStatsLabelCol, "score")) << "line " << line;
     }
 }
 
@@ -438,16 +475,15 @@ TEST(StatsTwoPlayerPages, TheRoundsPageSplitsEachTotalByHow) {
     screen.game.stats.twoPlayer[kNoRules][0] = twoPlayerSliceAt(100);
     screen.open(StatsBranch::TWO_PLAYER);
     screen.show(1);
-    const auto& map = screen.map();
 
     constexpr std::string_view kLabels[] = {"won",     "lines", "top out", "lost",
                                             "top out", "lines", "drawn"};
     constexpr std::string_view kValues[] = {"   130", "   110", "    20", "   170",
                                             "   130", "    40", "     5"};
     for (std::size_t i = 0; i < std::size(kLabels); ++i) {
-        EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + i, kStatsLabelCol, kLabels[i]))
+        EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + i, kStatsLabelCol, kLabels[i]))
             << "line " << i;
-        EXPECT_EQ(figureAt(map, kStatsModeFirstLine + i), kValues[i]) << kLabels[i];
+        EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + i), kValues[i]) << kLabels[i];
     }
 }
 
@@ -459,22 +495,21 @@ TEST(StatsTwoPlayerPages, TheMatchesPageShowsTheLinkDropsWhateverThePickerReads)
     screen.game.stats.linkDrops    = 17;
     screen.open(StatsBranch::TWO_PLAYER);
     screen.show(2);
-    const auto& map = screen.map();
 
     constexpr std::string_view kLabels[] = {"matches", "won",     "lost",
                                             "abandoned", "longest", "link lost"};
     constexpr std::string_view kValues[] = {"    60", "    31", "    22", "     7", "     9", "    17"};
     for (std::size_t i = 0; i < std::size(kLabels); ++i) {
-        EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + i, kStatsLabelCol, kLabels[i]))
+        EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + i, kStatsLabelCol, kLabels[i]))
             << "line " << i;
-        EXPECT_EQ(figureAt(map, kStatsModeFirstLine + i), kValues[i]) << kLabels[i];
+        EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + i), kValues[i]) << kLabels[i];
     }
 
     // A height nothing was played at: every match figure is 0, and the drops are still 17.
     screen.game.screens.statsVariant = 5;
     screen.step({});
-    EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 0), "     0");
-    EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 5), "    17");
+    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 0), "     0");
+    EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 5), "    17");
 }
 
 // (9) The garbage, attacks and sides pages, each under its own labels.
@@ -497,11 +532,10 @@ TEST(StatsTwoPlayerPages, TheGarbageAttacksAndSidesPages) {
     };
     for (const Page& p : kPages) {
         screen.show(p.page);
-        const auto& map = screen.map();
-        EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 0, kStatsLabelCol, p.first)) << p.page;
-        EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 0), p.firstValue) << p.page;
-        EXPECT_TRUE(holdsText(map, kStatsModeFirstLine + 1, kStatsLabelCol, p.second)) << p.page;
-        EXPECT_EQ(figureAt(map, kStatsModeFirstLine + 1), p.secondValue) << p.page;
+        EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 0, kStatsLabelCol, p.first)) << p.page;
+        EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 0), p.firstValue) << p.page;
+        EXPECT_TRUE(holdsText(screen.map(), kStatsModeFirstLine + 1, kStatsLabelCol, p.second)) << p.page;
+        EXPECT_EQ(figureAt(screen.map(), kStatsModeFirstLine + 1), p.secondValue) << p.page;
     }
 }
 
@@ -513,18 +547,16 @@ TEST(StatsTwoPlayerPages, TheGarbageAttacksAndSidesPages) {
 TEST(StatsTwoPlayerPages, TheAllTimePickerIsTwoWideRows) {
     Screen screen;
     screen.open(StatsBranch::ALL_TIME);
-    const auto& map = screen.map();
-    const auto& oam = screen.game.engine.oam;
     const std::size_t heartLine = kStatsPickerFirstRow + kirpich::systems::kStatsPickerStride;
 
-    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kStatsLabelCol, "players"));
-    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kWideOptionValueCol, "all"));
-    EXPECT_TRUE(holdsText(map, heartLine, kStatsLabelCol, "heart"));
-    EXPECT_TRUE(holdsText(map, heartLine, kWideOptionValueCol, "all"));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kStatsLabelCol, "players"));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kWideOptionValueCol, "all"));
+    EXPECT_TRUE(holdsText(screen.map(), heartLine, kStatsLabelCol, "heart"));
+    EXPECT_TRUE(holdsText(screen.map(), heartLine, kWideOptionValueCol, "all"));
 
     // At `all` there is nowhere to go left: only the right arrow stands.
-    EXPECT_EQ(oam[0], kirpich::OamEntry{});
-    EXPECT_EQ(oam[1].x, arrowX(kOptionRightArrowCol));
+    EXPECT_EQ(screen.oam()[0], kirpich::OamEntry{});
+    EXPECT_EQ(screen.oam()[1].x, arrowX(kOptionRightArrowCol));
 
     // Left at the end stop moves nothing.
     screen.step({Action::MenuLeft});
@@ -532,19 +564,19 @@ TEST(StatsTwoPlayerPages, TheAllTimePickerIsTwoWideRows) {
 
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::ONE);
-    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kWideOptionValueCol, "one"));
-    EXPECT_EQ(oam[0].x, arrowX(kWideOptionLeftArrowCol)) << "the left arrow is not at the wide column";
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kWideOptionValueCol, "one"));
+    EXPECT_EQ(screen.oam()[0].x, arrowX(kWideOptionLeftArrowCol)) << "the left arrow is not at the wide column";
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO);
-    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kWideOptionValueCol, "two"));
-    EXPECT_EQ(oam[1].x, arrowX(kOptionRightArrowCol));
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kWideOptionValueCol, "two"));
+    EXPECT_EQ(screen.oam()[1].x, arrowX(kOptionRightArrowCol));
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO_GHOST);
-    EXPECT_TRUE(holdsText(map, kStatsPickerFirstRow, kWideOptionValueCol, "2p ghost"));
-    EXPECT_EQ(map[kStatsPickerFirstRow][kOptionRightArrowCol], kSpace)
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow, kWideOptionValueCol, "2p ghost"));
+    EXPECT_EQ(screen.map()[kStatsPickerFirstRow][kOptionRightArrowCol], kSpace)
         << "the value ends before the right arrow's column";
-    EXPECT_EQ(oam[0].x, arrowX(kWideOptionLeftArrowCol));
-    EXPECT_EQ(oam[1], kirpich::OamEntry{}) << "the far end has no right arrow";
+    EXPECT_EQ(screen.oam()[0].x, arrowX(kWideOptionLeftArrowCol));
+    EXPECT_EQ(screen.oam()[1], kirpich::OamEntry{}) << "the far end has no right arrow";
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.players, StatPlayers::TWO_GHOST) << "an end stop";
 
@@ -553,12 +585,12 @@ TEST(StatsTwoPlayerPages, TheAllTimePickerIsTwoWideRows) {
     ASSERT_EQ(screen.game.screens.statsPickerRow, 1u);
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.heart, StatScope::NORMAL);
-    EXPECT_TRUE(holdsText(map, heartLine, kWideOptionValueCol, "normal"));
+    EXPECT_TRUE(holdsText(screen.map(), heartLine, kWideOptionValueCol, "normal"));
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.heart, StatScope::HEART);
-    EXPECT_TRUE(holdsText(map, heartLine, kWideOptionValueCol, "heart"));
-    EXPECT_EQ(map[heartLine][kWideOptionValueCol + 5], kHeart) << "heart wears the heart";
-    EXPECT_EQ(oam[2].x, arrowX(kWideOptionLeftArrowCol));
+    EXPECT_TRUE(holdsText(screen.map(), heartLine, kWideOptionValueCol, "heart"));
+    EXPECT_EQ(screen.map()[heartLine][kWideOptionValueCol + 5], kHeart) << "heart wears the heart";
+    EXPECT_EQ(screen.oam()[2].x, arrowX(kWideOptionLeftArrowCol));
     screen.step({Action::MenuRight});
     EXPECT_EQ(screen.game.screens.statsFilter.heart, StatScope::HEART) << "an end stop";
     screen.step({Action::MenuLeft});

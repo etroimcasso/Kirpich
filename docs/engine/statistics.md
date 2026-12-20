@@ -224,9 +224,9 @@ struct DurationText { std::array<char, 16> chars; std::uint8_t size;
 DurationText formatDuration(std::uint32_t seconds);
 ```
 
-Carried by value, so it can go straight to a text write without outliving the call. The font has no colon: an hour and up reads `2h 05m`, below an hour reads `5m 03s`.
+Carried by value, so it can be drawn straight away without outliving the call. The font has no colon: an hour and up reads `2h 05m`, below an hour reads `5m 03s`.
 
-The font is the constraint on every string these screens draw. Inside the range both tile sets share it has letters, digits, a period and a hyphen — no slash, no colon, no comma, no apostrophe — and `writeMapText` draws **nothing at all** for text it cannot spell, so an unspellable string is a blank row rather than a compile error. That is why a combination reads `b-1-3`.
+The font is the constraint on every string these screens draw. It has letters, digits, a period and a hyphen — no slash, no colon, no comma, no apostrophe — and `Glyphs` (`src/render/components/glyphs.h`) draws **nothing** for a character it cannot spell, so an unspellable character is a blank place rather than a compile error. That is why a combination reads `b-1-3`.
 
 ## The screens
 
@@ -234,30 +234,71 @@ Three machines and one content unit:
 
 | Unit | What it is |
 |---|---|
-| `src/systems/list_screen.h` | A heading, a window of rows, a cursor that walks them, a row to act on |
-| `src/systems/page_screen.h` | A heading, a body the caller fills, up and down turning pages |
-| `src/systems/stats_pages.h` | Which pages each branch has, what is on them, and the picker |
-| `src/render/stats_pages.h` | The seven shapes on a pieces page |
+| `src/systems/list_screen.h` | A heading, a window of rows, a cursor that walks them, a row to act on; its picture `ListScreen`, `src/render/screens/list/` |
+| `src/systems/page_screen.h` | A heading, a body the instance draws, up and down turning pages; its frame `PageFrame`, `src/render/screens/page/` |
+| `src/systems/carousel_screen.h` | The toggle's own screen, as the enhancement rows' are ([settings.md](settings.md#the-screens-the-opener-rows-lead-to)) |
+| `src/render/screens/stats_pages/` | Which pages each branch has, what is on them, and the picker (`stats_pages.h`); the lines and the pieces grid they are drawn with (`stat_line.h`, `pieces_grid.h`); the screen (`screen.h`) |
 
-The statistics screen is a list instance with six rows — `all time`, `mode a`, `mode b`, `mode c`, `2p`, `achievements` — whose order is `StatsBranch`'s. The achievements row carries how many achievements have been earned and opens the achievements screen. Every other row opens **one** page-screen instance directly, which forks on `ScreenUiState::statsBranch`; choosing a row starts that branch's picker on its aggregate and resets `ScreenUiState::statsFilter` to `StatFilter{}` and `ScreenUiState::statsGhost` to `StatGhost::ALL`. The paged screen never holds a line: it clears the map, writes the heading, and asks the caller to fill the page, so a figure is computed as it is drawn and nothing has to outlive the call.
+All of them are drawn as layers, from the frame each opens on, and none writes the background map or the object buffer. The title screen's picture is under them the whole time and is there, untouched, when B leaves the tree.
+
+The statistics screen is a list instance, `STATS_MENU`, with six rows — `all time`, `mode a`, `mode b`, `mode c`, `2p`, `achievements` — whose order is `StatsBranch`'s. The title screen's stats item opens it through `openStatsMenu` (`src/systems/stats_screens.h`), which borrows the title screen's frame timer and demo gate (`enterPortScreen`, [settings.md](settings.md#what-the-screen-borrows)) and opens the list; its B gives them back and pops to the title screen. The achievements row carries how many achievements have been earned and opens the achievements screen. Every other row opens **one** page-screen instance, `STATS_PAGE`, which forks on `ScreenUiState::statsBranch`; choosing a row starts that branch's picker on its aggregate and resets `ScreenUiState::statsFilter` to `StatFilter{}` and `ScreenUiState::statsGhost` to `StatGhost::ALL`.
 
 ```cpp
+// src/systems/list_screen.h
+struct ListWiring {
+    std::function<std::string_view()>                                title;
+    std::function<std::size_t()>                                     count;
+    std::function<std::string(const GameContext&, std::size_t row)> rowText;
+    std::function<void(GameContext&, std::size_t row)>              chose;
+    std::function<void(GameContext&)>                               back;
+};
+void openListScreen(GameContext& game, GameState loop);
+void installListHandlers(GameStateDispatcher& dispatcher, GameState loop, ListWiring wiring);
+const ListWiring& listWiringFor(GameState loop);
+
+// src/systems/page_screen.h
 struct PageWiring {
     std::function<std::size_t(const GameContext&)>                        count;
     std::function<std::string_view(const GameContext&, std::size_t page)> title;
-    std::function<void(GameContext&, std::size_t page)>                   paintPage;
     std::function<void(GameContext&)>                                     back;
     std::function<bool(GameContext&, std::size_t page, int delta)>        walk;
     std::function<void(GameContext&, std::size_t page, int delta)>        adjust;
+    std::function<bool(GameContext&)>                                     point;
 };
+void openPageScreen(GameContext& game, GameState loop);
+void installPageHandlers(GameStateDispatcher& dispatcher, GameState loop, PageWiring wiring);
+const PageWiring& pageWiringFor(GameState loop);
 ```
 
-`paintPage` writes into `game.display.displayedMap()` — the map the screen has just cleared. An unset `back` pops the navigation stack. `walk` is offered every vertical step **before** the page turns and returns true when it took it, which is what lets a page that owns rows make its own walk and the page turn one motion; `adjust` is left and right, which the machine has no meaning of its own for.
+`openListScreen` starts the list on its first row with the window at the top, and `openPageScreen` on the first page; each shows the cursor, arms the blink, notes whether the mouse is over the picture, and enters `loop` through the navigation stack (`pushScreen`), so B comes back to the screen it was opened from. An installer installs the handler into `loop` and records the wiring, which the host's screen function reads; installing the same state again replaces it. An unset `back` pops the navigation stack.
 
-Three things a new instance depends on:
+**The list never holds a row.** `rowText` is asked for each row in the window as the screen is drawn, and for no row outside it, so a row whose words are a figure is formatted when it is asked for. The statistics screen's achievements row reads its word, a space and the count — `achievements 12`.
 
-- **The machine draws no cursor.** A readout has no selectable row. A page that does carry one draws it as part of its own body, where every other mark on the page comes from.
-- **It empties the object buffer on the way in and on the way out.** A screen it was opened over is returned to at its *loop* slot rather than through its init, so nothing there would clear what this page placed — a picker's arrows would still be standing on a screen that has no picker.
+**The list's window** follows the cursor by as little as it can: one row when the cursor steps off an edge, so the rows a player was reading stay where they were. The handler settles it at the end of every frame, so a list that shortens brings the selection and the window inside it.
+
+**The paged readout never holds a line either.** Its instance draws the page as the frame is built. `walk` is offered every vertical step **before** the page turns and returns true when it took it, which is what lets a page that owns rows make its own walk and the page turn one motion; `adjust` is left and right, which the machine has no meaning of its own for; `point` is the page's own mouse, offered after the arrows. The handler brings the page inside `count` at the start of every frame, so a branch with fewer pages than the last one visited shows its own last page.
+
+**The buttons.** On the list, Up and Down walk the cursor with an end stop at each end and the menu move, A and Start report the row, and B goes back with the screen-change cue. On the paged readout, Up and Down are offered to `walk` and then turn the page, with an end stop at each end; Left and Right go to `adjust`; B goes back.
+
+**The mouse.** On both, the right button anywhere and a click on the back arrow go back as B does, and the back arrow is drawn while the mouse is over the picture. On the list, moving onto a row puts the cursor there, shown at once, and a click on a row reports it as A does (`rowAt`, `src/render/screens/list/layout.h`: each visible row its own line, the screen's whole width); a click on an end indicator that is drawn walks the cursor one row that way. On the paged readout, a click on a page arrow that is drawn turns the page — the machine's own turn, so `walk` is not offered it and a page's rows are left where they are; then `point` is offered the frame. The statistics pages' `point` moves the picker's cursor onto the row the mouse is on, and a click there is also the row's selector's click (`selectorClick` at the row's layout): on an arrow it steps the value that way, nothing at the end it names, and on the words it changes the value to its next place, from `all`, the first place, to the axis's first value, and from its last value back round to `all`. The arrows are found where every screen's are (`pageUpArrowAt`, `pageDownArrowAt`, `src/systems/page_arrows.h`).
+
+**The pictures.** `ListScreen` is a backdrop, the end indicators named `list-up` and `list-down` — up while there is list above the window, down while there is list below it — the heading centered on the heading row, each visible row's words from `kListTextCol` on its own line, the back arrow, and the cursor beside the selected row while the blink is on and the list is not empty. `PageFrame(keyStem, title, page, count, mouseHere, atlas, ramp)` is the paged readout's frame: the page arrows named `<keyStem>-up` and `<keyStem>-down` where there is a page that way, the heading, and the back arrow. The machine draws no cursor and no body; an instance's screen function draws the frame and then its page. `StatsPagesScreen` (`src/render/screens/stats_pages/screen.h`) is the statistics pages': a backdrop, then the frame (`stats-page`), the picker (`StatsPicker`) and the page (`StatsPage`). The host draws both in its run of declarative screens:
+
+```cpp
+// src/main.cpp, in the render callback
+if (kirpich::render::statsPagesShown(game.flow.gameState)) {
+    retropp::FrameDrawState screen;
+    screen.layers = kirpich::render::StatsPagesScreen(
+        game.screens, game.stats, kirpich::systems::achievementsUnlocked(game),
+        kirpich::systems::achievementsTotal(), game.screens.cursorVisible, tiles, paletteIndex);
+    submit(screen);
+    return;
+}
+```
+
+Two things a new instance depends on:
+
+- **The paged readout draws no cursor.** A readout has no selectable row. A page that does carry one draws it as part of its own body, where every other mark on the page comes from.
 - **Up is not a way out.** B leaves a screen, here as everywhere else in the game.
 
 ### The pages
@@ -286,9 +327,9 @@ Every page carries its branch's picker at the top, and the figures under it are 
 | Mode C | `level`, `rise` | `all`, then 0-9; `all`, then 16, 14, 12, 10, 8, 6 |
 | 2p | `height`, `ghost` | `all`, then 0-5; `all`, `off`, `on` |
 
-`statsPickerRowCount(branch)` gives the row count. Every row opens on `all`, so a branch's aggregate, one value of an axis, and a single combination are one control scheme and none of them needs a page of its own. Left and right step the value on the cursor's row with an end stop at each end; down walks the rows and then turns to the next page, and up does the same in reverse. A rise is shown as the interval the player picked, never as the 0-5 index it is stored at.
+`statsPickerRowCount(branch)` gives the row count. Every row opens on `all`, so a branch's aggregate, one value of an axis, and a single combination are one control scheme and none of them needs a page of its own. Left and right step the value on the cursor's row with an end stop at each end (`changeSelector` with `selectorPress`), and a click on a row is its selector's click ([above](#the-screens)); down walks the rows and then turns to the next page, and up does the same in reverse. A rise is shown as the interval the player picked, never as the 0-5 index it is stored at.
 
-The rows are scrollers in the settings screen's own columns. The All Time rows' values are words up to eight cells wide, wider than the three-cell field, so they take the wide scroller shape the rotation editor uses: the value from `kWideOptionValueCol`, at most `kWideOptionValueWidth` cells, the left arrow placed by `placeWideScrollerArrows` (`src/systems/settings_screen.h`) on `kWideOptionLeftArrowCol`. Every other row takes the narrow shape and `placeScrollerArrows`.
+Each row is the shared `Selector` (`src/render/components/selector.h`) in the settings screen's own columns, one under the other from `kStatsPickerFirstRow`, the cursor on `kStatsCursorCol`. A row's places are `all` and then its axis's values, so it has one more place than `axisCount`. The All Time rows' values are words up to eight cells wide, wider than the three-cell field, so they take the wide layout the Display screen's `scaling` row uses (`wideOptionRowLayout`, `src/render/components/cell_grid.h`): the value from `kWideOptionValueCol`, at most `kWideOptionValueWidth` cells, the left arrow on `kWideOptionLeftArrowCol`. Every other row takes the narrow one (`optionRowLayout`). Each row's arrows are named `<label>-left` and `<label>-right`, after the row's label.
 
 The All Time rows are the two halves of `ScreenUiState::statsFilter`. The 2p rows are `ScreenUiState::statsVariant`, the height, and `ScreenUiState::statsGhost`. The `program` and `achieved` lines on its `play time` page belong to the whole game rather than to any filter, so they show only while both rows read `all`.
 
@@ -303,18 +344,21 @@ Until then each stops at its last normal value. The All Time `heart` row is alwa
 
 While the All Time `heart` row reads `all`, a record that traces to a single heart round wears the heart: the longest round (its winning slice's heart-ness) and the preferred level (when its argmax is a heart level). The `players` row does not change that. Summed totals, the favorite mode and the favorite music never wear it.
 
-The heart is drawn as a background tile — `CharTile::HEART` (`$27`) — in the cell after a heart position's value on a picker (a heart level, a heart height, or the `heart` value of the All Time row), and one cell past the shared value column on an all-time record. It is a direct tile write, not text, because the glyph has no letter for `writeMapText` to spell; and it is a background tile, not the sprite the difficulty-screen indicator uses, because the stats screens draw their own opaque background rather than sitting over borrowed gameplay art.
+The heart is `HeartGlyph(x, y, atlas, ramp)` (`src/render/components/heart_glyph.h`), in the cell after a heart position's value on a picker (a heart level, a heart height, or the `heart` value of the All Time row), and one cell past the shared value column on an all-time record. It is `CharTile::HEART` (`$27`), the glyph the round's own panel draws, drawn through the plain object palette whose lightest shade is see-through, so over the pages' backdrop it reads as the background tile does. It is its own component because the glyph has no letter for `Glyphs` to spell.
 
 ### Drawing a line
 
 ```cpp
-void statLine(BackgroundMap&, std::size_t line, std::string_view label,
-              std::uint32_t value, std::uint8_t digitPairs);
-void statTextLine(BackgroundMap&, std::size_t line, std::string_view label,
-                  std::string_view value);
+// src/render/screens/stats_pages/stat_line.h
+Sprites StatLine(std::string_view label, std::uint32_t value, std::uint8_t digitPairs, std::size_t line,
+                 const TileAtlas& atlas, std::uint8_t ramp);
+Sprites StatTextLine(std::string_view label, std::string_view value, std::size_t line, const TileAtlas& atlas,
+                     std::uint8_t ramp);
+Sprites StatNumber(std::uint32_t value, std::uint8_t digitPairs, std::size_t col, std::size_t line,
+                   const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
-The label starts at `kStatsLabelCol` and the value ends at `kStatsValueEndCol`, so the numbers line up down the page. **The width is per figure and has to be chosen for what it draws**: `drawNumber` drops digits above its width rather than widening the field. A lifetime score wants five pairs and leaves seven cells for its label; a clear count is happy with three and leaves eleven.
+The label starts at `kStatsLabelCol` and the value ends at `kStatsValueEndCol`, so the numbers line up down the page. A number is drawn by the printer's law (`drawNumber`, `src/systems/readouts.h`) in a field of `2 × digitPairs` cells: right-aligned, its leading zeros left blank, zero drawn as `0`, and the digits above the field's width dropped. **So the width is per figure and has to be chosen for what it draws.** A lifetime score wants five pairs and leaves seven cells for its label; a clear count is happy with three and leaves eleven. `StatTextLine`'s value ends on the same column, or starts on the label's when it is wider than the room left. `StatNumber` is the field alone, which the pieces grid draws its counts with.
 
 ## Which combination a round is at
 
@@ -378,7 +422,7 @@ The exit guard is a `RunLoop::exitAction`. Every way of ending the run routes th
 3. Raise `kStatsSchemaVersion` and register a migration in `loadStats` that grows an older image.
 4. Add the field to `fold` in `stats.cpp` — `addSaturating` for a running count, `std::max` for anything that is a largest-so-far.
 5. Record it wherever it happens, through a call that returns early while no round is open.
-6. Show it: a `statLine` on the page it belongs to (`stats_pages.cpp`), at a width wide enough for what it draws.
+6. Show it: a line on the page it belongs to (`src/render/screens/stats_pages/stats_pages.cpp`, the page's `figure` call, which draws a `StatLine`), at a width wide enough for what it draws.
 
 A two-player count goes in `TwoPlayerCounts` instead: add it to the struct, to `putTwoPlayerSlice` / `takeTwoPlayerSlice` in `stats_persistence.cpp` in the same order, to `kTwoPlayerCountsBytes`, and to `foldTwoPlayerCounts`; raise `kStatsTwoPlayerSchemaVersion` with a migration in `loadStatsTwoPlayer`; record it through a call that returns early while no match is open; and show it on a 2p page. A `static_assert` in `stats_persistence.cpp` holds the struct and the byte count together.
 
@@ -389,11 +433,11 @@ A rule a host can set ([`two-player.md`](two-player.md#where-to-change-things)) 
 1. Give it the next bit in `twoPlayerRuleSet` and double `kTwoPlayerRuleSets`. Keep the bits the other rules have, so the sets already on disk keep their places.
 2. Raise `kStatsTwoPlayerSchemaVersion` and register a migration in `loadStatsTwoPlayer` that puts the new sets at zero behind the old ones, before `linkDrops`. `kStatsTwoPlayerImageBytes` follows from the count of sets.
 3. Walk its bit in `forEachTwoPlayerSet` (`stats.cpp`), the one place a choice is turned into the sets it reads.
-4. Show it: a row in the 2p picker and a value on the All Time `players` row (`stats_pages.cpp`). A picker has room for two rows (`kStatsPickerMaxRows`); a third row does not fit over the pieces page.
+4. Show it: a row in the 2p picker and a value on the All Time `players` row (`src/render/screens/stats_pages/stats_pages.cpp`). A picker has room for two rows (`kStatsPickerMaxRows`); a third row does not fit over the pieces page.
 
 ## Adding a page
 
-A page is a row in the branch's title table and a case in its paint. Raise nothing else: the count comes from the table's own size, the screen records it for the arrows, and the picker is unaffected. Every page sits under its branch's picker, in these map rows:
+A page is a row in the branch's title table and a case in its page function (`allTimePage`, `modePage` or `twoPlayerPage` in `stats_pages.cpp`). Raise nothing else: the count comes from the table's own size, the frame's arrows follow the count, and the picker is unaffected. Every page sits under its branch's picker, in these rows of the cell grid:
 
 | Rows | What |
 |---|---|
@@ -403,4 +447,4 @@ A page is a row in the branch's title table and a case in its paint. Raise nothi
 | 9-15 | the figures, one to a row from `kStatsModeFirstLine` |
 | 16 | the down arrow |
 
-So a page holds seven figures at most, and a label beside a three-pair figure is at most nine cells. A pieces page is one `statsPageIsPieces` names, which is how the render bridge knows to place the seven shapes.
+So a page holds seven figures at most, and a label beside a three-pair figure is at most nine cells. A pieces page is one `statsPageIsPieces` names, and draws the pieces grid (`PiecesGrid`, `src/render/screens/stats_pages/pieces_grid.h`): the seven shapes, each named `stats-piece-<kind>`, and their counts.

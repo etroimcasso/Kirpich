@@ -37,12 +37,11 @@ retropp::ActionSet actionSet(std::initializer_list<Action> as) {
     return s;
 }
 
-// Open a screen at its init slot and press one action on it, through the dispatcher the way a frame
-// does. Three ticks: the init runs and writes the loop state, an empty tick puts the loop handler
-// live with nothing held, then the action arrives as a fresh press against that empty previous set.
-void openAndPress(GameStateDispatcher& dispatcher, GameContext& game, GameState init, Action action) {
-    game.flow.gameState = init;
-    dispatcher.tick(game, retropp::ActionSet{});
+// Put the game in a screen's state and press one action on it, through the dispatcher the way a frame
+// does. Two ticks: an empty one with nothing held, then the action as a fresh press against that empty
+// previous set.
+void openAndPress(GameStateDispatcher& dispatcher, GameContext& game, GameState state, Action action) {
+    game.flow.gameState = state;
     dispatcher.tick(game, retropp::ActionSet{});
     dispatcher.tick(game, actionSet({action}));
 }
@@ -52,8 +51,8 @@ void openAndPress(GameStateDispatcher& dispatcher, GameContext& game, GameState 
 // the host's single seam from all three.
 //
 // The install runs in an inner scope that then ends, so the option tables' lifetime is exercised
-// rather than assumed: a carousel's wiring borrows its table as a span, and the handlers that read
-// it outlive everything the install call had on its stack.
+// rather than assumed: a carousel's wiring borrows its table as a span, and the recorded wiring the
+// handlers read outlives everything the install call had on its stack.
 TEST(EnhancementScreens, EachScreenMovesItsOwnFlag) {
     kirpich::Settings   settings;
     GameStateDispatcher dispatcher;
@@ -66,15 +65,15 @@ TEST(EnhancementScreens, EachScreenMovesItsOwnFlag) {
     }
 
     struct Screen {
-        GameState   init;
+        GameState   state;
         const char* name;
         bool kirpich::Settings::*flag;
     };
     constexpr Screen kScreens[] = {
-        {GameState::INIT_FIXES_SCREEN, "fixes", &kirpich::Settings::fixAudio},
-        {GameState::INIT_GHOST_SCREEN, "ghost", &kirpich::Settings::ghostPiece},
-        {GameState::INIT_NAME_DIGITS_SCREEN, "name digits", &kirpich::Settings::nameDigits},
-        {GameState::INIT_MODE_SCREEN, "new modes", &kirpich::Settings::newModes},
+        {GameState::FIXES_SCREEN, "fixes", &kirpich::Settings::fixAudio},
+        {GameState::GHOST_SCREEN, "ghost", &kirpich::Settings::ghostPiece},
+        {GameState::NAME_DIGITS_SCREEN, "name digits", &kirpich::Settings::nameDigits},
+        {GameState::MODE_SCREEN, "new modes", &kirpich::Settings::newModes},
     };
 
     int expectedChanges = 0;
@@ -82,7 +81,7 @@ TEST(EnhancementScreens, EachScreenMovesItsOwnFlag) {
         settings = kirpich::Settings{};
         GameContext game;
 
-        openAndPress(dispatcher, game, screen.init, Action::MenuRight);
+        openAndPress(dispatcher, game, screen.state, Action::MenuRight);
         ++expectedChanges;
 
         EXPECT_TRUE(settings.*(screen.flag)) << screen.name << " did not move its own flag";

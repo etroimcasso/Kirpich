@@ -75,7 +75,7 @@ The editor itself is drawn through the built-in ramp underneath, so it never rec
 | The live set on the atlas | `src/render/tile_atlas.h` — `TileAtlas::custom`, `customShades`, `rampPaletteColors`, `palettesFor`, `shadesOf`, `updateCustomPalette` |
 | The palettes and their document | `src/state/custom_palettes.h` / `.cpp` — `CustomPalettes`, `savedSlotOf`, `nextPresentSlot`, `previousPresentSlot`, the codec, `saveCustomPalettes` / `loadCustomPalettes` |
 | The settings byte | `src/state/settings.h` — `Settings::customPalette`, `paletteIndexOf`, schema 6 |
-| The Palette screen's walk | `src/systems/palette_walk.h` — `PaletteChoice`, `paletteChoiceOf`, `nextPaletteChoice`; `src/systems/palette_settings_screen.h` — `CustomPaletteWiring`, `paletteCanStep` |
+| The Palette screen's walk | `src/systems/palette_walk.h` — `PaletteChoice`, `paletteChoiceOf`, `nextPaletteChoice`; `paletteWalkPlace`, `paletteChoiceAtPlace`; `src/systems/palette_settings_screen.h` — `CustomPaletteWiring` |
 | The Palette screen's picture | `src/render/screens/palette_settings/screen.cpp` — the `C<nn>` / `C` value, the arrows, every part through the palette in use |
 | The palette editor | `src/render/screens/palette_editor/` — `PaletteEditorState`, the logic (`openPaletteEditor`, `paletteEditor`, `presetCanStep`, `paletteEditorActionCanAct`, `paletteEditorEntering`), `layout.h` (the positions, and the mouse's `paletteEditorRowAt`, `channelAt`, `presetArrowAt`), `PaletteEditorScreen` |
 | The entered value | `src/systems/number_entry.h` — `NumberEntry`, `numberEntryFrame`, `clickNumberEntry`; its picture `NumberEntry` in `src/render/components/number_entry.h` |

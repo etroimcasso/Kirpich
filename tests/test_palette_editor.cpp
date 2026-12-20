@@ -34,8 +34,10 @@
 #include "render/screens/palette_editor/layout.h"
 #include "render/screens/palette_editor/palette_editor.h"
 #include "render/screens/palette_editor/screen.h"
+#include "render/screens/carousel/screen.h"
+#include "render/screens/list/screen.h"
 #include "render/screens/settings/screen.h"
-#include "render/settings_overlay.h"
+#include "render/screens/stats_pages/screen.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "state/custom_palettes.h"
@@ -1418,9 +1420,7 @@ TEST(PaletteEditor, EveryScreensPageArrowsArePageArrows) {
     ui.settingsRow    = SettingsRow::GHOST_PIECE;  // the middle page
     ui.carouselOption = 1;
     ui.listTop        = 1;
-    ui.listCount      = static_cast<std::uint8_t>(1 + kirpich::systems::kListRows + 1);
-    ui.statsPage      = 1;
-    ui.statsPageCount = 3;
+    ui.statsPage      = 1;  // of the All Time branch's six
 
     const auto same = [](const kirpich::render::Sprites& got, const kirpich::render::Sprites& want,
                          std::string_view what) {
@@ -1442,11 +1442,28 @@ TEST(PaletteEditor, EveryScreensPageArrowsArePageArrows) {
         if (s.key.value.starts_with("settings-page")) settingsArrows.push_back(s);
     }
     same(settingsArrows, PageArrows("settings-page", true, true, kAtlas, kPlayerRamp), "settings");
-    same(kirpich::render::carouselArrows(ui, kPlayerRamp, kAtlas, 3),
-         PageArrows("carousel", true, true, kAtlas, kPlayerRamp), "carousel");
-    same(kirpich::render::listArrows(ui, kPlayerRamp, kAtlas),
+    const std::array<kirpich::systems::CarouselOption, 3> threeOptions{};
+    const auto carouselLayers = kirpich::render::CarouselScreen(
+        ui, kirpich::systems::CarouselWiring{.options = threeOptions}, true, kAtlas, kPlayerRamp);
+    kirpich::render::Sprites carouselSprites;
+    for (const retropp::Sprite& s : std::get<retropp::SpriteContent>(carouselLayers.at(1).content).sprites) {
+        if (s.key.value.starts_with("carousel")) carouselSprites.push_back(s);
+    }
+    same(carouselSprites, PageArrows("carousel", true, true, kAtlas, kPlayerRamp), "carousel");
+    const auto keyed = [](const kirpich::render::Layers& layers, std::string_view stem) {
+        kirpich::render::Sprites arrows;
+        for (const retropp::Sprite& s : std::get<retropp::SpriteContent>(layers.at(1).content).sprites) {
+            if (s.key.value.starts_with(stem)) arrows.push_back(s);
+        }
+        return arrows;
+    };
+    const kirpich::systems::GameContext game;
+    const kirpich::systems::ListWiring  longList{
+        .count = [] { return std::size_t{1 + kirpich::systems::kListRows + 1}; }};
+    same(keyed(kirpich::render::ListScreen(ui, game, longList, true, kAtlas, kPlayerRamp), "list-"),
          PageArrows("list", true, true, kAtlas, kPlayerRamp), "list");
-    same(kirpich::render::statsPageArrows(ui, kPlayerRamp, kAtlas),
+    same(keyed(kirpich::render::StatsPagesScreen(ui, kirpich::StatsState{}, 0, 0, true, kAtlas, kPlayerRamp),
+               "stats-page"),
          PageArrows("stats-page", true, true, kAtlas, kPlayerRamp), "stats");
 
     const auto both = PageArrows("x", true, true, kAtlas, kPlayerRamp);

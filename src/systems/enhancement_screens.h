@@ -10,9 +10,8 @@
 // two things that are genuinely its own: the settings the flags reach into, and the seam a change
 // fires.
 //
-// The option counts are published for the render layer, whose arrow rule needs to know how many
-// options the shown carousel holds (render/settings_overlay.h, carouselArrows). Each count is
-// static-asserted against its table in the .cpp, so the two cannot drift.
+// The option counts are published so the number of options each carousel holds can be read without its
+// table. Each count is static-asserted against its table in the .cpp, so the two cannot drift.
 
 #include <cstddef>
 #include <functional>
@@ -30,12 +29,11 @@ inline constexpr std::size_t kFixesOptionCount      = 1;
 inline constexpr std::size_t kGhostOptionCount      = 1;
 inline constexpr std::size_t kNameDigitsOptionCount = 1;
 
-// Install all four enhancement screens - the fixes carousel on INIT_FIXES_SCREEN/FIXES_SCREEN, the
-// ghost carousel on INIT_GHOST_SCREEN/GHOST_SCREEN, the name-digits carousel on
-// INIT_NAME_DIGITS_SCREEN/NAME_DIGITS_SCREEN, and the new-modes screen on
-// INIT_MODE_SCREEN/MODE_SCREEN - with their options bound to `settings`' flags. `changed` fires on
-// every toggle, which is where the host applies and saves; the settings wiring is what leaving any
-// of them repaints.
+// Install all four enhancement screens - the fixes carousel on FIXES_SCREEN, the ghost carousel on
+// GHOST_SCREEN, the name-digits carousel on NAME_DIGITS_SCREEN, and the new-modes screen on
+// MODE_SCREEN - with their options bound to `settings`' flags. `changed` fires on every toggle, which
+// is where the host applies and saves; leaving any of them returns to the settings screen through the
+// settings wiring.
 //
 // `settings` is held by reference in the installed handlers, so it must outlive the dispatcher -
 // the same lifetime the settings wiring's own pointer already demands.

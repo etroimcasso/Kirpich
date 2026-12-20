@@ -56,6 +56,25 @@ struct PaletteChoice {
 [[nodiscard]] render::ShadeRamp colorsOf(PaletteChoice choice,
                                          const CustomPalettes& palettes) noexcept;
 
+// Where the settings stand on the walk as a selector reads it (render/components/selector.h): `index` of
+// `count` places, a ramp at its own index and each present slot after the ramps, in slot order. Colors on no
+// stop - the `C` alone - take a place of their own between the last ramp and the first slot, because Left
+// from there goes to the last ramp and Right to the first slot. So the selector's arrows stand exactly where
+// nextPaletteChoice can step.
+struct PaletteWalkPlace {
+    int index = 0;
+    int count = 1;
+
+    friend constexpr bool operator==(const PaletteWalkPlace&, const PaletteWalkPlace&) = default;
+};
+[[nodiscard]] PaletteWalkPlace paletteWalkPlace(const Settings& settings, const CustomPalettes* palettes) noexcept;
+
+// The stop at place `index` of the walk as paletteWalkPlace lays it out for `settings`: a ramp, a present slot,
+// or nothing - for the off-walk place, or an index past the last place. The Palette screen steps its selector's
+// index and lands on the stop this gives.
+[[nodiscard]] std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings& settings, const CustomPalettes* palettes,
+                                                                int index) noexcept;
+
 // How a stop reads on a screen: a ramp as its number counted from one (`1` to `80`), a slot as `C`
 // and its number as two digits (`C01` to `C99`), and nothing as `C` alone - colors that are on no
 // stop of the walk. The Palette screen's selector and the rotation editor's cells both read this.

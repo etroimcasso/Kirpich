@@ -1,6 +1,6 @@
 // The Display settings screen — behavioral tests over its logic (src/systems/display_settings_screen.h)
-// and its components (src/render/screens/display_settings/, src/render/components/option_row.h,
-// src/render/components/scroller_arrows.h).
+// and its components (src/render/screens/display_settings/, src/render/components/cell_grid.h,
+// src/render/components/selector.h).
 //
 // Device-free. The logic is pure state over the game aggregate and the wiring's seams, and the
 // components are pure functions returning primitives, so the atlas here is a plain value with
@@ -24,9 +24,9 @@
 #include <kirpich/game_state.h>
 
 #include "render/screens/settings/screen.h"
+#include "render/components/arrow.h"  // kSelectorTile
 #include "render/components/glyphs.h"
 #include "render/components/page_arrows.h"
-#include "render/components/scroller_arrows.h"
 #include "render/palettes.h"
 #include "render/screens/display_settings/layout.h"
 #include "render/screens/display_settings/screen.h"
@@ -471,8 +471,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                     << text << " is drawn faded";
             }
         }
-        EXPECT_FALSE(named(locked, "scroller-14-left")) << "a locked row has no arrows";
-        EXPECT_FALSE(named(locked, "scroller-14-right")) << "a locked row has no arrows";
+        EXPECT_FALSE(named(locked, "aspect-left")) << "a locked row has no arrows";
+        EXPECT_FALSE(named(locked, "aspect-right")) << "a locked row has no arrows";
 
         const auto open = contentOf(draw(Settings{.fullscreen = true,
                                                   .shadeRamp  = kPlayerRamp,
@@ -482,8 +482,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                                            std::to_string(kFourthLineY));
         ASSERT_TRUE(label.has_value());
         EXPECT_EQ(label->palette, kAtlas.palettes[kPlayerRamp].fontSprite) << "fit draws it bright";
-        EXPECT_TRUE(named(open, aspect == FullscreenAspect::SQUARE ? "scroller-14-right"
-                                                                   : "scroller-14-left"));
+        EXPECT_TRUE(named(open, aspect == FullscreenAspect::SQUARE ? "aspect-right"
+                                                                   : "aspect-left"));
     }
 
     // In a window: the scaling row dimmed and arrowless whatever it holds, the aspect row bright with
@@ -504,15 +504,15 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                     << text << " is drawn faded in a window";
             }
         }
-        EXPECT_FALSE(named(windowed, "scroller-11-left"));
-        EXPECT_FALSE(named(windowed, "scroller-11-right"));
+        EXPECT_FALSE(named(windowed, "scaling-left"));
+        EXPECT_FALSE(named(windowed, "scaling-right"));
 
         const auto aspectLabel = named(windowed, "glyph-" + std::to_string(kLabelX) + "-" +
                                                      std::to_string(kFourthLineY));
         ASSERT_TRUE(aspectLabel.has_value());
         EXPECT_EQ(aspectLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite)
             << "a window's aspect is open at " << word;
-        EXPECT_TRUE(named(windowed, "scroller-14-right"));
+        EXPECT_TRUE(named(windowed, "aspect-right"));
     }
 
     // Fullscreen: the size row dimmed and arrowless; in a window it is bright with its arrows.
@@ -531,8 +531,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                 << text << " is drawn faded fullscreen";
         }
     }
-    EXPECT_FALSE(named(fullscreen, "scroller-8-left"));
-    EXPECT_FALSE(named(fullscreen, "scroller-8-right"));
+    EXPECT_FALSE(named(fullscreen, "wndw size-left"));
+    EXPECT_FALSE(named(fullscreen, "wndw size-right"));
 
     Settings windowedSize = sized;
     windowedSize.fullscreen = false;
@@ -541,8 +541,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                                                       std::to_string(kSecondLineY));
     ASSERT_TRUE(sizeLabel.has_value());
     EXPECT_EQ(sizeLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite);
-    EXPECT_TRUE(named(windowedContent, "scroller-8-left"));
-    EXPECT_TRUE(named(windowedContent, "scroller-8-right"));
+    EXPECT_TRUE(named(windowedContent, "wndw size-left"));
+    EXPECT_TRUE(named(windowedContent, "wndw size-right"));
 }
 
 // In the two-player picture the aspect has nothing to choose: over a two-player pause its row takes no
@@ -577,8 +577,8 @@ TEST(DisplaySettingsScreen, TheAspectIsLockedInTheTwoPlayerPicture) {
             ASSERT_TRUE(got.has_value());
             EXPECT_EQ(got->palette, kAtlas.palettes[kPlayerRamp].fontSpriteDim);
         }
-        EXPECT_FALSE(named(content, "scroller-14-left"));
-        EXPECT_FALSE(named(content, "scroller-14-right"));
+        EXPECT_FALSE(named(content, "aspect-left"));
+        EXPECT_FALSE(named(content, "aspect-right"));
     }
 }
 
@@ -692,13 +692,13 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
         kirpich::render::kSelectorTile, kirpich::TileSheet::COPYRIGHT_TITLE, false, kAtlas,
         kPlayerRamp);
 
-    const auto arrows = [](const Settings& s, int line) {
+    const auto arrows = [](const Settings& s, std::string_view label) {
         const auto content = contentOf(draw(s));
-        return std::pair{named(content, "scroller-" + std::to_string(line) + "-left"),
-                         named(content, "scroller-" + std::to_string(line) + "-right")};
+        return std::pair{named(content, std::string{label} + "-left"),
+                         named(content, std::string{label} + "-right")};
     };
 
-    auto [left, right] = arrows(Settings{.fullscreen = false, .shadeRamp = kPlayerRamp}, 5);
+    auto [left, right] = arrows(Settings{.fullscreen = false, .shadeRamp = kPlayerRamp}, "fullscreen");
     EXPECT_FALSE(left) << "off cannot go further off";
     ASSERT_TRUE(right);
     EXPECT_EQ(right->tile, selector.cell);
@@ -706,7 +706,7 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     EXPECT_EQ(right->y, kFirstLineY);
     EXPECT_FALSE(right->flipX);
 
-    std::tie(left, right) = arrows(Settings{.fullscreen = true, .shadeRamp = kPlayerRamp}, 5);
+    std::tie(left, right) = arrows(Settings{.fullscreen = true, .shadeRamp = kPlayerRamp}, "fullscreen");
     ASSERT_TRUE(left);
     EXPECT_FALSE(right) << "on cannot go further on";
     EXPECT_EQ(left->tile, selector.cell);
@@ -714,17 +714,17 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     EXPECT_TRUE(left->flipX) << "the left arrow is the selector flipped, not a second tile";
 
     std::tie(left, right) =
-        arrows(Settings{.windowScale = kirpich::kMinWindowScale, .shadeRamp = kPlayerRamp}, 8);
+        arrows(Settings{.windowScale = kirpich::kMinWindowScale, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_FALSE(left);
     EXPECT_TRUE(right);
 
     std::tie(left, right) =
-        arrows(Settings{.windowScale = kirpich::kMaxWindowScale, .shadeRamp = kPlayerRamp}, 8);
+        arrows(Settings{.windowScale = kirpich::kMaxWindowScale, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_TRUE(left);
     EXPECT_FALSE(right);
 
     std::tie(left, right) = arrows(
-        Settings{.windowScale = kirpich::kMinWindowScale + 1, .shadeRamp = kPlayerRamp}, 8);
+        Settings{.windowScale = kirpich::kMinWindowScale + 1, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_TRUE(left);
     EXPECT_TRUE(right);
 
@@ -732,8 +732,8 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     // row's.
     using kirpich::FullscreenAspect;
     using kirpich::FullscreenScaling;
-    for (const auto& [line, y] : {std::pair{11, kThirdLineY}, std::pair{14, kFourthLineY}}) {
-        const bool scalingRow = line == 11;
+    for (const auto& [label, y] : {std::pair{std::string_view{"scaling"}, kThirdLineY}, std::pair{std::string_view{"aspect"}, kFourthLineY}}) {
+        const bool scalingRow = label == "scaling";
         // Fullscreen, where the scaling row is open.
         const Settings first =
             scalingRow ? Settings{.fullscreen = true,
@@ -746,19 +746,19 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
                                   .scaling    = FullscreenScaling::INTEGER}
                        : Settings{.shadeRamp = kPlayerRamp, .aspect = FullscreenAspect::WIDE};
 
-        std::tie(left, right) = arrows(first, line);
-        EXPECT_FALSE(left) << "line " << line << ": the first value cannot go further left";
-        ASSERT_TRUE(right) << "line " << line;
+        std::tie(left, right) = arrows(first, label);
+        EXPECT_FALSE(left) << label << ": the first value cannot go further left";
+        ASSERT_TRUE(right) << label;
         EXPECT_EQ(right->tile, selector.cell);
-        EXPECT_EQ(right->x, kRightArrowX) << "line " << line;
+        EXPECT_EQ(right->x, kRightArrowX) << label;
         EXPECT_EQ(right->y, y);
         EXPECT_FALSE(right->flipX);
 
-        std::tie(left, right) = arrows(second, line);
-        ASSERT_TRUE(left) << "line " << line;
-        EXPECT_FALSE(right) << "line " << line << ": the second value cannot go further right";
+        std::tie(left, right) = arrows(second, label);
+        ASSERT_TRUE(left) << label;
+        EXPECT_FALSE(right) << label << ": the second value cannot go further right";
         EXPECT_EQ(left->tile, selector.cell);
-        EXPECT_EQ(left->x, kWideLeftArrowX) << "line " << line;
+        EXPECT_EQ(left->x, kWideLeftArrowX) << label;
         EXPECT_EQ(left->y, y);
         EXPECT_TRUE(left->flipX);
     }

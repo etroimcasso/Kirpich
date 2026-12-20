@@ -11,7 +11,6 @@
 #include "retropp/input.h"  // actionId
 #include "state/achievements_screen_state.h"
 #include "systems/game_state_dispatcher.h"
-#include "systems/menu_screens.h"     // clearOamObjects
 #include "systems/screen_stack.h"     // popScreen
 #include "systems/settings_screen.h"  // blinkScreenCursor
 
@@ -225,12 +224,7 @@ bool achievementUnlocked(const AchievementState& earned, AchievementId id) noexc
 void initAchievementsScreen(GameContext& game) {
     game.achievementScreen.reset();
     game.screens.cursorVisible = true;
-
-    // The object buffer holds whatever the screen before this one put there. This screen's badges are
-    // its own components, not buffer entries, so it starts the buffer empty.
-    clearOamObjects(game);
-
-    game.flow.timer1    = kBlinkFrames;
+    game.flow.timer1           = kBlinkFrames;
     game.flow.gameState = GameState::ACHIEVEMENTS;
 }
 

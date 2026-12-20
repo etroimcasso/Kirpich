@@ -25,6 +25,11 @@
 #include "render/screens/achievements/badge_panel.h"
 #include "render/screens/achievements/layout.h"
 #include "render/screens/achievements/screen.h"
+#include "render/screens/list/layout.h"
+#include "render/screens/list/screen.h"
+#include "render/screens/stats_pages/screen.h"
+#include "render/screens/stats_pages/stats_pages.h"
+#include "layer_test_support.h"
 #include "retropp/input.h"
 #include "state/settings.h"
 #include "systems/achievements.h"
@@ -34,7 +39,6 @@
 #include "systems/list_screen.h"
 #include "systems/screen_stack.h"
 #include "systems/settings_screen.h"
-#include "systems/stats_pages.h"
 #include "systems/stats_screens.h"
 
 namespace {
@@ -640,14 +644,6 @@ void earnFirst(GameContext& game, std::size_t n) {
     }
 }
 
-std::uint8_t digit(char c) {
-    return static_cast<std::uint8_t>(static_cast<int>(kirpich::CharTile::DIGIT_0) + (c - '0'));
-}
-
-std::uint8_t letter(char c) {
-    return static_cast<std::uint8_t>(static_cast<int>(kirpich::CharTile::LETTER_A) + (c - 'a'));
-}
-
 }  // namespace
 
 TEST(AchievementsScreen, TheChooserRowSaysHowManyHaveBeenEarned) {
@@ -658,51 +654,58 @@ TEST(AchievementsScreen, TheChooserRowSaysHowManyHaveBeenEarned) {
 
     GameContext game;
     earnFirst(game, 3);
-    game.flow.gameState = GameState::INIT_STATS_MENU;
+    kirpich::systems::openStatsMenu(game);
     dispatcher.tick(game, retropp::ActionSet{});
 
     // The achievements row is the sixth, and the count sits one cell past the word.
-    constexpr std::string_view kWord = "achievements";
-    const std::size_t          line  = kirpich::systems::kListFirstRow +
-                              static_cast<std::size_t>(kirpich::systems::StatsBranch::ACHIEVEMENTS);
-    const std::size_t          at    = kirpich::systems::kListTextCol + kWord.size() + 1;
-
-    EXPECT_EQ(game.display.displayedMap()[line][at], digit('3'))
+    const std::size_t offset = static_cast<std::size_t>(kirpich::systems::StatsBranch::ACHIEVEMENTS);
+    const auto        layers = kirpich::render::ListScreen(
+        game.screens, game, kirpich::systems::listWiringFor(GameState::STATS_MENU), true, kAtlas, kPlayerRamp);
+    EXPECT_TRUE(layer_test::has(layer_test::contentOf(layers),
+                                kirpich::render::Glyphs("achievements 3", kirpich::render::list_screen::kTextX,
+                                                        kirpich::render::list_screen::rowY(offset), 8, kAtlas,
+                                                        kPlayerRamp)))
         << "the row does not carry how many are earned";
 }
 
 TEST(AchievementsScreen, TheAllTimePageSaysHowMuchOfTheSetIsEarned) {
-    kirpich::Settings   settings;
-    GameStateDispatcher dispatcher;
-    kirpich::systems::installStatsScreens(dispatcher, settings, {},
-                                          kirpich::systems::SettingsWiring{});
-
     GameContext game;
     earnFirst(game, 3);
     game.screens.statsBranch = static_cast<std::uint8_t>(kirpich::systems::StatsBranch::ALL_TIME);
     game.screens.statsFilter = kirpich::StatFilter{};
-    game.flow.gameState      = GameState::INIT_STATS_PAGE;
-    dispatcher.tick(game, retropp::ActionSet{});
+    game.screens.statsPage   = 0;
 
     // The label, and the figure of two parts ending at the column every value on the page ends at.
-    const std::size_t line = kirpich::systems::kStatsModeFirstLine + 4;
-    const auto&       map  = game.display.displayedMap();
-
     // The whole word, not its first letter: the label has to name what is being counted, and a page
     // of durations and rounds gives "earned" no subject.
-    const std::string_view label = "achieved";
-    for (std::size_t i = 0; i < label.size(); ++i) {
-        EXPECT_EQ(map[line][kirpich::systems::kStatsLabelCol + i], letter(label[i]))
-            << "label mismatch at character " << i;
-    }
+    const std::size_t line    = kirpich::systems::kStatsModeFirstLine + 4;
+    const auto        sprites = layer_test::contentOf(kirpich::render::StatsPagesScreen(
+        game.screens, game.stats, kirpich::systems::achievementsUnlocked(game), kirpich::systems::achievementsTotal(),
+        true, kAtlas, kPlayerRamp));
+    const auto at = [&](std::string_view text, std::size_t col) {
+        return layer_test::has(sprites, kirpich::render::Glyphs(text, static_cast<int>(col) * 8,
+                                                                static_cast<int>(line) * 8, 8, kAtlas, kPlayerRamp));
+    };
+    EXPECT_TRUE(at("achieved", kirpich::systems::kStatsLabelCol)) << "the label";
 
     const std::string_view expected = "3-36";
-    const std::size_t      start = kirpich::systems::kStatsValueEndCol - expected.size() + 1;
-    EXPECT_EQ(map[line][start], digit('3'));
-    EXPECT_EQ(map[line][start + 1], static_cast<std::uint8_t>(kirpich::CharTile::HYPHEN));
-    EXPECT_EQ(map[line][start + 2], digit('3'));
-    EXPECT_EQ(map[line][start + 3], digit('6'))
+    EXPECT_TRUE(at(expected, kirpich::systems::kStatsValueEndCol - expected.size() + 1))
         << "the whole set's size is the second half of the figure";
+}
+
+// Opening the screen leaves the object buffer as it found it: the screen is drawn as layers, and the title
+// screen's objects under the statistics tree are the title screen's to keep.
+TEST(AchievementsScreen, OpeningLeavesTheObjectBufferAlone) {
+    GameStateDispatcher dispatcher;
+    kirpich::systems::installAchievementsScreen(dispatcher);
+    GameContext game;
+    game.engine.oam[3]   = kirpich::OamEntry{.y = 0x50, .x = 0x20, .tile = 0x2C};
+    const auto oamBefore = game.engine.oam;
+
+    game.flow.gameState = GameState::INIT_ACHIEVEMENTS;
+    dispatcher.tick(game, retropp::ActionSet{});
+    ASSERT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS);
+    EXPECT_EQ(game.engine.oam, oamBefore);
 }
 
 // The same achievement drawn in the grid and again on its own panel is two objects, not one moved.

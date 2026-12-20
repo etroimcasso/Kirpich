@@ -143,7 +143,7 @@ The cursor walks the section's badges; **walking off the bottom turns to the nex
 
 Input is a dispatch table, one per mode — `kGridBinds` while walking, `kPanelBinds` while reading a badge — and the frame handler blinks the cursor, then runs whichever the current mode selects.
 
-`initAchievementsScreen` opens at the first section and first badge with nothing open, empties the object buffer (whichever screen was up before left its entries there), and arms the shared cursor blink. It writes no background map and saves no caller: the chooser it was opened from draws itself again when the player comes back.
+`initAchievementsScreen` opens at the first section and first badge with nothing open, and arms the shared cursor blink. It writes no background map and no object buffer, and borrows nothing: the statistics screen it was opened from borrowed the title screen's timer and demo gate, and draws itself again when the player comes back.
 
 ### The components
 

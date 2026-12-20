@@ -38,7 +38,7 @@ struct ShadeRamp {
     // error of black looks like every other such ramp no matter what its other three shades do. Most
     // ramps here are designed that way on purpose and say so. The rest keep a real colour at the
     // bottom, and because that is the default, a ramp appended without a thought about it is held to
-    // it — tests/test_settings_overlay.cpp checks every ramp against its own declaration.
+    // it — tests/test_shade_ramps.cpp checks every ramp against its own declaration.
     bool mayBottomOutAtBlack = false;
 
     friend constexpr bool operator==(const ShadeRamp&, const ShadeRamp&) = default;

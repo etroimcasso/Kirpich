@@ -78,7 +78,7 @@ Wired in `src/main.cpp`'s render loop, onto the background layer, behind `ghostP
 
 ### The setting
 
-`Settings::ghostPiece`, off by default, which decides every round but a two-player one ([above](#in-a-two-player-round-the-games-rule-decides)). Its row is the first of the enhancements page (the settings screen's second) and opens a screen of its own: the switch sits there beside a description of what the shadow is (`docs/features/fixes-screen.md` describes the carousel machinery the screen runs on).
+`Settings::ghostPiece`, off by default, which decides every round but a two-player one ([above](#in-a-two-player-round-the-games-rule-decides)). Its row is the first of the enhancements page (the settings screen's second) and opens a screen of its own: the switch sits there beside a description of what the shadow is (`docs/features/fixes-screen.md` describes the carousel machinery the screen runs on). The screen takes the mouse: moving onto the switch's row shows the cursor, a click on it turns the shadow on or off, and the right button or a click on the back arrow at the top left returns to the settings screen.
 
 Adding it grew the settings save document from three bytes to four, which **bumped its schema version from 1 to 2** with a registered `1 → 2` migration that appends the flag as off. Documents written by 0.9.0 and 0.9.1 are on players' disks and are migrated on the way in rather than read short: a build that changed what it wrote without changing what it called it would leave two different formats answering to one version.
 
