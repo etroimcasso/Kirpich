@@ -101,6 +101,7 @@
 #include "render/screens/profile/screen.h"
 #include "render/screens/room/room_screens.h"
 #include "render/screens/room/screen.h"
+#include "render/screens/room/spectate_screen.h"
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
@@ -150,6 +151,7 @@
 #include "systems/serial_link.h"
 #include "systems/settings_screen.h"
 #include "systems/sound.h"
+#include "systems/spectate.h"
 #include "systems/stats.h"
 #include "systems/stats_screens.h"
 #include "systems/text_input.h"
@@ -1053,6 +1055,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
         game.room.iconsPending.clear();
 
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
+        // A match the host has just started that this copy plays closes the settings it has open over the match
+        // it was watching, so the dispatch finds the watched match, which takes the new one up.
+        kirpich::systems::leaveSettingsForMatch(game);
         dispatcher.tick(game, held, in.textEntered(),
                         kirpich::render::pointerInScreen(
                             kirpich::systems::pointerState(in),
@@ -1190,6 +1195,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
                 game.link.opponentProfile, opponentIcon, game.screens.cursorVisible, tiles,
                 paletteIndex, game.room);
+            submit(screen);
+            return;
+        }
+
+        // So is a room's match as a seated player who does not play it watches it: the master's round, with the
+        // challenger's field beside it, and the winner's victory screen, as their copies relay them.
+        if (kirpich::render::spectateShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::SpectateScreen(game.room, game.flow.twoPlayerRules, roomIcons, library,
+                                                            simTicks, tiles, paletteIndex);
             submit(screen);
             return;
         }

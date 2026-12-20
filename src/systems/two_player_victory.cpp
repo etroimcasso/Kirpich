@@ -79,7 +79,6 @@ constexpr std::uint8_t kUnderlineTile = kGaugeTile;
 // small loser), and the loser's two (the big loser and the small winner).
 constexpr std::size_t kVictorySprites = 3;
 constexpr std::size_t kDefeatSprites  = 2;
-constexpr std::size_t kBigWinnerSlot     = 0;
 constexpr std::size_t kBigWinnerLowSlot  = 1;
 constexpr std::size_t kSmallLoserSlot    = 2;
 constexpr std::size_t kBigLoserSlot      = 0;

@@ -8,6 +8,10 @@ bool settingsOverTwoPlayerRound(const GameContext& game) noexcept {
     return game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME;
 }
 
+bool settingsOverSpectating(const GameContext& game) noexcept {
+    return game.screens.settingsOpen && game.screens.settingsReturn == GameState::SPECTATING;
+}
+
 Picture pictureFor(const GameContext& game) noexcept {
     switch (game.flow.gameState) {
         case GameState::INIT_2P_MUSIC_SELECTION:
@@ -32,12 +36,15 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::ROOM_UPDATES:
         case GameState::ROOM_TIE_BREAK:
         case GameState::ROOM_CHOICE:
+        // A watcher sees the match in the picture its players do.
+        case GameState::SPECTATING:
             return Picture::TWO_PLAYER;
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer ? Picture::TWO_PLAYER : Picture::GAME_BOY;
         default:
-            return settingsOverTwoPlayerRound(game) ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+            return settingsOverTwoPlayerRound(game) || settingsOverSpectating(game) ? Picture::TWO_PLAYER
+                                                                                     : Picture::GAME_BOY;
     }
 }
 
@@ -82,6 +89,9 @@ bool twoPlayerRoundOnScreen(const GameContext& game) noexcept {
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer;
+        // A watcher's picture is laid out as the master's screen it shows is.
+        case GameState::SPECTATING:
+            return game.room.watched.screen.roundOnScreen;
         case GameState::INIT_SETTINGS:
             return settingsOverTwoPlayerRound(game);
         default:

@@ -19,6 +19,7 @@
 #include "render/shoulders_pixels.h"    // Shoulders, kShouldersWidth, kShouldersHeight
 #include "state/engine_state.h"
 #include "systems/two_player_round.h"  // winningTally
+#include "systems/two_player_victory.h"  // kBigWinnerSlot
 
 namespace kirpich::render {
 
@@ -35,7 +36,6 @@ static_assert(standsAt(kLuigiFaceObjects[0], kRoundFaceX, kRoundFaceY));
 
 // The big winner is the victory screen's first two scene sprites, its two halves, so its parts are the object
 // buffer's first entries. Its second part is the upper left quarter of the head.
-constexpr std::size_t kBigWinnerSlot     = 0;
 constexpr std::size_t kWinnerHeadObject  = 1;
 constexpr std::size_t kBigWinnerObjects  = 2 * getSprite(SpriteId::JUMPING_LARGE_MARIO_1).parts.size();
 
@@ -95,7 +95,7 @@ struct WinnerHead {
 };
 
 std::optional<WinnerHead> winnerHead(const systems::GameContext& game, const systems::TwoPlayerSide& own) {
-    const std::optional<WinnerBody> body = winnerBody(game.spriteRenderer.slots[kBigWinnerSlot].spriteId);
+    const std::optional<WinnerBody> body = winnerBody(game.spriteRenderer.slots[systems::kBigWinnerSlot].spriteId);
     const OamEntry&                 head = game.engine.oam[kWinnerHeadObject];
     if (!own.ownIcon || !body || head.y == 0 || !twoPlayerResultShown(game)) {
         return std::nullopt;

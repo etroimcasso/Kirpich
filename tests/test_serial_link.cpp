@@ -212,6 +212,37 @@ TEST(SerialLink, TheRoomsScreensElectRoles) {
     }
 }
 
+// A copy watching a room's match is told its next match there, and so is one with the settings screen - or any
+// screen it opens - over the match it watches: each elects a role and stays where it is.
+TEST(SerialLink, AWatcherElectsRolesUnderItsSettingsToo) {
+    for (const GameState showing : {GameState::SPECTATING, GameState::SETTINGS, GameState::PALETTE_EDITOR}) {
+        GameContext dialer          = atTitle();
+        GameContext dialed          = atTitle();
+        dialer.flow.gameState       = GameState::ROOM_LOBBY;
+        dialed.flow.gameState       = showing;
+        if (showing != GameState::SPECTATING) {
+            dialed.screens.settingsOpen   = true;
+            dialed.screens.settingsReturn = GameState::SPECTATING;
+        }
+        sys::startHandshake(dialer);
+        exchange(dialer, dialed);
+        EXPECT_EQ(dialed.multiplayer.role, SerialRole::SLAVE) << static_cast<int>(showing);
+        EXPECT_EQ(dialer.multiplayer.role, SerialRole::MASTER);
+        EXPECT_EQ(dialed.flow.gameState, showing) << "not sent to the title";
+    }
+
+    // The settings over anything else still send a copy to the title.
+    GameContext dialer            = atTitle();
+    GameContext dialed            = atTitle();
+    dialer.flow.gameState         = GameState::ROOM_LOBBY;
+    dialed.flow.gameState         = GameState::SETTINGS;
+    dialed.screens.settingsOpen   = true;
+    dialed.screens.settingsReturn = GameState::TWO_PLAYER_GAME;
+    sys::startHandshake(dialer);
+    exchange(dialer, dialed);
+    EXPECT_EQ(dialed.flow.gameState, GameState::INIT_TITLE_SCREEN);
+}
+
 // No cable, and a cable with nobody answering: the transfer completes having read nothing a role
 // can be elected from (tetris.asm:82-92).
 TEST(SerialLink, NobodyThereCompletesTheTransferWithNothingRead) {

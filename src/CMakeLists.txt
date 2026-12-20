@@ -117,6 +117,7 @@ add_library(kirpich-lib STATIC
     render/components/player_card.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
+    render/watched.cpp
     render/two_player_names.cpp
     render/two_player_pause.cpp
     render/picture.cpp
@@ -140,6 +141,7 @@ add_library(kirpich-lib STATIC
     render/screens/room/room_screens.cpp
     render/screens/room/roster.cpp
     render/screens/room/screen.cpp
+    render/screens/room/spectate_screen.cpp
     render/screens/link_notice/link_notice.cpp
     render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp

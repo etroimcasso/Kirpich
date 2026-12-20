@@ -95,7 +95,11 @@ inline constexpr std::uint8_t kNoCountdown = 0xFF;
 // by row from the top, as the tile indices the map holds; the forty entries of the object buffer, each one's
 // place, tile and three flags; the tile set the display reads (a TileSheet); whether the two-player round's own
 // screen is up, so the opponent's field stands beside it; and the countdown's number, 3, 2 or 1, while the copy
-// counts down to a round, kNoCountdown otherwise. Defaults to a screen of spaces with every object at 0, 0.
+// counts down to a round, kNoCountdown otherwise. While `celebration` is set the screen is its copy's victory
+// screen at a match's end, and the rest is what a watcher needs to draw over it what that copy draws: the
+// copy's role (a SerialRole), its tally and the other side's (MultiplayerState::ourWins, theirWins), and the
+// big winner's pose (the sprite in SpriteRendererState's kBigWinnerSlot). Defaults to a screen of spaces with
+// every object at 0, 0 and no celebration.
 struct ScreenFrame {
     std::array<std::uint8_t, kScreenCells> cells = [] {
         std::array<std::uint8_t, kScreenCells> empty{};
@@ -111,6 +115,11 @@ struct ScreenFrame {
     std::uint8_t                             sheet         = 0;
     bool                                     roundOnScreen = false;
     std::uint8_t                             countdown     = kNoCountdown;
+    bool                                     celebration   = false;
+    std::uint8_t                             role          = 0;
+    std::uint8_t                             ourWins       = 0;
+    std::uint8_t                             theirWins     = 0;
+    std::uint8_t                             winnerPose    = 0;
 
     friend bool operator==(const ScreenFrame&, const ScreenFrame&) = default;
 };

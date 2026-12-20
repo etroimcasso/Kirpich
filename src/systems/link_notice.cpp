@@ -12,6 +12,7 @@
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/picture.h"  // settingsOverTwoPlayerRound, settingsOverSpectating
 #include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
@@ -108,7 +109,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     endRound(game, wiring.now ? wiring.now() : 0);
     recordMatchAbandoned(game);
 
-    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+    if (settingsOverTwoPlayerRound(game) || settingsOverSpectating(game)) {
         closeSettings(game);
     }
 
@@ -123,7 +124,7 @@ void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring) {
     endRound(game, wiring.now ? wiring.now() : 0);
     recordMatchAbandoned(game);
 
-    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+    if (settingsOverTwoPlayerRound(game)) {
         closeSettings(game);
     }
 
@@ -141,7 +142,7 @@ void removedByHost(GameContext& game, const LinkNoticeWiring& wiring) {
     endRound(game, wiring.now ? wiring.now() : 0);
     recordMatchAbandoned(game);
 
-    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+    if (settingsOverTwoPlayerRound(game) || settingsOverSpectating(game)) {
         closeSettings(game);
     }
 

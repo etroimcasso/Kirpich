@@ -144,3 +144,27 @@ TEST(Glyphs, TheExclamationMarksCellHoldsItsArt) {
     EXPECT_EQ(at(6, 3), 0) << "the dot";
     EXPECT_EQ(at(2, 2), 1) << "beside the bar";
 }
+
+// ── The glasses ─────────────────────────────────────────────────────────────────────────────────
+
+// The glasses' two cells hold the picture's two halves: each lens's rim inked and its inside a hole, the bridge
+// inked across the join, and nothing in the top and bottom rows.
+TEST(Glyphs, TheGlassesCellsHoldTheirTwoHalves) {
+    const auto sheet = kirpich::render::glyphExtraSheet();
+    const auto at    = [&sheet](std::uint16_t cell, int row, int col) {
+        return sheet[static_cast<std::size_t>(row * kirpich::render::kGlyphExtraSheetWidth + cell * 8 + col)];
+    };
+    using kirpich::render::kGlassesLeftCell;
+    using kirpich::render::kGlassesRightCell;
+    EXPECT_EQ(kGlassesRightCell, kGlassesLeftCell + 1);
+    EXPECT_EQ(at(kGlassesLeftCell, 3, 0), 0) << "the left lens's outer rim";
+    EXPECT_EQ(at(kGlassesLeftCell, 3, 3), 1) << "inside the left lens";
+    EXPECT_EQ(at(kGlassesLeftCell, 2, 7), 0) << "the bridge leaving the left half";
+    EXPECT_EQ(at(kGlassesRightCell, 2, 0), 0) << "the bridge reaching the right half";
+    EXPECT_EQ(at(kGlassesRightCell, 3, 4), 1) << "inside the right lens";
+    EXPECT_EQ(at(kGlassesRightCell, 3, 7), 0) << "the right lens's outer rim";
+    for (int col = 0; col < 8; ++col) {
+        EXPECT_EQ(at(kGlassesLeftCell, 0, col), 1);
+        EXPECT_EQ(at(kGlassesRightCell, 7, col), 1);
+    }
+}

@@ -1,9 +1,9 @@
 #pragma once
 
-// A room's screens' logic: the lobby, the end-of-match screen, the Room Updates page, the tie-breaker screen and
-// the choice screen. They draw nothing
-// and name no drawing type - each picture is a function of the room and the screens' state, built by
-// RoomScreen (screen.h beside this file).
+// A room's screens' logic: the lobby, the end-of-match screen, the Room Updates page, the tie-breaker screen, the
+// choice screen and the watched match. They draw nothing and name no drawing type - each picture is a function of
+// the room and the screens' state, built by RoomScreen (screen.h beside this file) and, for the watched match, by
+// SpectateScreen (spectate_screen.h beside it).
 //
 // The lobby (ROOM_LOBBY) is where a room's players wait. The host reaches it by starting to host from Host
 // Room's Game Rules page (render/screens/connect/connect.h); a joiner, once it has accepted the room on its
@@ -72,12 +72,30 @@
 // Both follow the room: once the host plays again every copy goes to the lobby, the roster from its front, and a
 // tie a departure has settled gives way to the choice screen.
 //
-// On all five a room's next match is taken up as the host tells it (RoomState::matchStart): a copy that plays
+// The watched match (SPECTATING) is where a seated player who does not play a match watches it: the round, the
+// master's screen as it relays it with the challenger's field beside it, and at the match's end the winner's
+// victory screen (systems/spectate.h). The music and height screens are not shown: a copy goes here from the room
+// screen it is on once the round, or the victory screen, has reached it (watchedMatchShown). The host watches the
+// matches it does not play here too. Nothing a player presses acts on the match.
+//
+//   Start          opens the settings screen over the match (openSettings, systems/settings_screen.h); closing
+//                  it returns here, and the match has gone on under it. A match the host starts that this copy
+//                  plays closes the settings (leaveSettingsForMatch, systems/spectate.h)
+//
+// It takes no B, no back arrow, no right button and no click. The match's end brings the copy to the end-of-match
+// screen, or to Room Updates ahead of it, as it brings a copy waiting on the lobby; a room that has stopped
+// playing takes it on to the tie-breaker screen or the choice screen; the host's copy announces the room, as its
+// lobby does.
+//
+// On all six a room's next match is taken up as the host tells it (RoomState::matchStart): a copy that plays
 // it clocks the handshake when it is the master, or answers the master's clock, and both go to the music
-// screen; a copy that does not play it waits on the lobby, and its end brings it to the end-of-match screen,
-// once a match: a copy that goes back to the lobby from there stays.
-// The host raises its approval screen over any of the five when a joiner asks to come in, and the approval
-// returns to the screen it was raised over.
+// screen; a copy that does not play it stays where it is until the match's round reaches it and then goes to
+// watch it - a copy asking whether to leave the room answers the question first, and goes once it has said no -
+// and the match's end brings it to the end-of-match screen, once a match: a copy that goes back to the lobby from
+// there stays.
+// The host raises its approval screen over any of the six when a joiner asks to come in, and the approval
+// returns to the screen it was raised over; the host program asks for a joiner only between matches, so the
+// approval waits while the host watches.
 //
 // The mouse: the back arrow at the top left of the lobby, of a room's end-of-match screen, of Room Updates, of the
 // tie-breaker screen and of a joiner's choice screen (systems/back_button.h), and the right button anywhere on
@@ -136,16 +154,18 @@ struct RoomWiring {
 // (opponentLeftRoom).
 void enterRoomResult(GameContext& game, bool won, bool report);
 
-// One frame of each screen. Each blinks the shared cursor, keeps the back arrow, offers the SLAVE code to a
-// copy that clocks it while in a room, takes up a match the host has started, raises the host's approval
-// when a joiner is asking, and then reads its presses as the comment at the top of this file says.
+// One frame of each screen. Each blinks the shared cursor, keeps the back arrow where it has one, offers the
+// SLAVE code to a copy that clocks it while in a room, takes up a match the host has started, raises the host's
+// approval when a joiner is asking, and then reads its presses as the comment at the top of this file says.
 void roomLobby(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomResult(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomUpdates(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomTieBreak(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomChoice(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
+void spectate(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 
-// Install the five handlers into ROOM_LOBBY, ROOM_RESULT, ROOM_UPDATES, ROOM_TIE_BREAK and ROOM_CHOICE.
+// Install the six handlers into ROOM_LOBBY, ROOM_RESULT, ROOM_UPDATES, ROOM_TIE_BREAK, ROOM_CHOICE and
+// SPECTATING.
 void installRoomScreens(GameStateDispatcher& dispatcher, RoomWiring room, ConnectWiring connect);
 
 }  // namespace kirpich::systems

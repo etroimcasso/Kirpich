@@ -102,7 +102,9 @@ net::MessageMap linkMessages() {
         {LinkMessage::SCREEN,
          net::wire(&ScreenFrame::cells, &ScreenFrame::objectY, &ScreenFrame::objectX, &ScreenFrame::objectTile,
                    &ScreenFrame::objectXflip, &ScreenFrame::objectYflip, &ScreenFrame::objectPalette1,
-                   &ScreenFrame::sheet, &ScreenFrame::roundOnScreen, &ScreenFrame::countdown)},
+                   &ScreenFrame::sheet, &ScreenFrame::roundOnScreen, &ScreenFrame::countdown,
+                   &ScreenFrame::celebration, &ScreenFrame::role, &ScreenFrame::ourWins, &ScreenFrame::theirWins,
+                   &ScreenFrame::winnerPose)},
         {LinkMessage::REMOVED, net::wire(&RemovedFrame::reason)},
     };
 }
@@ -1166,17 +1168,18 @@ void LinkTransport::endWatching(GameContext& game) {
     setWatching(game.room, false);
 }
 
-// The match being played, to every watcher: its master's screen and its challenger's field, each as the newest of
-// it reached this host - its own when the host plays that part - and each only when it has changed since the
-// watchers were last sent it. A watcher is every seated member but the match's two players.
+// The match being played, to every watcher: its screen and its challenger's field, each as the newest of it
+// reached this host - its own when the host plays that part, or is the one whose screen crosses - and each only
+// when it has changed since the watchers were last sent it. A watcher is every seated member but the match's two
+// players.
 void LinkTransport::feedWatchers(GameContext& game) {
     if (!matchPeers_ || !room_->match()) {
         return;
     }
     const auto [masterPeer, challengerPeer] = *matchPeers_;
     WatchedMatch& watched                    = game.room.watched;
-    if (masterPeer == kHostSeat && screenCrossesThisTick(game)) {
-        watched.screen = screenFrame(game);
+    if ((masterPeer == kHostSeat || challengerPeer == kHostSeat) && screenCrossesThisTick(game)) {
+        onScreenArrived(game, screenFrame(game));
     }
     if (challengerPeer == kHostSeat && fieldCrossesThisTick(game)) {
         watched.field = fieldFrame(game);
@@ -1289,15 +1292,15 @@ void collectRelayed(net::Peer& from, LinkMessage message, std::vector<Relayed>& 
 }  // namespace
 
 // The round's messages from one player to the other, sent on in the order the player sent them. CONFIRM is
-// the pairing's and LEFT a departure, so neither is passed on. The master's SCREEN is the watchers', never the
-// other player's: the newest is kept as the match's screen. The challenger's newest FIELD is kept as the match's
-// field too, as well as passed on.
+// the pairing's and LEFT a departure, so neither is passed on. A player's SCREEN is the watchers', never the
+// other player's: the newest is kept as the match's screen (onScreenArrived). The challenger's newest FIELD is
+// kept as the match's field too, as well as passed on.
 void LinkTransport::relayFrom(GameContext& game, int from, int to) {
     net::Peer source = link_->peer(from);
     net::Peer target = link_->peer(to);
     const bool fromMaster = matchPeers_ && matchPeers_->first == from;
     if (const std::span<const net::Arrived<ScreenFrame>> screens = source.arrived<ScreenFrame>(LinkMessage::SCREEN);
-        fromMaster && !screens.empty()) {
+        !screens.empty()) {
         onScreenArrived(game, screens.back().value);
     }
     std::vector<Relayed> sends;

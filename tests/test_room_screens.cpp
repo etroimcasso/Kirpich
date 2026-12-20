@@ -102,6 +102,7 @@ void run(GameContext& game, Probe& probe) {
         case GameState::ROOM_UPDATES: sys::roomUpdates(game, room, connect); return;
         case GameState::ROOM_TIE_BREAK: sys::roomTieBreak(game, room, connect); return;
         case GameState::ROOM_CHOICE: sys::roomChoice(game, room, connect); return;
+        case GameState::SPECTATING: sys::spectate(game, room, connect); return;
         default: FAIL() << "not a room screen: " << static_cast<int>(game.flow.gameState);
     }
 }
@@ -476,14 +477,52 @@ TEST(RoomScreens, AWatcherIsBroughtToTheResult) {
 
 // ── A match the host starts ─────────────────────────────────────────────────────────────────────
 
-// A copy that is not in the match waits on the lobby.
-TEST(RoomScreens, ACopyNotPlayingGoesToTheLobby) {
+// A copy that is not in the match stays on the room screen it is on while the players pick the music and the
+// height, and goes to watch once the round reaches it - or the winner's victory screen, when that is the first -
+// from every room screen a match starts from, with the screen-change cue.
+TEST(RoomScreens, ACopyNotPlayingWatchesOnceTheRoundReachesIt) {
+    for (const bool victoryFirst : {false, true}) {
+        // A match starts from the tie-breaker screen only while the room is at its tie-breaker; from the choice
+        // screen, never.
+        for (const GameState state : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
+                                      GameState::ROOM_TIE_BREAK}) {
+            Probe       probe;
+            GameContext game     = inRoom({"ann", "bob", "cid"}, false, state);
+            game.room.ownSeat    = 2;
+            if (state == GameState::ROOM_TIE_BREAK) {
+                game.room.phase = kirpich::RoomPhase::TIE_BREAK;
+                game.room.standings.resize(game.room.roster.size());
+            }
+            game.room.matchStart = kirpich::RoomMatchStart{};
+            game.room.watching   = true;
+            frame(game, probe);
+            EXPECT_EQ(game.flow.gameState, state) << "the music and height screens are not shown";
+            EXPECT_FALSE(game.room.matchStart.has_value());
+            EXPECT_FALSE(game.roomScreen.played);
+
+            (victoryFirst ? game.room.watched.screen.celebration : game.room.watched.screen.roundOnScreen) = true;
+            frame(game, probe);
+            EXPECT_EQ(game.flow.gameState, GameState::SPECTATING) << static_cast<int>(state);
+            EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+        }
+    }
+}
+
+// A copy asking whether to leave the room answers first: on "no" it goes to watch the round; on "yes" it leaves.
+TEST(RoomScreens, AQuestionIsAnsweredBeforeWatching) {
     Probe       probe;
-    GameContext game     = inRoom({"ann", "bob", "cid"}, false, GameState::ROOM_RESULT);
-    game.room.matchStart = kirpich::RoomMatchStart{};
+    GameContext game                        = inRoom({"ann", "bob", "cid"}, false, GameState::ROOM_LOBBY);
+    game.room.ownSeat                       = 2;
+    game.roomScreen.asking                  = true;
+    game.room.watching                      = true;
+    game.room.watched.screen.roundOnScreen  = true;
     frame(game, probe);
     EXPECT_EQ(game.flow.gameState, GameState::ROOM_LOBBY);
-    EXPECT_FALSE(game.room.matchStart.has_value());
+    EXPECT_TRUE(game.roomScreen.asking) << "the question stays";
+    frame(game, probe, {Action::Confirm});  // "no"
+    EXPECT_FALSE(game.roomScreen.asking);
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::SPECTATING);
 }
 
 // The two players of a match handshake from the room screens - the master clocks, the slave answers - and both
@@ -532,6 +571,80 @@ TEST(RoomScreens, AnUnansweredClockIsClockedAgain) {
     EXPECT_TRUE(master.link.outgoing.empty());
     frame(master, probe);
     EXPECT_EQ(master.link.outgoing.size(), 1u) << "clocked again";
+}
+
+// ── The watched match ───────────────────────────────────────────────────────────────────────────
+
+// Start opens the settings over the match being watched, which they return to.
+TEST(RoomScreens, AWatchersStartOpensTheSettings) {
+    Probe       probe;
+    GameContext game  = inRoom({"ann", "bob", "cid"}, false, GameState::SPECTATING);
+    game.room.ownSeat = 2;
+    frame(game, probe, {Action::Start});
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+    EXPECT_TRUE(game.screens.settingsOpen);
+    EXPECT_EQ(game.screens.settingsReturn, GameState::SPECTATING);
+}
+
+// Nothing else a watcher presses acts: no B, no A, no Select, no back arrow, no right button, no click.
+TEST(RoomScreens, NothingElseActsOnAWatchedMatch) {
+    for (const Action action : {Action::Back, Action::Confirm, Action::Select, Action::MenuUp, Action::MenuDown}) {
+        Probe       probe;
+        GameContext game  = inRoom({"ann", "bob", "cid"}, true, GameState::SPECTATING);
+        frame(game, probe, {action});
+        EXPECT_EQ(game.flow.gameState, GameState::SPECTATING) << static_cast<int>(action);
+        EXPECT_FALSE(game.roomScreen.asking);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+        EXPECT_EQ(probe.starts, 0);
+    }
+    for (const sys::PointerState mouse : {click(6, 6), click(80, 80, true), click(20, 134), click(80, 60)}) {
+        Probe       probe;
+        GameContext game = inRoom({"ann", "bob", "cid"}, true, GameState::SPECTATING);
+        frame(game, probe, {}, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::SPECTATING);
+        EXPECT_FALSE(game.roomScreen.asking);
+        EXPECT_EQ(probe.starts, 0);
+    }
+}
+
+// The watched match's end brings the watcher to the end-of-match screen, or to Room Updates ahead of it, once.
+TEST(RoomScreens, AWatchedMatchsEndBringsTheResult) {
+    for (const bool departed : {false, true}) {
+        Probe       probe;
+        GameContext game  = inRoom({"ann", "bob", "cid"}, false, GameState::SPECTATING);
+        game.room.ownSeat = 2;
+        frame(game, probe);
+        EXPECT_EQ(game.flow.gameState, GameState::SPECTATING);
+        game.room.lastMatch = kirpich::MatchEnd{.winner = 0, .loser = 1, .next = 2};
+        if (departed) game.room.departures.push_back(named("dan"));
+        frame(game, probe);
+        EXPECT_EQ(game.flow.gameState, departed ? GameState::ROOM_UPDATES : GameState::ROOM_RESULT);
+        EXPECT_FALSE(game.roomScreen.played);
+    }
+}
+
+// A match the host starts that the watcher plays is taken up from the watched match as from every room screen.
+TEST(RoomScreens, AWatcherTakesUpAMatchItPlays) {
+    Probe       probe;
+    GameContext game                  = inRoom({"ann", "bob", "cid"}, false, GameState::SPECTATING);
+    game.room.ownSeat                 = 1;
+    game.room.matchStart              = kirpich::RoomMatchStart{.opponentSeat = 0, .clocks = false};
+    game.multiplayer.role             = SerialRole::SLAVE;  // the master's clock elected it
+    game.multiplayer.transferCompleted = 1;
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_2P_MUSIC_SELECTION);
+    EXPECT_EQ(game.link.opponentProfile, game.room.roster[0]);
+}
+
+// The host announces the room while it watches, as its lobby does; a joiner announces nothing.
+TEST(RoomScreens, TheHostAnnouncesWhileWatching) {
+    Probe       probe;
+    GameContext host = inRoom({"ann", "bob", "host"}, true, GameState::SPECTATING);
+    frame(host, probe);
+    EXPECT_EQ(probe.announced, 1);
+    GameContext joiner = inRoom({"ann", "bob", "cid"}, false, GameState::SPECTATING);
+    frame(joiner, probe);
+    EXPECT_EQ(probe.announced, 1);
 }
 
 // ── The end-of-match screen ─────────────────────────────────────────────────────────────────────
@@ -868,7 +981,7 @@ TEST(RoomScreens, AHostGameMastersClickStartsTheNextMatch) {
 
 // ── The installer ───────────────────────────────────────────────────────────────────────────────
 
-TEST(RoomScreens, TheInstallerFillsTheFiveSlots) {
+TEST(RoomScreens, TheInstallerFillsTheSixSlots) {
     Probe                    probe;
     sys::GameStateDispatcher dispatcher;
     sys::installRoomScreens(dispatcher, probe.room(), probe.connect());
@@ -895,6 +1008,10 @@ TEST(RoomScreens, TheInstallerFillsTheFiveSlots) {
     choice.room.phase  = kirpich::RoomPhase::OVER;
     dispatcher.tick(choice, actionSet({Action::Confirm}));
     EXPECT_EQ(probe.restarts, 1);
+
+    GameContext watching = inRoom({"ann", "bob", "host"}, true, GameState::SPECTATING);
+    dispatcher.tick(watching, actionSet({Action::Start}));
+    EXPECT_EQ(watching.flow.gameState, GameState::INIT_SETTINGS);
 }
 
 // ── The room's tie-breaker and its end ──────────────────────────────────────────────────────────
@@ -1225,7 +1342,8 @@ TEST(RoomScreens, TheRoomsEndFollowsTheRoom) {
 }
 
 // A copy on the lobby when the room has stopped playing is taken on to the tie-breaker or the end, once: a seated
-// player who does not play the tie-breaker waits for it on the lobby.
+// player who does not play the tie-breaker waits on the tie-breaker screen for its round, then watches it without
+// being sent back, and is taken on again only when the room stops again.
 TEST(RoomScreens, TheLobbyTakesACopyToTheRoomsEndOnce) {
     Probe       probe;
     GameContext game = roomAt({"ann", "bob", "cid"}, false, GameState::ROOM_LOBBY, kirpich::RoomPhase::TIE_BREAK);
@@ -1234,10 +1352,14 @@ TEST(RoomScreens, TheLobbyTakesACopyToTheRoomsEndOnce) {
     EXPECT_EQ(game.flow.gameState, GameState::ROOM_TIE_BREAK);
 
     game.room.matchStart = kirpich::RoomMatchStart{};  // the tie-breaker, without this copy
+    game.room.watching   = true;
     frame(game, probe);
-    ASSERT_EQ(game.flow.gameState, GameState::ROOM_LOBBY);
+    ASSERT_EQ(game.flow.gameState, GameState::ROOM_TIE_BREAK) << "it waits for the tie-breaker's round";
+    game.room.watched.screen.roundOnScreen = true;
     frame(game, probe);
-    EXPECT_EQ(game.flow.gameState, GameState::ROOM_LOBBY) << "it waits for the tie-breaker on the lobby";
+    ASSERT_EQ(game.flow.gameState, GameState::SPECTATING);
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::SPECTATING) << "it watches the tie-breaker, not sent back";
 
     game.room.phase = kirpich::RoomPhase::PLAYING;
     frame(game, probe);
@@ -1245,4 +1367,13 @@ TEST(RoomScreens, TheLobbyTakesACopyToTheRoomsEndOnce) {
     game.room.phase = kirpich::RoomPhase::OVER;
     frame(game, probe);
     EXPECT_EQ(game.flow.gameState, GameState::ROOM_CHOICE) << "a room that stops again is shown again";
+}
+
+// A room that stops playing while a copy watches takes it on to the tie-breaker screen or the choice screen.
+TEST(RoomScreens, AWatchedRoomThatStopsGoesOn) {
+    Probe       probe;
+    GameContext game = roomAt({"ann", "bob", "cid"}, false, GameState::SPECTATING, kirpich::RoomPhase::OVER,
+                              kirpich::RoomKind::KNOCKOUT);
+    frame(game, probe);
+    EXPECT_EQ(game.flow.gameState, GameState::ROOM_CHOICE);
 }

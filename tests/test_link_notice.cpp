@@ -378,7 +378,7 @@ TEST(LinkNotice, TheInstallerFillsTheSlot) {
 // in the room it is; the room is forgotten.
 TEST(LinkNotice, TheHostGoingTakesEveryRoomScreenToTheNotice) {
     for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
-                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE}) {
+                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE, GameState::SPECTATING}) {
         GameContext game;
         game.flow.gameState = screen;
         game.room.inRoom    = true;
@@ -386,6 +386,26 @@ TEST(LinkNotice, TheHostGoingTakesEveryRoomScreenToTheNotice) {
         sys::peerLeft(game);
         EXPECT_EQ(game.flow.gameState, GameState::LINK_DROPPED);
         EXPECT_EQ(game.room, kirpich::RoomState{});
+    }
+}
+
+// A watcher with the settings open over the match it watches: the host going, or the host removing its player,
+// closes the settings before the notice is raised, so nothing reads them as still open over the match.
+TEST(LinkNotice, TheSettingsOverAWatchedMatchCloseForEitherNotice) {
+    for (const bool removed : {false, true}) {
+        GameContext game;
+        game.flow.gameState         = GameState::PALETTE_EDITOR;
+        game.screens.settingsOpen   = true;
+        game.screens.settingsReturn = GameState::SPECTATING;
+        game.room.inRoom            = true;
+        game.room.roster.resize(3);
+        if (removed) {
+            sys::removedByHost(game);
+        } else {
+            sys::peerLeft(game);
+        }
+        EXPECT_FALSE(game.screens.settingsOpen) << removed;
+        EXPECT_EQ(game.flow.gameState, removed ? GameState::REMOVED_BY_HOST : GameState::LINK_DROPPED);
     }
 }
 

@@ -1,8 +1,8 @@
 #pragma once
 
-// Where a room's five screens put things, in viewport pixels, and every word they draw.
+// Where a room's six screens put things, in viewport pixels, and every word they draw.
 //
-// The five are laid out as the connect screens' notices are, and share their places
+// The first five are laid out as the connect screens' notices are, and share their places
 // (render/screens/connect/layout.h): a heading at the top, centered lines under it, the card in its box near
 // the bottom, and the presses on the bottom line.
 //
@@ -16,6 +16,8 @@
 //                      each ending with the player's series wins and losses; the host's presses
 //   the choice         the lobby's heading; who won the room; the host's two rows with the cursor before the
 //                      chosen one, or a joiner's `waiting for the host`
+//   the watched match  the master's relayed screen, with the challenger's portrait in the next-piece box and the
+//                      glasses in the bar, placed on the round's own cells
 //
 // The checks at the bottom keep everything inside the screen and clear of the rest. Shared by the screen
 // function, by the logic, which finds what the mouse is over, and by the tests that read it back.
@@ -27,6 +29,7 @@
 #include <string_view>
 
 #include "render/screens/connect/layout.h"  // the notices' places, the card, centeredX, noticeAnswerAt
+#include "render/two_player_pause.h"       // the next-piece box
 #include "systems/back_button.h"           // the back arrow's place
 
 namespace kirpich::render::room {
@@ -187,6 +190,25 @@ inline constexpr int kChoiceRowPitch  = 16;
     return std::nullopt;
 }
 
+// ── The watched match ───────────────────────────────────────────────────────────────────────────
+
+// Where a watcher's screen adds to the master's relayed screen, on the Game Boy's screen of the round: the
+// challenger's portrait, 16 x 16, centered in the next-piece box's inside (kPreviewBoxCol, kPreviewBoxRow,
+// render/two_player_pause.h), and the glasses, 16 x 8, centered across the bar's blank strip - row 7, columns 14
+// to 19, where a paused round prints PAUSE.
+inline constexpr int kWatchedPictureSide = 16;
+inline constexpr int kPortraitX =
+    kPreviewBoxCol * kGlyph + (kPreviewBoxWidth * kGlyph - kWatchedPictureSide) / 2;
+inline constexpr int kPortraitY =
+    kPreviewBoxRow * kGlyph + (kPreviewBoxHeight * kGlyph - kWatchedPictureSide) / 2;
+
+inline constexpr int kBarStripRow      = 7;
+inline constexpr int kBarStripFirstCol = 14;
+inline constexpr int kBarStripCols     = 6;
+inline constexpr int kGlassesWidth     = 16;
+inline constexpr int kGlassesX = kBarStripFirstCol * kGlyph + (kBarStripCols * kGlyph - kGlassesWidth) / 2;
+inline constexpr int kGlassesY = kBarStripRow * kGlyph;
+
 // ── Depths ──────────────────────────────────────────────────────────────────────────────────────
 
 // The content draws over the backdrop; the arrows stand above the glyphs and the pictures inside it.
@@ -233,5 +255,16 @@ static_assert(static_cast<int>(kTheNextChallenger.size()) * kGlyph <= kScreenWid
               "`the next challenger` is wider than the screen");
 static_assert(static_cast<int>(kLobbyHostPresses.size()) * kGlyph <= kScreenWidth,
               "the host's presses are wider than the screen");
+static_assert(kPortraitX == 128 && kPortraitY == 112, "the portrait stands where the approved picture has it");
+static_assert(kPortraitX >= kPreviewBoxCol * kGlyph &&
+                  kPortraitX + kWatchedPictureSide <= (kPreviewBoxCol + kPreviewBoxWidth) * kGlyph &&
+                  kPortraitY >= kPreviewBoxRow * kGlyph &&
+                  kPortraitY + kWatchedPictureSide <= (kPreviewBoxRow + kPreviewBoxHeight) * kGlyph,
+              "the portrait runs out of the next-piece box");
+static_assert(kGlassesX == 128 && kGlassesY == 56, "the glasses stand where the approved picture has them");
+static_assert(kGlassesX >= kBarStripFirstCol * kGlyph &&
+                  kGlassesX + kGlassesWidth <= (kBarStripFirstCol + kBarStripCols) * kGlyph,
+              "the glasses run out of the bar's strip");
+static_assert((kBarStripFirstCol + kBarStripCols) * kGlyph <= kScreenWidth, "the bar's strip runs off the screen");
 
 }  // namespace kirpich::render::room

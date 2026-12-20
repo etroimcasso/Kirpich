@@ -21,7 +21,8 @@
 #include "systems/link_notice.h"     // returnProtocolToBoot
 #include "systems/profile_figures.h"  // countMatch
 #include "systems/serial_link.h"     // startHandshake
-#include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
+#include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames, openSettings
+#include "systems/spectate.h"         // watchedMatchShown
 #include "systems/title_screens.h"    // launchMultiplayer
 #include "systems/yes_no_question.h"
 
@@ -69,11 +70,11 @@ std::optional<bool> clickedPresses(const GameContext& game) {
 
 // ── A match the host has started ──────────────────────────────────────────────────────────────────
 
-// Take up the match the host has told this copy is starting. A copy that does not play it goes to the lobby to
-// wait. A copy that plays it names its opponent, and then the master clocks the handshake and the slave
-// waits for the clock; once the answer elects this copy the role the host gave it, the copy goes to the music
-// screen. An answer that elects nothing - the wait ran out - has the master clock again. Returns whether the
-// match took the frame.
+// Take up the match the host has told this copy is starting. A copy that does not play it stays where it is,
+// and goes to watch the match once there is something of it to show (followWatchedMatch). A copy that plays it
+// names its opponent, and then the master clocks the handshake and the slave waits for the clock; once the
+// answer elects this copy the role the host gave it, the copy goes to the music screen. An answer that elects
+// nothing - the wait ran out - has the master clock again. Returns whether the match took the frame.
 bool followMatchStart(GameContext& game) {
     RoomState&       room = game.room;
     RoomScreenState& ui   = game.roomScreen;
@@ -84,10 +85,6 @@ bool followMatchStart(GameContext& game) {
     if (!start.opponentSeat) {
         room.matchStart.reset();
         ui.played = false;
-        if (game.flow.gameState != GameState::ROOM_LOBBY) {
-            moveTo(game, GameState::ROOM_LOBBY);
-            return true;
-        }
         return false;
     }
 
@@ -124,6 +121,18 @@ bool followMatchStart(GameContext& game) {
     }
     multiplayer.transferCompleted = 0;
     ui.handshakeClocked           = false;
+    return true;
+}
+
+// A copy watching the match goes to the watched match once its round, or its winner's victory screen, has
+// reached it - the music and height screens are not shown - unless it is asking whether to leave, which it
+// answers first. Returns whether it took the frame.
+bool followWatchedMatch(GameContext& game) {
+    if (game.flow.gameState == GameState::SPECTATING || game.roomScreen.asking ||
+        !watchedMatchShown(game.room)) {
+        return false;
+    }
+    moveTo(game, GameState::SPECTATING);
     return true;
 }
 
@@ -373,7 +382,7 @@ void roomLobby(GameContext& game, const RoomWiring& room, const ConnectWiring& c
     ui.scroll = static_cast<std::uint8_t>(
         std::min<int>(ui.scroll, render::rosterScrollLimit(static_cast<int>(game.room.roster.size()))));
 
-    if (raisedApproval(game) || followMatchStart(game)) {
+    if (raisedApproval(game) || followMatchStart(game) || followWatchedMatch(game)) {
         return;
     }
     if (!game.room.lastMatch) {
@@ -412,6 +421,32 @@ void roomLobby(GameContext& game, const RoomWiring& room, const ConnectWiring& c
     }
 }
 
+void spectate(GameContext& game, const RoomWiring&, const ConnectWiring& connect) {
+    beginFrame(game);
+    RoomScreenState& ui = game.roomScreen;
+    if (raisedApproval(game) || followMatchStart(game)) {
+        return;
+    }
+    if (!game.room.lastMatch) {
+        ui.resultShown = false;
+    } else if (!ui.resultShown) {
+        toResultAsWatcher(game);
+        return;
+    }
+    if (game.room.phase == RoomPhase::PLAYING) {
+        ui.endShown = false;
+    } else if (!ui.endShown) {
+        toRoomEnd(game);
+        return;
+    }
+    if (game.room.hosting && (ui.tick - 1) % kAnnounceEveryTicks == 0 && connect.announce) {
+        connect.announce();
+    }
+    if (pressed(game, Action::Start)) {
+        openSettings(game);
+    }
+}
+
 void roomResult(GameContext& game, const RoomWiring& room, const ConnectWiring&) {
     RoomScreenState& ui = game.roomScreen;
     resetOwedProtocol(game);
@@ -422,7 +457,7 @@ void roomResult(GameContext& game, const RoomWiring& room, const ConnectWiring&)
     }
 
     reportOwedResult(game, room);
-    if (raisedApproval(game) || followMatchStart(game)) {
+    if (raisedApproval(game) || followMatchStart(game) || followWatchedMatch(game)) {
         return;
     }
     // Who has left is told first, as soon as the host has said so.
@@ -450,7 +485,7 @@ void roomUpdates(GameContext& game, const RoomWiring& room, const ConnectWiring&
     resetOwedProtocol(game);
     beginFrame(game);
     reportOwedResult(game, room);
-    if (raisedApproval(game) || followMatchStart(game)) {
+    if (raisedApproval(game) || followMatchStart(game) || followWatchedMatch(game)) {
         return;
     }
     const PointerState& mouse = game.joypad.pointer;
@@ -462,7 +497,7 @@ void roomUpdates(GameContext& game, const RoomWiring& room, const ConnectWiring&
 
 void roomTieBreak(GameContext& game, const RoomWiring& room, const ConnectWiring& connect) {
     beginFrame(game);
-    if (raisedApproval(game) || followMatchStart(game) || followRoomPhase(game)) {
+    if (raisedApproval(game) || followMatchStart(game) || followWatchedMatch(game) || followRoomPhase(game)) {
         return;
     }
     if (game.roomScreen.asking) {
@@ -483,7 +518,7 @@ void roomTieBreak(GameContext& game, const RoomWiring& room, const ConnectWiring
 
 void roomChoice(GameContext& game, const RoomWiring& room, const ConnectWiring& connect) {
     beginFrame(game);
-    if (raisedApproval(game) || followMatchStart(game) || followRoomPhase(game)) {
+    if (raisedApproval(game) || followMatchStart(game) || followWatchedMatch(game) || followRoomPhase(game)) {
         return;
     }
     RoomScreenState& ui = game.roomScreen;
@@ -520,6 +555,7 @@ void installRoomScreens(GameStateDispatcher& dispatcher, RoomWiring room, Connec
     install(GameState::ROOM_UPDATES, roomUpdates);
     install(GameState::ROOM_TIE_BREAK, roomTieBreak);
     install(GameState::ROOM_CHOICE, roomChoice);
+    install(GameState::SPECTATING, spectate);
 }
 
 }  // namespace kirpich::systems

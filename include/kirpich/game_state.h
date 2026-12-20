@@ -135,7 +135,8 @@ enum class GameState : uint8_t {
     ROOM_TIE_BREAK          = 0x76,  // A Series tied at its end: the tied players, and the host starts their tie-breaker
     ROOM_CHOICE             = 0x77,  // A Series or Knockout that has ended: who won it, and the host plays again or closes the room
     GET_READY               = 0x78,  // The countdown before every two-player round: get ready 3, 2, 1
-    // 0x79 and 0x7A are unassigned.
+    SPECTATING              = 0x79,  // A seated player watching a room's match: the master's screen as relayed, the challenger's field beside it
+    // 0x7A is unassigned.
     REMOVED_BY_HOST         = 0x7B,  // A room's host has removed this copy's player; a notice says so until a press
 };
 

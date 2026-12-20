@@ -192,6 +192,31 @@ TEST(Picture, TheSettingsOverAPauseAreCentered) {
     }
 }
 
+// A watcher sees the match in the wide picture, laid out as the master's relayed screen says: at the left beside
+// the challenger's field while the master's round is up, centered otherwise. The settings opened over a watched
+// match keep the wide picture and stand centered, the tick that opens them included; it is not the match.
+TEST(Picture, AWatchedMatchIsLaidOutAsTheMastersScreen) {
+    using kirpich::systems::settingsOverSpectating;
+    using kirpich::systems::twoPlayerMatchOnScreen;
+    GameContext watching = at(GameState::SPECTATING);
+    EXPECT_EQ(pictureFor(watching), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(watching)) << "the master's music screen";
+    EXPECT_FALSE(twoPlayerMatchOnScreen(watching)) << "a watcher's own screen is no match it sends";
+    watching.room.watched.screen.roundOnScreen = true;
+    EXPECT_TRUE(twoPlayerRoundOnScreen(watching)) << "the master's round";
+
+    for (const GameState screen : kSettingsScreens) {
+        GameContext over = settingsOver(GameState::SPECTATING, screen);
+        over.room.watched.screen.roundOnScreen = true;
+        EXPECT_EQ(pictureFor(over), Picture::TWO_PLAYER) << static_cast<int>(screen);
+        EXPECT_FALSE(twoPlayerRoundOnScreen(over)) << static_cast<int>(screen);
+        EXPECT_FALSE(twoPlayerMatchOnScreen(over)) << static_cast<int>(screen);
+        EXPECT_TRUE(settingsOverSpectating(over));
+        EXPECT_FALSE(settingsOverTwoPlayerRound(over));
+        EXPECT_FALSE(settingsOverSpectating(settingsOver(GameState::TWO_PLAYER_GAME, screen)));
+    }
+}
+
 // ── Placing a screen ──────────────────────────────────────────────────────────────────────────────
 
 TEST(Picture, ThePicturesAreTheirSizes) {

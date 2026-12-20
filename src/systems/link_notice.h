@@ -45,7 +45,8 @@ struct LinkNoticeWiring {
 // screens, or with no role elected, and never in a room - the title screen's cursor is left where it was)
 // or ends the round and the match as abandoned, returns the protocol to boot, forgets the room, clears the
 // pause, stops the music and raises the notice. The protocol returns to boot as returnProtocolToBoot says.
-// A settings screen open over the round is closed first, so what it borrowed from the round goes back.
+// A settings screen open over the round, or over a room's match this copy watches, is closed first, so what
+// it borrowed from the screen under it goes back.
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 
 // The player this copy was playing in a room has left the room. The round and the match end as abandoned,
@@ -56,9 +57,9 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring = {});
 
 // The room's host has removed this copy's player from the room. A round and a match under way end as
-// abandoned, a settings screen open over the round is closed, the protocol returns to boot, the room and its
-// screens' state are forgotten (RoomState::reset, RoomScreenState::reset), the pause is cleared, the music
-// stops, and the game goes to REMOVED_BY_HOST. It is not a dropped link, and is not counted as one. The link
+// abandoned, a settings screen open over the round or over a watched match is closed, the protocol returns to
+// boot, the room and its screens' state are forgotten (RoomState::reset, RoomScreenState::reset), the pause is
+// cleared, the music stops, and the game goes to REMOVED_BY_HOST. It is not a dropped link, and is not counted as one. The link
 // itself is the transport's, which hangs up as it calls this.
 void removedByHost(GameContext& game, const LinkNoticeWiring& wiring = {});
 

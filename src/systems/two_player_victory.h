@@ -33,12 +33,18 @@
 // the exact protocol is in docs/contracts/serial-multiplayer-state.md, and the guide is
 // docs/engine/two-player.md.
 
+#include <cstddef>
+
 #include "state/player_profile.h"  // PlayerProfile
 #include "systems/game_context.h"
 
 namespace kirpich::systems {
 
 class GameStateDispatcher;
+
+// The victory screen's big winner is the scene's first sprite slot (SpriteRendererState::slots); which of its
+// poses it is in is that slot's sprite.
+inline constexpr std::size_t kBigWinnerSlot = 0;
 
 // GameState_1B (tetris.asm:1962-2004) — the round has ended on this side. Once timer1 runs out: the
 // protocol goes to ACKNOWLEDGE, a round both sides ended in the same exchange is marked as not counting

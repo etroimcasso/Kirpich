@@ -49,11 +49,14 @@
 // crosses through the host to the other, unchanged and in the order it was sent, and the host's own protocol
 // reads none of them.
 //
-// Every seated member who does not play the match watches it (systems/spectate.h). SCREEN is the master's
-// whole screen, ScreenFrame: a joiner playing a room's match as its master sends it to the host on each tick of
-// the match it changes, and it never crosses to the other player. The host sends every watcher the newest
-// screen of the match and the challenger's newest field - its own when it plays that part - each on a tick it
-// has changed since the watchers were last sent it (feedWatchers). A player seated while a match is being
+// Every seated member who does not play the match watches it (systems/spectate.h). SCREEN is one player's
+// whole screen, ScreenFrame: the master's while its round is up, and the winner's - whichever player won - while
+// its victory screen is up at the match's end (screenCrossesThisTick). A joiner playing a room's match sends it
+// to the host on each tick it crosses and has changed, and it never crosses to the other player. The host keeps
+// the match's newest screen - its own when it is the one crossing - and once the winner's victory screen has
+// arrived, no round screen replaces it (onScreenArrived). It sends every watcher that screen and the
+// challenger's newest field - its own when it plays that part - each on a tick it has changed since the
+// watchers were last sent it (feedWatchers). A player seated while a match is being
 // played is sent MATCH_START with no opponent, then the newest screen and field, so it watches from where
 // the match stands.
 //
@@ -64,7 +67,7 @@
 // On the wire each message is the engine's three-byte header and then its fields: a CLOCK, SHIFT,
 // LEFT, REFUSED, CONFIRM, PAUSE, SEAT_LEFT, OPPONENT_LEFT, RESULT or REMOVED is four bytes, a RULES six, a
 // MATCH_START five, a MATCH_END six, a WELCOME nine, a ROOM or a DEPARTED eleven, a HELLO 20, a BOARD 103, a
-// PROFILE 151, a SEAT 155, a FIELD 199, a PIECE_LIST 259 and a SCREEN 606.
+// PROFILE 151, a SEAT 155, a FIELD 199, a PIECE_LIST 259 and a SCREEN 611.
 //
 // LinkState::linked reads true while a peer is accepted and connected. The other copy leaving a game
 // both had agreed to reaches the game as peerLeft (systems/link_notice.h), called by drain when a LEFT
@@ -139,7 +142,7 @@ inline constexpr std::uint8_t kLeftByReset = 1;
 
 // The version of the messages above. Raised whenever a message's fields or the protocol change; two
 // copies whose versions differ do not pair.
-inline constexpr std::uint8_t kLinkWireVersion = 11;
+inline constexpr std::uint8_t kLinkWireVersion = 12;
 
 // The places a HELLO's password holds: the password field's.
 inline constexpr std::size_t kPasswordWire = kPasswordLimit;
