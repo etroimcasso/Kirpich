@@ -23,13 +23,13 @@ bool isMaster(const GameContext& game) { return game.multiplayer.role == SerialR
 // slave, so this side is the master; the MASTER code means the other side clocked as a master, so this
 // side is the slave; anything else leaves the role as it was. The connect screens elect the same way:
 // a copy on one is a copy at its title with the cable in, and the joiner's confirm screen is where the
-// host's handshake reaches it. A room's lobby, end-of-match screen, Room Updates page, tie-breaker screen and
-// choice screen elect the same way, and so does a copy watching a room's match, with or without the settings
-// screen open over it: a room's next match is clocked from them. A copy that is on its way to the title screen
-// does nothing, and neither does a copy showing the dropped-link notice or the notice that the room's host has
-// removed its player, each of which goes there on the player's press. A copy anywhere else goes to the title
-// screen - a byte arriving while it is not there means the other side has gone back to its own, and this side
-// follows it.
+// host's handshake reaches it. A room's lobby, end-of-match screen, Room Updates page, tie-breaker screen,
+// choice screen and Room menu elect the same way, and so do another player's profile opened from the Room menu
+// and a copy watching a room's match, with or without the settings screen open over it: a room's next match is
+// clocked from them. A copy that is on its way to the title screen does nothing, and neither does a copy showing
+// the dropped-link notice or the notice that the room's host has removed its player, each of which goes there on
+// the player's press. A copy anywhere else - the player's own profile among them - goes to the title screen: a
+// byte arriving while it is not there means the other side has gone back to its own, and this side follows it.
 void elect(GameContext& game, std::uint8_t byte) {
     if (byte == static_cast<std::uint8_t>(SerialRole::SLAVE)) {
         game.multiplayer.role = SerialRole::MASTER;
@@ -61,7 +61,17 @@ void handshake(GameContext& game, std::uint8_t byte) {
         case GameState::ROOM_TIE_BREAK:
         case GameState::ROOM_CHOICE:
         case GameState::SPECTATING:
+        case GameState::ROOM_MENU:
             elect(game, byte);
+            return;
+        case GameState::PROFILE:
+            // Another player's profile is opened from the Room menu, and a room's next match is clocked from it as
+            // from the menu.
+            if (game.profileScreen.viewingSeat) {
+                elect(game, byte);
+            } else {
+                game.flow.gameState = GameState::INIT_TITLE_SCREEN;
+            }
             return;
         case GameState::INIT_TITLE_SCREEN:
         case GameState::LINK_DROPPED:

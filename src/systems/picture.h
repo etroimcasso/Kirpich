@@ -29,10 +29,11 @@ enum class Picture : std::uint8_t {
 // The picture the game is drawn into. TWO_PLAYER in every two-player state, the setup and result screens,
 // the dropped-link notice and the notice a removed player sees included; on the end-of-match screen and a
 // room's Room Updates, tie-breaker screen and choice screen; while a seated player watches a room's match
-// (SPECTATING); in the two game-over states while the round is a two-player one; and under the settings
-// screen, or any screen it opens, over a paused two-player round or over a match being watched. GAME_BOY
-// otherwise. The title screen, the connect screens - Host Room's page among them - a room's lobby
-// and the profile screens are GAME_BOY whatever the title's cursor is on.
+// (SPECTATING); in the two game-over states while the round is a two-player one; under the settings
+// screen, or any screen it opens, over a paused two-player round or over a match being watched; and on the Room
+// menu, and another player's profile opened from it, while the menu was opened from the watched match. GAME_BOY
+// otherwise. The title screen, the connect screens - Host Room's page among them - a room's lobby, the Room
+// menu opened from it, and the profile screens are GAME_BOY whatever the title's cursor is on.
 [[nodiscard]] Picture pictureFor(const GameContext& game) noexcept;
 
 // Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so

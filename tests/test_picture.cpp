@@ -99,6 +99,28 @@ TEST(Picture, ARoomsEndOfMatchScreensTakeTheWiderPicture) {
     EXPECT_EQ(pictureFor(at(GameState::ROOM_CHOICE)), Picture::TWO_PLAYER);
 }
 
+// The Room menu, and another player's profile opened from it, take the picture of the screen the menu opened from:
+// the wide one over the watched match, the Game Boy's over the lobby. The player's own profile is the Game Boy's
+// whatever the menu last held.
+TEST(Picture, TheRoomMenuTakesThePictureItOpenedFrom) {
+    GameContext menu = at(GameState::ROOM_MENU);
+    menu.roomScreen.menu.returnTo = GameState::SPECTATING;
+    EXPECT_EQ(pictureFor(menu), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(menu)) << "centered";
+    menu.roomScreen.menu.returnTo = GameState::ROOM_LOBBY;
+    EXPECT_EQ(pictureFor(menu), Picture::GAME_BOY);
+
+    GameContext profile                  = at(GameState::PROFILE);
+    profile.roomScreen.menu.returnTo     = GameState::SPECTATING;
+    profile.profileScreen.viewingSeat    = 1;
+    EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER);
+    profile.roomScreen.menu.returnTo = GameState::ROOM_LOBBY;
+    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY);
+    profile.roomScreen.menu.returnTo = GameState::SPECTATING;
+    profile.profileScreen.viewingSeat.reset();
+    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
+}
+
 // The title screen's two-player flag is its cursor, so it says nothing about the picture.
 TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
     for (const bool cursorOnTwoPlayers : {false, true}) {

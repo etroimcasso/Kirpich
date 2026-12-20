@@ -133,10 +133,10 @@ enum class GameState : uint8_t {
     ROOM_RESULT             = 0x74,  // After a room's match or a Host Game's, by role: who won, who lost, and the next challenger's card
     ROOM_UPDATES            = 0x75,  // Room Updates: who has left the room since the last match ended
     ROOM_TIE_BREAK          = 0x76,  // A Series tied at its end: the tied players, and the host starts their tie-breaker
-    ROOM_CHOICE             = 0x77,  // A Series or Knockout that has ended: who won it, and the host plays again or closes the room
+    ROOM_CHOICE             = 0x77,  // A room that has ended - a Series, a Knockout, or an Endless room its host ended: who won it, and the host plays again or closes the room
     GET_READY               = 0x78,  // The countdown before every two-player round: get ready 3, 2, 1
     SPECTATING              = 0x79,  // A seated player watching a room's match: the master's screen as relayed, the challenger's field beside it
-    // 0x7A is unassigned.
+    ROOM_MENU               = 0x7A,  // The Room menu: the seats' cards, and on the host the card menu and the room's own menu
     REMOVED_BY_HOST         = 0x7B,  // A room's host has removed this copy's player; a notice says so until a press
 };
 

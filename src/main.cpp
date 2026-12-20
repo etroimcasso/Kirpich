@@ -1024,15 +1024,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::systems::textFieldFocused(game)) {
             platform.textInput();
         }
-        // A room's host asks its player about a joiner only between matches: on the room's screens, and on
-        // the approval screen raised over one of them.
+        // A room's host asks its player about a joiner only between matches: on the room's screens and the Room
+        // menu, and on the approval screen raised over one of them.
         {
             using kirpich::GameState;
             const GameState state = game.flow.gameState;
             transport.holdOpen(game.room.hosting &&
                                (state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT ||
                                 state == GameState::ROOM_UPDATES || state == GameState::ROOM_TIE_BREAK ||
-                                state == GameState::ROOM_CHOICE || state == GameState::HOST_APPROVAL));
+                                state == GameState::ROOM_CHOICE || state == GameState::ROOM_MENU ||
+                                state == GameState::HOST_APPROVAL));
         }
         transport.drain(game);
 
@@ -1220,14 +1221,22 @@ int main(int /*argc*/, char* /*argv*/[]) {
         }
 
         // And the profile screens. The figures are read from the records as the frame is built, so what is on
-        // the screen is what the statistics and the achievements hold.
+        // the screen is what the statistics and the achievements hold. Another player's profile, opened from the
+        // Room menu, is theirs as their seat holds it, the face of the role their seat plays standing in for an
+        // undrawn icon.
         if (kirpich::render::profileScreenShown(game.flow.gameState)) {
+            const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+            const kirpich::render::ProfileSubject subject =
+                seat && *seat < game.room.roster.size() && *seat < roomIcons.size()
+                    ? kirpich::render::subjectOf(game.room.roster[*seat], roomIcons[*seat],
+                                                 *seat == 0 ? kirpich::SerialRole::MASTER
+                                                            : kirpich::SerialRole::SLAVE)
+                    : kirpich::render::ownProfileSubject(
+                          profile, kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon);
             retropp::FrameDrawState screen;
-            screen.layers = kirpich::render::ProfileScreen(
-                game.profileScreen, game.flow.gameState,
-                kirpich::render::ownProfileSubject(
-                    profile, kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon),
-                settings.hideSinglePlayerStats, game.screens.cursorVisible, tiles, paletteIndex);
+            screen.layers = kirpich::render::ProfileScreen(game.profileScreen, game.flow.gameState, subject,
+                                                           settings.hideSinglePlayerStats,
+                                                           game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }

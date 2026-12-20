@@ -1,6 +1,7 @@
 #pragma once
 
-// A room's five screens, as the layers they are.
+// A room's six screens, as the layers they are. The watched match draws through SpectateScreen
+// (spectate_screen.h beside this file).
 //
 // Two layers: the backdrop (Backdrop) and the content, which is the picture for the state the game is in.
 //
@@ -18,7 +19,9 @@
 //                 next challenger's card, both once the host has said who that is, and neither while nobody is
 //                 waiting. `start next match` on the host's while a match can start and the room is playing -
 //                 never once the match has brought it to its tie-breaker or its end. The back arrow, as on the
-//                 lobby.
+//                 lobby. Once the next match has started, a copy it does not name keeps these words until its
+//                 round arrives (RoomScreenState::shownMatch), as Room Updates keeps its departures
+//                 (shownDepartures).
 //                 In a Host Game: `you won!` or `you lost!`, `the next challenger` over the other player's
 //                 card, and `push start` on the master's.
 //   ROOM_UPDATES  The `room updates` heading; a passage per player who has left since the last match ended,
@@ -32,9 +35,20 @@
 //                 player won it; on the host's `play again` and `close
 //                 room` with the blinking cursor before the chosen one, and on a joiner's `waiting for the
 //                 host`. While a joiner's asks whether to leave, the lobby's question is the content instead.
+//   ROOM_MENU     By RoomMenuState::view. The cards: the lobby's heading and its mode and count line, two of the
+//                 seats' cards from RoomMenuState::first (CardList, card_list.h beside this file), the corners
+//                 around the cursor's while the blink is on, and `a profile  b back` on a member's, `start menu
+//                 b back` on the host's. The card menu, the host's: the cursor's seat's card at y 32, `view
+//                 profile` and - on every card but the host's own - `remove player`, the blinking cursor before the
+//                 chosen row, and `b back`. The host's menu: `end game` while an Endless room can end
+//                 (hostMenuOffersEnd, room_screen_state.h), then `close room`, the cursor the same, and `b
+//                 back`. While the menu asks a question, the shared YesNoQuestion (`room-question`) is the content
+//                 instead, under the lobby's heading: `remove <name>` / `from the room?`, `end the game?` /
+//                 `<standing winner> has won`, or the lobby's `close` / `the room`.
 //
-// The lobby, a room's end-of-match screen, Room Updates, the tie-breaker screen and a joiner's choice screen
-// have the back arrow (BackButton) at the top left while the mouse is here; the host's choice screen has none. A card is drawn in its border (BoxBorder), as on the connect screens' notices. A
+// The lobby, a room's end-of-match screen, Room Updates, the tie-breaker screen, a joiner's choice screen and the
+// Room menu have the back arrow (BackButton) at the top left while the mouse is here; the host's choice screen has
+// none. A card is drawn in its border (BoxBorder), as on the connect screens' notices. A
 // player with no username is named `player`. Everything draws through the palette `ramp`; laid out in pixels
 // by layout.h beside this file.
 
@@ -55,15 +69,16 @@
 
 namespace kirpich::render {
 
-// Whether `state` is one of the five a room's screens draw through RoomScreen: ROOM_LOBBY, ROOM_RESULT,
-// ROOM_UPDATES, ROOM_TIE_BREAK and ROOM_CHOICE.
+// Whether `state` is one of the six a room's screens draw through RoomScreen: ROOM_LOBBY, ROOM_RESULT,
+// ROOM_UPDATES, ROOM_TIE_BREAK, ROOM_CHOICE and ROOM_MENU.
 [[nodiscard]] bool roomScreenShown(kirpich::GameState state) noexcept;
 
 // The screen for `state`, from the screens' state `ui` and the room `room`. `rules` are the rules of the
 // match being played (GameFlowState::twoPlayerRules); `role` is this copy's in a Host Game, whose master's
 // screen shows `push start`; `other` and `otherIcon` are a Host Game's other player and the uploaded sheet of
 // their icon, for its card; `roomIcons` holds each seat's uploaded icon, by seat, for the roster and a room's
-// card; `blinkOn` is the shared cursor's blink, which the question's cursor and the choice screen's follow.
+// card; `blinkOn` is the shared cursor's blink, which the question's cursor, the choice screen's, the Room menu's
+// corners and its menus' cursors follow.
 [[nodiscard]] Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
                                 kirpich::GameState state, const kirpich::GameRules& rules,
                                 kirpich::SerialRole role, const std::optional<kirpich::LinkedProfile>& other,

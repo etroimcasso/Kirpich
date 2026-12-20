@@ -2,7 +2,7 @@
 
 // What a room's screens are showing: how far the lobby's roster is scrolled, how the match this copy has just
 // played ended, whether it has been shown the room's tie-breaker or end, the host's row on the choice screen,
-// and where the next match's handshake stands.
+// what the Room menu is showing, and where the next match's handshake stands.
 //
 // This is the screens' own state, not the room's. Who is seated and what the host has told this copy are in
 // state/room_state.h. It is a GameContext member of its own, because the screens own their whole state space
@@ -13,8 +13,76 @@
 // (enterRoomResult, render/screens/room/room_screens.h).
 
 #include <cstdint>
+#include <optional>
+#include <vector>
+
+#include <kirpich/game_state.h>
+
+#include "state/player_profile.h"  // LinkedProfile
+#include "state/room_state.h"      // MatchEnd, RoomState
 
 namespace kirpich {
+
+// What the Room menu shows: the seats' cards; on the host, a card's own menu, opened by A on the card; and the
+// host's menu for the room, opened by Start on the cards.
+enum class RoomMenuView : std::uint8_t { CARDS, CARD_MENU, HOST_MENU };
+
+// The question the Room menu is asking, under its heading: remove the player whose card the card menu is for, end
+// an Endless room's game, or close the room.
+enum class RoomMenuAsk : std::uint8_t { REMOVE, END, CLOSE };
+
+// The card menu's rows, top to bottom. REMOVE_PLAYER is not offered on the host's own card
+// (cardMenuOffersRemove).
+enum class RoomCardMenuRow : std::uint8_t { VIEW_PROFILE, REMOVE_PLAYER };
+
+// The host's menu's rows, top to bottom. END_GAME is offered only while an Endless room can end
+// (hostMenuOffersEnd); CLOSE_ROOM always is, and is the first row while END_GAME is not offered.
+enum class RoomHostMenuRow : std::uint8_t { END_GAME, CLOSE_ROOM };
+
+// Whether the card menu for seat `seat` offers `remove player`: on the host, for every seat but its own.
+[[nodiscard]] constexpr bool cardMenuOffersRemove(const RoomState& room, int seat) noexcept {
+    return room.hosting && seat != room.ownSeat;
+}
+
+// Whether the host's menu offers `end game`: in an Endless room, once a match has been won - there is a standing
+// winner to win the room - and while none is being played.
+[[nodiscard]] constexpr bool hostMenuOffersEnd(const RoomState& room) noexcept {
+    return room.kind == RoomKind::ENDLESS && room.standing.has_value() && !room.matchPlaying;
+}
+
+// How many rows the host's menu has, and where `row` stands among them, counted from the top.
+[[nodiscard]] constexpr int hostMenuRowCount(const RoomState& room) noexcept {
+    return hostMenuOffersEnd(room) ? 2 : 1;
+}
+[[nodiscard]] constexpr int hostMenuRowIndex(const RoomState& room, RoomHostMenuRow row) noexcept {
+    return hostMenuOffersEnd(room) ? static_cast<int>(row) : 0;
+}
+
+// The Room menu's own state.
+struct RoomMenuState {
+    RoomMenuView view = RoomMenuView::CARDS;
+
+    // The seat whose card the cursor is on, and the seat of the first of the two cards shown.
+    std::uint8_t cursor = 0;
+    std::uint8_t first  = 0;
+
+    // The card menu's row and the host's menu's row.
+    RoomCardMenuRow cardRow = RoomCardMenuRow::VIEW_PROFILE;
+    RoomHostMenuRow hostRow = RoomHostMenuRow::END_GAME;
+
+    // The room screen the menu was opened from, which B returns to: ROOM_LOBBY or SPECTATING.
+    GameState returnTo = GameState::ROOM_LOBBY;
+
+    // The question being asked, while RoomScreenState::asking is set on the menu.
+    RoomMenuAsk ask = RoomMenuAsk::REMOVE;
+
+    // How many seats the room held when the menu last looked. Fewer now means a player has left, and every seat
+    // behind theirs has moved up: the card menu, a question about removing a player and another player's
+    // profile, each of which names a seat, give way to the cards.
+    std::uint8_t seats = 0;
+
+    friend constexpr bool operator==(const RoomMenuState&, const RoomMenuState&) = default;
+};
 
 struct RoomScreenState {
     // The first of the roster's rows the lobby shows: 0 shows the queue from its front.
@@ -23,8 +91,9 @@ struct RoomScreenState {
     // The mouse is over the picture, so the back arrow is drawn (mouseHereNow, systems/back_button.h).
     bool mouseHere = false;
 
-    // The screen is asking whether to leave the room - for the host, to close it - and the answer the cursor is
-    // on. It opens on "no". The lobby, the tie-breaker screen and a joiner's choice screen ask.
+    // The screen is asking a question, and the answer the cursor is on. It opens on "no". The lobby, the
+    // tie-breaker screen and a joiner's choice screen ask whether to leave the room - for the host, to close it;
+    // the Room menu asks the question RoomMenuState::ask names.
     bool asking    = false;
     bool answerYes = false;
 
@@ -65,6 +134,17 @@ struct RoomScreenState {
 
     // This copy clocks the next match's handshake and has clocked it, and is waiting for the answer.
     bool handshakeClocked = false;
+
+    // The last match's end and the departures told with it, as the end-of-match screen and Room Updates show them:
+    // kept from RoomState::lastMatch and RoomState::departures while those hold them, since the next match's start
+    // empties both, and a copy that does not play it stays on the screen it is on until the match's round reaches
+    // it. The screens read the room's own while it holds them, and these after.
+    std::optional<MatchEnd>    shownMatch{};
+    std::vector<LinkedProfile> shownDepartures{};
+
+    // The Room menu: what it shows, where its cursors are, and the screen it returns to. Kept while another
+    // player's profile, opened from it, is up, so the menu comes back as it was.
+    RoomMenuState menu{};
 
     // Frames the room's screens have run since this state was last reset; the host's lobby announces the room
     // on every kAnnounceEveryTicks-th of them (systems/link_discovery.h).

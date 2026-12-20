@@ -1,6 +1,6 @@
 # The player profile
 
-The name a player goes by, the icon they draw or choose, the figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link and the setting that hides its one-player figures, the connection menu's `user` group, the Profile screen and its three pages, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
+The name a player goes by, the icon they draw or choose, the figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link and the setting that hides its one-player figures, the connection menu's `user` group, the Profile screen and its three pages, another player's profile opened from a room's Room menu, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
 
 ## Where it lives
 
@@ -10,8 +10,8 @@ The name a player goes by, the icon they draw or choose, the figures read from t
 | `src/systems/profile_figures.h` / `.cpp` | `profileFigures`, which reads the figures from the records. |
 | `src/systems/link_transport.h` / `.cpp` | `ProfileFrame`, `profileFrame` and `linkedProfileOf`, the profile on the wire, and when it crosses ([two-player.md](two-player.md#the-pairing)). |
 | `src/state/link_state.h` | `LinkState::opponentProfile` and `opponentIconPending`, the other player's. |
-| `src/render/screens/profile/profile_state.h` | `ProfileScreenState`, what the screens are showing, `EditProfileRow`, `ProfilePage` and `pageCanStep`. A member of `GameContext`, `profileScreen`. |
-| `src/render/screens/profile/profile.h` / `.cpp` | The screens' logic: `openProfile`, `openUsernameRequired`, `profileNaming`, the three handlers, `ProfileWiring`, `installProfileScreens`. |
+| `src/render/screens/profile/profile_state.h` | `ProfileScreenState`, what the screens are showing, `viewingSeat` among it; `EditProfileRow`, `ProfilePage` and `pageCanStep`. A member of `GameContext`, `profileScreen`. |
+| `src/render/screens/profile/profile.h` / `.cpp` | The screens' logic: `openProfile`, `openProfileOf`, `openUsernameRequired`, `profileNaming`, the three handlers, `ProfileWiring`, `installProfileScreens`. |
 | `src/render/screens/profile/screen.h` / `.cpp` | `ProfileScreen`, the layers, `ProfileSubject` with `ownProfileSubject` and `subjectOf`, and `profileScreenShown`. |
 | `src/render/components/player_card.h` / `.cpp` | `PlayerCard`, who the other player is, `PlayerCardLayout`, and `wonLostText`. |
 | `src/render/components/box_border.h` / `.cpp` | `BoxBorder`, the outline the card stands in. |
@@ -207,7 +207,7 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 
 | State | Screen | Presses |
 |---|---|---|
-| `PROFILE` | the `profile` heading, the icon, the username, a page of four figures under the page's word, and `edit profile` | Left and Right step the page, as a click on the arrow either side of its word does ([below](#the-profiles-pages)); A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do |
+| `PROFILE` | the `profile` heading, the icon, the username, a page of four figures under the page's word, and `edit profile` | Left and Right step the page, as a click on the arrow either side of its word does ([below](#the-profiles-pages)); A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do. Another player's profile is the same state ([below](#another-players-profile)) |
 | `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; `hide my 1p stats` with its value, `off` or `on`, on the line under it; and `exit` | Up and Down walk the six rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), on `hide my 1p stats` gives the setting its other value, and on `exit` returns to the profile; on `hide my 1p stats` Left turns it off and Right on; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
 | `USERNAME_REQUIRED` | the notice that a username is required | A or Start, or the mouse's left button anywhere but on `b back`, raises the name screen; B, the left button on `b back` or the right button returns to the title screen ([below](#a-username-is-required)) |
 | `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
@@ -228,6 +228,7 @@ struct ProfileWiring {
 };
 
 void openProfile(GameContext&);                           // the screens' state reset, the cursor shown, PROFILE
+void openProfileOf(GameContext&, std::uint8_t seat);      // another player's: a room's seat, from the Room menu
 void openUsernameRequired(GameContext&);                  // the same with the cue, USERNAME_REQUIRED
 bool profileNaming(const GameContext&) noexcept;          // the name screen is up, its field entered
 void installProfileScreens(GameStateDispatcher&, ProfileWiring);
@@ -270,6 +271,25 @@ constexpr bool pageCanStep(ProfilePage page, bool singlePlayerShown, int delta) 
 | `MULTIPLAYER` | `multiplayer` | `matches`, `won`, `lost`, `rounds`: the two-player figures |
 
 The screen opens on `ALL_TIME`, and opening it again resets the page. Left and Right step the page with TINK; the first and the last are end stops, which say nothing. A click on the arrow either side of the word steps it the same way, and a click on the word itself does nothing (`pageArrowAt`, `layout.h`). `pageCanStep` is what the step and the arrows both ask: a page is there to step to unless it is past either end, or it is `SINGLE_PLAYER` and `singlePlayerShown` is false. The player's own profile shows every page; only another player's can be without its Single Player page ([below](#the-pictures)).
+
+### Another player's profile
+
+A room's Room menu opens the Profile screen for a seated player: a joiner's A on a card, and the host's `view profile` on a card's menu ([rooms.md](rooms.md#the-room-menu)).
+
+```cpp
+void openProfileOf(GameContext& game, std::uint8_t seat);
+std::optional<std::uint8_t> ProfileScreenState::viewingSeat;   // the seat shown; nothing for the player's own
+```
+
+`openProfileOf` resets the screens' state, sets `viewingSeat`, and opens `PROFILE` on `ALL_TIME` with the cursor shown and the screen-change cue. The host draws it from the seat as the room holds it, `subjectOf(room.roster[seat], roomIcons[seat], role)`, the role Mario's for the first seat and Luigi's for the rest, as the room's cards draw them; for the player's own profile, `ownProfileSubject` as before.
+
+| Press | What it does |
+|---|---|
+| Left, Right, a click on a page's arrow | step the pages that player shows: no Single Player page while they hide their one-player figures (`LinkedProfile::singlePlayerShown`) |
+| A, Start, a click where `edit profile` stands | nothing; there is no `edit profile` and no cursor |
+| B, the back arrow, the right button | back to the Room menu's cards, the menu's cursor where it was, with the screen-change cue |
+
+It gives way to the Room menu by itself, on the frame the room has something the menu acts on — a match the host starts, a match's end or the room's tie-breaker or end not yet shown, a player leaving, which moves the seats behind theirs, or, for a menu opened from the lobby, the round of a match this copy watches (`roomEventWaiting`, `render/screens/room/room_screens.h`) — or once that player's seat is no longer held; the menu then takes it on as it would. It is in the menu's picture: centered in the two-player picture while the menu was opened over the watched match, the Game Boy's otherwise (`pictureFor`). A room's next match is clocked from it as from the menu: the handshake elects a role there, where a byte on the player's own profile sends the copy to the title screen.
 
 ### A username is required
 
@@ -520,14 +540,19 @@ Sprites RoleFace(std::string_view keyStem, SerialRole role, int x, int y,
 The profile screens are two layers: the backdrop (`profile-backdrop`, depth 0) and the content (`profile`, depth `kProfileContentZ`, 10), which is the Profile screen, the menu, the notice or the name screen by `state` and `ui.naming`. The host draws it whenever `profileScreenShown` holds, with the player's own subject and their setting:
 
 ```cpp
-screen.layers = kirpich::render::ProfileScreen(
-    game.profileScreen, game.flow.gameState,
-    kirpich::render::ownProfileSubject(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
-                                       ownIcon),
-    settings.hideSinglePlayerStats, game.screens.cursorVisible, tiles, paletteIndex);
+const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+const kirpich::render::ProfileSubject subject =
+    seat && *seat < game.room.roster.size() && *seat < roomIcons.size()
+        ? kirpich::render::subjectOf(game.room.roster[*seat], roomIcons[*seat],
+                                     *seat == 0 ? kirpich::SerialRole::MASTER : kirpich::SerialRole::SLAVE)
+        : kirpich::render::ownProfileSubject(
+              profile, kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon);
+screen.layers = kirpich::render::ProfileScreen(game.profileScreen, game.flow.gameState, subject,
+                                               settings.hideSinglePlayerStats, game.screens.cursorVisible,
+                                               tiles, paletteIndex);
 ```
 
-**The Profile screen shows a subject**, a `ProfileSubject`. `ownProfileSubject` is the player's: editable, every page shown, Mario's face for an undrawn icon. `subjectOf` is another player's as their profile crossed the link: not editable, its Single Player page there only while they show those figures, and the face of `role`, the role they take. Another player's profile is the same screen without `edit profile` and its cursor. While they hide their one-player figures it has no Single Player page: All-Time has no left arrow, and a `ui.page` left on `SINGLE_PLAYER` draws All-Time. Nothing opens the screen for another player yet; the subject is there for the screens that will. The edit profile menu, the notice and the name screen are the player's own and read the subject's icon flag alone, and `hideSinglePlayerStats` is the value the menu's `hide my 1p stats` row draws.
+**The Profile screen shows a subject**, a `ProfileSubject`. `ownProfileSubject` is the player's: editable, every page shown, Mario's face for an undrawn icon. `subjectOf` is another player's as their profile crossed the link: not editable, its Single Player page there only while they show those figures, and the face of `role`, the role they take. Another player's profile is the same screen without `edit profile` and its cursor. While they hide their one-player figures it has no Single Player page: All-Time has no left arrow, and a `ui.page` left on `SINGLE_PLAYER` draws All-Time. A room's Room menu opens it for a seated player ([Another player's profile](#another-players-profile)). The edit profile menu, the notice and the name screen are the player's own and read the subject's icon flag alone, and `hideSinglePlayerStats` is the value the menu's `hide my 1p stats` row draws.
 
 On the Profile screen a label starts at `kLabelX` (16) and its value ends at `kValueEndX` (152) on the same line, the statistics pages' shape. The page's word stands centered at `kGroupLineY` (68), with the title screen's underline a pixel clear of the letters (`GlyphUnderline`, [declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), and an arrow a glyph's space either side of it where another page lies (`pageLeftArrowX`, `pageRightArrowX`, at `kProfileArrowZ`, 30). The page's four rows stand `kFigureRowPitch` (12) apart from `kFigureRowFirstY` (80), the last at `kRecordRowY` (116), and `edit profile` at `kEditProfileRowY` (128). The counts are decimal, the play time reads as the statistics pages' durations do (`formatDuration`): `5m 03s`, or `1h 02m` from an hour up, and the won-lost record is the matches won, a hyphen and the matches lost (`wonLostText`): `12-7`. A player who has set no username reads `player` there.
 
@@ -781,7 +806,8 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 | The characters a name takes | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares, and `nameCharOf` in `src/state/player_profile.cpp`, which reads a stored one |
 | Which figures a profile shows, or where they come from | `profileFigures` in `src/systems/profile_figures.cpp`, and each page's rows, `pageRows` in `src/render/screens/profile/screen.cpp` |
 | The Profile screen's pages, or their order | `ProfilePage` and `pageCanStep` in `src/render/screens/profile/profile_state.h`, and `pageWord` in its `layout.h` |
-| What another player's profile shows | `subjectOf` in `src/render/screens/profile/screen.cpp` |
+| What another player's profile shows | `subjectOf` in `src/render/screens/profile/screen.cpp`; which seat it is and the role's face, the profile branch in `src/main.cpp` |
+| What another player's profile does, and when it returns to the Room menu | `openProfileOf` and `profileScreen` in `src/render/screens/profile/profile.cpp`, and `roomEventWaiting` in `src/render/screens/room/room_screens.cpp` |
 | Which figures Hide My 1P Stats keeps back | `linkedProfile` in `src/state/player_profile.cpp`; the setting is `Settings::hideSinglePlayerStats` in `src/state/settings.h` |
 | The words and positions, the notice's among them | `src/render/screens/profile/layout.h`; the connection menu's are in `src/render/screens/connect/layout.h` |
 | The rows and what each press does | `EditProfileRow` in `src/render/screens/profile/profile_state.h`, and the dispatch tables in `src/render/screens/profile/profile.cpp`, `src/render/screens/icon_library/icon_library.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |

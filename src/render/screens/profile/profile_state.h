@@ -1,8 +1,9 @@
 #pragma once
 
-// What the profile screens are currently showing: which of the Profile screen's pages is up, which row the
-// edit profile menu's cursor is on, whether the name screen is up - over the menu or over the notice that a
-// username is required - the username written on it so far, and whether the menu is asking to reset the icon.
+// What the profile screens are currently showing: whose profile the Profile screen shows and which of its pages
+// is up, which row the edit profile menu's cursor is on, whether the name screen is up - over the menu or over the
+// notice that a username is required - the username written on it so far, and whether the menu is asking to reset
+// the icon.
 //
 // This is the screens' own state, not the player's. The profile they show and edit lives in
 // state/player_profile.h and outlives a reset; where the cursor sits does not. It is a GameContext
@@ -12,6 +13,7 @@
 // (GameContext::reset), and opening the Profile screen or the notice does the same.
 
 #include <cstdint>
+#include <optional>
 
 #include "systems/name_entry.h"
 
@@ -43,6 +45,10 @@ inline constexpr int kProfilePageCount = static_cast<int>(ProfilePage::MULTIPLAY
 struct ProfileScreenState {
     // The Profile screen's page.
     ProfilePage page = ProfilePage::ALL_TIME;
+
+    // The seat of the room's player whose profile the screen shows, opened from the Room menu
+    // (openProfileOf, render/screens/profile/profile.h); nothing while it shows the player's own.
+    std::optional<std::uint8_t> viewingSeat{};
 
     EditProfileRow editRow = EditProfileRow::USERNAME;
 

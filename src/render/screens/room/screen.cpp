@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "render/components/back_button.h"
 #include "render/components/background_layer.h"
@@ -16,6 +17,7 @@
 #include "render/components/sprite_layer.h"
 #include "render/components/yes_no_question.h"
 #include "render/screens/connect/room_lines.h"
+#include "render/screens/room/card_list.h"
 #include "render/screens/room/layout.h"
 #include "render/screens/room/roster.h"
 
@@ -44,11 +46,19 @@ public:
         add(NoticeLines(passages, y, kResultLineStep, width, 0, atlas_, ramp_));
     }
 
+    void addRegions(const Regions& part) { regions_.insert(regions_.end(), part.begin(), part.end()); }
+
     // A player's card in its border, by the role they take.
     void card(const LinkedProfile& profile, SerialRole role, const IconSheet& sheet) {
-        add(PlayerCard("room-card", profile, role, sheet, kCardLayout, atlas_, ramp_));
-        regions_ = BoxBorder("room-card", kCardX, kCardY, kCardWidth, kCardHeight, kCardBorder,
-                             shadesOf(atlas_, ramp_)[0]);
+        cardAt("room-card", profile, role, sheet, kCardY);
+    }
+
+    // The same, keyed from `keyStem`, its box's top at `top`.
+    void cardAt(std::string_view keyStem, const LinkedProfile& profile, SerialRole role, const IconSheet& sheet,
+                int top) {
+        add(PlayerCard(keyStem, profile, role, sheet, menuCardLayout(top), atlas_, ramp_));
+        addRegions(BoxBorder(keyStem, kCardX, static_cast<float>(top), kCardWidth, kCardHeight, kCardBorder,
+                             shadesOf(atlas_, ramp_)[0]));
     }
 
     [[nodiscard]] const TileAtlas& atlas() const { return atlas_; }
@@ -104,7 +114,8 @@ void lobbyPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich:
 // A room's end-of-match screen, by what the match came to for this copy.
 void roomResultPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
                        std::span<const IconSheet> roomIcons) {
-    const std::optional<int> next = room.lastMatch ? room.lastMatch->next : std::nullopt;
+    const std::optional<kirpich::MatchEnd>& end  = room.lastMatch ? room.lastMatch : ui.shownMatch;
+    const std::optional<int>               next = end ? end->next : std::nullopt;
     const LinkedProfile*     challenger = seatProfile(room, next);
 
     if (ui.played && !ui.won) {
@@ -115,9 +126,9 @@ void roomResultPicture(Picture& p, const kirpich::RoomScreenState& ui, const kir
         if (ui.played) {
             p.centered(kYouWon, kResultWordsY);
             if (challenger != nullptr) p.centered(kTheNextChallenger, kChallengerWordsY);
-        } else if (room.lastMatch) {
-            const LinkedProfile* winner = seatProfile(room, room.lastMatch->winner);
-            const LinkedProfile* loser  = seatProfile(room, room.lastMatch->loser);
+        } else if (end) {
+            const LinkedProfile* winner = seatProfile(room, end->winner);
+            const LinkedProfile* loser  = seatProfile(room, end->loser);
             const std::string    who =
                 winner == nullptr ? std::string{}
                 : loser == nullptr
@@ -150,11 +161,12 @@ void hostGameResultPicture(Picture& p, const kirpich::RoomScreenState& ui, Seria
     }
 }
 
-void updatesPicture(Picture& p, const kirpich::RoomState& room) {
+void updatesPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room) {
     p.centered(kUpdatesHeading, kScreenHeadingY);
+    const std::vector<LinkedProfile>& departures = room.departures.empty() ? ui.shownDepartures : room.departures;
     int       y   = kUpdatesFirstY;
     const int end = kUpdatesFirstY + kUpdatesMaxLines * kResultLineStep;
-    for (const LinkedProfile& gone : room.departures) {
+    for (const LinkedProfile& gone : departures) {
         const std::string                   passage = std::string{nameOf(gone)} + " " + std::string{kHasLeftTheRoom};
         const std::array<std::string_view, 1> one{passage};
         const int lines = noticeLineCount(one, kUpdatesWidth);
@@ -174,6 +186,80 @@ void tieBreakPicture(Picture& p, const kirpich::RoomState& room, std::span<const
     if (room.hosting) {
         p.centered(kTieBreakHostPresses, kNoticePressesY);
     }
+}
+
+// The Room menu's cards: the lobby's heading and count line, two of the seats' cards with the cursor's corners and
+// the standing winner's mark, and the presses - a member's, or the host's, whose Start opens its menu.
+void menuCardsPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
+                      std::span<const IconSheet> roomIcons, bool blinkOn) {
+    const std::string countLine = std::string{connect::roomKindWord(room.kind)} + "  " +
+                                  connect::roomCountLine(static_cast<int>(room.roster.size()), room.maxPlayers);
+    p.centered(lobbyHeading(room), kScreenHeadingY);
+    p.centered(countLine, kRoomCountLineY);
+    CardListPicture cards = CardList(room, ui.menu.first, ui.menu.cursor, roomIcons, blinkOn, p.atlas(), p.ramp());
+    p.add(cards.sprites);
+    p.addRegions(cards.regions);
+    p.centered(room.hosting ? kMenuHostPresses : kMenuPresses, kNoticePressesY);
+}
+
+// A row of one of the host's two menus, and the cursor before it while it is the cursor's and the blink is on.
+void menuRow(Picture& p, std::string_view label, int y, bool cursorHere, bool blinkOn) {
+    p.add(Glyphs(label, connect::kLabelX, y, kGlyph, p.atlas(), p.ramp()));
+    if (cursorHere && blinkOn) {
+        p.add(Glyphs(connect::kCursor, connect::kCursorX, y, kGlyph, p.atlas(), p.ramp()));
+    }
+}
+
+// The card menu: the card of the seat the cursor is on, then `view profile` and, on every card but the host's own,
+// `remove player`.
+void cardMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
+                     std::span<const IconSheet> roomIcons, bool blinkOn) {
+    p.centered(lobbyHeading(room), kScreenHeadingY);
+    const int seat = ui.menu.cursor;
+    if (const LinkedProfile* profile = seatProfile(room, seat)) {
+        p.cardAt("room-menu-card", *profile, seat == 0 ? SerialRole::MASTER : SerialRole::SLAVE,
+                 sheetFor(roomIcons, seat), kCardMenuCardY);
+    }
+    const bool onRemove = ui.menu.cardRow == kirpich::RoomCardMenuRow::REMOVE_PLAYER;
+    menuRow(p, kViewProfile, menuRowY(kCardMenuFirstRowY, 0), !onRemove, blinkOn);
+    if (kirpich::cardMenuOffersRemove(room, seat)) {
+        menuRow(p, kRemovePlayer, menuRowY(kCardMenuFirstRowY, 1), onRemove, blinkOn);
+    }
+    p.centered(kBackPress, kNoticePressesY);
+}
+
+// The host's menu: `end game` while the room can end, then `close room`.
+void hostMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, bool blinkOn) {
+    using kirpich::RoomHostMenuRow;
+    p.centered(lobbyHeading(room), kScreenHeadingY);
+    const int cursorRow = kirpich::hostMenuRowIndex(room, ui.menu.hostRow);
+    if (kirpich::hostMenuOffersEnd(room)) {
+        const int endRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::END_GAME);
+        menuRow(p, kEndGame, menuRowY(kHostMenuFirstRowY, endRow), cursorRow == endRow, blinkOn);
+    }
+    const int closeRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::CLOSE_ROOM);
+    menuRow(p, kCloseRoom, menuRowY(kHostMenuFirstRowY, closeRow), cursorRow == closeRow, blinkOn);
+    p.centered(kBackPress, kNoticePressesY);
+}
+
+// The two lines of the question the Room menu is asking.
+std::pair<std::string, std::string> menuQuestionLines(const kirpich::RoomScreenState& ui,
+                                                      const kirpich::RoomState& room) {
+    switch (ui.menu.ask) {
+        case kirpich::RoomMenuAsk::REMOVE: {
+            const LinkedProfile* profile = seatProfile(room, ui.menu.cursor);
+            const std::string_view name  = profile != nullptr ? nameOf(*profile) : kirpich::kUnnamedPlayer;
+            return {std::string{kRemoveFirstWord} + " " + std::string{name}, std::string{kFromTheRoomLine}};
+        }
+        case kirpich::RoomMenuAsk::END: {
+            const LinkedProfile* winner = seatProfile(room, room.standing);
+            const std::string_view name = winner != nullptr ? nameOf(*winner) : kirpich::kUnnamedPlayer;
+            return {std::string{kEndTheGameLine}, std::string{name} + " " + std::string{kHasWonLine}};
+        }
+        case kirpich::RoomMenuAsk::CLOSE:
+            return {std::string{kCloseFirstLine}, std::string{kTheRoomLine}};
+    }
+    return {};
 }
 
 void choicePicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, bool blinkOn) {
@@ -200,7 +286,7 @@ void choicePicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich
 
 bool roomScreenShown(GameState state) noexcept {
     return state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT || state == GameState::ROOM_UPDATES ||
-           state == GameState::ROOM_TIE_BREAK || state == GameState::ROOM_CHOICE;
+           state == GameState::ROOM_TIE_BREAK || state == GameState::ROOM_CHOICE || state == GameState::ROOM_MENU;
 }
 
 Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, GameState state,
@@ -213,6 +299,13 @@ Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& 
             BackgroundLayer("room-backdrop", 0, Backdrop(atlas, ramp)),
             YesNoQuestion("room-question", lobbyHeading(room), room.hosting ? kCloseFirstLine : kLeaveFirstLine,
                           kTheRoomLine, ui.answerYes, blinkOn, atlas, ramp),
+        };
+    }
+    if (ui.asking && state == GameState::ROOM_MENU) {
+        const auto [first, second] = menuQuestionLines(ui, room);
+        return {
+            BackgroundLayer("room-backdrop", 0, Backdrop(atlas, ramp)),
+            YesNoQuestion("room-question", lobbyHeading(room), first, second, ui.answerYes, blinkOn, atlas, ramp),
         };
     }
     Picture p(atlas, ramp);
@@ -231,7 +324,7 @@ Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& 
             break;
         case GameState::ROOM_UPDATES:
             p.add(BackButton(ui.mouseHere, atlas, ramp));
-            updatesPicture(p, room);
+            updatesPicture(p, ui, room);
             break;
         case GameState::ROOM_TIE_BREAK:
             p.add(BackButton(ui.mouseHere, atlas, ramp));
@@ -241,6 +334,14 @@ Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& 
             // The host's ways out are its two rows; a joiner's back arrow asks to leave, as the lobby's does.
             if (!room.hosting) p.add(BackButton(ui.mouseHere, atlas, ramp));
             choicePicture(p, ui, room, blinkOn);
+            break;
+        case GameState::ROOM_MENU:
+            p.add(BackButton(ui.mouseHere, atlas, ramp));
+            switch (ui.menu.view) {
+                case kirpich::RoomMenuView::CARDS:     menuCardsPicture(p, ui, room, roomIcons, blinkOn); break;
+                case kirpich::RoomMenuView::CARD_MENU: cardMenuPicture(p, ui, room, roomIcons, blinkOn); break;
+                case kirpich::RoomMenuView::HOST_MENU: hostMenuPicture(p, ui, room, blinkOn); break;
+            }
             break;
         default:
             break;

@@ -195,11 +195,11 @@ TEST(SerialLink, TheTitleScreenElectsRoles) {
     EXPECT_EQ(dialer.link.handshakeWait, 0);
 }
 
-// A room's next match is clocked from its lobby, its result screen, its Room Updates page, its tie-breaker screen
-// or its choice screen, and each elects a role as the title screen does.
+// A room's next match is clocked from its lobby, its result screen, its Room Updates page, its tie-breaker screen,
+// its choice screen or its Room menu, and each elects a role as the title screen does.
 TEST(SerialLink, TheRoomsScreensElectRoles) {
     for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
-                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE}) {
+                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE, GameState::ROOM_MENU}) {
         GameContext dialer = atTitle();
         GameContext dialed = atTitle();
         dialer.flow.gameState = screen;
@@ -210,6 +210,25 @@ TEST(SerialLink, TheRoomsScreensElectRoles) {
         EXPECT_EQ(dialer.multiplayer.role, SerialRole::MASTER);
         EXPECT_EQ(dialed.flow.gameState, screen) << "a room's screen is not sent to the title";
     }
+}
+
+// Another player's profile, opened from the Room menu, is told its next match as the menu is; the player's own
+// profile is not in a room, and a byte there sends the copy to the title.
+TEST(SerialLink, AnotherPlayersProfileElectsRoles) {
+    GameContext dialer                 = atTitle();
+    GameContext viewer                 = atTitle();
+    dialer.flow.gameState              = GameState::ROOM_LOBBY;
+    viewer.flow.gameState              = GameState::PROFILE;
+    viewer.profileScreen.viewingSeat   = 0;
+    sys::startHandshake(dialer);
+    exchange(dialer, viewer);
+    EXPECT_EQ(viewer.multiplayer.role, SerialRole::SLAVE);
+    EXPECT_EQ(viewer.flow.gameState, GameState::PROFILE);
+
+    GameContext own       = atTitle();
+    own.flow.gameState    = GameState::PROFILE;
+    sys::onClockArrived(own, kMaster);
+    EXPECT_EQ(own.flow.gameState, GameState::INIT_TITLE_SCREEN);
 }
 
 // A copy watching a room's match is told its next match there, and so is one with the settings screen - or any

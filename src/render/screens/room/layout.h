@@ -1,8 +1,8 @@
 #pragma once
 
-// Where a room's six screens put things, in viewport pixels, and every word they draw.
+// Where a room's seven screens put things, in viewport pixels, and every word they draw.
 //
-// The first five are laid out as the connect screens' notices are, and share their places
+// All but the watched match are laid out as the connect screens' notices are, and share their places
 // (render/screens/connect/layout.h): a heading at the top, centered lines under it, the card in its box near
 // the bottom, and the presses on the bottom line.
 //
@@ -16,6 +16,11 @@
 //                      each ending with the player's series wins and losses; the host's presses
 //   the choice         the lobby's heading; who won the room; the host's two rows with the cursor before the
 //                      chosen one, or a joiner's `waiting for the host`
+//   the Room menu      the lobby's heading and count line; two of the seats' cards, each the connect screens'
+//                      card in its box, the cursor's corners around one and the standing winner's marked, with an
+//                      arrow over or under them where more lie; the presses. On the host, a card's own menu - the
+//                      card, then `view profile` and `remove player` - and the host's menu, `end game` and `close
+//                      room`, each row at the connect screens' label column with the cursor before it
 //   the watched match  the master's relayed screen, with the challenger's portrait in the next-piece box and the
 //                      glasses in the bar, placed on the round's own cells
 //
@@ -209,6 +214,102 @@ inline constexpr int kGlassesWidth     = 16;
 inline constexpr int kGlassesX = kBarStripFirstCol * kGlyph + (kBarStripCols * kGlyph - kGlassesWidth) / 2;
 inline constexpr int kGlassesY = kBarStripRow * kGlyph;
 
+// ── The Room menu ───────────────────────────────────────────────────────────────────────────────
+
+// The cards' presses: a member's, the host's, and the one press of the host's two menus.
+inline constexpr std::string_view kMenuPresses     = "a profile  b back";
+inline constexpr std::string_view kMenuHostPresses = "start menu  b back";
+inline constexpr std::string_view kBackPress       = "b back";
+
+// The card menu's two rows, and the host's menu's first; its second is kCloseRoom.
+inline constexpr std::string_view kViewProfile  = "view profile";
+inline constexpr std::string_view kRemovePlayer = "remove player";
+inline constexpr std::string_view kEndGame      = "end game";
+
+// The questions the menu asks under its heading: `remove <name>` / `from the room?`; `end the game?` /
+// `<standing winner> has won`; and closing the room, which asks the lobby's kCloseFirstLine / kTheRoomLine.
+inline constexpr std::string_view kRemoveFirstWord = "remove";
+inline constexpr std::string_view kFromTheRoomLine = "from the room?";
+inline constexpr std::string_view kEndTheGameLine  = "end the game?";
+inline constexpr std::string_view kHasWonLine      = "has won";
+
+// The cards: the lobby's heading and count line over kMenuCards of them, from kMenuCardFirstY kMenuCardPitch
+// apart, each the connect screens' card in its box at kCardX, kCardWidth by kCardHeight. The cursor is the icon
+// library's corners, kMenuSelectMargin outside the cursor's card's box. The scroll arrows stand at kScrollArrowX,
+// up over the first card and down under the second.
+inline constexpr int kMenuCards        = 2;
+inline constexpr int kMenuCardFirstY   = 52;
+inline constexpr int kMenuCardPitch    = 36;
+inline constexpr int kMenuSelectMargin = 2;
+inline constexpr int kMenuUpArrowY     = 44;
+inline constexpr int kMenuDownArrowY   = 124;
+
+// The top of the card shown `shown` from the first, 0 or 1.
+[[nodiscard]] constexpr int menuCardY(int shown) noexcept { return kMenuCardFirstY + shown * kMenuCardPitch; }
+
+// The standing winner's mark: an arrow at kStandingMarkX pointing at its card, level with the card's score row.
+inline constexpr int kMenuMarkDrop = 12;
+
+// The connect screens' card laid out with its box's top at `top` in place of kCardY.
+[[nodiscard]] constexpr PlayerCardLayout menuCardLayout(int top) noexcept {
+    const int drop = top - kCardY;
+    return {.iconX     = kCardLayout.iconX,
+            .iconY     = kCardLayout.iconY + drop,
+            .textX     = kCardLayout.textX,
+            .nameY     = kCardLayout.nameY + drop,
+            .scoreY    = kCardLayout.scoreY + drop,
+            .recordY   = kCardLayout.recordY + drop,
+            .valueEndX = kCardLayout.valueEndX};
+}
+
+// The shown card under a pixel - 0 for the first, 1 for the second - its box and its corners' margin around it;
+// nothing off both.
+[[nodiscard]] constexpr std::optional<int> menuCardAt(int x, int y) noexcept {
+    if (x < kCardX - kMenuSelectMargin || x >= kCardX + kCardWidth + kMenuSelectMargin) {
+        return std::nullopt;
+    }
+    for (int shown = 0; shown < kMenuCards; ++shown) {
+        const int top = menuCardY(shown);
+        if (y >= top - kMenuSelectMargin && y < top + kCardHeight + kMenuSelectMargin) return shown;
+    }
+    return std::nullopt;
+}
+
+// The cards' scroll arrow under a pixel, a glyph's square around each: true for down, false for up, nothing off
+// both.
+[[nodiscard]] constexpr std::optional<bool> menuScrollArrowAt(int x, int y) noexcept {
+    if (x < kScrollArrowX || x >= kScrollArrowX + kGlyph) {
+        return std::nullopt;
+    }
+    if (y >= kMenuDownArrowY && y < kMenuDownArrowY + kGlyph) return true;
+    if (y >= kMenuUpArrowY && y < kMenuUpArrowY + kGlyph) return false;
+    return std::nullopt;
+}
+
+// The card menu: the card's box at kCardMenuCardY, and its rows at connect::kLabelX, kMenuRowPitch apart from
+// kCardMenuFirstRowY. The host's menu: its rows the same, from kHostMenuFirstRowY. The cursor stands before the
+// row it is on at connect::kCursorX.
+inline constexpr int kCardMenuCardY     = 32;
+inline constexpr int kCardMenuFirstRowY = 76;
+inline constexpr int kHostMenuFirstRowY = 72;
+inline constexpr int kMenuRowPitch      = 16;
+
+// The line of row `row` of a menu whose first row stands at `firstY`.
+[[nodiscard]] constexpr int menuRowY(int firstY, int row) noexcept { return firstY + row * kMenuRowPitch; }
+
+// The row of a menu of `rows` rows from `firstY` under a pixel: its line and connect::kRowMargin above and below
+// it, across the screen; nothing off them.
+[[nodiscard]] constexpr std::optional<int> menuRowAt(int firstY, int rows, int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    for (int row = 0; row < rows; ++row) {
+        const int line = menuRowY(firstY, row);
+        if (y >= line - connect::kRowMargin && y < line + kGlyph + connect::kRowMargin) return row;
+    }
+    return std::nullopt;
+}
+
 // ── Depths ──────────────────────────────────────────────────────────────────────────────────────
 
 // The content draws over the backdrop; the arrows stand above the glyphs and the pictures inside it.
@@ -266,5 +367,43 @@ static_assert(kGlassesX >= kBarStripFirstCol * kGlyph &&
                   kGlassesX + kGlassesWidth <= (kBarStripFirstCol + kBarStripCols) * kGlyph,
               "the glasses run out of the bar's strip");
 static_assert((kBarStripFirstCol + kBarStripCols) * kGlyph <= kScreenWidth, "the bar's strip runs off the screen");
+static_assert(kRoomCountLineY + kGlyph <= kMenuUpArrowY, "the count line runs into the cards' up arrow");
+static_assert(kMenuUpArrowY + kGlyph <= kMenuCardFirstY, "the cards' up arrow runs into the first card");
+static_assert(menuCardY(0) + kCardHeight + kMenuSelectMargin <= menuCardY(1) - kMenuSelectMargin,
+              "the first card's corners run into the second card's");
+static_assert(menuCardY(kMenuCards - 1) + kCardHeight + kMenuSelectMargin <= kMenuDownArrowY,
+              "the last card's corners run into the down arrow");
+static_assert(kMenuDownArrowY + kGlyph <= kNoticePressesY, "the down arrow runs into the presses");
+static_assert(kCardX - kMenuSelectMargin >= 0 && kCardX + kCardWidth + kMenuSelectMargin <= kScreenWidth,
+              "a card's corners run off the screen");
+static_assert(menuCardLayout(kCardY).nameY == kCardLayout.nameY &&
+                  menuCardLayout(kCardY).recordY == kCardLayout.recordY,
+              "a card at the connect screens' top is their card");
+static_assert(menuCardLayout(kMenuCardFirstY).iconY == 56 && menuCardLayout(kMenuCardFirstY).textX == 28,
+              "the first card stands where the approved picture has it");
+static_assert(kMenuCardFirstY + kMenuMarkDrop + kGlyph <= kMenuCardFirstY + kCardHeight,
+              "the standing winner's mark runs past its card");
+static_assert(menuCardAt(kCardX, menuCardY(0)) == 0 && menuCardAt(kCardX, menuCardY(1) + kCardHeight - 1) == 1 &&
+                  !menuCardAt(kCardX, kMenuDownArrowY + 1) && !menuCardAt(kCardX, kRoomCountLineY),
+              "the cards are found in their boxes alone");
+static_assert(static_cast<int>(kMenuHostPresses.size()) * kGlyph <= kScreenWidth,
+              "the host's presses are wider than the screen");
+static_assert(kCardMenuCardY >= kScreenHeadingY + kGlyph, "the card menu's card runs into the heading");
+static_assert(kCardMenuCardY + kCardHeight + connect::kRowMargin <= kCardMenuFirstRowY - connect::kRowMargin,
+              "the card menu's card runs into its first row");
+static_assert(menuRowY(kCardMenuFirstRowY, 1) + kGlyph + connect::kRowMargin <= kNoticePressesY - connect::kRowMargin,
+              "the card menu's last row runs into the presses");
+static_assert(menuRowY(kHostMenuFirstRowY, 1) + kGlyph + connect::kRowMargin <= kNoticePressesY - connect::kRowMargin,
+              "the host's menu's last row runs into the presses");
+static_assert(kMenuRowPitch >= kGlyph + 2 * connect::kRowMargin, "two rows' lines overlap");
+static_assert(connect::kLabelX + static_cast<int>(kRemovePlayer.size()) * kGlyph <= kScreenWidth,
+              "`remove player` runs off the screen");
+static_assert(static_cast<int>(kRemoveFirstWord.size() + 1 + kirpich::kUsernameLength) * kGlyph <= kScreenWidth,
+              "`remove` and a full name are wider than the screen");
+static_assert(static_cast<int>(kirpich::kUsernameLength + 1 + kHasWonLine.size()) * kGlyph <= kScreenWidth,
+              "a full name and `has won` are wider than the screen");
+static_assert(menuRowAt(kHostMenuFirstRowY, 2, connect::kLabelX, menuRowY(kHostMenuFirstRowY, 1)) == 1 &&
+                  !menuRowAt(kHostMenuFirstRowY, 2, connect::kLabelX, kNoticePressesY),
+              "a menu's rows are found on their lines alone");
 
 }  // namespace kirpich::render::room

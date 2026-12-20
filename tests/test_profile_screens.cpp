@@ -1432,3 +1432,124 @@ TEST(ProfileScreens, HidingMyStatsLeavesMyOwnProfileWhole) {
     frame(game, {}, {Action::MenuLeft});
     EXPECT_EQ(game.profileScreen.page, ProfilePage::SINGLE_PLAYER);
 }
+
+// ── Another player's profile, from the Room menu ────────────────────────────────────────────────
+
+namespace {
+
+// A room of three, this copy on the Room menu with its cursor on the second seat, which opens that player's
+// profile. `singlePlayerShown` is whether that player shows their one-player figures.
+GameContext viewingSecondSeat(bool singlePlayerShown = true) {
+    GameContext game;
+    game.room.inRoom = true;
+    for (const std::string_view name : {"ann", "bob", "cid"}) {
+        kirpich::LinkedProfile seat;
+        seat.name              = nameOf(name);
+        seat.singlePlayerShown = singlePlayerShown;
+        game.room.roster.push_back(seat);
+    }
+    game.flow.gameState              = GameState::ROOM_MENU;
+    game.roomScreen.menu.cursor      = 1;
+    game.roomScreen.menu.view        = kirpich::RoomMenuView::CARD_MENU;
+    game.roomScreen.menu.seats       = 3;
+    sys::openProfileOf(game, 1);
+    return game;
+}
+
+}  // namespace
+
+// openProfileOf opens the Profile screen on All-Time for the seat it names, with the screen-change cue.
+TEST(ProfileScreens, AnotherPlayersProfileOpensOnAllTime) {
+    GameContext game = viewingSecondSeat();
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_EQ(game.profileScreen.viewingSeat, std::optional<std::uint8_t>{1});
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(game.screens.cursorVisible);
+}
+
+// Another player's profile is not this player's to edit: A, Start and a click on the edit row do nothing.
+TEST(ProfileScreens, AnotherPlayersProfileCannotBeEdited) {
+    Player player;
+    for (const Action press : {Action::Confirm, Action::Start}) {
+        GameContext game = viewingSecondSeat();
+        frame(game, player.wiring(), {press});
+        EXPECT_EQ(game.flow.gameState, GameState::PROFILE) << static_cast<int>(press);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    GameContext game = viewingSecondSeat();
+    frame(game, player.wiring(), {}, {},
+          sys::PointerState{.cursor = {60, kirpich::render::profile::kEditProfileRowY + 2},
+                            .onScreen = true,
+                            .clicked  = true});
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_TRUE(player.saved.empty());
+}
+
+// B, the back arrow and the right button return to the Room menu's cards, its cursor where it was.
+TEST(ProfileScreens, AnotherPlayersProfileReturnsToTheRoomMenu) {
+    const std::array<sys::PointerState, 3> ways{
+        sys::PointerState{},
+        sys::PointerState{.cursor = {6, 6}, .onScreen = true, .clicked = true},
+        sys::PointerState{.cursor = {80, 80}, .onScreen = true, .rightClicked = true},
+    };
+    for (std::size_t way = 0; way < ways.size(); ++way) {
+        GameContext game = viewingSecondSeat();
+        if (way == 0) {
+            frame(game, {}, {Action::Back});
+        } else {
+            frame(game, {}, {}, {}, ways[way]);
+        }
+        EXPECT_EQ(game.flow.gameState, GameState::ROOM_MENU) << way;
+        EXPECT_EQ(game.roomScreen.menu.view, kirpich::RoomMenuView::CARDS) << way;
+        EXPECT_EQ(game.roomScreen.menu.cursor, 1) << way;
+        EXPECT_FALSE(game.profileScreen.viewingSeat.has_value()) << way;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN) << way;
+    }
+}
+
+// Its pages are the ones that player shows: with their one-player figures hidden, All-Time is the first.
+TEST(ProfileScreens, AnotherPlayersProfileStepsTheirPages) {
+    GameContext hidden = viewingSecondSeat(false);
+    frame(hidden, {}, {Action::MenuLeft});
+    EXPECT_EQ(hidden.profileScreen.page, ProfilePage::ALL_TIME);
+    EXPECT_EQ(hidden.audioCues.square, SquareSfxId::NONE);
+    frame(hidden, {}, {}, {}, sys::PointerState{.cursor = {34, 70}, .onScreen = true, .clicked = true});
+    EXPECT_EQ(hidden.profileScreen.page, ProfilePage::ALL_TIME) << "no arrow to click";
+
+    GameContext shown = viewingSecondSeat(true);
+    frame(shown, {}, {Action::MenuLeft});
+    EXPECT_EQ(shown.profileScreen.page, ProfilePage::SINGLE_PLAYER);
+    EXPECT_EQ(shown.audioCues.square, SquareSfxId::TINK);
+}
+
+// It gives way to the Room menu on the frame the room has something for the menu - a match starting, a match's end
+// not yet shown, the room's end, a player leaving, whose seat moves the seats behind it - or that player's seat is no
+// longer held.
+TEST(ProfileScreens, AnotherPlayersProfileGivesWayToTheRoom) {
+    for (int event = 0; event < 6; ++event) {
+        GameContext game = viewingSecondSeat();
+        switch (event) {
+            case 0: game.room.matchStart = kirpich::RoomMatchStart{}; break;
+            case 1: game.room.lastMatch = kirpich::MatchEnd{.winner = 0, .loser = 2}; break;
+            case 2: game.room.phase = kirpich::RoomPhase::OVER; break;
+            case 3: game.room.roster.resize(1); break;
+            case 4:
+                game.room.watching                     = true;
+                game.room.watched.screen.roundOnScreen = true;
+                break;
+            case 5: game.room.roster.erase(game.room.roster.begin()); break;  // a seat ahead leaves
+        }
+        frame(game, {});
+        EXPECT_EQ(game.flow.gameState, GameState::ROOM_MENU) << event;
+    }
+
+    // Opened from a menu over the watched match, the match going on is nothing new.
+    GameContext watching                       = viewingSecondSeat();
+    watching.roomScreen.menu.returnTo          = GameState::SPECTATING;
+    watching.room.watching                     = true;
+    watching.room.watched.screen.roundOnScreen = true;
+    frame(watching, {});
+    EXPECT_EQ(watching.flow.gameState, GameState::PROFILE);
+}
+

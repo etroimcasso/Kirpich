@@ -1220,6 +1220,109 @@ TEST(LinkTransport, TwoMatchesInARoomRunEndToEnd) {
     }
 }
 
+// The host loses the first match of a room of three, and starts the next from its end-of-match screen: the two
+// joiners play it through the host, and the host goes to watch it once its round reaches it.
+TEST(LinkTransport, AHostThatLostWatchesTheNextMatch) {
+    const std::string tag = "room host lost";
+    RoomOf            r{tag, 2, 4};
+    RoomCopy          ann{"ann"};
+    RoomCopy          bob{"bob"};
+    ASSERT_TRUE(r.seat(tag, 0, ann));
+    ASSERT_TRUE(r.seat(tag, 1, bob));
+    for (RoomCopy* c : {&r.host, &ann, &bob}) {
+        c->game.multiplayer.isMultiplayer = true;
+        c->game.flow.twoPlayerRules.wins  = 1;
+        c->game.flow.gameState            = GameState::ROOM_LOBBY;
+    }
+    r.host.game.room.hosting = true;
+
+    const auto draw = two_player_test::standInDraw();
+    struct Wired {
+        sys::GameStateDispatcher dispatcher;
+        retropp::ActionSet       held;
+    };
+    Wired host, annW, bobW;
+    const auto install = [&](Wired& w, RoomCopy& c) {
+        const sys::TwoPlayerWiring wiring{.draw = draw, .garbageFold = two_player_test::standInFold()};
+        sys::installTwoPlayerSetupHandlers(w.dispatcher, wiring);
+        sys::installTwoPlayerRoundHandler(w.dispatcher, wiring);
+        sys::installTwoPlayerVictoryHandlers(w.dispatcher, nullptr);
+        sys::installGameplayHandlers(w.dispatcher, sys::GameplayWiring{.draw = draw});
+        sys::installLinkNotice(w.dispatcher);
+        sys::installRoomScreens(
+            w.dispatcher,
+            sys::RoomWiring{.startMatch = [&c] { return c.transport.startRoomMatch(c.game); },
+                            .report     = [&c](bool won) { c.transport.reportResult(c.game, won); }},
+            {});
+    };
+    install(host, r.host);
+    install(annW, ann);
+    install(bobW, bob);
+
+    const auto tick = [&] {
+        for (auto [w, c] : {std::pair{&host, &r.host}, std::pair{&annW, &ann}, std::pair{&bobW, &bob}}) {
+            c->transport.holdOpen(c == &r.host);
+            c->transport.drain(c->game);
+            w->dispatcher.tick(c->game, w->held);
+            sys::linkBeat(c->game);
+            sys::animateLineClear(c->game, draw);
+            sys::playingFieldWipeTick(c->game, draw);
+            c->transport.send(c->game);
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    };
+    const auto runUntil = [&](const std::function<bool()>& done, int limit = 6000) {
+        for (int i = 0; i < limit; ++i) {
+            if (done()) return true;
+            tick();
+        }
+        return done();
+    };
+    const auto press = [&](Wired& w, kirpich::Action a) {
+        w.held.set(retropp::actionId(a), true);
+        tick();
+        w.held = retropp::ActionSet{};
+        tick();
+    };
+    const auto state = [](const RoomCopy& c) { return int(c.game.flow.gameState); };
+    const auto playMatch = [&](RoomCopy& a, Wired& aW, RoomCopy& b, Wired& bW, RoomCopy& winner) {
+        const bool music = runUntil([&] {
+            return a.game.flow.gameState == GameState::SELECT_2P_MUSIC &&
+                   b.game.flow.gameState == GameState::SELECT_2P_MUSIC;
+        }, 3000);
+        EXPECT_TRUE(music) << state(a) << " " << state(b);
+        Wired& masterSide = a.game.multiplayer.role == SerialRole::MASTER ? aW : bW;
+        press(masterSide, kirpich::Action::Start);
+        EXPECT_TRUE(runUntil([&] {
+            return a.game.flow.gameState == GameState::SELECT_2P_HEIGHT &&
+                   b.game.flow.gameState == GameState::SELECT_2P_HEIGHT;
+        }, 3000)) << state(a) << " " << state(b);
+        press(masterSide, kirpich::Action::Start);
+        EXPECT_TRUE(runUntil([&] {
+            return a.game.flow.gameState == GameState::TWO_PLAYER_GAME &&
+                   b.game.flow.gameState == GameState::TWO_PLAYER_GAME;
+        }, 3000)) << "round " << state(a) << " " << state(b);
+        winner.game.multiplayer.linesGoalReached = true;
+    };
+
+    // The first match: the host against ann, and ann wins.
+    press(host, kirpich::Action::Start);
+    playMatch(r.host, host, ann, annW, ann);
+    ASSERT_TRUE(runUntil([&] {
+        return r.host.game.flow.gameState == GameState::ROOM_RESULT &&
+               ann.game.flow.gameState == GameState::ROOM_RESULT && r.host.game.room.canStart;
+    })) << "result host " << state(r.host) << " ann " << state(ann) << " bob " << state(bob);
+    EXPECT_TRUE(r.host.game.roomScreen.played);
+    EXPECT_FALSE(r.host.game.roomScreen.won);
+
+    // The host starts the next, ann against bob, from its end-of-match screen.
+    press(host, kirpich::Action::Start);
+    playMatch(ann, annW, bob, bobW, bob);
+    EXPECT_TRUE(runUntil([&] { return r.host.game.flow.gameState == GameState::SPECTATING; }, 3000))
+        << "host " << state(r.host) << " watching " << r.host.game.room.watching << " round "
+        << r.host.game.room.watched.screen.roundOnScreen;
+}
+
 // A match a player leaves is reported by nobody, so the player left in it owes nothing: its report of the next
 // match ends that match.
 TEST(LinkTransport, AfterAnAbandonedMatchTheNextReportCounts) {

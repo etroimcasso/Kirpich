@@ -42,6 +42,14 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+        // The Room menu, and another player's profile opened from it, are in the picture of the screen the menu
+        // opened from: the watched match's, or the lobby's.
+        case GameState::ROOM_MENU:
+            return game.roomScreen.menu.returnTo == GameState::SPECTATING ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+        case GameState::PROFILE:
+            return game.profileScreen.viewingSeat && game.roomScreen.menu.returnTo == GameState::SPECTATING
+                       ? Picture::TWO_PLAYER
+                       : Picture::GAME_BOY;
         default:
             return settingsOverTwoPlayerRound(game) || settingsOverSpectating(game) ? Picture::TWO_PLAYER
                                                                                      : Picture::GAME_BOY;

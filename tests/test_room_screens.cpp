@@ -475,6 +475,60 @@ TEST(RoomScreens, AWatcherIsBroughtToTheResult) {
     EXPECT_FALSE(game.roomScreen.played);
 }
 
+// The next match's start empties the room's last match and its departures; a copy that does not play it stays on
+// the screen it is on until its round arrives, and that screen keeps what it showed: the loser's, the watcher's
+// and Room Updates' words.
+TEST(RoomScreens, TheEndOfAMatchKeepsItsWordsOnceTheNextStarts) {
+    const auto nextMatchStarts = [](GameContext& game) {
+        game.room.matchStart = kirpich::RoomMatchStart{};  // a match that does not name this copy
+        game.room.lastMatch.reset();
+        game.room.departures.clear();
+        game.room.watching = true;
+    };
+
+    // The host lost the match that ended, and starts the next from its end-of-match screen.
+    Probe       probe;
+    GameContext loser = inRoom({"ann", "bob", "host"}, true, GameState::ROOM_RESULT);
+    loser.room.ownSeat          = 2;
+    loser.roomScreen.played     = true;
+    loser.roomScreen.won        = false;
+    loser.roomScreen.resultShown = true;
+    loser.room.lastMatch        = kirpich::MatchEnd{.winner = 0, .loser = 2, .next = 1};
+    frame(loser, probe);
+    nextMatchStarts(loser);
+    frame(loser, probe);
+    EXPECT_EQ(loser.flow.gameState, GameState::ROOM_RESULT) << "until the round arrives";
+    {
+        r::Layers layers = screenOf(loser);
+        expectDrawn(contentOf(layers), centered("you lost!", 32), "the loser's words, kept");
+    }
+
+    // A watcher of the match that ended.
+    GameContext watcher = inRoom({"ann", "bob", "cid"}, false, GameState::ROOM_RESULT);
+    watcher.room.ownSeat          = 2;
+    watcher.roomScreen.resultShown = true;
+    watcher.room.lastMatch        = kirpich::MatchEnd{.winner = 0, .loser = 1, .next = 2};
+    frame(watcher, probe);
+    nextMatchStarts(watcher);
+    frame(watcher, probe);
+    {
+        r::Layers layers = screenOf(watcher);
+        expectDrawn(contentOf(layers), centered("ann has defeated", 32), "the watcher's words, kept");
+        expectDrawn(contentOf(layers), centered("bob!", 40), "wrapped");
+    }
+
+    // Room Updates.
+    GameContext updates = inRoom({"ann", "bob", "cid"}, false, GameState::ROOM_UPDATES);
+    updates.room.departures = {named("sorelose")};
+    frame(updates, probe);
+    nextMatchStarts(updates);
+    frame(updates, probe);
+    {
+        r::Layers layers = screenOf(updates);
+        expectDrawn(contentOf(layers), centered("sorelose has left", 32), "the departure, kept");
+    }
+}
+
 // ── A match the host starts ─────────────────────────────────────────────────────────────────────
 
 // A copy that is not in the match stays on the room screen it is on while the players pick the music and the
@@ -586,9 +640,10 @@ TEST(RoomScreens, AWatchersStartOpensTheSettings) {
     EXPECT_EQ(game.screens.settingsReturn, GameState::SPECTATING);
 }
 
-// Nothing else a watcher presses acts: no B, no A, no Select, no back arrow, no right button, no click.
+// Nothing else a watcher presses acts but Select (TheRoomMenuOpensFromTheWatchedMatch, test_room_menu.cpp): no B,
+// no A, no back arrow, no right button, no click.
 TEST(RoomScreens, NothingElseActsOnAWatchedMatch) {
-    for (const Action action : {Action::Back, Action::Confirm, Action::Select, Action::MenuUp, Action::MenuDown}) {
+    for (const Action action : {Action::Back, Action::Confirm, Action::MenuUp, Action::MenuDown}) {
         Probe       probe;
         GameContext game  = inRoom({"ann", "bob", "cid"}, true, GameState::SPECTATING);
         frame(game, probe, {action});

@@ -12,6 +12,7 @@
 #include "data/sfx.h"                           // SquareSfxId
 #include "render/screens/connect/connect.h"     // openConnectMenu, returnToConnectMenu
 #include "render/screens/profile/layout.h"       // editProfileAt, editRowAt
+#include "render/screens/room/room_screens.h"   // roomEventWaiting
 #include "retropp/input.h"                      // actionId
 #include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
@@ -57,20 +58,49 @@ void moveTo(GameContext& game, GameState state) {
 
 // ── The profile ───────────────────────────────────────────────────────────────────────────────────
 
+bool viewingAnother(const GameContext& game) { return game.profileScreen.viewingSeat.has_value(); }
+
+// Another player's profile is theirs to edit, not this player's: A and Start do nothing on it.
 void openEditMenu(GameContext& game, const ProfileWiring&) {
+    if (viewingAnother(game)) {
+        return;
+    }
     game.profileScreen.editRow = EditProfileRow::USERNAME;
     moveTo(game, GameState::EDIT_PROFILE);
 }
 
+// Back to the Room menu's cards, the menu's cursor where it was.
+void returnToRoomMenu(GameContext& game) {
+    game.profileScreen.reset();
+    game.roomScreen.menu.view  = RoomMenuView::CARDS;
+    game.roomScreen.mouseHere  = mouseHereOnOpening(game.joypad.pointer);
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+    game.flow.gameState = GameState::ROOM_MENU;
+}
+
 void leaveProfile(GameContext& game, const ProfileWiring&) {
+    if (viewingAnother(game)) {
+        returnToRoomMenu(game);
+        return;
+    }
     returnToConnectMenu(game, ConnectMenuRow::PROFILE);
 }
 
-// Left and Right step the page, with TINK, stopping at the first and the last. The player's own profile shows
-// every page.
+// Whether the profile shows the Single Player page: the player's own always does; another player's while they
+// show their one-player figures.
+bool singlePlayerShown(const GameContext& game) {
+    const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+    if (!seat) {
+        return true;
+    }
+    return *seat < game.room.roster.size() && game.room.roster[*seat].singlePlayerShown;
+}
+
+// Left and Right step the page, with TINK, stopping at the first and the last.
 void stepPage(GameContext& game, int delta) {
     ProfilePage& page = game.profileScreen.page;
-    if (!pageCanStep(page, /*singlePlayerShown=*/true, delta)) {
+    if (!pageCanStep(page, singlePlayerShown(game), delta)) {
         return;
     }
     page = static_cast<ProfilePage>(static_cast<int>(page) + delta);
@@ -88,8 +118,8 @@ bool profilePointerFrame(GameContext& game, const ProfileWiring& wiring) {
         openEditMenu(game, wiring);
         return true;
     }
-    if (const int delta = render::profile::pageArrowAt(game.profileScreen.page, true, mouse.cursor.x,
-                                                         mouse.cursor.y);
+    if (const int delta = render::profile::pageArrowAt(game.profileScreen.page, singlePlayerShown(game),
+                                                         mouse.cursor.x, mouse.cursor.y);
         mouse.clicked && delta != 0) {
         stepPage(game, delta);
         return true;
@@ -326,8 +356,24 @@ bool profileNaming(const GameContext& game) noexcept {
            game.profileScreen.naming && nameEntryTyping(game.profileScreen.name);
 }
 
+void openProfileOf(GameContext& game, std::uint8_t seat) {
+    game.profileScreen.reset();
+    game.profileScreen.viewingSeat = seat;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+    findMouse(game);
+    game.flow.gameState = GameState::PROFILE;
+}
+
 void profileScreen(GameContext& game, const ProfileWiring& wiring) {
     beginFrame(game);
+    // Another player's profile gives way to the Room menu once the room has something for it, or once that player
+    // has left.
+    if (const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+        seat && (*seat >= game.room.roster.size() || roomEventWaiting(game))) {
+        returnToRoomMenu(game);
+        return;
+    }
     if (!profilePointerFrame(game, wiring)) {
         dispatch(game, wiring, kProfileBinds);
     }
