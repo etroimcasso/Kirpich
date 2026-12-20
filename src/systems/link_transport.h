@@ -47,7 +47,9 @@
 // systems/link_notice.h). When the host plays a match, its opponent is its accepted peer, as a Host Game's
 // joiner is; when two joiners play, every CLOCK, SHIFT, BOARD, PIECE_LIST, RULES, PAUSE and FIELD one sends
 // crosses through the host to the other, unchanged and in the order it was sent, and the host's own protocol
-// reads none of them.
+// reads none of them. A player reports on the frame after its last barrier code, so what it sent before its
+// report still reaches the other player when the report ends the match: the relay passes it on before the
+// reports are read, and a playing host's copy still applies what its opponent sent before reporting.
 //
 // Every seated member who does not play the match watches it (systems/spectate.h). SCREEN is one player's
 // whole screen, ScreenFrame: the master's while its round is up, and the winner's - whichever player won - while
@@ -547,6 +549,8 @@ private:
     void pairAsHost(GameContext& game);
     void pairAsJoiner(GameContext& game);
     void applyArrivals(GameContext& game);
+    void readArrivals(int peer);
+    void applyWaiting(GameContext& game, int peer);
     void apply(GameContext& game, const PeerMessage& message);
 
     // A member of the room this host serves: a joiner welcomed, and seated once its CONFIRM arrives.
@@ -587,7 +591,7 @@ private:
     std::uint16_t                     port_         = 0;
     std::vector<Refused>              refused_;   // joiners refused and not gone yet
     std::vector<Arrival>              arrivals_;  // reused tick to tick
-    std::deque<Waiting>               waiting_;   // what the accepted peer sent, in order, not applied yet
+    std::deque<Waiting>               waiting_;   // what a peer this copy talks to sent, in order, not applied yet
     std::optional<ScreenFrame>        lastScreenSent_;  // the screen this copy last sent as a room match's master
 
     // The room this host serves, while it serves one.
@@ -598,6 +602,11 @@ private:
     std::vector<Member>          members_;   // joiners a room has welcomed
     std::map<int, LinkedProfile> profiles_;  // every held joiner's and member's profile, by peer
     std::optional<std::pair<int, int>> relay_;  // the two peers of a match crossing through this host
+
+    // The host's opponent in a match its opponent's report ended while the host's own copy was still in it: what
+    // the opponent sent before that report - the master's last barrier code among it - is still applied to the
+    // host's copy, though nothing more is sent to it or read from it. -1 when there is none.
+    int finishedOpponent_ = -1;
 
     // The match being played: its master's peer and its challenger's, kHostSeat for the host's own. The
     // watchers are every other seated member. And what the watchers were last sent of it.

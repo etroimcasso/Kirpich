@@ -22,6 +22,7 @@
 
 #include <kirpich/game_state.h>
 #include <kirpich/piece.h>
+#include <kirpich/serial_code.h>
 #include <kirpich/serial_role.h>
 #include <kirpich/serial_state.h>
 
@@ -925,6 +926,50 @@ TEST(LinkTransport, ThePlayingHostsReportEndsTheMatch) {
     EXPECT_EQ(ann.game.room.lastMatch, (kirpich::MatchEnd{.winner = 0, .loser = 1, .next = 1}));
 }
 
+namespace {
+
+// A copy waiting at the last barrier of a match as its slave, for the master's code.
+void waitAtTheLastBarrier(GameContext& game) {
+    game.multiplayer.role          = SerialRole::SLAVE;
+    game.multiplayer.protocolState = kirpich::SerialState::ACKNOWLEDGE;
+    game.link.serialEnabled        = true;
+}
+
+// The master crosses the last barrier - its code goes out on that frame - and reports on the next; both have
+// reached the host before the host reads either.
+void crossTheLastBarrierAndReport(RoomCopy& master, bool won) {
+    sys::clockOut(master.game, kirpich::kBarrierRematchMaster);
+    master.transport.send(master.game);
+    master.transport.reportResult(master.game, won);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+}
+
+}  // namespace
+
+// The host, playing a match as the slave, still reads the master's last barrier code when the master's report
+// arrives with it and ends the match, and plays nobody after it.
+TEST(LinkTransport, TheHostReadsTheMastersLastCodeThoughTheReportEndsTheMatch) {
+    RoomOf   r{"room last code", 1, 4};
+    RoomCopy ann{"ann"};
+    ASSERT_TRUE(r.seat("room last code", 0, ann));
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));
+    r.host.transport.reportResult(r.host.game, false);  // ann stands first, and clocks the next match
+    ann.transport.reportResult(ann.game, true);          // her report of it, used up, so her next one counts
+    settle({&r.host, &ann});
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] {
+        return ann.game.room.matchStart && ann.game.room.matchStart->clocks && r.host.game.link.linked;
+    }));
+
+    waitAtTheLastBarrier(r.host.game);
+    crossTheLastBarrierAndReport(ann, false);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] {
+        return r.host.game.multiplayer.rx == kirpich::kBarrierRematchMaster;
+    })) << "the code the host's copy waits on";
+    EXPECT_TRUE(r.host.game.room.lastMatch.has_value()) << "the report ended the match";
+    EXPECT_FALSE(r.host.game.link.linked) << "the host plays nobody between matches";
+}
+
 // A match between two joiners crosses through the host: ann, first in the queue, clocks; her CLOCK reaches bob
 // and his SHIFT reaches her, and the host's own protocol reads none of it.
 TEST(LinkTransport, TwoJoinersMatchCrossesThroughTheHost) {
@@ -942,6 +987,24 @@ TEST(LinkTransport, TwoJoinersMatchCrossesThroughTheHost) {
     ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return ann.game.multiplayer.transferCompleted != 0; }));
     EXPECT_EQ(ann.game.multiplayer.role, SerialRole::MASTER);
     EXPECT_EQ(r.host.game.multiplayer.transferCompleted, 0);
+}
+
+// The relay passes the master's last barrier code on before the master's report, arriving with it, ends the match.
+TEST(LinkTransport, TheRelayPassesTheMastersLastCodeBeforeItsReport) {
+    RelayedRoom room{"room relay last code"};
+    RoomCopy&   ann = room.ann;
+    RoomCopy&   bob = room.bob;
+    RoomOf&     r   = room.r;
+    ann.transport.reportResult(ann.game, true);  // her report of the first match, late, used up
+    settle({&r.host, &ann, &bob});
+
+    waitAtTheLastBarrier(bob.game);
+    crossTheLastBarrierAndReport(ann, true);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] {
+        return bob.game.multiplayer.rx == kirpich::kBarrierRematchMaster;
+    })) << "the code bob's copy waits on";
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] { return bob.game.room.lastMatch.has_value(); }));
+    EXPECT_EQ(nameOf(r.room.seats()[0].profile), "ann") << "the report ended the match";
 }
 
 // The round's own messages cross too: the master's rules reach the slave.
@@ -1215,7 +1278,11 @@ TEST(LinkTransport, TwoMatchesInARoomRunEndToEnd) {
             ASSERT_TRUE(runUntil([&] {
                 return r.host.game.flow.gameState == GameState::ROOM_RESULT &&
                        ann.game.flow.gameState == GameState::ROOM_RESULT && r.host.game.room.canStart;
-            })) << "result host " << state(r.host) << " guest " << state(ann);
+            })) << "first " << hostWinsFirst << " match " << match << " result host " << state(r.host) << " guest "
+                << state(ann) << " host role " << int(r.host.game.multiplayer.role) << " host rx "
+                << int(r.host.game.multiplayer.rx) << " guest rx " << int(ann.game.multiplayer.rx) << " host phase "
+                << int(r.host.game.multiplayer.protocolState) << " guest phase "
+                << int(ann.game.multiplayer.protocolState);
         }
     }
 }
