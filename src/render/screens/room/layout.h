@@ -33,6 +33,7 @@
 #include <optional>
 #include <string_view>
 
+#include "render/components/page_arrows.h"  // kPageArrowX, kPageUpArrowY
 #include "render/screens/connect/layout.h"  // the notices' places, the card, centeredX, noticeAnswerAt
 #include "render/two_player_pause.h"       // the next-piece box
 #include "systems/back_button.h"           // the back arrow's place
@@ -136,6 +137,22 @@ inline constexpr int kScrollDownArrowY = rosterRowY(kRosterRows);
     }
     if (y >= kScrollDownArrowY && y < kScrollDownArrowY + kGlyph) return true;
     if (y >= kScrollUpArrowY && y < kScrollUpArrowY + kGlyph) return false;
+    return std::nullopt;
+}
+
+// The host's lobby has a page above its roster, where the room can be reached. The roster's page has the page
+// arrow above the heading (PageArrows, render/components/page_arrows.h); the page above has a down arrow in the
+// same column at kConnectionDownArrowY, over the presses, where the shared down arrow's row would run into them.
+inline constexpr int kConnectionDownArrowY = kScrollDownArrowY;
+
+// The page arrow under a pixel, a glyph's square around each: true for the page above's down arrow, false for the
+// roster page's up arrow, nothing off both.
+[[nodiscard]] constexpr std::optional<bool> pageArrowAt(int x, int y) noexcept {
+    if (x < kPageArrowX || x >= kPageArrowX + kGlyph) {
+        return std::nullopt;
+    }
+    if (y >= kConnectionDownArrowY && y < kConnectionDownArrowY + kGlyph) return true;
+    if (y >= kPageUpArrowY && y < kPageUpArrowY + kGlyph) return false;
     return std::nullopt;
 }
 

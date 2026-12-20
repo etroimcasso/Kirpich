@@ -204,6 +204,28 @@ void scrollRoster(GameContext& game, int delta) {
     cue(game, SquareSfxId::TINK);
 }
 
+// The host's lobby has a page above its roster, where the room can be reached: onto it, or back to the roster, with
+// TINK.
+void showConnection(GameContext& game, bool shown) {
+    game.roomScreen.connectionShown = shown;
+    cue(game, SquareSfxId::TINK);
+}
+
+// Up and Down on the lobby: the roster a row. On the host's, Up from the roster's top goes to the page above it,
+// and Down there comes back; the page above does not scroll.
+void stepLobby(GameContext& game, int delta) {
+    const RoomScreenState& ui = game.roomScreen;
+    if (game.room.hosting && ui.connectionShown) {
+        if (delta > 0) showConnection(game, false);
+        return;
+    }
+    if (game.room.hosting && delta < 0 && ui.scroll == 0) {
+        showConnection(game, true);
+        return;
+    }
+    scrollRoster(game, delta);
+}
+
 // Every way out of the lobby, the tie-breaker screen and a joiner's choice screen asks first: the shared
 // question, opening on "no".
 void askToLeave(GameContext& game) {
@@ -267,7 +289,17 @@ bool lobbyPointerFrame(GameContext& game, const RoomWiring& room) {
     if (!mouse.clicked) {
         return false;
     }
-    if (const std::optional<bool> down = layout::scrollArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+    // On the host's lobby a click on the page arrow above the heading goes to the page above, and one on the page
+    // above's down arrow comes back; the roster's scroll arrows act only where the roster is shown.
+    if (game.room.hosting) {
+        const std::optional<bool> page = layout::pageArrowAt(mouse.cursor.x, mouse.cursor.y);
+        if (page && *page == game.roomScreen.connectionShown) {
+            showConnection(game, !*page);
+            return true;
+        }
+    }
+    if (const std::optional<bool> down = layout::scrollArrowAt(mouse.cursor.x, mouse.cursor.y);
+        down && !game.roomScreen.connectionShown) {
         scrollRoster(game, *down ? +1 : -1);
         return true;
     }
@@ -702,9 +734,9 @@ void roomLobby(GameContext& game, const RoomWiring& room, const ConnectWiring& c
         return;
     }
     if (pressed(game, Action::MenuUp)) {
-        scrollRoster(game, -1);
+        stepLobby(game, -1);
     } else if (pressed(game, Action::MenuDown)) {
-        scrollRoster(game, +1);
+        stepLobby(game, +1);
     } else if (game.room.hosting && pressed(game, Action::Start)) {
         startNextMatch(room);
     } else if (pressed(game, Action::Select)) {

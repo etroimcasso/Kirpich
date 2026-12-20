@@ -55,6 +55,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include <kirpich/game_state.h>
 #include <kirpich/serial_role.h>
@@ -73,16 +74,25 @@ namespace kirpich::render {
 // ROOM_UPDATES, ROOM_TIE_BREAK, ROOM_CHOICE and ROOM_MENU.
 [[nodiscard]] bool roomScreenShown(kirpich::GameState state) noexcept;
 
+// Where a room's host can be reached, as the page above its lobby shows it: this copy's address, the port it
+// listens on, and the password for a room that wants one.
+struct RoomConnection {
+    std::string_view                address{};
+    std::uint16_t                   port = 0;
+    std::optional<std::string_view> password{};
+};
+
 // The screen for `state`, from the screens' state `ui` and the room `room`. `rules` are the rules of the
 // match being played (GameFlowState::twoPlayerRules); `role` is this copy's in a Host Game, whose master's
 // screen shows `push start`; `other` and `otherIcon` are a Host Game's other player and the uploaded sheet of
 // their icon, for its card; `roomIcons` holds each seat's uploaded icon, by seat, for the roster and a room's
 // card; `blinkOn` is the shared cursor's blink, which the question's cursor, the choice screen's, the Room menu's
-// corners and its menus' cursors follow.
+// corners and its menus' cursors follow; `connection` is what the page above the host's lobby shows
+// (RoomScreenState::connectionShown), read only there.
 [[nodiscard]] Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
                                 kirpich::GameState state, const kirpich::GameRules& rules,
                                 kirpich::SerialRole role, const std::optional<kirpich::LinkedProfile>& other,
                                 const IconSheet& otherIcon, std::span<const IconSheet> roomIcons, bool blinkOn,
-                                const TileAtlas& atlas, std::uint8_t ramp);
+                                const TileAtlas& atlas, std::uint8_t ramp, const RoomConnection& connection = {});
 
 }  // namespace kirpich::render

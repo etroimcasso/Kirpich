@@ -37,6 +37,8 @@
 #include "render/screens/room/layout.h"
 #include "render/screens/room/room_screens.h"
 #include "render/screens/room/roster.h"
+#include "render/components/page_arrows.h"
+#include "render/screens/connect/connection_info.h"
 #include "render/screens/room/screen.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
@@ -320,6 +322,91 @@ TEST(RoomScreens, UpAndDownScrollTheLobby) {
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     frame(game, probe, {}, click(78, 50));
     EXPECT_EQ(game.roomScreen.scroll, 0) << "a click on the up arrow";
+}
+
+// The host's lobby has a page above its roster, where the room can be reached. The roster's page carries the page
+// arrow above the heading, at the settings family's place; Up from the roster's top goes to the page above, with
+// TINK, after the roster has scrolled back to its top. The page above shows Host Game's connection lines at their
+// places, no roster, the down page arrow at (80, 120) and the presses; Up there does nothing, Down comes back.
+TEST(RoomScreens, TheHostsLobbyHasThePageAbove) {
+    Probe       probe;
+    GameContext game = inRoom({"host", "ann", "bob", "cat", "dan"}, true, GameState::ROOM_LOBBY);
+    const r::RoomConnection connection{.address = "192.168.1.24", .port = 51234, .password = "tetris"};
+    const auto              screen = [&] {
+        return r::RoomScreen(game.roomScreen, game.room, game.flow.gameState, game.flow.twoPlayerRules,
+                             game.multiplayer.role, std::nullopt, r::IconSheet{}, kNoIcons, true, kAtlas, kRamp,
+                             connection);
+    };
+    {
+        const r::Layers layers  = screen();
+        const auto      content = contentOf(layers);
+        expectDrawn(content, r::PageArrows("room-page", true, false, kAtlas, kRamp), "the page arrow");
+        expectDrawn(content, r::Arrow("room-page-up", 80, 8, r::ArrowDirection::UP, r::kPageArrowZ, kAtlas, kRamp),
+                    "above the heading");
+        EXPECT_FALSE(find(content, "room-scroll-up").has_value()) << "the roster is at its top";
+    }
+
+    frame(game, probe, {Action::MenuDown});
+    ASSERT_EQ(game.roomScreen.scroll, 1);
+    frame(game, probe, {Action::MenuUp});
+    EXPECT_EQ(game.roomScreen.scroll, 0) << "the roster scrolls back first";
+    EXPECT_FALSE(game.roomScreen.connectionShown);
+    frame(game, probe, {Action::MenuUp});
+    EXPECT_TRUE(game.roomScreen.connectionShown);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    {
+        const r::Layers layers  = screen();
+        const auto      content = contentOf(layers);
+        expectDrawn(content, r::ConnectionInfo("192.168.1.24", 51234, "tetris", kAtlas, kRamp), "where it is");
+        expectDrawn(content,
+                    r::Arrow("room-page-down", 80, 120, r::ArrowDirection::DOWN, r::kPageArrowZ, kAtlas, kRamp),
+                    "the way back down");
+        expectDrawn(content, centered("start begin  b close", 132), "the presses");
+        EXPECT_FALSE(find(content, "room-page-up").has_value());
+        EXPECT_FALSE(find(content, "room-roster-0").has_value()) << "no roster";
+        for (const retropp::Sprite& sprite : content) {
+            EXPECT_NE(sprite.y, 32) << "no count line: " << sprite.key.value;
+        }
+    }
+    frame(game, probe, {Action::MenuUp});
+    EXPECT_TRUE(game.roomScreen.connectionShown) << "nothing above it";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, probe, {Action::MenuDown});
+    EXPECT_FALSE(game.roomScreen.connectionShown);
+    EXPECT_EQ(game.roomScreen.scroll, 0);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+
+    // The page arrows take a click; the roster's scroll arrows do nothing on the page above.
+    frame(game, probe, {}, click(82, 10));
+    EXPECT_TRUE(game.roomScreen.connectionShown);
+    frame(game, probe, {}, click(77, 121));  // where the roster's down arrow stands, clear of the page arrow
+    EXPECT_TRUE(game.roomScreen.connectionShown);
+    EXPECT_EQ(game.roomScreen.scroll, 0) << "the roster does not scroll under the page above";
+    frame(game, probe, {}, click(82, 122));
+    EXPECT_FALSE(game.roomScreen.connectionShown);
+    EXPECT_EQ(game.roomScreen.scroll, 0);
+}
+
+// An open room's page above has no password lines; a joiner's lobby has no page above and no page arrow.
+TEST(RoomScreens, OnlyTheHostHasThePageAbove) {
+    GameContext host                 = inRoom({"host", "ann"}, true, GameState::ROOM_LOBBY);
+    host.roomScreen.connectionShown  = true;
+    const r::Layers open = r::RoomScreen(host.roomScreen, host.room, host.flow.gameState, host.flow.twoPlayerRules,
+                                         host.multiplayer.role, std::nullopt, r::IconSheet{}, kNoIcons, true, kAtlas,
+                                         kRamp, r::RoomConnection{.address = "10.0.0.2", .port = 7000});
+    expectDrawn(contentOf(open), r::ConnectionInfo("10.0.0.2", 7000, std::nullopt, kAtlas, kRamp), "open");
+    for (const retropp::Sprite& sprite : contentOf(open)) {
+        EXPECT_NE(sprite.y, 96) << "no password lines: " << sprite.key.value;
+    }
+
+    Probe       probe;
+    GameContext joiner = inRoom({"host", "ann"}, false, GameState::ROOM_LOBBY);
+    frame(joiner, probe, {Action::MenuUp});
+    EXPECT_FALSE(joiner.roomScreen.connectionShown);
+    frame(joiner, probe, {}, click(82, 10));
+    EXPECT_FALSE(joiner.roomScreen.connectionShown);
+    const r::Layers layers = screenOf(joiner);
+    EXPECT_FALSE(find(contentOf(layers), "room-page-up").has_value());
 }
 
 // The host's Start begins a match; a joiner's does nothing.

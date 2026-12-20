@@ -150,6 +150,7 @@ add_library(kirpich-lib STATIC
     render/screens/controls/restore_confirm.cpp
     render/screens/controls/screen.cpp
     render/screens/connect/connect.cpp
+    render/screens/connect/connection_info.cpp
     render/screens/connect/menu_rows.cpp
     render/screens/connect/room_lines.cpp
     render/screens/connect/screen.cpp

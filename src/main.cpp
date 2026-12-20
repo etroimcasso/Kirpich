@@ -1216,10 +1216,22 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
         // So are a room's screens, and a Host Game's end-of-match screen.
         if (kirpich::render::roomScreenShown(game.flow.gameState)) {
+            // The host's lobby can show, on the page above its roster, where the room can be reached.
+            std::string ownAddress;
+            kirpich::render::RoomConnection connection;
+            if (game.room.hosting && game.roomScreen.connectionShown) {
+                ownAddress         = connectWiring.ownAddress().value_or(std::string{});
+                connection.address = ownAddress;
+                connection.port    = game.connect.hostPort;
+                if (game.connect.hostKeyed) {
+                    connection.password = kirpich::systems::textFieldValue(game.connect.password);
+                }
+            }
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::RoomScreen(
                 game.roomScreen, game.room, game.flow.gameState, game.flow.twoPlayerRules, game.multiplayer.role,
-                game.link.opponentProfile, opponentIcon, roomIcons, game.screens.cursorVisible, tiles, paletteIndex);
+                game.link.opponentProfile, opponentIcon, roomIcons, game.screens.cursorVisible, tiles, paletteIndex,
+                connection);
             submit(screen);
             return;
         }

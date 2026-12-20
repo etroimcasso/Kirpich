@@ -110,6 +110,9 @@ struct RoomScreenState {
     // The first of the roster's rows the lobby shows: 0 shows the queue from its front.
     std::uint8_t scroll = 0;
 
+    // The host's lobby shows the page above its roster - where the room can be reached - in place of the roster.
+    bool connectionShown = false;
+
     // The mouse is over the picture, so the back arrow is drawn (mouseHereNow, systems/back_button.h).
     bool mouseHere = false;
 

@@ -18,6 +18,7 @@
 #include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
+#include "render/screens/connect/connection_info.h"
 #include "render/screens/connect/layout.h"
 #include "render/screens/connect/menu_rows.h"
 #include "render/screens/connect/room_lines.h"
@@ -230,13 +231,10 @@ void hostSetupPicture(Picture& p, const ConnectState& ui, bool blinkOn) {
 void hostWaitingPicture(Picture& p, const ConnectState& ui, std::string_view ownAddress) {
     p.heading(kHostGameHeading);
     p.status(ui, kStatusTopY);
-    p.words(kAddressLabel, kLabelX, kOwnAddressLabelY);
-    p.words(ownAddress, kLabelX, kOwnAddressY);
-    p.words(portLine(ui.hostPort), kLabelX, kOwnPortY);
-    if (ui.hostKeyed) {
-        p.words(kPasswordLabel, kLabelX, kOwnPasswordLabelY);
-        p.words(kirpich::systems::textFieldValue(ui.password), kLabelX, kOwnPasswordY);
-    }
+    p.add(ConnectionInfo(ownAddress, ui.hostPort,
+                         ui.hostKeyed ? std::optional<std::string_view>{kirpich::systems::textFieldValue(ui.password)}
+                                      : std::nullopt,
+                         p.atlas(), p.ramp()));
 }
 
 // The Game Rules page: the ghost piece; Host Game's wins, or Host Room's mode with an arrow toward each mode

@@ -12,10 +12,13 @@
 #include "render/components/backdrop.h"
 #include "render/components/box_border.h"
 #include "render/components/glyphs.h"
+#include "render/components/arrow.h"
 #include "render/components/notice_lines.h"
+#include "render/components/page_arrows.h"
 #include "render/components/player_card.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/yes_no_question.h"
+#include "render/screens/connect/connection_info.h"
 #include "render/screens/connect/room_lines.h"
 #include "render/screens/room/card_list.h"
 #include "render/screens/room/layout.h"
@@ -98,13 +101,25 @@ std::string_view lobbyHeading(const kirpich::RoomState& room) {
 }
 
 void lobbyPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
-                  const kirpich::GameRules& rules, std::span<const IconSheet> roomIcons) {
+                  const kirpich::GameRules& rules, std::span<const IconSheet> roomIcons,
+                  const RoomConnection& connection) {
     const std::string countLine = std::string{connect::roomKindWord(room.kind)} + "  " +
                                   connect::roomCountLine(static_cast<int>(room.roster.size()), room.maxPlayers);
     p.centered(lobbyHeading(room), kScreenHeadingY);
-    p.centered(countLine, kRoomCountLineY);
-    p.centered(connect::roomRulesLine(rules), kRoomRulesLineY);
-    p.add(Roster(room.roster, room.standing, ui.scroll, roomIcons, p.atlas(), p.ramp()));
+    if (room.hosting && ui.connectionShown) {
+        // The page above the roster: where the room can be reached, as Host Game's waiting screen shows it, and
+        // the page arrow back down to the roster.
+        p.add(ConnectionInfo(connection.address, connection.port, connection.password, p.atlas(), p.ramp()));
+        p.add(Arrow("room-page-down", kPageArrowX, kConnectionDownArrowY, ArrowDirection::DOWN, kPageArrowZ,
+                    p.atlas(), p.ramp()));
+    } else {
+        p.centered(countLine, kRoomCountLineY);
+        p.centered(connect::roomRulesLine(rules), kRoomRulesLineY);
+        p.add(Roster(room.roster, room.standing, ui.scroll, roomIcons, p.atlas(), p.ramp()));
+        if (room.hosting) {
+            p.add(PageArrows("room-page", /*up=*/true, /*down=*/false, p.atlas(), p.ramp()));
+        }
+    }
     p.centered(!room.hosting         ? kLobbyJoinerPresses
                : room.matchPlaying ? kLobbyHostPlayingPresses
                                    : kLobbyHostPresses,
@@ -308,7 +323,7 @@ bool roomScreenShown(GameState state) noexcept {
 Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, GameState state,
                   const kirpich::GameRules& rules, SerialRole role, const std::optional<LinkedProfile>& other,
                   const IconSheet& otherIcon, std::span<const IconSheet> roomIcons, bool blinkOn,
-                  const TileAtlas& atlas, std::uint8_t ramp) {
+                  const TileAtlas& atlas, std::uint8_t ramp, const RoomConnection& connection) {
     if (ui.asking && (state == GameState::ROOM_LOBBY || state == GameState::ROOM_TIE_BREAK ||
                       state == GameState::ROOM_CHOICE)) {
         return {
@@ -328,7 +343,7 @@ Layers RoomScreen(const kirpich::RoomScreenState& ui, const kirpich::RoomState& 
     switch (state) {
         case GameState::ROOM_LOBBY:
             p.add(BackButton(ui.mouseHere, atlas, ramp));
-            lobbyPicture(p, ui, room, rules, roomIcons);
+            lobbyPicture(p, ui, room, rules, roomIcons, connection);
             break;
         case GameState::ROOM_RESULT:
             if (room.inRoom) {

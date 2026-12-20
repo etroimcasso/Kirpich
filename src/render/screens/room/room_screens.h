@@ -9,7 +9,10 @@
 // Room's Game Rules page (render/screens/connect/connect.h); a joiner, once it has accepted the room on its
 // confirm screen and the host has seated it.
 //
-//   Up, Down       scroll the roster a row, with TINK, stopping at either end
+//   Up, Down       scroll the roster a row, with TINK, stopping at either end; on the host's, Up from the
+//                  roster's top goes to the page above it - where the room can be reached, the address, the port
+//                  and the password as Host Game's waiting screen shows them - and Down there comes back, each
+//                  with TINK (RoomScreenState::connectionShown). A click on a page arrow does the same
 //   Start          the host: begin the next match, when two players are seated and none is being played
 //   Select         opens the Room menu, which returns here
 //   B              asks first, through the shared yes/no question (systems/yes_no_question.h), under the

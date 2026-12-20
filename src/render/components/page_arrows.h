@@ -14,11 +14,18 @@
 
 #include "render/tile_atlas.h"
 #include "render/types.h"
+#include "systems/settings_screen.h"  // kPageArrowCol, kPageUpArrowRow, kPageDownArrowRow
 
 namespace kirpich::render {
 
 // Above every sprite the object buffer can produce, so a page arrow is never hidden behind one.
 inline constexpr std::int32_t kPageArrowZ = 100;
+
+// Where the two arrows stand, in viewport pixels: the up arrow's top-left corner, and the down arrow's.
+inline constexpr int kPageArrowCell = 8;
+inline constexpr int kPageArrowX    = static_cast<int>(systems::kPageArrowCol) * kPageArrowCell;
+inline constexpr int kPageUpArrowY  = static_cast<int>(systems::kPageUpArrowRow) * kPageArrowCell;
+inline constexpr int kPageDownArrowY = static_cast<int>(systems::kPageDownArrowRow) * kPageArrowCell;
 
 // The up arrow, named `<keyStem>-up`, while `up` is set, and the down arrow, named `<keyStem>-down`,
 // while `down` is set, through the object palette of `ramp`. The name is the caller's, so one screen's

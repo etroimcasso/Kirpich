@@ -353,7 +353,7 @@ A row is the seat's picture at x 8 (`PlayerPicture`, [player-profile.md](player-
 
 | Press | Host | Joiner |
 |---|---|---|
-| Up, Down | scroll a row, with TINK, stopping at either end | the same |
+| Up, Down | scroll a row, with TINK, stopping at either end; Up from the roster's top goes to the page above, Down there comes back, each with TINK | scroll a row, with TINK, stopping at either end |
 | Start | begin the next match, when two are seated and none is being played | nothing |
 | Select | opens the Room menu | the same |
 | B, the back arrow, the right button | asks `close` / `the room` | asks `leave` / `the room` |
@@ -363,6 +363,8 @@ A row is the seat's picture at x 8 (`PlayerPicture`, [player-profile.md](player-
 The presses read `start begin  b close` on the host's lobby, `b close` alone while a match is being played — when either half asks to close — and `b leave` on a joiner's. Every way out asks first, through the shared yes/no question (`YesNoQuestion`, `systems/yes_no_question.h`) under the lobby's heading, opening on "no". On "yes" the host stops hosting — every member is told the room has closed and its connection falls, and each goes to the notice reading GAME ENDED BY HOST — and returns to the Game Rules page on `start hosting`; a joiner hangs up and returns to the screen it dialed from. Either way the room is forgotten. A match that this copy plays, started while the question is up, takes it off the lobby, and the question with it; a match it does not play leaves it on the lobby with the question, and once it has answered "no" it goes to watch the match's round.
 
 **A room that has stopped playing.** When the room reaches its tie-breaker or its end without a match ending on this copy — a waiting player's leaving settled a Knockout or a tie, or this copy was seated after the room stopped — the lobby takes the copy on to the tie-breaker screen or the choice screen, once (`RoomScreenState::endShown`). A seated player who does not play the tie-breaker waits on the tie-breaker screen for its round and then watches it, rather than being sent back.
+
+**The page above the host's roster** says where the room can be reached (`RoomScreenState::connectionShown`). The host's roster page carries the page arrow above the heading, at the place every paged screen puts it (`PageArrows`, `render/components/page_arrows.h`; `kPageArrowX` 80, `kPageUpArrowY` 8); the roster keeps its own scroll arrows at (76, 48) and (76, 120). Up from the roster's top, or a click on the page arrow, goes to the page above: under the lobby's heading, Host Game's lines at their places (`ConnectionInfo`, `render/screens/connect/connection_info.h`) — `address` at 56 and this copy's address at 64, `port <port>` at 80, and for a room that wants one `password` at 96 and the password at 104, all at x 24 — then a down page arrow at (80, 120) (`kConnectionDownArrowY`), over the presses, which stay as they are. Down, or a click on that arrow, comes back to the roster. The page does not scroll, and the roster's arrows do nothing on it. The program fills `RoomConnection` — the address, `ConnectState::hostPort` and the password while `hostKeyed` — only while the page is up, and passes it to `RoomScreen`. A joiner's lobby has no page above.
 
 The host's lobby announces the room on the local network every `kAnnounceEveryTicks` (30) frames, with its mode, count and maximum in the announce's last three bytes ([two-player.md](two-player.md#the-announce)).
 
@@ -633,6 +635,7 @@ Each copy records a room's match as it records any match, whatever the room's mo
 | The glasses' art | `kGlassesArt` in `src/render/glyph_extras.h` |
 | What closes a watcher's settings | `leaveSettingsForMatch` in `src/systems/spectate.cpp` |
 | When a watcher leaves its room screen to watch | `followWatchedMatch` in `src/render/screens/room/room_screens.cpp`, over `watchedMatchShown` |
+| The page above the host's roster: when it shows, and what it holds | `stepLobby`, `showConnection` and `lobbyPointerFrame` in `src/render/screens/room/room_screens.cpp`; its picture in `lobbyPicture` in `screen.cpp`; its lines, `ConnectionInfo` in `src/render/screens/connect/connection_info.cpp`; its arrows' places, `PageArrows` and `kConnectionDownArrowY`, `pageArrowAt` |
 | Every word and place on them | `src/render/screens/room/layout.h` |
 | The room's lines on the search, confirm and lobby screens | `src/render/screens/connect/room_lines.{h,cpp}` |
 | Host Room's page and the room's Game Rules | [two-player.md](two-player.md#where-to-change-things) |
