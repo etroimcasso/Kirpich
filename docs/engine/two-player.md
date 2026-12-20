@@ -29,7 +29,7 @@ The bytes the protocol reads and writes are `MultiplayerState`'s ([`serial-multi
 | `src/systems/two_player_victory.h` / `.cpp` | The round's end, the victory and defeat screens, the rematch, and `installTwoPlayerVictoryHandlers`. |
 | `src/systems/link_notice.h` / `.cpp` | The other copy leaving: `peerLeft`, a room's opponent leaving mid-match (`opponentLeftRoom`), a room's host removing this copy's player (`removedByHost`), the protocol returned to boot (`returnProtocolToBoot`), the notices' handler `linkNotice`, `LinkNoticeWiring`, and `installLinkNotice`. |
 | `src/render/screens/link_notice/` | The two notices' screens: `LinkNotice` and `linkNoticeShown`, `RemovedNotice` and `removedNoticeShown`, the `WarningIcon` component, and `layout.h`. The icon's art is in `src/render/glyph_extras.h`. |
-| `src/systems/gameplay.h` / `.cpp` | The pause's Start (`handleStartSelect`), a two-player pause taking effect (`applyTwoPlayerPause`), and its word (`printTwoPlayerPause`, `eraseTwoPlayerPause`). |
+| `src/systems/gameplay.h` / `.cpp` | The pause's Start and Select (`handleStartSelect`), a two-player pause taking effect (`applyTwoPlayerPause`), its word (`printTwoPlayerPause`, `eraseTwoPlayerPause`), and the hints a pause shows (`stampSettingsHint`, `stampRoomHint`). |
 | `src/systems/stats.h` / `.cpp`, `src/state/stats_state.h`, `src/state/stats_persistence.h` / `.cpp` | The two-player recording, its table by rules and start height, and the `stats-2p` document ([`statistics.md`](statistics.md)). |
 | `src/systems/title_screens.cpp`, `src/systems/demo.cpp`, `src/systems/menu_screens.cpp` | The three other places the cable is touched: the title screen's poll and two-player Start (and `launchMultiplayer`, which the connect screens call too, and `UsernameSetQuery`, which Start asks before it opens the connection menu), the demo's exit, and the one-player config screen turning the cable off. |
 | `src/main.cpp` | The transport and the discovery, the room a host holds, the connect screens' and the room's screens' wiring, the text input a field asks for, the other player's icon and each seat's uploaded when they arrive, the link beat around the frame's dispatch, the reset's announcement, the installers, the picture's check at the end of the tick, and the frames of the opponent's field, the players' names and icons, the notice, the connect screens and the room's screens. |
@@ -665,24 +665,28 @@ void applyTwoPlayerPause(GameContext& game, const NowNanos& now = {});  // src/s
 
 Start (`handleStartSelect`) turns `pausedHere` on or off; on a copy the other one has paused, it does nothing. `applyTwoPlayerPause` puts the result into effect when it changes: pausing banks the round's played time, pauses the music and prints PAUSE (`printTwoPlayerPause`) in row 7, columns 14–18 of the map in play — the panel's blank strip between the height and the lines; unpausing re-stamps the time, resumes the music and erases the word (`eraseTwoPlayerPause`). The round never leaves its map.
 
-The host calls `twoPlayerPauseBeat` every tick between `drain` and the dispatch. In a round, or under the settings screen over one, it puts what the other copy said into effect, takes down a settings screen the pause was holding up, and settles a tie: when both copies pause at once the master keeps the pause, and the slave lets go of its own and says so.
+The host calls `twoPlayerPauseBeat` every tick between `drain` and the dispatch. In a round, or under the settings screen or a room's Room menu over one, it puts what the other copy said into effect, takes down a settings screen or Room menu the pause was holding up, and settles a tie: when both copies pause at once the master keeps the pause, and the slave lets go of its own and says so.
 
 **The exchange stands still.** A paused frame reads nothing and sends nothing, so a status byte that has already arrived waits, an attack in it included, and is read when the round resumes. The same holds for a round that ends on one copy just as the other pauses: the copy that paused learns how it ended when it lets go.
 
-**The pause screen.** On both copies the field gives way to what a one-player pause shows: a blank field, the message that Start continues the game, `hit a` over `settings` under it, and neither piece on screen. The message is there only on the copy that paused, because Start does nothing on the other. The face, the gauge, the panel and the opponent's field stay as they are.
+**The pause screen.** On both copies the field gives way to what a one-player pause shows: a blank field, the message that Start continues the game, `hit a` over `settings` under it at rows 14 and 15, and neither piece on screen. The message is there only on the copy that paused, because Start does nothing on the other. On a room host's copy (`hostsRoomRound`, `src/systems/picture.h`) `hit select` over `room` stands under the settings hint, at rows 16 and 17, each line centered across the field, whichever copy paused. The face, the gauge, the panel and the opponent's field stay as they are.
 
 ```cpp
 // src/render/two_player_pause.h
 [[nodiscard]] bool   twoPlayerPauseShown(const systems::GameContext& game) noexcept;  // a two-player round, up and paused
-[[nodiscard]] Cells  PausedField(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp);
-[[nodiscard]] Layers TwoPlayerPauseScreen(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp);
+[[nodiscard]] Cells  PausedField(bool canContinue, bool roomHint, const TileAtlas& atlas, std::uint8_t ramp);
+[[nodiscard]] Layers TwoPlayerPauseScreen(bool canContinue, bool roomHint, const TileAtlas& atlas,
+                                          std::uint8_t ramp);
+
+// src/systems/gameplay.h
+void stampRoomHint(BackgroundMap& map);   // "hit select" at kRoomHintRow (16), "room" under it
 ```
 
-`TwoPlayerPauseScreen` is two layers over the sprites: `pause-field`, the field's ten columns, stamped by the same calls that write the one-player paused screen (`stampPauseMessage`, `stampSettingsHint`), and `pause-preview`, the next-piece box's inside, blank. It is drawn and never written into the map, because the map is what the other copy is sent of this field: the opponent goes on seeing the field, not the pause.
+`TwoPlayerPauseScreen` is two layers over the sprites: `pause-field`, the field's ten columns, stamped by the same calls that write the one-player paused screen (`stampPauseMessage`, `stampSettingsHint`) and, with `roomHint`, by `stampRoomHint`, and `pause-preview`, the next-piece box's inside, blank. The program passes `game.link.pausedHere` and `hostsRoomRound(game)`. It is drawn and never written into the map, because the map is what the other copy is sent of this field: the opponent goes on seeing the field, not the pause.
 
-A opens the settings screen from a two-player pause as it does from a one-player one, on either copy.
+A opens the settings screen from a two-player pause as it does from a one-player one, on either copy. On a room host's copy Select opens the room's Room menu over the paused round ([rooms.md](rooms.md#over-the-hosts-round)), which B leaves for the round, still paused; everywhere else Select toggles the next-piece preview, paused or not.
 
-The copy that paused has left its own settings screen by the time it unpauses, because Start is read only from the round. The other copy may still have one up, and the round cannot run on one copy alone, so the end of the pause closes it: `twoPlayerPauseBeat` calls `closeSettings` ([settings.md](settings.md#the-screens)) on whatever is over the round, and the dispatch that follows finds `TWO_PLAYER_GAME` already running. A press of A on that same frame opens nothing.
+The copy that paused has left its own settings screen by the time it unpauses, because Start is read only from the round. The other copy may still have one up, and the round cannot run on one copy alone, so the end of the pause closes it: `twoPlayerPauseBeat` calls `closeSettings` ([settings.md](settings.md#the-screens)) on whatever is over the round — or, under a room host's Room menu, `closeRoomMenuOverRound`, which takes down the menu, a profile opened from it and a question it is asking — and the dispatch that follows finds `TWO_PLAYER_GAME` already running. A press of A on that same frame opens nothing.
 
 ### Quitting to the title screen
 
@@ -859,7 +863,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring = {});
 |---|---|
 | On the notice already, or on the notice a removed player sees | Nothing. |
 | No role elected, or the title or copyright screens, and not seated in a room | Counts the drop and returns the protocol to boot. Nothing is shown, and the title screen's cursor stays where it was. |
-| Anywhere else — the setup screens, a round, the result screens, and any screen of a copy seated in a room (`RoomState::inRoom`) | Counts the drop, closes the round and abandons the match (each does nothing when none is open), closes a settings screen open over the round or over a match this copy watches, returns the protocol to boot, forgets the room (`RoomState::reset`), clears the pause, stops the music, and goes to `LINK_DROPPED`. |
+| Anywhere else — the setup screens, a round, the result screens, and any screen of a copy seated in a room (`RoomState::inRoom`) | Counts the drop, closes the round and abandons the match (each does nothing when none is open), closes a settings screen open over the round or over a match this copy watches, and a room host's Room menu open over its round, returns the protocol to boot, forgets the room (`RoomState::reset`), clears the pause, stops the music, and goes to `LINK_DROPPED`. |
 
 A room's member reads its host going this way. A player whose opponent leaves a room mid-match is told by the host instead, and goes on in the room as the winner; a player the host removes from the room is told so, and goes to a notice of its own ([rooms.md](rooms.md#leaving)).
 
@@ -951,7 +955,8 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | What quitting to the title screen closes | `leaveRound` in `src/main.cpp`'s settings wiring |
 | What the reset chord does to the link | the reset closure in `src/main.cpp`, which calls `LinkTransport::hangUp` |
 | Who may pause and unpause | the two-player branch of `handleStartSelect` in `src/systems/gameplay.cpp` |
-| Which copy keeps the pause when both press Start at once, and what the end of a pause does to an open settings screen | `twoPlayerPauseBeat` in `src/systems/two_player_round.cpp` |
+| Which copy keeps the pause when both press Start at once, and what the end of a pause does to an open settings screen or Room menu | `twoPlayerPauseBeat` in `src/systems/two_player_round.cpp` |
+| What a pause shows, and the room hint on a room host's | `PausedField` in `src/render/two_player_pause.cpp`; the hints' words and places, `stampSettingsHint` and `stampRoomHint` in `src/systems/gameplay.cpp` |
 | The notices' words or their places | `LinkNotice` and `RemovedNotice` in `src/render/screens/link_notice/link_notice.cpp`, and `layout.h` beside it |
 | What a removed player's copy does | `removedByHost` in `src/systems/link_notice.cpp` |
 | The warning icon's picture | `kWarningIconArt` in `src/render/glyph_extras.h` |

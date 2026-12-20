@@ -10,7 +10,7 @@ A room has one of three modes, which the host picks on the Game Rules page:
 |---|---|---|
 | **Series** | goes to the back of the queue | after a set number of games, 2 to 99, won by the player who won the most of them in this room; a tie for the most is settled by tie-breaker matches |
 | **Knockout** | is eliminated: stays seated and watches, and is never paired again | when one player is left in play |
-| **Endless** | goes to the back of the queue | when the host ends it, its standing winner the winner |
+| **Endless** | goes to the back of the queue | when the host ends it: between matches, its standing winner the winner; during a match, at that match's end, its winner the winner |
 
 A room that has ended starts no match until the host plays again, which puts every seat back in the order they arrived and clears the scores. A room has no wins rule; its rules carry `GameRules::wins` at `kRoomDefaultWins` (1), so each of its matches ends at the first round won.
 
@@ -18,21 +18,22 @@ A room that has ended starts no match until the host plays again, which puts eve
 
 | File | Holds |
 |---|---|
-| `src/systems/room/room.h` / `.cpp` | `Room`, the queue a host holds and how its mode ends it: `Seat`, `MatchStart`, `admit`, `startMatch`, `matchEnded`, `depart`, `end`, `restart`, `takeDepartures`, `tiedSeats`, `winner`, `afterSeatLeft`, `roomStateOf`, and the limits `kRoomPlayersLow`, `kRoomPlayersHigh`, `kRoomPlayersDefault`, `kGamesLow`, `kGamesHigh`, `kGamesDefault`, `kHostSeat`. |
+| `src/systems/room/room.h` / `.cpp` | `Room`, the queue a host holds and how its mode ends it: `Seat`, `MatchStart`, `admit`, `startMatch`, `matchEnded`, `depart`, `end`, `markLast`, `lastGame`, `restart`, `takeDepartures`, `tiedSeats`, `winner`, `afterSeatLeft`, `roomStateOf`, and the limits `kRoomPlayersLow`, `kRoomPlayersHigh`, `kRoomPlayersDefault`, `kGamesLow`, `kGamesHigh`, `kGamesDefault`, `kHostSeat`. |
 | `src/state/room_state.h` | `RoomState`, the room as this copy's screens read it (`GameContext::room`); `RoomKind`, `kNoRoomKind`, `kRoomModeOrder`, `roomModeIndex`, `RoomPhase`, `RoomSeatStanding`, `MatchEnd`, `RoomMatchStart`, `WatchedMatch`. |
 | `src/state/link_state.h` | `ScreenFrame`, the screen a watcher is sent, with `kScreenCols`, `kScreenRows`, `kScreenCells`, `kScreenObjects` and `kNoCountdown`. |
 | `src/systems/spectate.h` / `.cpp` | Watching a match: `screenCrossesThisTick`, `screenFrame`, `onScreenArrived`, `onWatchedFieldArrived`, `setWatching` ([Watching](#watching)), and `leaveSettingsForMatch` ([The watched match](#the-watched-match)). |
-| `src/systems/picture.h` / `.cpp` | `settingsOverSpectating`, and the watched match's picture and layout among every state's (`pictureFor`, `twoPlayerRoundOnScreen`). |
-| `src/systems/link_transport.h` / `.cpp` | The room's ten messages and the transport's room side: `serveRoom`, `holdOpen`, `startRoomMatch`, `reportResult`, `restartRoom`, `removeFromRoom`, `endRoom`, the relay and the watchers' feed. |
-| `src/render/screens/room/` | The seven screens: their own state (`room_screen_state.h`, `RoomScreenState`, `RoomMenuState`, `cardMenuOffersRemove`, `hostMenuOffersEnd`, `GameContext::roomScreen`), their logic and wiring (`room_screens.h`, `RoomWiring`, `enterRoomResult`, `openRoomMenu`, `roomEventWaiting`, `installRoomScreens`), their pictures (`screen.h`, `RoomScreen`, `roomScreenShown`; the watched match's, `spectate_screen.h`, `SpectateScreen`, `spectateShown`), the roster and the tied players' rows (`roster.h`, `Roster`, `TieBreakRows`, `seriesRecordText`, `rosterScrollLimit`), the Room menu's cards (`card_list.h`, `CardList`), and `layout.h`, which holds every word and position. |
+| `src/systems/picture.h` / `.cpp` | `settingsOverSpectating`; `hostsRoomRound` and `roomMenuOverTwoPlayerRound`, the host's round and the Room menu over it; and the watched match's picture and layout among every state's (`pictureFor`, `twoPlayerRoundOnScreen`). |
+| `src/systems/link_transport.h` / `.cpp` | The room's ten messages and the transport's room side: `serveRoom`, `holdOpen`, `startRoomMatch`, `reportResult`, `restartRoom`, `removeFromRoom`, `endRoom`, `markLastGame`, the relay and the watchers' feed. |
+| `src/render/screens/room/` | The seven screens: their own state (`room_screen_state.h`, `RoomScreenState`, `RoomMenuState`, `menuOverOwnRound`, `cardMenuOffersRemove`, `hostMenuOffersEnd`, `hostMenuOffersClose`, `hostMenuRowCount`, `hostMenuRowIndex`, `hostMenuRowAt`, `GameContext::roomScreen`), their logic and wiring (`room_screens.h`, `RoomWiring`, `enterRoomResult`, `openRoomMenu`, `closeRoomMenuOverRound`, `roomEventWaiting`, `installRoomScreens`), their pictures (`screen.h`, `RoomScreen`, `roomScreenShown`; the watched match's, `spectate_screen.h`, `SpectateScreen`, `spectateShown`), the roster and the tied players' rows (`roster.h`, `Roster`, `TieBreakRows`, `seriesRecordText`, `rosterScrollLimit`), the Room menu's cards (`card_list.h`, `CardList`), and `layout.h`, which holds every word and position. |
 | `src/render/watched.h` / `.cpp` | The master's relayed screen drawn: `WatchedScreen`, `WatchedObjects`, `watchedSheet`. |
 | `src/render/screens/connect/room_lines.h` / `.cpp` | The room's lines as the search screen, the confirm screen and the lobby write them: `roomCountLine`, `roomKindWord`, `roomRulesLine`. |
 | `src/systems/link_notice.h` / `.cpp` | `opponentLeftRoom`, `peerLeft` taking a seated copy to the notice when its host goes, and `removedByHost` taking a removed player's copy to its notice. |
 | `src/render/screens/profile/profile.h` / `.cpp` | `openProfileOf`, another player's profile opened from the Room menu ([player-profile.md](player-profile.md#another-players-profile)). |
 | `src/render/screens/link_notice/` | The removed player's notice, `RemovedNotice` and `removedNoticeShown`, beside the dropped-link notice ([two-player.md](two-player.md#a-dropped-link)). |
 | `src/systems/profile_figures.h` / `.cpp` | `countMatch` and `MatchOutcome`, which keep the records the room's cards show. |
+| `src/systems/gameplay.h` / `.cpp` | Select on the host's paused round (`handleStartSelect`), and the room hint on its pause (`stampRoomHint`, `kRoomHintRow`); the pause's picture is `render/two_player_pause.h`. |
 | `src/main.cpp` | The `Room` the host holds, `ConnectWiring::hostRoom`, the `RoomWiring`, `holdOpen` before every drain, `leaveSettingsForMatch` before every dispatch, each seat's icon uploaded (`roomIcons`), the render branches for the seven screens, and another player's profile drawn from their seat. |
-| `tests/test_room.cpp`, `tests/test_room_screens.cpp`, `tests/test_room_menu.cpp`, `tests/test_spectating.cpp`, the harness `tests/room_test_support.h`, and the room cases in `tests/test_link_transport.cpp`, `tests/test_connect_screens.cpp`, `tests/test_link_discovery.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_serial_link.cpp`, `tests/test_picture.cpp`, `tests/test_glyphs.cpp`, `tests/test_profile_screens.cpp` | The tests. |
+| `tests/test_room.cpp`, `tests/test_room_screens.cpp`, `tests/test_room_menu.cpp`, `tests/test_spectating.cpp`, the harness `tests/room_test_support.h`, and the room cases in `tests/test_link_transport.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_connect_screens.cpp`, `tests/test_link_discovery.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_link_notice.cpp`, `tests/test_serial_link.cpp`, `tests/test_picture.cpp`, `tests/test_glyphs.cpp`, `tests/test_profile_screens.cpp` | The tests. |
 
 ## Hosting a room
 
@@ -138,9 +139,19 @@ After every `matchEnded` and every `depart` the room reads whether its mode has 
 
 **Knockout.** A match's loser is eliminated: they go to the back, stay seated and on the roster, watch every later match, and are never paired again (`nextChallenger` passes over them). The field is set when the first match starts: a player admitted after that is seated out of play, as an eliminated player is, until the host plays again, so the players still in play always stand ahead of those out of it. Once a match has been played and one player is left in play — the rest eliminated or gone — the room is `OVER` with that player the winner; with nobody left in play it is over with no winner.
 
-**Endless** keeps no score and never ends by itself. The host ends it with `end()`: while a standing winner is seated, no match is being played and the room is not over already, the room is `OVER` with the standing winner its winner, and the last match is kept. `end()` answers whether it ended the room, and changes nothing otherwise — before the first match, during one, or once the standing winner has left.
+**Endless** keeps no score and never ends by itself. The host ends it one of two ways:
 
-**Play again.** `restart()` puts every seat back in the order they arrived, clears every standing — no series wins or losses, nobody eliminated — and the games played, and returns the room to `PLAYING` with no winner, no standing winner, no last match and no match. The departures not yet told are kept.
+```cpp
+bool end();                                       // between matches, at once
+bool markLast(bool last) noexcept;                // during a match, at its end
+[[nodiscard]] bool lastGame() const noexcept;
+```
+
+`end()`, while a standing winner is seated, no match is being played and the room is not over already, makes the room `OVER` with the standing winner its winner, and keeps the last match. It answers whether it ended the room, and changes nothing otherwise — before the first match, during one, or once the standing winner has left.
+
+`markLast(true)`, while a match is being played, marks it the room's last; `markLast(false)` takes the mark back. Each answers whether the mark changed, and does nothing in a Series or a Knockout or with no match being played. When the marked match ends, the room is `OVER` with its winner — first in the queue — the room's winner and no next challenger, and the mark is spent; a player leaving the marked match ends it the same way, the other player the winner. A player leaving who is not in it leaves the mark as it was. `lastGame()` answers whether the match is marked.
+
+**Play again.** `restart()` puts every seat back in the order they arrived, clears every standing — no series wins or losses, nobody eliminated — and the games played, and returns the room to `PLAYING` with no winner, no standing winner, no last match, no match and no mark. The departures not yet told are kept.
 
 ## Admission
 
@@ -154,13 +165,14 @@ A HELLO to a room's host passes `pairingRefusal` with `busy` false — a room's 
 | The host's player denies | REFUSED, `kRefusedDeclined`, and the next joiner in line is shown. |
 | The joiner's player accepts | CONFIRM. The joiner is seated at the back (`Room::admit`) and sent the room (ROOM and a SEAT for every seat), and every other member is sent its SEAT. A room that has filled since refuses it `kRefusedFull`. |
 
-**The alert waits for a match to end.** The host's screen can ask only between matches: while it is on the lobby, the end-of-match screen, Room Updates, the tie-breaker screen, the choice screen or the Room menu, or the approval raised over one of them — never while it plays or watches a match. The program says so before every drain:
+**The alert waits for a match to end.** The host's screen can ask only between matches: while it is on the lobby, the end-of-match screen, Room Updates, the tie-breaker screen, the choice screen or the Room menu, or the approval raised over one of them — never while it plays or watches a match, the Room menu over its own paused round included. The program says so before every drain:
 
 ```cpp
+const bool menuOffRound = state == GameState::ROOM_MENU && !menuOverOwnRound(game.roomScreen.menu);
 transport.holdOpen(game.room.hosting &&
                    (state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT ||
                     state == GameState::ROOM_UPDATES || state == GameState::ROOM_TIE_BREAK ||
-                    state == GameState::ROOM_CHOICE || state == GameState::ROOM_MENU ||
+                    state == GameState::ROOM_CHOICE || menuOffRound ||
                     state == GameState::HOST_APPROVAL));
 transport.drain(game);
 ```
@@ -194,7 +206,8 @@ The host sends SEAT through OPPONENT_LEFT and REMOVED; a player sends RESULT; a 
 | A match starts | every member: MATCH_START — each player its opponent's seat and whether it clocks, everyone else `kNoSeat`. |
 | A match is played | every member watching it: the SCREEN — the master's round, then the winner's victory screen — and the challenger's FIELD, each on a tick it has changed. |
 | The host removes a member | it: REMOVED. Every member: as when a member leaves, between matches or mid-match. |
-| The host ends an Endless room | every member: ROOM and every SEAT again, the phase `OVER` and the standing winner the winner. |
+| The host ends an Endless room between matches | every member: ROOM and every SEAT again, the phase `OVER` and the standing winner the winner. |
+| The host marks a match the room's last, or takes the mark back | nothing: nobody is told. The marked match's end sends what any match's end does, with the phase `OVER` and its winner the room's. |
 | A match ends | every member: ROOM and every SEAT again (the queue has moved), a DEPARTED for each player who has left since the last end, then MATCH_END. |
 | A player leaves mid-match | every member: SEAT_LEFT; the other player: OPPONENT_LEFT; then every member the queue, the DEPARTED and MATCH_END as at a match's end. |
 | A player leaving between matches ends the room or its tie | every member: SEAT_LEFT, then ROOM and every SEAT again, with the room's new phase. |
@@ -227,6 +240,7 @@ void reportResult(GameContext& game, bool won);   // this copy's match has ended
 void restartRoom(GameContext& game);              // play again
 void removeFromRoom(GameContext& game, int seat); // the host removes the player at `seat`
 void endRoom(GameContext& game);                  // the host ends the room where it stands
+void markLastGame(GameContext& game, bool last);  // the host marks the match being played the last
 ```
 
 `serveRoom` makes the transport the room's host. The caller holds the `Room` for as long as the transport serves it. From then `drain` runs the room in place of a Host Game's pairing: HELLOs held or refused, PROFILEs kept, a CONFIRM seated, a member whose LEFT arrives or whose connection falls departed, a RESULT read, the relay run, the watchers fed, the front joiner shown, and the host's `RoomState` brought up to date.
@@ -238,6 +252,8 @@ void endRoom(GameContext& game);                  // the host ends the room wher
 `removeFromRoom(game, seat)` removes the player at `seat`: their copy is sent REMOVED, and the player leaves the room at once by every path a leaving player takes (`departRoom`) — every member is sent SEAT_LEFT, a match they were playing ends with the other player the winner, and their name is told with the next match's end. Their connection is not closed with the departure: the host hangs up on them after `kRefusedDrains`, as on a refused joiner, so the REMOVED reaches them first, and their connection falling then is not read as a second departure. It does nothing for the host's own seat, for a seat the room does not hold, or while the transport serves no room.
 
 `endRoom(game)` ends the room where it stands (`Room::end`) and, when it did, sends every member the room as it now stands — ROOM and every SEAT, the phase `OVER` — and brings the host's own `RoomState` up to date. Every copy's room screens take it on to the choice screen, as a Series' end does ([The choice screen](#the-choice-screen)).
+
+`markLastGame(game, last)` marks the match being played the room's last, or takes the mark back (`Room::markLast`), and brings the host's own `RoomState` up to date — `RoomState::lastGame`, which only the host's copy sets. It sends nothing. When the marked match ends, `reportResult` ends it as any match, and the room is over: every member is sent the queue, the phase `OVER` and its winner the room's, and the MATCH_END, as at a Series' last game. It does nothing in a Series or a Knockout, with no match being played, or while the transport serves no room.
 
 `reportResult` is how a copy tells the room its match is over. A joiner sends RESULT to its host; the host, playing, ends its room's match directly. **The first report of a match ends it**, and the other player's report is used up when it arrives. A report still owed when the next match starts is late, and is dropped when it arrives, so it never ends that match.
 
@@ -289,7 +305,8 @@ struct RoomWiring {
     std::function<void()> restart;                // the room's host: play again
     std::function<void()> closeRoom;              // the room's host: close the room
     std::function<void(int seat)> removePlayer;   // the room's host: remove the player at `seat`
-    std::function<void()> endGame;                // the room's host: end an Endless room
+    std::function<void()> endGame;                // the room's host: end an Endless room between matches
+    std::function<void(bool last)> markLastGame;  // the room's host: mark the match being played the last
 };
 void installRoomScreens(GameStateDispatcher& dispatcher, RoomWiring room, ConnectWiring connect);
 ```
@@ -304,6 +321,7 @@ const RoomWiring roomWiring{
     .closeRoom  = [&game, &connectWiring] { stopHostingToGameRules(game, connectWiring); },
     .removePlayer = [&transport, &game](int seat) { transport.removeFromRoom(game, seat); },
     .endGame      = [&transport, &game] { transport.endRoom(game); },
+    .markLastGame = [&transport, &game](bool last) { transport.markLastGame(game, last); },
 };
 ```
 
@@ -315,9 +333,9 @@ const RoomWiring roomWiring{
 | `ROOM_TIE_BREAK` | the tie-breaker screen | the series is tied, and the two tied players who play next ([The tie-breaker screen](#the-tie-breaker-screen)) |
 | `ROOM_CHOICE` | the choice screen | who won the room, and the host's choice to play again or close it ([The choice screen](#the-choice-screen)) |
 | `SPECTATING` | the watched match | the round as its master sees it, then the winner's victory screen, for a seated player who does not play the match ([The watched match](#the-watched-match)) |
-| `ROOM_MENU` | the Room menu | the seats' cards, and on the host a card's menu and its menu for the room ([The Room menu](#the-room-menu)) |
+| `ROOM_MENU` | the Room menu | the seats' cards, and on the host a card's menu and its menu for the room — over the lobby, the watched match or the host's own paused round ([The Room menu](#the-room-menu)) |
 
-Every frame of each, the screen blinks the shared cursor, keeps the back arrow where it has one, offers the SLAVE code while this copy is in a room — so the next match's master finds its answer staged, as a connect screen's does — takes up a match the host has started, and raises the host's approval when a joiner is asking. The lobby is drawn in the Game Boy's picture; the end-of-match screen, Room Updates, the tie-breaker screen and the choice screen are centered in the two-player picture, which follows the result screens; the watched match's round stands at the left beside the challenger's field, and its victory screen is centered; the Room menu, and another player's profile opened from it, are in the picture of the screen the menu opened from — the Game Boy's over the lobby, centered in the two-player picture over the watched match.
+Every frame of each, the screen blinks the shared cursor, keeps the back arrow where it has one, offers the SLAVE code while this copy is in a room — so the next match's master finds its answer staged, as a connect screen's does; the Room menu over the host's own round alone does not — takes up a match the host has started, and raises the host's approval when a joiner is asking. The lobby is drawn in the Game Boy's picture; the end-of-match screen, Room Updates, the tie-breaker screen and the choice screen are centered in the two-player picture, which follows the result screens; the watched match's round stands at the left beside the challenger's field, and its victory screen is centered; the Room menu, and another player's profile opened from it, are in the picture of the screen the menu opened from — the Game Boy's over the lobby, centered in the two-player picture over the watched match and over the host's own round.
 
 ### The lobby
 
@@ -386,7 +404,7 @@ The host's presses read `start begin` at 132; a joiner's screen has none and wai
 
 ### The choice screen
 
-The heading is the lobby's. Who won the room stands from y 32, wrapped to 20 — `<name> wins the series!` for a Series, `<name> is the last one standing!` for a Knockout, `<name> has won!` for an Endless room the host ended, and nothing when nobody seated won it.
+The heading is the lobby's. Who won the room stands from y 32, wrapped to 20 — `<name> wins the series!` for a Series, `<name> is the last one standing!` for a Knockout, and nothing when nobody seated won it. An Endless room's, which only the host ends, reads `the host has ended the game early` (`kHostEndedEarly`) first, then `<name> has won!` as a passage of its own: `the host has ended` at 32, `the game early` at 40, the winner at 48, on the host's and a joiner's alike, whichever way the host ended it.
 
 The host's screen has two rows at x 24, `play again` at 72 and `close room` at 88, with the blinking cursor before the chosen one at x 8, opening on `play again`:
 
@@ -445,10 +463,11 @@ The match's end brings the copy to the end-of-match screen, or to Room Updates a
 
 ### The Room menu
 
-Select on the lobby or on the watched match opens the Room menu (`ROOM_MENU`), for the host and a joiner alike; B returns to the screen it opened from. It has three views, by `RoomMenuState::view`: the seats' cards, which every copy has; on the host, a card's own menu; and the host's menu for the room.
+Select on the lobby or on the watched match opens the Room menu (`ROOM_MENU`), for the host and a joiner alike, and so does Select on the host's own round while it is paused ([Over the host's round](#over-the-hosts-round)); B returns to the screen it opened from. It has three views, by `RoomMenuState::view`: the seats' cards, which every copy has; on the host, a card's own menu; and the host's menu for the room.
 
 ```cpp
 void openRoomMenu(GameContext& game, GameState returnTo);   // render/screens/room/room_screens.h
+void closeRoomMenuOverRound(GameContext& game);
 [[nodiscard]] bool roomEventWaiting(const GameContext& game) noexcept;
 
 struct RoomMenuState {                                      // render/screens/room/room_screen_state.h
@@ -457,12 +476,17 @@ struct RoomMenuState {                                      // render/screens/ro
     std::uint8_t    first    = 0;                           // the seat of the first card shown
     RoomCardMenuRow cardRow  = RoomCardMenuRow::VIEW_PROFILE;
     RoomHostMenuRow hostRow  = RoomHostMenuRow::END_GAME;
-    GameState       returnTo = GameState::ROOM_LOBBY;       // ROOM_LOBBY or SPECTATING
+    GameState       returnTo = GameState::ROOM_LOBBY;       // ROOM_LOBBY, SPECTATING or TWO_PLAYER_GAME
     RoomMenuAsk     ask      = RoomMenuAsk::REMOVE;         // REMOVE, END, CLOSE
     std::uint8_t    seats    = 0;                           // how many seats the room held when the menu last looked
 };
-[[nodiscard]] constexpr bool cardMenuOffersRemove(const RoomState& room, int seat) noexcept;
+[[nodiscard]] constexpr bool menuOverOwnRound(const RoomMenuState& menu) noexcept;
+[[nodiscard]] constexpr bool cardMenuOffersRemove(const RoomState& room, const RoomMenuState& menu, int seat) noexcept;
 [[nodiscard]] constexpr bool hostMenuOffersEnd(const RoomState& room) noexcept;
+[[nodiscard]] constexpr bool hostMenuOffersClose(const RoomMenuState& menu) noexcept;
+[[nodiscard]] constexpr int  hostMenuRowCount(const RoomState& room, const RoomMenuState& menu) noexcept;
+[[nodiscard]] constexpr int  hostMenuRowIndex(const RoomState& room, RoomHostMenuRow row) noexcept;
+[[nodiscard]] constexpr RoomHostMenuRow hostMenuRowAt(const RoomState& room, int index) noexcept;
 
 [[nodiscard]] CardListPicture CardList(const RoomState& room, int first, int cursor,   // card_list.h
                                        std::span<const IconSheet> sheets, bool blinkOn,
@@ -471,20 +495,20 @@ struct RoomMenuState {                                      // render/screens/ro
 
 `openRoomMenu` opens the cards with the cursor on the first seat and the screen-change cue. The menu's state stays in `GameContext::roomScreen` while another player's profile is open from it, so the menu comes back as it was.
 
-**The cards.** The lobby's heading and its mode and count line at 32, then two of the seats' cards in queue order from `first`, the first at y 52 and the second at 88 (`kMenuCardFirstY`, `kMenuCardPitch` 36). Each is the connect screens' card in its box, 152 × 32 at x 4 (`PlayerCard` laid out by `menuCardLayout(top)`), with the face of the role the seat plays — Mario's for the first seat, Luigi's for the rest — for a player with no icon of their own. The standing winner's card carries an arrow at x 0, level with its score row; the cursor is the icon library's corners (`SelectionCorners`), two pixels outside the cursor's card, drawn while the blink is on. An arrow at (76, 44) points up while seats lie above the cards shown, and one at (76, 124) points down while seats lie below. The presses at 132 read `a profile  b back` on a joiner's, `start menu  b back` on the host's.
+**The cards.** The lobby's heading and its mode and count line at 32, then two of the seats' cards in queue order from `first`, the first at y 52 and the second at 88 (`kMenuCardFirstY`, `kMenuCardPitch` 36). Each is the connect screens' card in its box, 152 × 32 at x 4 (`PlayerCard` laid out by `menuCardLayout(top)`), with the face of the role the seat plays — Mario's for the first seat, Luigi's for the rest — for a player with no icon of their own. The standing winner's card carries an arrow at x 0, level with its score row; the cursor is the icon library's corners (`SelectionCorners`), two pixels outside the cursor's card, drawn while the blink is on. An arrow at (76, 44) points up while seats lie above the cards shown, and one at (76, 124) points down while seats lie below. The presses at 132 read `a profile  b back` on a joiner's, `start menu  b back` on the host's — `b back` alone while its menu offers no row.
 
 | Press | Host | Joiner |
 |---|---|---|
 | Up, Down | the cursor a card, with TINK, stopping at either end; the cards follow so the cursor's is shown | the same |
 | A, or a click on a card | that card's menu | that player's profile ([player-profile.md](player-profile.md#another-players-profile)) |
-| Start | its menu for the room | nothing |
+| Start | its menu for the room, while that offers a row | nothing |
 | B, the back arrow, the right button | back to the screen the menu opened from | the same |
 | The mouse moving onto a card | puts the cursor on it | the same |
 | A click on a scroll arrow | the cards a card on, the cursor kept on a shown card | the same |
 
-**A card's menu** (the host's): the cursor's card in its box at y 32, then `view profile` at (24, 76) and `remove player` at (24, 92), the blinking cursor before the chosen row at x 8, opening on `view profile`, and `b back`. The host's own card offers `view profile` alone (`cardMenuOffersRemove`).
+**A card's menu** (the host's): the cursor's card in its box at y 32, then `view profile` at (24, 76) and `remove player` at (24, 92), the blinking cursor before the chosen row at x 8, opening on `view profile`, and `b back`. The host's own card offers `view profile` alone, and so does every card over the host's own round (`cardMenuOffersRemove`).
 
-**The host's menu** (Start on the cards): `end game` at (24, 72) and `close room` at (24, 88), opening on the first, and `b back`. `end game` is offered only in an Endless room that has a standing winner and is playing no match (`hostMenuOffersEnd`); otherwise `close room` stands alone at 72.
+**The host's menu** (Start on the cards): the rows it offers from (24, 72), 16 apart, opening on the first, and `b back`. `end game` is offered in an Endless room that is playing a match or has a standing winner (`hostMenuOffersEnd`); while the match being played is marked the room's last (`RoomState::lastGame`) the same row reads `cancel end game`. `close room` follows it, except over the host's own round (`hostMenuOffersClose`). `hostMenuRowCount`, `hostMenuRowIndex` and `hostMenuRowAt` answer the rows from those two.
 
 | Press | On either menu |
 |---|---|
@@ -499,10 +523,28 @@ struct RoomMenuState {                                      // render/screens/ro
 |---|---|---|
 | `view profile` | none | that player's profile opens |
 | `remove player` | `remove <name>` / `from the room?` | `RoomWiring::removePlayer(seat)`, and back to the cards |
-| `end game` | `end the game?` / `<standing winner> has won` | `RoomWiring::endGame()`, and back to the cards; the room is over, and every copy goes on to the choice screen |
+| `end game`, between matches | `end the game?` / `<standing winner> has won` | `RoomWiring::endGame()`, and back to the cards; the room is over, and every copy goes on to the choice screen |
+| `end game`, during a match | `end the game` / `after this match?` | `RoomWiring::markLastGame(true)`, and back to the cards; nobody else is told, the row reads `cancel end game`, and the room ends with the match |
+| `cancel end game` | none | `RoomWiring::markLastGame(false)` at once; the menu stays where it is, the cursor on the row, which reads `end game` again |
 | `close room` | the lobby's `close` / `the room` | what the lobby's "yes" does: the host stops hosting and returns to the Game Rules page |
 
 **The menu follows the room** as the lobby does. Every frame it raises the host's approval when a joiner is asking, takes up a match the host starts — a copy the match names clocks or answers the handshake and goes to the music screen — goes to the end-of-match screen at a match's end, and goes on to the tie-breaker screen or the choice screen when the room stops playing. Opened from the lobby, it gives way to the watched match once the round of a match this copy does not play reaches it, as the lobby does; opened from the watched match, it stays up while the match goes on. The cursor stays on a seat the room holds: a seat that leaves takes it to the last seat held. A player leaving moves every seat behind theirs up, so a seat no longer names whom it named: the room holding fewer seats than the menu last saw (`RoomMenuState::seats`) closes a card's menu and a question about removing a player, which gives way to the cards and removes nobody. A player seated at the back moves nobody, and closes nothing. The host's copy announces the room from it. `roomEventWaiting` holds when any of these is waiting or a player has left, and another player's profile returns to the menu when it does.
+
+#### Over the host's round
+
+On the host's copy, while a round it plays is paused (`hostsRoomRound`, `src/systems/picture.h`), the pause shows `hit select` over `room` under its settings hint ([two-player.md](two-player.md#the-pause)), and Select opens the Room menu over the round with `returnTo` `TWO_PLAYER_GAME`; unpaused, on a joiner's copy and in a Host Game, Select toggles the next-piece preview as always.
+
+| | Over the host's round |
+|---|---|
+| The picture | the two-player picture, centered, as the settings screen over a round (`roomMenuOverTwoPlayerRound`, `pictureFor`); `twoPlayerRoundOnScreen` is false |
+| A card's menu | `view profile` alone, on every card |
+| The host's menu | `end game` alone, in an Endless room; in a Series or a Knockout it has no row, Start on the cards does nothing and the presses read `b back` |
+| B, the back arrow, the right button on the cards | back to the round, still paused |
+| The link | the menu stages no SLAVE code — the round's exchange owns the staged byte — and the host does not announce the room from it |
+| A joiner asking to come in | waits for the match to end: `holdOpen` is false here |
+| The opponent's field | kept, to come back to (`forgetOldOpponentField`) |
+
+The menu comes down at once, with another player's profile opened from it and a question it is asking (`closeRoomMenuOverRound`), when the other copy ends the pause (`twoPlayerPauseBeat`, [two-player.md](two-player.md#the-pause)), when the opponent leaves the room (`opponentLeftRoom`) and when the link drops (`peerLeft`); the dispatch then finds the round. Nothing of the round is borrowed by the menu, so nothing is put back.
 
 ### The next match
 
@@ -528,7 +570,7 @@ void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring = {});
 void removedByHost(GameContext& game, const LinkNoticeWiring& wiring = {});
 ```
 
-`opponentLeftRoom` ends the round and the match as abandoned, closes a settings screen open over the round, returns the protocol to boot with the two-player flag kept, clears the pause and stops the music. Then the copy goes to the end-of-match screen as the winner, with nothing to report: the host ended the match when the other player left. The match is recorded as abandoned on this copy, and counted as abandoned — a match, neither won nor lost — in its seat's figures.
+`opponentLeftRoom` ends the round and the match as abandoned, closes a settings screen or the Room menu open over the round, returns the protocol to boot with the two-player flag kept, clears the pause and stops the music. Then the copy goes to the end-of-match screen as the winner, with nothing to report: the host ended the match when the other player left. The match is recorded as abandoned on this copy, and counted as abandoned — a match, neither won nor lost — in its seat's figures.
 
 `removedByHost` is what a removed player's copy does when its REMOVED arrives, from any screen: a round and a match under way end as abandoned, a settings screen open over the round or over the match it watches is closed, the protocol returns to boot, the room and its screens' state are forgotten, the pause is cleared and the music stops, and the copy goes to `REMOVED_BY_HOST`, the notice YOU HAVE BEEN REMOVED BY THE HOST ([two-player.md](two-player.md#a-dropped-link)). It is not a dropped link and is not counted as one. The transport reopens the link in the same drain, so the host's hang-up that follows is never read; Confirm or Start on the notice goes to the title screen.
 
@@ -551,6 +593,8 @@ Each copy records a room's match as it records any match, whatever the room's mo
 - **A watcher sees the master's screen in its own colors.** The cells and objects are the master's; the palette and the DMG look are the watcher's own settings.
 - **A watched screen crosses only when it changes.** A watcher that misses one — a send that would block — keeps the last it was sent until the next change.
 - **The Room menu's cursor is a seat, too.** It names a seat of the roster as it stands, so a player leaving closes everything on the menu that names one — a card's menu, the question about removing a player, another player's profile — rather than leave it naming whoever moved up.
+- **Ending an Endless room during a match tells nobody.** The mark is the host's alone (`RoomState::lastGame` is false on every joiner); the other copies learn the room is over when the marked match ends, and the choice screen says the host ended it early.
+- **The Room menu over the host's round is not a lobby.** It stages no answer for a handshake and announces nothing, so a test that drives it beside a round's exchange finds the staged byte untouched.
 - **The menu opened from the lobby does not stay over a match.** It gives way to the watched match once the round reaches this copy; open it from the watched match to read the cards while a match goes on.
 - **The end-of-match screen outlives the room's record of the match.** It reads `shownMatch` once the next match has started; a player leaving in that stretch moves the seats it names, so the names it shows can be a seat off until the round arrives.
 - **A removed player stays connected for a moment.** The host departs them at once but hangs up only after `kRefusedDrains`, so the REMOVED reaches them; anything they send meanwhile is not read as theirs.
@@ -562,7 +606,7 @@ Each copy records a room's match as it records any match, whatever the room's mo
 | How many players a room holds, and where Max Players opens | `kRoomPlayersLow`, `kRoomPlayersHigh`, `kRoomPlayersDefault` in `src/systems/room/room.h` |
 | Who plays the next match, and where the loser goes | `Room::startMatch`, `Room::matchEnded` and `Room::nextChallenger` in `src/systems/room/room.cpp` |
 | How a Series, a Knockout or a tie ends the room | `Room::settle`, `settleSeries`, `settleKnockout` and `endWith` in the same file |
-| When the host can end the room, and who wins it then | `Room::end` in the same file; what it sends, `LinkTransport::endRoom` |
+| When the host can end the room, and who wins it then | `Room::end` and `Room::markLast` in the same file, the marked match's end in `Room::endIfLast`; what they send, `LinkTransport::endRoom` and `LinkTransport::markLastGame` |
 | How many games a Series can play, and where Games opens | `kGamesLow`, `kGamesHigh`, `kGamesDefault` in `src/systems/room/room.h` |
 | The modes' order on the Game Rules page | `kRoomModeOrder` in `src/state/room_state.h`; their words, `roomKindWord` in `src/render/screens/connect/room_lines.cpp` |
 | What play again resets | `Room::restart`; what it sends, `LinkTransport::restartRoom` |
@@ -576,7 +620,9 @@ Each copy records a room's match as it records any match, whatever the room's mo
 | When a match's report counts | `takeReport` in the same file |
 | What a room's screens do on each press | `roomLobby`, `roomResult`, `roomUpdates`, `roomTieBreak`, `roomChoice`, `spectate` and `roomMenu` in `src/render/screens/room/room_screens.cpp` |
 | Where the Room menu opens and returns, and what it follows | `openRoomMenu`, `roomMenu` and `roomEventWaiting` in the same file |
-| When the host's menus offer `remove player` and `end game` | `cardMenuOffersRemove` and `hostMenuOffersEnd` in `src/render/screens/room/room_screen_state.h` |
+| When the host's menus offer `remove player`, `end game` and `close room` | `cardMenuOffersRemove`, `hostMenuOffersEnd` and `hostMenuOffersClose` in `src/render/screens/room/room_screen_state.h` |
+| Select on the host's paused round, and the room hint's words and place | `handleStartSelect`, `stampRoomHint` and `kRoomHintRow` in `src/systems/gameplay.h` / `.cpp`; who gets them, `hostsRoomRound` in `src/systems/picture.cpp` |
+| What the Room menu over the host's round leaves alone, and what takes it down | `beginFrame` and `roomMenu` in `src/render/screens/room/room_screens.cpp`, `closeRoomMenuOverRound` there; the callers, `twoPlayerPauseBeat` in `src/systems/two_player_round.cpp` and `opponentLeftRoom`, `peerLeft` in `src/systems/link_notice.cpp` |
 | What they show | `RoomScreen` in `src/render/screens/room/screen.cpp`; the roster and the tied players' rows, `Roster` and `TieBreakRows` in `roster.cpp`; the watched match, `SpectateScreen` in `spectate_screen.cpp`, drawing the relayed screen through `WatchedScreen` and `WatchedObjects` in `src/render/watched.cpp`; the Room menu's cards, `CardList` in `card_list.cpp` |
 | The glasses' art | `kGlassesArt` in `src/render/glyph_extras.h` |
 | What closes a watcher's settings | `leaveSettingsForMatch` in `src/systems/spectate.cpp` |
@@ -590,7 +636,7 @@ Each copy records a room's match as it records any match, whatever the room's mo
 
 ```
 cmake --build build
-ctest --test-dir build -R '^Room\.|^RoomScreens\.|^RoomMenu\.|^ProfileScreens\.|^LinkTransport\.|^Spectating\.|^ConnectScreens\.|^LinkDiscovery\.|^TwoPlayerVictory\.|^TwoPlayerMatch\.|^LinkNotice\.|^Picture\.|^SerialLink\.'
+ctest --test-dir build -R '^Room\.|^RoomScreens\.|^RoomMenu\.|^ProfileScreens\.|^LinkTransport\.|^Spectating\.|^ConnectScreens\.|^LinkDiscovery\.|^TwoPlayerVictory\.|^TwoPlayerMatch\.|^LinkNotice\.|^Picture\.|^SerialLink\.|^TwoPlayerPauseScreen\.|^TwoPlayerPauseMenu\.|^OpponentField\.'
 ```
 
-`tests/test_room.cpp` drives `Room` alone, every mode to its end. `tests/test_room_screens.cpp` drives the lobby, the end-of-match screen, Room Updates, the tie-breaker screen, the choice screen and the watched match through a stand-in `RoomWiring` and reads the first five's pictures back. `tests/test_room_menu.cpp` drives the Room menu the same way — the cards, both of the host's menus and their questions, and how the menu follows the room — and reads its pictures back; another player's profile is in `tests/test_profile_screens.cpp`. The room cases in `tests/test_link_transport.cpp` run a host and two or three joiners over the engine's in-process pairs — a host transport opening one pair per joiner, through the harness in `tests/room_test_support.h` — through admission, matches with the host and between joiners, the relay, a Series run to its end, play again, every way of leaving, removing a player and ending an Endless room. `tests/test_spectating.cpp` reads the screen frame and when it crosses, runs the watchers' feed with the host as the master, as the challenger and watching a relayed match, and a player seated mid-match, and reads the watched match's picture back.
+`tests/test_room.cpp` drives `Room` alone, every mode to its end, an Endless room's marked last match among them. `tests/test_room_screens.cpp` drives the lobby, the end-of-match screen, Room Updates, the tie-breaker screen, the choice screen and the watched match through a stand-in `RoomWiring` and reads the first five's pictures back. `tests/test_room_menu.cpp` drives the Room menu the same way — the cards, both of the host's menus and their questions, `cancel end game`, the menu over the host's round, and how the menu follows the room — and reads its pictures back; the room hint and Select on the host's pause are in `tests/test_two_player_pause_screen.cpp`, and the pause ending under the menu and the ways out that close it in `tests/test_two_player_pause_menu.cpp`; another player's profile is in `tests/test_profile_screens.cpp`. The room cases in `tests/test_link_transport.cpp` run a host and two or three joiners over the engine's in-process pairs — a host transport opening one pair per joiner, through the harness in `tests/room_test_support.h` — through admission, matches with the host and between joiners, the relay, a Series run to its end, play again, every way of leaving, removing a player and ending an Endless room, between matches and at a marked match's end. `tests/test_spectating.cpp` reads the screen frame and when it crosses, runs the watchers' feed with the host as the master, as the challenger and watching a relayed match, and a player seated mid-match, and reads the watched match's picture back.

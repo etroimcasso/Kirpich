@@ -282,6 +282,7 @@ Everything above is composed for the Game Boy's 160 × 144. The picture it is dr
 [[nodiscard]] bool twoPlayerRoundOnScreen(const GameContext& game) noexcept;
 [[nodiscard]] bool settingsOverTwoPlayerRound(const GameContext& game) noexcept;
 [[nodiscard]] bool settingsOverSpectating(const GameContext& game) noexcept;
+[[nodiscard]] bool roomMenuOverTwoPlayerRound(const GameContext& game) noexcept;
 
 // src/render/picture.h, namespace kirpich::render - the viewport, and a frame placed in it
 [[nodiscard]] constexpr retropp::ViewportResolution viewportFor(systems::Picture picture) noexcept;
@@ -289,7 +290,7 @@ Everything above is composed for the Game Boy's 160 × 144. The picture it is dr
 void placeInPicture(retropp::FrameDrawState& frame, retropp::ViewportResolution picture, int offsetX);
 ```
 
-`pictureFor` is `TWO_PLAYER` in the seventeen two-player states, the countdown before a round (`GET_READY`) and the two notices (`LINK_DROPPED`, `REMOVED_BY_HOST`) among them, on the end-of-match screen and on a room's Room Updates, tie-breaker screen and choice screen (`ROOM_RESULT`, `ROOM_UPDATES`, `ROOM_TIE_BREAK`, `ROOM_CHOICE`), while a seated player watches a room's match (`SPECTATING`), on the Room menu (`ROOM_MENU`) and another player's profile opened from it while the menu was opened from the watched match, in the two game-over states while `multiplayer.isMultiplayer` is set, and under the settings screen or any screen it opens while those are over a two-player pause (`settingsOverTwoPlayerRound`) or over a watched match (`settingsOverSpectating`). The title screen's two-player flag is only its cursor, so it does not widen the picture.
+`pictureFor` is `TWO_PLAYER` in the seventeen two-player states, the countdown before a round (`GET_READY`) and the two notices (`LINK_DROPPED`, `REMOVED_BY_HOST`) among them, on the end-of-match screen and on a room's Room Updates, tie-breaker screen and choice screen (`ROOM_RESULT`, `ROOM_UPDATES`, `ROOM_TIE_BREAK`, `ROOM_CHOICE`), while a seated player watches a room's match (`SPECTATING`), on the Room menu (`ROOM_MENU`) and another player's profile opened from it while the menu was opened from the watched match or over a room host's paused round (`roomMenuOverTwoPlayerRound`, centered as the settings over a round are), in the two game-over states while `multiplayer.isMultiplayer` is set, and under the settings screen or any screen it opens while those are over a two-player pause (`settingsOverTwoPlayerRound`) or over a watched match (`settingsOverSpectating`). The title screen's two-player flag is only its cursor, so it does not widen the picture.
 
 **The game state names the handler the next tick runs**, which is not always the screen that is up. The height screen is still on the display in `INIT_2P_GAME`, and the final board is in `INIT_2P_VICTORY` and `INIT_2P_DEFEAT` for the forty ticks before the result screen is drawn. `twoPlayerRoundOnScreen` answers for the display: true from the tick that draws the round to the tick that draws over it. On `SPECTATING` it answers for the screen this copy last held of the match (`ScreenFrame::roundOnScreen`), so a watched round stands at the left with the challenger's field beside it, as the master's own does, and the winner's victory screen is centered ([rooms.md](rooms.md#the-watched-match)).
 

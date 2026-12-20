@@ -274,7 +274,7 @@ The screen opens on `ALL_TIME`, and opening it again resets the page. Left and R
 
 ### Another player's profile
 
-A room's Room menu opens the Profile screen for a seated player: a joiner's A on a card, and the host's `view profile` on a card's menu ([rooms.md](rooms.md#the-room-menu)).
+A room's Room menu opens the Profile screen for a seated player: a joiner's A on a card, and the host's `view profile` on a card's menu, the menu's one row over the host's own round ([rooms.md](rooms.md#the-room-menu)).
 
 ```cpp
 void openProfileOf(GameContext& game, std::uint8_t seat);
@@ -289,7 +289,7 @@ std::optional<std::uint8_t> ProfileScreenState::viewingSeat;   // the seat shown
 | A, Start, a click where `edit profile` stands | nothing; there is no `edit profile` and no cursor |
 | B, the back arrow, the right button | back to the Room menu's cards, the menu's cursor where it was, with the screen-change cue |
 
-It gives way to the Room menu by itself, on the frame the room has something the menu acts on — a match the host starts, a match's end or the room's tie-breaker or end not yet shown, a player leaving, which moves the seats behind theirs, or, for a menu opened from the lobby, the round of a match this copy watches (`roomEventWaiting`, `render/screens/room/room_screens.h`) — or once that player's seat is no longer held; the menu then takes it on as it would. It is in the menu's picture: centered in the two-player picture while the menu was opened over the watched match, the Game Boy's otherwise (`pictureFor`). A room's next match is clocked from it as from the menu: the handshake elects a role there, where a byte on the player's own profile sends the copy to the title screen.
+It gives way to the Room menu by itself, on the frame the room has something the menu acts on — a match the host starts, a match's end or the room's tie-breaker or end not yet shown, a player leaving, which moves the seats behind theirs, or, for a menu opened from the lobby, the round of a match this copy watches (`roomEventWaiting`, `render/screens/room/room_screens.h`) — or once that player's seat is no longer held; the menu then takes it on as it would. It is in the menu's picture: centered in the two-player picture while the menu was opened over the watched match or over the host's own paused round, the Game Boy's otherwise (`pictureFor`). Over the host's round, the other copy ending the pause takes it down with the menu, and the round plays on (`closeRoomMenuOverRound`, [rooms.md](rooms.md#over-the-hosts-round)). A room's next match is clocked from it as from the menu: the handshake elects a role there, where a byte on the player's own profile sends the copy to the title screen.
 
 ### A username is required
 
