@@ -1548,3 +1548,41 @@ TEST(LinkTransport, EndingAnEndlessRoomReachesEveryMember) {
     }
     EXPECT_FALSE(r.host.transport.startRoomMatch(r.host.game)) << "no match until the host plays again";
 }
+
+// The host marks the match it plays an Endless room's last: nobody is told - the joiners' rooms read no mark and
+// go on playing - and when the match ends every copy reads the room over with the match's winner its winner.
+TEST(LinkTransport, AMatchMarkedTheLastEndsTheRoomOnEveryCopy) {
+    using kirpich::RoomPhase;
+    RoomOf   r{"room last game", 2, 4};
+    RoomCopy ann{"ann"};
+    RoomCopy bob{"bob"};
+    ASSERT_TRUE(r.seat("room last game", 0, ann));
+    ASSERT_TRUE(r.seat("room last game", 1, bob));
+
+    r.host.transport.markLastGame(r.host.game, true);
+    EXPECT_FALSE(r.room.lastGame()) << "no match is being played";
+
+    ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));
+    r.host.transport.markLastGame(r.host.game, true);
+    EXPECT_TRUE(r.room.lastGame());
+    EXPECT_TRUE(r.host.game.room.lastGame);
+    settle({&r.host, &ann, &bob});
+    for (const RoomCopy* c : {&ann, &bob}) {
+        EXPECT_FALSE(c->game.room.lastGame);
+        EXPECT_EQ(c->game.room.phase, RoomPhase::PLAYING);
+    }
+
+    r.host.transport.reportResult(r.host.game, false);  // ann beats the host: ann, bob, host
+    EXPECT_EQ(r.room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(r.host.game.room.phase, RoomPhase::OVER);
+    EXPECT_EQ(r.host.game.room.winner, 0);
+    EXPECT_FALSE(r.host.game.room.lastGame);
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] {
+        return ann.game.room.phase == RoomPhase::OVER && bob.game.room.phase == RoomPhase::OVER;
+    }));
+    for (const RoomCopy* c : {&ann, &bob}) {
+        EXPECT_EQ(c->game.room.winner, 0);
+        EXPECT_EQ(nameOf(c->game.room.roster[0]), "ann");
+    }
+    EXPECT_FALSE(r.host.transport.startRoomMatch(r.host.game)) << "no match until the host plays again";
+}

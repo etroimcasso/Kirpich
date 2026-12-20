@@ -232,15 +232,17 @@ void cardMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpi
     p.centered(kBackPress, kNoticePressesY);
 }
 
-// The host's menu: the rows it offers, top to bottom - `end game` while the room can end, then `close room` but
-// over the host's own round.
+// The host's menu: the rows it offers, top to bottom - `end game` while the room can end, reading
+// `cancel end game` while the match being played is marked the last, then `close room` but over the host's own
+// round.
 void hostMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, bool blinkOn) {
     using kirpich::RoomHostMenuRow;
     p.centered(lobbyHeading(room), kScreenHeadingY);
     const int cursorRow = kirpich::hostMenuRowIndex(room, ui.menu.hostRow);
     if (kirpich::hostMenuOffersEnd(room)) {
         const int endRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::END_GAME);
-        menuRow(p, kEndGame, menuRowY(kHostMenuFirstRowY, endRow), cursorRow == endRow, blinkOn);
+        menuRow(p, room.lastGame ? kCancelEndGame : kEndGame, menuRowY(kHostMenuFirstRowY, endRow), cursorRow == endRow,
+                blinkOn);
     }
     if (kirpich::hostMenuOffersClose(ui.menu)) {
         const int closeRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::CLOSE_ROOM);
@@ -259,6 +261,9 @@ std::pair<std::string, std::string> menuQuestionLines(const kirpich::RoomScreenS
             return {std::string{kRemoveFirstWord} + " " + std::string{name}, std::string{kFromTheRoomLine}};
         }
         case kirpich::RoomMenuAsk::END: {
+            if (room.matchPlaying) {
+                return {std::string{kEndTheGameAfterLine}, std::string{kAfterThisMatchLine}};
+            }
             const LinkedProfile* winner = seatProfile(room, room.standing);
             const std::string_view name = winner != nullptr ? nameOf(*winner) : kirpich::kUnnamedPlayer;
             return {std::string{kEndTheGameLine}, std::string{name} + " " + std::string{kHasWonLine}};
@@ -276,7 +281,11 @@ void choicePicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich
                                          : room.kind == kirpich::RoomKind::SERIES ? kWinsTheSeries
                                                                                   : kHasWon;
         const std::string line = std::string{nameOf(*winner)} + " " + std::string{verdict};
-        p.lines(std::array{std::string_view{line}}, kResultWordsY, kFateWidth);
+        if (room.kind == kirpich::RoomKind::ENDLESS) {
+            p.lines(std::array{kHostEndedEarly, std::string_view{line}}, kResultWordsY, kFateWidth);
+        } else {
+            p.lines(std::array{std::string_view{line}}, kResultWordsY, kFateWidth);
+        }
     }
     if (!room.hosting) {
         p.centered(kWaitingForTheHost, kChoiceFirstRowY);

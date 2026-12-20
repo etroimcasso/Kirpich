@@ -123,6 +123,7 @@ std::optional<MatchEnd> Room::matchEnded(int winnerSeat) {
     standing_  = 0;
     lastMatch_ = MatchEnd{.winner = 0, .loser = static_cast<int>(seats_.size()) - 1, .next = nextChallenger()};
     settle();
+    endIfLast();
     if (phase_ != RoomPhase::PLAYING) {
         lastMatch_->next.reset();
     }
@@ -154,6 +155,7 @@ std::optional<Room::Departure> Room::depart(int peer) {
         standing_  = 0;
         lastMatch_ = MatchEnd{.winner = 0, .loser = -1, .next = nextChallenger()};
         settle();
+        endIfLast();
         if (phase_ != RoomPhase::PLAYING) {
             lastMatch_->next.reset();
         }
@@ -182,6 +184,14 @@ bool Room::end() {
     return true;
 }
 
+bool Room::markLast(bool last) noexcept {
+    if (kind_ != RoomKind::ENDLESS || !match_ || lastGame_ == last) {
+        return false;
+    }
+    lastGame_ = last;
+    return true;
+}
+
 void Room::restart() {
     std::sort(seats_.begin(), seats_.end(), [](const Seat& a, const Seat& b) { return a.arrival < b.arrival; });
     for (Seat& seat : seats_) {
@@ -194,6 +204,7 @@ void Room::restart() {
     standing_.reset();
     lastMatch_.reset();
     match_.reset();
+    lastGame_ = false;
 }
 
 std::vector<LinkedProfile> Room::takeDepartures() { return std::exchange(departures_, {}); }
@@ -335,6 +346,16 @@ void Room::settleSeries() {
     reorder(std::move(order));
 }
 
+// A match the host marked the room's last has just ended: the room is over, the match's winner - first in the
+// queue - the room's winner.
+void Room::endIfLast() {
+    if (!lastGame_) {
+        return;
+    }
+    lastGame_ = false;
+    endWith(seats_.front().arrival);
+}
+
 void Room::endWith(std::optional<int> winnerArrival) {
     phase_         = RoomPhase::OVER;
     winnerArrival_ = winnerArrival;
@@ -353,7 +374,8 @@ RoomState roomStateOf(const Room& room) {
                     .gamesPlayed  = room.gamesPlayed(),
                     .phase        = room.phase(),
                     .winner       = room.winner(),
-                    .lastMatch  = room.lastMatch()};
+                    .lastMatch  = room.lastMatch(),
+                    .lastGame   = room.lastGame()};
     state.roster.reserve(room.seats().size());
     state.standings.reserve(room.seats().size());
     for (const Seat& seat : room.seats()) {

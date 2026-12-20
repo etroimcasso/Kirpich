@@ -488,8 +488,13 @@ void chooseCardMenuRow(GameContext& game) {
     }
 }
 
-// A or a click on a row of the host's menu.
-void chooseHostMenuRow(GameContext& game) {
+// A or a click on a row of the host's menu. `cancel end game` takes the mark back at once, with no question, the
+// cursor staying on the row, which reads `end game` again; the other rows ask first.
+void chooseHostMenuRow(GameContext& game, const RoomWiring& wiring) {
+    if (game.roomScreen.menu.hostRow == RoomHostMenuRow::END_GAME && game.room.lastGame) {
+        if (wiring.markLastGame) wiring.markLastGame(false);
+        return;
+    }
     askOnMenu(game, game.roomScreen.menu.hostRow == RoomHostMenuRow::END_GAME ? RoomMenuAsk::END : RoomMenuAsk::CLOSE);
 }
 
@@ -510,8 +515,9 @@ void stepMenuRow(GameContext& game, int delta) {
     cue(game, SquareSfxId::TINK);
 }
 
-// The question's frame: "yes" removes the player, ends the room's game or closes the room; "no" and B return to
-// the menu as it was. A removal or an end returns to the cards; the room's end then takes every copy on.
+// The question's frame: "yes" removes the player, ends the room's game - during a match, marks the match the room's
+// last - or closes the room; "no" and B return to the menu as it was. A removal, an end or a mark returns to the
+// cards; the room's end then takes every copy on.
 void menuQuestionFrame(GameContext& game, const RoomWiring& wiring, const ConnectWiring& connect) {
     RoomScreenState&     ui     = game.roomScreen;
     const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
@@ -525,7 +531,12 @@ void menuQuestionFrame(GameContext& game, const RoomWiring& wiring, const Connec
                 ui.menu.view = RoomMenuView::CARDS;
                 break;
             case RoomMenuAsk::END:
-                if (wiring.endGame) wiring.endGame();
+                // During a match the match is marked the room's last; between matches the room ends at once.
+                if (game.room.matchPlaying) {
+                    if (wiring.markLastGame) wiring.markLastGame(true);
+                } else if (wiring.endGame) {
+                    wiring.endGame();
+                }
                 ui.menu.view = RoomMenuView::CARDS;
                 break;
             case RoomMenuAsk::CLOSE:
@@ -538,7 +549,7 @@ void menuQuestionFrame(GameContext& game, const RoomWiring& wiring, const Connec
 }
 
 // The mouse on the menu. Returns whether it took the frame.
-bool menuPointerFrame(GameContext& game) {
+bool menuPointerFrame(GameContext& game, const RoomWiring& wiring) {
     const PointerState& mouse = game.joypad.pointer;
     if (!mouse.onScreen) {
         return false;
@@ -590,7 +601,7 @@ bool menuPointerFrame(GameContext& game) {
             menu.hostRow = hostMenuRowAt(game.room, *row);
             showRowCursor(game);
             if (mouse.clicked) {
-                chooseHostMenuRow(game);
+                chooseHostMenuRow(game, wiring);
                 return true;
             }
             return false;
@@ -600,7 +611,7 @@ bool menuPointerFrame(GameContext& game) {
 }
 
 // The menu's presses, by its view.
-void menuPresses(GameContext& game) {
+void menuPresses(GameContext& game, const RoomWiring& wiring) {
     RoomMenuState& menu = game.roomScreen.menu;
     if (pressed(game, Action::Back)) {
         menuBack(game);
@@ -628,7 +639,7 @@ void menuPresses(GameContext& game) {
                 if (menu.view == RoomMenuView::CARD_MENU) {
                     chooseCardMenuRow(game);
                 } else {
-                    chooseHostMenuRow(game);
+                    chooseHostMenuRow(game, wiring);
                 }
             }
             return;
@@ -792,8 +803,8 @@ void roomMenu(GameContext& game, const RoomWiring& room, const ConnectWiring& co
         menuQuestionFrame(game, room, connect);
         return;
     }
-    if (!menuPointerFrame(game)) {
-        menuPresses(game);
+    if (!menuPointerFrame(game, room)) {
+        menuPresses(game, room);
     }
 }
 

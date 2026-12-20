@@ -783,6 +783,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         .closeRoom  = [&game, &connectWiring] { kirpich::systems::stopHostingToGameRules(game, connectWiring); },
         .removePlayer = [&transport, &game](int seat) { transport.removeFromRoom(game, seat); },
         .endGame      = [&transport, &game] { transport.endRoom(game); },
+        .markLastGame = [&transport, &game](bool last) { transport.markLastGame(game, last); },
     };
     kirpich::systems::installRoomScreens(dispatcher, roomWiring, connectWiring);
 

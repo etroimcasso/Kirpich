@@ -63,8 +63,9 @@ using two_player_test::standInProfile;
 
 // The room and the network, as the menu reaches them: what each seam was asked.
 struct Probe {
-    int              starts = 0, stoppedHosting = 0, ends = 0, announced = 0;
-    std::vector<int> removed;
+    int               starts = 0, stoppedHosting = 0, ends = 0, announced = 0;
+    std::vector<int>  removed;
+    std::vector<bool> marks;
 
     sys::RoomWiring room() {
         return sys::RoomWiring{
@@ -74,6 +75,7 @@ struct Probe {
             },
             .removePlayer = [this](int seat) { removed.push_back(seat); },
             .endGame      = [this] { ++ends; },
+            .markLastGame = [this](bool last) { marks.push_back(last); },
         };
     }
     sys::ConnectWiring connect() {
@@ -947,4 +949,73 @@ TEST(RoomMenu, OverTheHostsRoundAProfileOpensOverTheRound) {
     ASSERT_EQ(game.flow.gameState, GameState::PROFILE);
     EXPECT_EQ(game.profileScreen.viewingSeat, std::optional<std::uint8_t>{1});
     EXPECT_TRUE(sys::roomMenuOverTwoPlayerRound(game));
+}
+
+// During an Endless match `end game` asks `end the game` / `after this match?`; "yes" marks the match the room's
+// last, ending nothing yet, and the menu returns to the cards.
+TEST(RoomMenu, EndGameDuringAMatchMarksItTheLast) {
+    for (const GameState from : {GameState::TWO_PLAYER_GAME, GameState::SPECTATING, GameState::ROOM_LOBBY}) {
+        Probe       probe;
+        GameContext game       = onMenu({"host", "luigi", "toad"}, true, from);
+        game.flow.paused       = from == GameState::TWO_PLAYER_GAME;
+        game.room.matchPlaying = true;
+        frame(game, probe, {Action::Start});
+        frame(game, probe, {Action::Confirm});
+        ASSERT_TRUE(game.roomScreen.asking) << static_cast<int>(from);
+        EXPECT_EQ(game.roomScreen.menu.ask, RoomMenuAsk::END);
+        {
+            const r::Layers layers = screenOf(game);
+            const auto      want   = r::YesNoQuestion("expected", "hosting room", "end the game", "after this match?",
+                                                      false, true, kAtlas, kRamp);
+            const auto got      = std::get<retropp::SpriteContent>(layers[1].content).sprites;
+            const auto expected = std::get<retropp::SpriteContent>(want.content).sprites;
+            ASSERT_EQ(got.size(), expected.size()) << static_cast<int>(from);
+            for (std::size_t i = 0; i < got.size(); ++i) {
+                EXPECT_EQ(got[i].key.value, expected[i].key.value);
+                EXPECT_EQ(got[i].tile, expected[i].tile);
+            }
+        }
+        frame(game, probe, {Action::MenuRight});
+        frame(game, probe, {Action::Confirm});
+        EXPECT_EQ(probe.marks, (std::vector<bool>{true})) << static_cast<int>(from);
+        EXPECT_EQ(probe.ends, 0);
+        EXPECT_FALSE(game.roomScreen.asking);
+        EXPECT_EQ(game.roomScreen.menu.view, RoomMenuView::CARDS);
+    }
+}
+
+// Marked, the host's first row reads `cancel end game`; A on it takes the mark back at once - no question - and the
+// menu stays where it is, the cursor on the row.
+TEST(RoomMenu, CancelEndGameTakesTheMarkBack) {
+    Probe       probe;
+    GameContext game       = onMenu({"host", "luigi"}, true, GameState::TWO_PLAYER_GAME);
+    game.flow.paused       = true;
+    game.room.matchPlaying = true;
+    game.room.lastGame     = true;
+    frame(game, probe, {Action::Start});
+    ASSERT_EQ(game.roomScreen.menu.view, RoomMenuView::HOST_MENU);
+    {
+        const r::Layers layers  = screenOf(game);
+        const auto      content = contentOf(layers);
+        EXPECT_TRUE(drawnAt(content, "cancel end game", 24, 72));
+        EXPECT_FALSE(drawnAt(content, "end game", 24, 72));
+    }
+    frame(game, probe, {Action::Confirm});
+    EXPECT_EQ(probe.marks, (std::vector<bool>{false}));
+    EXPECT_FALSE(game.roomScreen.asking) << "no question";
+    EXPECT_EQ(game.roomScreen.menu.view, RoomMenuView::HOST_MENU);
+    EXPECT_EQ(game.roomScreen.menu.hostRow, RoomHostMenuRow::END_GAME);
+
+    game.room.lastGame = false;  // as the transport leaves it
+    const r::Layers layers = screenOf(game);
+    EXPECT_TRUE(drawnAt(contentOf(layers), "end game", 24, 72)) << "the row reads end game again";
+
+    // A click on the row acts as A.
+    Probe       clicked;
+    GameContext mouse       = onMenu({"host", "luigi"}, true, GameState::TWO_PLAYER_GAME);
+    mouse.room.matchPlaying = true;
+    mouse.room.lastGame     = true;
+    frame(mouse, clicked, {Action::Start});
+    frame(mouse, clicked, {}, click(40, 72 + 2));
+    EXPECT_EQ(clicked.marks, (std::vector<bool>{false}));
 }

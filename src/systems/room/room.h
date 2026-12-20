@@ -11,7 +11,8 @@
 //
 // The room's mode (RoomKind, state/room_state.h) decides what a match's end does to its loser and when the
 // room is over:
-//   Endless  - the loser goes to the back of the queue. The room never ends.
+//   Endless  - the loser goes to the back of the queue. The room ends only when the host ends it (end), or at
+//              the end of a match the host has marked the room's last (markLast).
 //   Knockout - the loser is eliminated and goes to the back. An eliminated player stays seated, is shown on
 //              the roster and watches every later match, but is never paired again. The field is set when
 //              the first match starts: a player admitted after that is seated out of play, as an
@@ -157,8 +158,16 @@ public:
     // its winner, and the last match is kept. Answers whether it ended; otherwise nothing changes.
     bool end();
 
+    // Mark the match being played the room's last, or take the mark back: in an Endless room while a match is
+    // being played, nothing otherwise. Answers whether the mark changed. A marked match's end - or a player
+    // leaving it - ends the room with that match's winner the room's winner, as end does between matches.
+    bool markLast(bool last) noexcept;
+
+    // Whether the match being played is marked the room's last.
+    [[nodiscard]] bool lastGame() const noexcept { return lastGame_; }
+
     // Play again: every seat back in the order they arrived, every series score cleared and nobody
-    // eliminated, no game played, the room playing, and no winner, standing winner, last match or match.
+    // eliminated, no game played, the room playing, and no winner, standing winner, last match, match or mark.
     // The departures not yet told are kept.
     void restart();
 
@@ -203,6 +212,7 @@ private:
     void                             settleKnockout();
     void                             settleSeries();
     void                             endWith(std::optional<int> winnerArrival);
+    void                             endIfLast();
 
     std::vector<Seat>          seats_;
     std::optional<MatchStart>  match_;
@@ -217,11 +227,13 @@ private:
     int                        gamesPlayed_ = 0;
     RoomPhase                  phase_       = RoomPhase::PLAYING;
     int                        nextArrival_ = 1;
+    bool                       lastGame_    = false;  // the match being played is the room's last
 };
 
 // The room as the host's own screens read it: seated and hosting, its seat the host's, and the roster with
 // each seat's standing, the standing winner, whether a match can start or is being played, the games and the
-// games played, the phase, the room's winner and the last match as `room` holds them.
+// games played, the phase, the room's winner, the last match and whether the match being played is marked the
+// room's last, as `room` holds them.
 // What the room's messages carry as events - the match starting, the departures told, the icons to put up -
 // is not the room's to answer and is left at its default.
 [[nodiscard]] RoomState roomStateOf(const Room& room);

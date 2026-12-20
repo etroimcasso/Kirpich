@@ -60,7 +60,9 @@
 //                  back arrow and the right button ask the same
 //
 // The choice screen (ROOM_CHOICE) comes up when a Series or a Knockout has ended, and when the host has ended an
-// Endless room (RoomWiring::endGame). It names who won the room.
+// Endless room, between matches (RoomWiring::endGame) or at the end of a match it marked the last
+// (RoomWiring::markLastGame). It names who won the room - an Endless room's after `the host has ended the game
+// early`.
 //
 //   Up, Down       the host: the cursor between `play again` and `close room`, with TINK, stopping at either
 //                  end
@@ -117,10 +119,14 @@
 // cards does nothing.
 //
 //   Up, Down       as on the card menu
-//   A              `end game` asks first, `end the game?` / `<standing winner> has won`; on "yes" the game ends
-//                  with the standing winner the room's winner (RoomWiring::endGame) and every copy goes on to the
-//                  choice screen. `close room` asks the lobby's `close` / `the room`, and on "yes" does what the
-//                  lobby's does
+//   A              `end game` asks first. Between matches it asks `end the game?` / `<standing winner> has won`,
+//                  and on "yes" the game ends with the standing winner the room's winner (RoomWiring::endGame)
+//                  and every copy goes on to the choice screen. During a match it asks `end the game` /
+//                  `after this match?`, and on "yes" marks the match the room's last (RoomWiring::markLastGame):
+//                  nobody else is told, the row reads `cancel end game`, and the room ends, the match's winner its
+//                  winner, when the match does. A on `cancel end game` takes the mark back at once, with no
+//                  question, the cursor staying on the row. `close room` asks the lobby's `close` / `the room`, and
+//                  on "yes" does what the lobby's does
 //   B              back to the cards
 //
 // Opened from the lobby, the menu gives way to the watched match once its round reaches this copy, as the lobby
@@ -193,6 +199,10 @@ struct RoomWiring {
     // which takes every copy on to the choice screen.
     std::function<void(int seat)> removePlayer;
     std::function<void()>         endGame;
+
+    // The room's host, during a match of an Endless room: mark that match the room's last, or take the mark
+    // back. Nobody is told; the room ends, its winner the match's, when the match does.
+    std::function<void(bool last)> markLastGame;
 };
 
 // Onto the end-of-match screen as a player - or, in a room where anyone has left since the last match ended,

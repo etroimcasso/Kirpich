@@ -490,6 +490,13 @@ public:
     // room is. Does nothing otherwise, or while this copy serves no room.
     void endRoom(GameContext& game);
 
+    // Mark the match being played in the room this copy serves the room's last, or take the mark back
+    // (Room::markLast): in an Endless room while a match is being played. Nothing is sent - nobody is told - and
+    // the host's own copy reads the mark (RoomState::lastGame). The room ends when that match ends, as a Series
+    // ends at its last game: every member is sent the room, over, with the match's end. Does nothing otherwise,
+    // or while this copy serves no room.
+    void markLastGame(GameContext& game, bool last);
+
     // Whether this copy dialed the other: the joiner, or the in-process end opened as the dialer.
     [[nodiscard]] bool dialed() const noexcept;
 

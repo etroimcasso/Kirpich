@@ -661,6 +661,71 @@ TEST(Room, EndingTheRoomMakesTheStandingWinnerItsWinner) {
     EXPECT_TRUE(room.canStart());
 }
 
+// The host marks the match being played an Endless room's last: only during a match, only in Endless, and only as
+// a change. Its end ends the room with its winner, who is first, and names no next challenger.
+TEST(Room, AMatchMarkedTheLastEndsTheRoomWithItsWinner) {
+    Room room = roomOfFour();
+    EXPECT_FALSE(room.markLast(true)) << "no match is being played";
+    EXPECT_FALSE(room.lastGame());
+
+    ASSERT_TRUE(room.startMatch());
+    EXPECT_TRUE(room.markLast(true));
+    EXPECT_TRUE(room.lastGame());
+    EXPECT_TRUE(kirpich::systems::roomStateOf(room).lastGame) << "the host's screens read it";
+    EXPECT_FALSE(room.markLast(true)) << "already marked";
+
+    ASSERT_TRUE(room.matchEnded(1));  // ann beats the host
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_EQ(queue(room)[0], "ann");
+    ASSERT_TRUE(room.lastMatch());
+    EXPECT_FALSE(room.lastMatch()->next) << "no next challenger once the room is over";
+    EXPECT_FALSE(room.lastGame()) << "the mark is spent";
+    EXPECT_FALSE(room.canStart());
+
+    for (const RoomKind kind : {RoomKind::SERIES, RoomKind::KNOCKOUT}) {
+        Room other = roomOfFour(kind, 5);
+        ASSERT_TRUE(other.startMatch());
+        EXPECT_FALSE(other.markLast(true)) << static_cast<int>(kind);
+        EXPECT_FALSE(other.lastGame()) << static_cast<int>(kind);
+    }
+}
+
+// Taken back before the match ends, the mark ends nothing; play again clears it.
+TEST(Room, TheMarkCanBeTakenBack) {
+    Room room = roomOfFour();
+    ASSERT_TRUE(room.startMatch());
+    ASSERT_TRUE(room.markLast(true));
+    EXPECT_TRUE(room.markLast(false));
+    EXPECT_FALSE(room.lastGame());
+    ASSERT_TRUE(room.matchEnded(0));
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+    EXPECT_TRUE(room.lastMatch()->next);
+
+    ASSERT_TRUE(room.startMatch());
+    ASSERT_TRUE(room.markLast(true));
+    room.restart();
+    EXPECT_FALSE(room.lastGame());
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+}
+
+// A player leaving the marked match ends it, and the room, with the other player the room's winner. A player
+// leaving who is not in it leaves the mark as it was.
+TEST(Room, LeavingTheMarkedMatchEndsTheRoom) {
+    Room room = roomOfFour();
+    ASSERT_TRUE(room.startMatch());  // host against ann
+    ASSERT_TRUE(room.markLast(true));
+    ASSERT_TRUE(room.depart(2));     // cat, waiting
+    EXPECT_TRUE(room.lastGame());
+    EXPECT_EQ(room.phase(), RoomPhase::PLAYING);
+
+    ASSERT_TRUE(room.depart(0));  // ann, playing
+    EXPECT_EQ(room.phase(), RoomPhase::OVER);
+    EXPECT_EQ(room.winner(), 0);
+    EXPECT_EQ(queue(room)[0], "host");
+    EXPECT_FALSE(room.lastGame());
+}
+
 // The standing winner gone, there is nobody to win the room, and it does not end.
 TEST(Room, EndingTheRoomNeedsTheStandingWinnerSeated) {
     Room room = roomOfFour();

@@ -150,6 +150,11 @@ struct RoomState {
     // The last match that ended, until the next one starts.
     std::optional<MatchEnd> lastMatch{};
 
+    // The host has marked the match being played the room's last: the room ends when it does
+    // (systems/room/room.h, markLast). Only the host's copy sets it; nobody else is told, and every other copy
+    // reads false.
+    bool lastGame = false;
+
     // The players who have left, told with the last match's end; cleared when the next match starts. The
     // Room Updates page lists them.
     std::vector<LinkedProfile> departures{};

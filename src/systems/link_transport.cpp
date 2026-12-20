@@ -1054,6 +1054,13 @@ void LinkTransport::endRoom(GameContext& game) {
     syncRoom(game);
 }
 
+void LinkTransport::markLastGame(GameContext& game, bool last) {
+    if (!room_ || !room_->markLast(last)) {
+        return;
+    }
+    syncRoom(game);
+}
+
 // Whether the host is hanging up on `peer` once its drains are out: a joiner refused, or a member removed.
 bool LinkTransport::isRefused(int peer) const noexcept {
     return std::any_of(refused_.begin(), refused_.end(), [peer](const Refused& r) { return r.peer == peer; });

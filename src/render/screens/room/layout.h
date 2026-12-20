@@ -90,13 +90,14 @@ inline constexpr std::string_view kSeriesIsTied        = "the series is tied!";
 inline constexpr std::string_view kTieBreaker          = "tie breaker";
 inline constexpr std::string_view kTieBreakHostPresses = "start begin";
 
-// The choice screen: the winner's name, then the line for the room's mode - an Endless room's is kHasWon; the
-// host's two rows; a joiner's line.
+// The choice screen: the winner's name, then the line for the room's mode - an Endless room's is kHasWon, after
+// kHostEndedEarly, since only the host ends one; the host's two rows; a joiner's line.
 inline constexpr std::string_view kWinsTheSeries     = "wins the series!";
 inline constexpr std::string_view kLastOneStanding   = "is the last one standing!";
 inline constexpr std::string_view kPlayAgain         = "play again";
 inline constexpr std::string_view kCloseRoom         = "close room";
 inline constexpr std::string_view kWaitingForTheHost = "waiting for the host";
+inline constexpr std::string_view kHostEndedEarly    = "the host has ended the game early";
 
 // ── The lobby ───────────────────────────────────────────────────────────────────────────────────
 
@@ -221,17 +222,22 @@ inline constexpr std::string_view kMenuPresses     = "a profile  b back";
 inline constexpr std::string_view kMenuHostPresses = "start menu  b back";
 inline constexpr std::string_view kBackPress       = "b back";
 
-// The card menu's two rows, and the host's menu's first; its second is kCloseRoom.
-inline constexpr std::string_view kViewProfile  = "view profile";
-inline constexpr std::string_view kRemovePlayer = "remove player";
-inline constexpr std::string_view kEndGame      = "end game";
+// The card menu's two rows, and the host's menu's first - kCancelEndGame while the match being played is marked
+// the room's last; its second is kCloseRoom.
+inline constexpr std::string_view kViewProfile   = "view profile";
+inline constexpr std::string_view kRemovePlayer  = "remove player";
+inline constexpr std::string_view kEndGame       = "end game";
+inline constexpr std::string_view kCancelEndGame = "cancel end game";
 
-// The questions the menu asks under its heading: `remove <name>` / `from the room?`; `end the game?` /
-// `<standing winner> has won`; and closing the room, which asks the lobby's kCloseFirstLine / kTheRoomLine.
+// The questions the menu asks under its heading: `remove <name>` / `from the room?`; between matches `end the game?` /
+// `<standing winner> has won`, and during a match `end the game` / `after this match?`; and closing the room, which
+// asks the lobby's kCloseFirstLine / kTheRoomLine.
 inline constexpr std::string_view kRemoveFirstWord = "remove";
 inline constexpr std::string_view kFromTheRoomLine = "from the room?";
 inline constexpr std::string_view kEndTheGameLine  = "end the game?";
 inline constexpr std::string_view kHasWonLine      = "has won";
+inline constexpr std::string_view kEndTheGameAfterLine = "end the game";
+inline constexpr std::string_view kAfterThisMatchLine  = "after this match?";
 
 // The cards: the lobby's heading and count line over kMenuCards of them, from kMenuCardFirstY kMenuCardPitch
 // apart, each the connect screens' card in its box at kCardX, kCardWidth by kCardHeight. The cursor is the icon
@@ -405,5 +411,16 @@ static_assert(static_cast<int>(kirpich::kUsernameLength + 1 + kHasWonLine.size()
 static_assert(menuRowAt(kHostMenuFirstRowY, 2, connect::kLabelX, menuRowY(kHostMenuFirstRowY, 1)) == 1 &&
                   !menuRowAt(kHostMenuFirstRowY, 2, connect::kLabelX, kNoticePressesY),
               "a menu's rows are found on their lines alone");
+
+static_assert(connect::kLabelX + static_cast<int>(kCancelEndGame.size()) * kGlyph <= kScreenWidth,
+              "cancel end game fits beside the cursor");
+static_assert(static_cast<int>(kAfterThisMatchLine.size()) * kGlyph <= kScreenWidth,
+              "the question's second line fits the screen");
+// The early-end line wraps to two lines at kFateWidth and `<longest name> has won!` takes one more, from
+// kResultWordsY; a line to spare, they stand clear of the host's first row.
+static_assert(kirpich::kUsernameLength + 1 + kHasWon.size() <= kFateWidth,
+              "the winner's line is one line at its longest name");
+static_assert(kResultWordsY + 4 * kResultLineStep <= kChoiceFirstRowY - kResultLineStep,
+              "the early-end line and the winner stand above the host's rows");
 
 }  // namespace kirpich::render::room

@@ -1276,10 +1276,24 @@ TEST(RoomScreens, TheChoiceScreensWords) {
     {
         r::Layers  layers  = screenOf(host);
         const auto content = contentOf(layers);
-        expectDrawn(content, centered("mario has won!", 32), "an Endless room the host ended, on one line");
+        expectDrawn(content, centered("the host has ended", 32), "an Endless room the host ended: the line");
+        expectDrawn(content, centered("the game early", 40), "its second");
+        expectDrawn(content, centered("mario has won!", 48), "then the winner");
         for (const retropp::Sprite& sprite : content) {
-            EXPECT_NE(sprite.y, 40) << "no second line";
+            EXPECT_NE(sprite.y, 56) << "nothing after the winner";
         }
+    }
+    {
+        // A joiner reads the same, over its own line.
+        GameContext endless = roomAt({"mario", "luigi"}, false, GameState::ROOM_CHOICE, kirpich::RoomPhase::OVER);
+        endless.room.winner = 0;
+        endless.room.kind   = kirpich::RoomKind::ENDLESS;
+        r::Layers  layers   = screenOf(endless);
+        const auto content  = contentOf(layers);
+        expectDrawn(content, centered("the host has ended", 32), "a joiner's: the line");
+        expectDrawn(content, centered("the game early", 40), "its second");
+        expectDrawn(content, centered("mario has won!", 48), "then the winner");
+        expectDrawn(content, centered("waiting for the host", 72), "the joiner's own line");
     }
     host.room.kind = kirpich::RoomKind::KNOCKOUT;
     host.room.winner.reset();
