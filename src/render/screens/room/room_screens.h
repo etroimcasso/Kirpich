@@ -208,8 +208,8 @@ void roomChoice(GameContext& game, const RoomWiring& room, const ConnectWiring& 
 void spectate(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 void roomMenu(GameContext& game, const RoomWiring& room, const ConnectWiring& connect);
 
-// Open the Room menu on its cards, the cursor on the first seat, to return to `returnTo` - ROOM_LOBBY or
-// SPECTATING - with the screen-change cue.
+// Open the Room menu on its cards, the cursor on the first seat, to return to `returnTo` - ROOM_LOBBY,
+// SPECTATING, or TWO_PLAYER_GAME for the host's paused round (handleStartSelect) - with the screen-change cue.
 void openRoomMenu(GameContext& game, GameState returnTo);
 
 // Whether the room has something waiting that the Room menu acts on: a match the host has started, a match's end

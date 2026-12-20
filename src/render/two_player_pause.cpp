@@ -6,7 +6,7 @@
 
 #include "render/components/tile_layer.h"
 #include "state/display_state.h"  // BackgroundMap, TileSheet
-#include "systems/gameplay.h"     // stampPauseMessage, stampSettingsHint
+#include "systems/gameplay.h"     // stampPauseMessage, stampSettingsHint, stampRoomHint
 #include "systems/picture.h"      // twoPlayerRoundOnScreen
 
 namespace kirpich::render {
@@ -31,7 +31,7 @@ bool twoPlayerPauseShown(const systems::GameContext& game) noexcept {
     return game.flow.paused && systems::twoPlayerRoundOnScreen(game);
 }
 
-Cells PausedField(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp) {
+Cells PausedField(bool canContinue, bool roomHint, const TileAtlas& atlas, std::uint8_t ramp) {
     // Stamped into a blank map by the calls that write the one-player paused screen, and read back.
     BackgroundMap map{};
     for (auto& row : map) {
@@ -41,6 +41,9 @@ Cells PausedField(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp) {
         systems::stampPauseMessage(map);
     }
     systems::stampSettingsHint(map);
+    if (roomHint) {
+        systems::stampRoomHint(map);
+    }
 
     Cells cells;
     cells.reserve(static_cast<std::size_t>(kPlayingFieldRows) * kPlayingFieldCols);
@@ -52,9 +55,9 @@ Cells PausedField(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp) {
     return cells;
 }
 
-Layers TwoPlayerPauseScreen(bool canContinue, const TileAtlas& atlas, std::uint8_t ramp) {
+Layers TwoPlayerPauseScreen(bool canContinue, bool roomHint, const TileAtlas& atlas, std::uint8_t ramp) {
     return {
-        TileLayer("pause-field", kTwoPlayerPauseZ, PausedField(canContinue, atlas, ramp),
+        TileLayer("pause-field", kTwoPlayerPauseZ, PausedField(canContinue, roomHint, atlas, ramp),
                   kPlayingFieldCols, kPlayingFieldRows,
                   {.scroll = at(static_cast<int>(kPlayingFieldOriginCol), 0)}),
         TileLayer("pause-preview", kTwoPlayerPauseZ,

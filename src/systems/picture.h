@@ -55,6 +55,10 @@ enum class Picture : std::uint8_t {
 // settings open from the title screen too.
 [[nodiscard]] bool settingsOverTwoPlayerRound(const GameContext& game) noexcept;
 
+// Whether this copy hosts a room and is in a two-player round of it - the copy whose pause shows the room hint
+// (render/two_player_pause.h) and on whose paused round Select opens the Room menu (handleStartSelect).
+[[nodiscard]] bool hostsRoomRound(const GameContext& game) noexcept;
+
 // Whether the settings screen, or any screen it opens, is over a room's match this copy watches
 // (SPECTATING), which is there to come back to when they close.
 [[nodiscard]] bool settingsOverSpectating(const GameContext& game) noexcept;

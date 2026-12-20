@@ -8,6 +8,10 @@ bool settingsOverTwoPlayerRound(const GameContext& game) noexcept {
     return game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME;
 }
 
+bool hostsRoomRound(const GameContext& game) noexcept {
+    return game.room.inRoom && game.room.hosting && game.multiplayer.isMultiplayer;
+}
+
 bool settingsOverSpectating(const GameContext& game) noexcept {
     return game.screens.settingsOpen && game.screens.settingsReturn == GameState::SPECTATING;
 }

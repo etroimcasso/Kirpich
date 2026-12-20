@@ -1499,10 +1499,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 {.scroll = {.x = -kirpich::render::kOpponentFieldX}}));
         }
 
-        // A two-player pause stays on the map in play, so its pause screen goes over it.
+        // A two-player pause stays on the map in play, so its pause screen goes over it. A room host's pause
+        // carries the room hint, Select opening the Room menu there.
         if (kirpich::render::twoPlayerPauseShown(game)) {
             for (retropp::DrawLayer& layer : kirpich::render::TwoPlayerPauseScreen(
-                     /*canContinue=*/game.link.pausedHere, tiles, paletteIndex)) {
+                     /*canContinue=*/game.link.pausedHere, /*roomHint=*/kirpich::systems::hostsRoomRound(game),
+                     tiles, paletteIndex)) {
                 frame.layers.push_back(std::move(layer));
             }
         }
