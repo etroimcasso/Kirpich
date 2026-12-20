@@ -10,11 +10,15 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string_view>
+#include <variant>
 
 #include <kirpich/action.h>
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "render/components/glyphs.h"
+#include "render/screens/settings/layout.h"
+#include "render/screens/settings/screen.h"
 #include "render/settings_overlay.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
@@ -300,7 +304,7 @@ TEST(CarouselScreen, OptionArrowsFollowTheRangeEndLaw) {
     }
 }
 
-// (6) B goes back to the settings screen, which repaints itself over this one.
+// (6) B goes back to the settings screen, which is drawn over this one.
 TEST(CarouselScreen, BackReturnsToTheSettingsScreen) {
     GameContext game;
     Probe       probe;
@@ -311,18 +315,29 @@ TEST(CarouselScreen, BackReturnsToTheSettingsScreen) {
     const SettingsWiring settingsWiring{.settings = &settings};
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, settingsWiring);
     open(game, wiring);
 
     press(game, {Action::Back});
     kirpich::systems::carouselScreen(game, wiring, settingsWiring);
 
     EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
-    using C = CharTile;
-    // The settings header stands where the carousel's screen was: "settings 1" centred at row 2.
-    expectGlyphs(game.display.map, 2, 5,
-                 {C::LETTER_S, C::LETTER_E, C::LETTER_T, C::LETTER_T, C::LETTER_I, C::LETTER_N,
-                  C::LETTER_G, C::LETTER_S});
+    EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
+
+    // The settings screen's heading, "settings 1", is what is drawn: the page the cursor is on.
+    namespace layout = kirpich::render::settings_screen;
+    const kirpich::render::TileAtlas atlas;
+    const auto layers  = kirpich::render::SettingsScreen(game.screens, settings, false, true, atlas, 0);
+    const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
+    const auto heading = kirpich::render::Glyphs("settings 1", layout::titleX(0), layout::kTitleY,
+                                                 layout::kPitch, atlas, 0);
+    ASSERT_FALSE(heading.empty());
+    for (const retropp::Sprite& glyph : heading) {
+        bool found = false;
+        for (const retropp::Sprite& sprite : sprites) {
+            found = found || (sprite.x == glyph.x && sprite.y == glyph.y && sprite.tile == glyph.tile);
+        }
+        EXPECT_TRUE(found) << "x " << glyph.x;
+    }
 }
 
 // (7) Each screen-opening row on the settings screen's second page opens its own screen's init slot
@@ -346,7 +361,6 @@ TEST(CarouselScreen, TheOpeningRowsEachOpenTheirOwnScreen) {
             GameContext game;
             game.flow.gameState = GameState::TITLE_SCREEN;
             kirpich::systems::openSettings(game);
-            kirpich::systems::initSettingsScreen(game, settingsWiring);
 
             game.screens.settingsRow = opener.row;
             press(game, {action});

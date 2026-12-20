@@ -74,7 +74,7 @@ TEST(ScreenStack, PushAtTheCeilingIsRefusedAndKeepsTheWayHome) {
     const auto      fullStack = game.screens.screenStack;
     const GameState standing  = game.flow.gameState;
 
-    EXPECT_FALSE(pushScreen(game, GameState::INIT_SETTINGS));
+    EXPECT_FALSE(pushScreen(game, GameState::SETTINGS));
     EXPECT_EQ(game.screens.screenStackDepth, kirpich::kScreenStackDepth);
     EXPECT_EQ(game.screens.screenStack, fullStack) << "a refused push writes nothing";
     EXPECT_EQ(game.flow.gameState, standing) << "and leaves the player where they were";

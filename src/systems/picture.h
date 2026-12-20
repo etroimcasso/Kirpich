@@ -40,7 +40,7 @@ enum class Picture : std::uint8_t {
 // Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so
 // whether the opponent's field is drawn beside it. True from the tick that draws the round's screen
 // until the tick that draws the result screen, the game-over curtain and the final board's hold
-// included, and for the tick that opens the settings screen over a pause, which has not painted yet.
+// included. The settings screen over a paused round is centered from the tick that opens it.
 // While this copy watches a room's match it is what the screen it last held says (ScreenFrame::roundOnScreen):
 // the master's round stands at the left, as the master's own does, and the winner's victory screen is centered;
 // the settings opened over a watched match are centered.

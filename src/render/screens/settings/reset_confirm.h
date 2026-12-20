@@ -17,8 +17,8 @@
 
 namespace kirpich::render {
 
-// Whether `state` draws through ResetConfirm: INIT_RESET_CONFIRM, so the question is up from its first frame, and
-// RESET_CONFIRM.
+// Whether `state` draws through ResetConfirm: RESET_CONFIRM, which openResetConfirm (systems/settings_screen.h)
+// enters, so the question is up from the frame it opens on.
 [[nodiscard]] bool resetConfirmShown(kirpich::GameState state) noexcept;
 
 // The confirm that is up, `blinkOn` being the shared cursor's blink.

@@ -134,7 +134,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
 | The host's rules | `GameRules` (`src/state/game_rules.h`), `GameFlowState::twoPlayerRules`; `WelcomeFrame` and `RulesFrame` (`src/systems/link_transport.{h,cpp}`), `onRulesArrived`; kept through a reset by `softReset` (`src/systems/boot.cpp`) |
 | The shadow in a round | `ghostPieceOn`, `ghostVisible` (`src/render/ghost_piece.{h,cpp}`) |
-| The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), `settingsLockedLabels` (`src/render/settings_overlay.{h,cpp}`) |
+| The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), drawn dimmed by `SettingsScreen` (`src/render/screens/settings/screen.{h,cpp}`) |
 | The recording | `src/systems/stats.{h,cpp}`; the table by rules and start height, `StatsState::twoPlayer` (`src/state/stats_state.h`); `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |

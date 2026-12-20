@@ -17,6 +17,7 @@
 #include "render/picture.h"
 #include "systems/game_context.h"
 #include "systems/picture.h"
+#include "systems/settings_screen.h"  // openSettings
 
 namespace {
 
@@ -57,7 +58,7 @@ constexpr std::array kEveryTwoPlayerState{
 };
 
 constexpr std::array kSettingsScreens{
-    GameState::INIT_SETTINGS,    GameState::SETTINGS,         GameState::DISPLAY_SETTINGS,
+    GameState::SETTINGS,         GameState::RESET_CONFIRM,    GameState::DISPLAY_SETTINGS,
     GameState::DMG_SCREEN,       GameState::PALETTE_SETTINGS, GameState::PALETTE_EDITOR,
     GameState::CONTROLS_SETTINGS,
 };
@@ -232,15 +233,19 @@ TEST(Picture, TheMatchIsOnScreenFromTheMusicScreenToTheResultScreens) {
 }
 
 // Over a pause the settings stand alone, centered as every screen but a round is, with no opponent's
-// field. The tick that opens them has painted nothing yet, so the round is still up for it.
+// field - from the tick that opens them, which draws the settings screen.
 TEST(Picture, TheSettingsOverAPauseAreCentered) {
     for (const GameState screen : kSettingsScreens) {
         const bool round = twoPlayerRoundOnScreen(settingsOver(GameState::TWO_PLAYER_GAME, screen));
-        EXPECT_EQ(round, screen == GameState::INIT_SETTINGS) << static_cast<int>(screen);
-        EXPECT_EQ(kirpich::render::screenOffsetX(kTwoPlayerPicture, round),
-                  screen == GameState::INIT_SETTINGS ? 0 : 48)
-            << static_cast<int>(screen);
+        EXPECT_FALSE(round) << static_cast<int>(screen);
+        EXPECT_EQ(kirpich::render::screenOffsetX(kTwoPlayerPicture, round), 48) << static_cast<int>(screen);
     }
+
+    GameContext opening = at(GameState::TWO_PLAYER_GAME);
+    opening.flow.paused = true;
+    kirpich::systems::openSettings(opening);
+    EXPECT_EQ(pictureFor(opening), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(opening)) << "the opening tick draws the settings screen, centered";
 }
 
 // A watcher sees the match in the wide picture, laid out as the master's relayed screen says: at the left beside

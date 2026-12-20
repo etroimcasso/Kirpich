@@ -175,6 +175,7 @@ add_library(kirpich-lib STATIC
     render/screens/palette_settings/ramp_swatch.cpp
     render/screens/palette_settings/screen.cpp
     render/screens/settings/reset_confirm.cpp
+    render/screens/settings/screen.cpp
     render/settings_overlay.cpp
     render/stats_pages.cpp
     render/config_section.cpp

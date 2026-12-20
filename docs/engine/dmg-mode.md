@@ -290,10 +290,10 @@ The settings screen carries two notes for the look, each dimmed (`DimGlyphs`), e
 
 | Note | Shown | Where |
 |---|---|---|
-| `(dmg mode)` (`dmg_note.h`, `settingsDmgNote`) | while the look is not `OFF` | under the display row: x 24, y 48 |
-| `(dmg tint)` (`dmg_tint_note.h`, `settingsDmgTintNote`) | while the palette is locked | under the palette row, in place of `(rotating)`: x 24, y 72 |
+| `(dmg mode)` (`DmgNote`, `dmg_note.h`) | while the look is not `OFF` | under the display row: x 24, y 48 |
+| `(dmg tint)` (`DmgTintNote`, `dmg_tint_note.h`) | while the palette is locked | under the palette row, in place of `(rotating)`: x 24, y 72 |
 
-Each draws only while the page shown is the one holding its row. The host appends them to the settings screen's sprites beside the page arrows, with `settingsLockedLabels` — the label of each locked row, dimmed, which is the palette row's while the palette is locked ([settings.md](settings.md#the-drawn-parts)).
+Each draws only while the page shown is the one holding its row. `SettingsScreen` (`src/render/screens/settings/screen.h`) places them, and draws the label of each locked row dimmed, which is the palette row's while the palette is locked ([settings.md](settings.md#the-drawn-parts)).
 
 ## The build
 
@@ -330,7 +330,7 @@ One call in `src/CMakeLists.txt`, after the routine scan. It reads the target's 
 | how fast it slides, or how it turns | `advanceSlide` in `src/render/screens/dmg_screen/dmg_screen.cpp` |
 | which piece slides, and on what track | `kSlidingPieceKind`, `kSlidingPieceTrackX` and `kSlidingPieceY` in `src/render/screens/dmg_screen/layout.h` |
 | the DMG screen's heading, rows or columns | `layout.h` beside the screen |
-| the lines the settings screen's notes stand on | `kSettingsDmgNoteY` and `kSettingsRotationNoteY` in `src/render/settings_overlay.h` |
+| the lines the settings screen's notes stand on | `kDmgNoteY` and `kPaletteNoteY` in `src/render/screens/settings/layout.h` |
 
 ## Status
 

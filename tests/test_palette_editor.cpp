@@ -34,6 +34,7 @@
 #include "render/screens/palette_editor/layout.h"
 #include "render/screens/palette_editor/palette_editor.h"
 #include "render/screens/palette_editor/screen.h"
+#include "render/screens/settings/screen.h"
 #include "render/settings_overlay.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
@@ -181,7 +182,6 @@ GameContext openEditor(const SettingsWiring& wiring, const CustomPaletteWiring& 
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::PALETTE;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
@@ -1435,8 +1435,13 @@ TEST(PaletteEditor, EveryScreensPageArrowsArePageArrows) {
         }
     };
     using kirpich::render::PageArrows;
-    same(kirpich::render::settingsPageArrows(ui, kPlayerRamp, kAtlas),
-         PageArrows("settings-page", true, true, kAtlas, kPlayerRamp), "settings");
+    const auto settingsLayers =
+        kirpich::render::SettingsScreen(ui, kirpich::Settings{}, false, true, kAtlas, kPlayerRamp);
+    kirpich::render::Sprites settingsArrows;
+    for (const retropp::Sprite& s : std::get<retropp::SpriteContent>(settingsLayers.at(1).content).sprites) {
+        if (s.key.value.starts_with("settings-page")) settingsArrows.push_back(s);
+    }
+    same(settingsArrows, PageArrows("settings-page", true, true, kAtlas, kPlayerRamp), "settings");
     same(kirpich::render::carouselArrows(ui, kPlayerRamp, kAtlas, 3),
          PageArrows("carousel", true, true, kAtlas, kPlayerRamp), "carousel");
     same(kirpich::render::listArrows(ui, kPlayerRamp, kAtlas),

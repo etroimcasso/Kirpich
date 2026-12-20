@@ -86,12 +86,11 @@ Pair pausedPair(bool masterPauses = true) {
     return p;
 }
 
-// Open the settings screen from a paused round: A, then the screen's init.
-void openSettingsFromPause(GameContext& game, const SettingsWiring& w = {}) {
+// Open the settings screen from a paused round with A.
+void openSettingsFromPause(GameContext& game) {
     press(game, {Action::Confirm});
     ASSERT_TRUE(sys::handleStartSelect(game));
-    ASSERT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
-    sys::initSettingsScreen(game, w);
+    ASSERT_EQ(game.flow.gameState, GameState::SETTINGS);
     release(game);
 }
 
@@ -100,8 +99,7 @@ void quitToTitle(GameContext& game, const SettingsWiring& w) {
     game.screens.settingsRow = SettingsRow::EXIT_GAME;
     press(game, {Action::Confirm});
     sys::settingsScreen(game, w);
-    ASSERT_EQ(game.flow.gameState, GameState::INIT_RESET_CONFIRM);
-    sys::initResetConfirmScreen(game);
+    ASSERT_EQ(game.flow.gameState, GameState::RESET_CONFIRM);
     press(game, {Action::Confirm});
     sys::resetConfirmScreen(game, w);
     release(game);
@@ -149,7 +147,7 @@ TEST(TwoPlayerPauseMenu, QuittingToTheTitleDisconnects) {
             sys::endRound(quits, 90 * kSecond);
             sys::recordMatchAbandoned(quits);
         };
-        openSettingsFromPause(quits, w);
+        openSettingsFromPause(quits);
         quitToTitle(quits, w);
 
         EXPECT_EQ(left, 1);
@@ -189,7 +187,7 @@ TEST(TwoPlayerPauseMenu, TheUnpauseClosesTheOtherCopysSettings) {
         const auto oamBefore = other.engine.oam;
 
         openSettingsFromPause(other);
-        ASSERT_NE(other.display.map, mapBefore);
+        ASSERT_EQ(other.display.map, mapBefore) << "the screen is drawn over the round, not into its map";
 
         // While the pause holds the screen stays up.
         const auto stepHolder = [&] {
@@ -263,7 +261,6 @@ TEST(TwoPlayerPauseMenu, NothingElseIsClosed) {
     GameContext title;
     title.flow.gameState = GameState::TITLE_SCREEN;
     sys::openSettings(title);
-    sys::initSettingsScreen(title, {});
     sys::twoPlayerPauseBeat(title);
     EXPECT_EQ(title.flow.gameState, GameState::SETTINGS);
 }

@@ -23,6 +23,7 @@
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "render/screens/settings/screen.h"
 #include "render/components/glyphs.h"
 #include "render/components/page_arrows.h"
 #include "render/components/scroller_arrows.h"
@@ -140,7 +141,6 @@ GameContext openDisplay(const SettingsWiring& wiring) {
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::DISPLAY;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
@@ -597,11 +597,9 @@ TEST(DisplaySettingsScreen, BackReturnsToTheSettingsScreenOnItsRow) {
     EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
-    const std::size_t line = kirpich::systems::settingsRowLine(SettingsRow::DISPLAY);
-    EXPECT_EQ(game.display.map[line][kirpich::systems::kCursorCol],
-              static_cast<std::uint8_t>(kirpich::CharTile::HYPHEN));
-    EXPECT_EQ(game.display.map[line][kirpich::systems::kLabelCol],
-              static_cast<std::uint8_t>(kirpich::CharTile::LETTER_D));
+    // The settings screen is the one drawn, with its cursor shown on that row.
+    EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
+    EXPECT_TRUE(game.screens.cursorVisible);
 }
 
 // Down on the last row opens the DMG screen below, with the screen-change cue and no setting changed;

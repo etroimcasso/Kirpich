@@ -7,10 +7,12 @@
 // fixtures in tests/fixtures/ tile the original's memory byte for byte, so a synthetic field with no
 // address cannot go on GameFlowState or EngineState - the same reason DisplayState is its own struct.
 //
-// Most of it is small. The two large members are a copy of the background map the settings screen
-// paints over and a copy of the object buffer it empties, both taken on the way in and put back on
-// the way out. That is what lets the screen be opened from a paused round and leave it exactly as it
-// was - the paused screen, the hidden piece objects, all of it - without rebuilding any of it.
+// Most of it is small. The two large members are a copy of the background map the display was reading
+// and a copy of the object buffer, taken when the settings screen or the statistics menu opens and put
+// back when it closes (saveCallerScreen, systems/settings_screen.h). That is what lets the settings
+// screen be opened from a paused round and leave it exactly as it was - the paused screen, the hidden
+// piece objects, all of it - without rebuilding any of it, though the screens its rows open paint over
+// both.
 //
 // It is ordinary port state: a cold boot returns it to the values below, and so does the reset
 // chord. The player's actual settings do NOT live here - they outlive a reset and are saved to disk,
@@ -239,20 +241,26 @@ struct ScreenUiState {
     // closeSettings (systems/settings_screen.h). What a two-player round reads to know it is covered.
     bool settingsOpen = false;
 
+    // Whether the settings screen shows its back arrow: while the mouse is over the picture
+    // (systems/back_button.h).
+    bool settingsMouseHere = false;
+
     // What the caller's frame timer held. The settings cursor blinks on that timer, so it is put
     // back rather than left wherever the blink happened to stop.
     std::uint8_t savedTimer1 = 0;
 
-    // The caller's screen, taken on the way in and put back on the way out. The map is whichever one
-    // the display was reading - the first at the title screen, the second in a paused round - so the
-    // screen never paints over a map something else is still writing.
+    // The caller's screen, taken on the way in and put back on the way out (saveCallerScreen,
+    // systems/settings_screen.h). The map is whichever one the display was reading - the first at the
+    // title screen, the second in a paused round. The settings screen is drawn as layers and reads
+    // neither; it saves them for the screens its rows open, which paint over that map and place their
+    // arrows in the object buffer, and the statistics screens save them for the same reason.
     BackgroundMap              savedMap{};
     decltype(EngineState::oam) savedOam{};
 
-    // The tile art the caller was drawing through. The settings screen selects the copyright-and-title
-    // set while it is up, because that is the set the game's own selector arrow lives in — the same
-    // index is a solid block under the gameplay art. Its text is unaffected either way: the font and
-    // the empty cell mean the same picture under both sets.
+    // The tile art the caller was drawing through. Saving selects the copyright-and-title set while a
+    // port screen is up, because that is the set the game's own selector arrow lives in - the same index
+    // is a solid block under the gameplay art - and the screens that place that arrow as an object draw
+    // it through the set selected.
     TileSheet savedSheet = TileSheet::COPYRIGHT_TITLE;
 
     // Which demo the caller had running, taken on the way in and put back on the way out.

@@ -184,7 +184,6 @@ GameContext openScreen(const SettingsWiring& wiring) {
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::PALETTE;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);

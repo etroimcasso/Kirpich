@@ -285,7 +285,7 @@ TEST(StatsScreens, TheBottomRowIsTheSettingsItemAloneWhileTheStatisticsAreOff) {
     EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
 
     titleFrame(game, /*showStats=*/false, {Action::Start});
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+    EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
 }
 
 // (4) With them on, the row holds both items under the two player-count columns, the cursor moves
@@ -321,7 +321,7 @@ TEST(StatsScreens, TheBottomRowHoldsBothItemsUnderThePlayerColumns) {
     GameContext left = titleContext(/*showStats=*/true);
     titleFrame(left, /*showStats=*/true, {Action::MenuDown});
     titleFrame(left, /*showStats=*/true, {Action::Start});
-    EXPECT_EQ(left.flow.gameState, GameState::INIT_SETTINGS);
+    EXPECT_EQ(left.flow.gameState, GameState::SETTINGS);
 }
 
 // (5) Moving up from the bottom row and back down leaves the player count where the player left it,

@@ -26,6 +26,7 @@
 #include <kirpich/game_state.h>
 #include <kirpich/piece_kind.h>
 
+#include "render/screens/settings/screen.h"
 #include "render/components/glyphs.h"
 #include "render/components/piece_shape.h"
 #include "render/palettes.h"
@@ -194,7 +195,6 @@ GameContext openPalette(const SettingsWiring& wiring) {
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::PALETTE;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
@@ -377,9 +377,9 @@ TEST(PaletteSettingsScreen, BackReturnsToTheSettingsScreenOnItsRow) {
     EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::PALETTE);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
-    const std::size_t line = kirpich::systems::settingsRowLine(SettingsRow::PALETTE);
-    EXPECT_EQ(game.display.map[line][kirpich::systems::kCursorCol],
-              static_cast<std::uint8_t>(kirpich::CharTile::HYPHEN));
+    // The settings screen is the one drawn, with its cursor shown on that row.
+    EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
+    EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(probe.applied, 0) << "leaving changes nothing";
 }
 

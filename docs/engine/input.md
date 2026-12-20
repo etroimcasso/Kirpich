@@ -352,7 +352,7 @@ The engine gives the cursor in viewport pixels, whatever size the window is and 
 
 A screen that takes the mouse can show it a back arrow, and the rule for whether the mouse is here at all comes with it ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
 
-Seven things read it: the title screen ([menu-screens.md](menu-screens.md#title-and-copyright-screens)), the connect screens ([two-player.md](two-player.md#the-mouse)), the profile, its edit menu and the name screen ([player-profile.md](player-profile.md#the-screens)), the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), the icon library ([player-profile.md](player-profile.md#the-icon-library)), the palette editor ([settings.md](settings.md#the-mouse-on-the-palette-editor)), and the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
+Nine things read it: the title screen ([menu-screens.md](menu-screens.md#title-and-copyright-screens)), the connect screens ([two-player.md](two-player.md#the-mouse)), the profile, its edit menu and the name screen ([player-profile.md](player-profile.md#the-screens)), the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), the icon library ([player-profile.md](player-profile.md#the-icon-library)), the settings screen ([settings.md](settings.md#input-and-the-mouse)), the DMG screen ([settings.md](settings.md#the-dmg-screen)), the palette editor ([settings.md](settings.md#the-mouse-on-the-palette-editor)), and the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
 
 ## Changing behavior
 

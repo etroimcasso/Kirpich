@@ -117,7 +117,7 @@ void setEnabled(GameContext& game, const ModeScreenWiring& wiring, bool on) {
 void initModeScreen(GameContext& game, const ModeScreenWiring& wiring) {
     game.screens.cursorVisible = true;
 
-    // The settings screen's own arrows are still in the buffer, and none of them belongs here.
+    // The buffer is emptied so this screen's arrows are the only objects on it.
     clearOamObjects(game);
 
     BackgroundMap& map = game.display.displayedMap();

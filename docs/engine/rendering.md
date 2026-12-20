@@ -237,7 +237,7 @@ Some of what is drawn over the cartridge's screens is neither a cell nor an obje
 | the heart-mode indicator | the sprites | [below](#the-heart-mode-indicator--srcrenderheart_indicatorh) |
 | the players' icons, the stacked title's names, and the result screens' names and icons | the sprites | [two-player.md](two-player.md#the-names-and-the-icons) |
 | the opponent's falling piece | the sprites | [two-player.md](two-player.md#where-it-is-drawn) |
-| the settings and statistics screens' arrows, notes and figures | the sprites | [settings.md](settings.md#the-drawn-parts), [statistics.md](statistics.md) |
+| the arrows of the screens the settings screen's enhancement rows open, and the statistics screens' arrows and figures | the sprites | [settings.md](settings.md#the-screens-the-opener-rows-lead-to), [statistics.md](statistics.md) |
 
 The background's regions are filled after its cells are drawn and before the sprites, so a region covers the screen's pattern and a sprite stands over the region. Both kinds share one vector: assign the shadow's first and insert the rest after it.
 

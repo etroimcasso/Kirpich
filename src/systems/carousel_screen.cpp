@@ -150,7 +150,7 @@ void initCarouselScreen(GameContext& game, const CarouselWiring& wiring, GameSta
     game.screens.carouselOption = 0;
     game.screens.cursorVisible  = true;
 
-    // The settings screen's own arrows are still in the buffer, and none of them belongs here.
+    // The buffer is emptied so this screen's arrows are the only objects on it.
     clearOamObjects(game);
 
     BackgroundMap& map = game.display.displayedMap();

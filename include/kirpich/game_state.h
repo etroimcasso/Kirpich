@@ -79,10 +79,10 @@ enum class GameState : uint8_t {
     // Screens the cartridge never had. The byte holds 0..255 and the cartridge names 54 of them, so
     // the rest are free; these start at $40 rather than at the first unused value so that "from $40
     // up" is all anyone has to remember about where the port's own range begins.
-    INIT_SETTINGS         = 0x40,  // Lay out the settings screen
+    // 0x40 is unassigned.
     SETTINGS              = 0x41,  // Settings screen
-    INIT_RESET_CONFIRM    = 0x42,  // Lay out the erase-scores confirm
-    RESET_CONFIRM         = 0x43,  // Erase-scores confirm
+    // 0x42 is unassigned.
+    RESET_CONFIRM         = 0x43,  // The confirm before a reset or leaving the game
     INIT_MODE_SCREEN      = 0x44,  // Lay out a mode's own settings screen
     MODE_SCREEN           = 0x45,  // A mode's own settings screen
     SELECT_MODE_OPTION    = 0x46,  // The config screen's third section

@@ -362,7 +362,7 @@ No gameplay handler knows about palettes: the round init and the level-up change
 
 ## The screens
 
-The settings screen and its confirm are four game states, installed together:
+The settings screen and its confirm are two game states, `SETTINGS` and `RESET_CONFIRM`, installed together:
 
 ```cpp
 kirpich::systems::installSettingsHandlers(
@@ -405,21 +405,29 @@ Every seam defaults to inert. `apply` and `save` fire on each change. The three 
 
 `leaveRound` runs before the reset, while the round's state is still there to read. The host ends the round's recording in it and, in a two-player game, closes the link ([two-player.md](two-player.md#quitting-to-the-title-screen)). The confirm stays on screen after `exit`, until the run ends.
 
-The confirm is the shared two-answer question ([declarative-screens.md](declarative-screens.md#a-question)), so its buttons and its mouse are every other dialog's: `resetConfirmScreen` asks `twoChoiceFrame` and acts on the answer. It writes nothing into the background map. `resetConfirmContent(ui)` is its words, and `ResetConfirm` (`src/render/screens/settings/reset_confirm.h`) its picture, a backdrop and the question, which the host draws while `resetConfirmShown` holds.
+The confirm is the shared two-answer question ([declarative-screens.md](declarative-screens.md#a-question)), so its buttons and its mouse are every other dialog's: `resetConfirmScreen` asks `twoChoiceFrame` and acts on the answer. It writes nothing into the background map. `openResetConfirm(game, action)` opens it on its left answer, with the cursor shown, the blink armed and the screen change cued, and enters `RESET_CONFIRM`. `resetConfirmContent(ui)` is its words, and `ResetConfirm` (`src/render/screens/settings/reset_confirm.h`) its picture, a backdrop and the question, which the host draws while `resetConfirmShown` holds — from the frame it opens on.
 
-`openSettings(GameContext&)` is how the screen is entered — it records the current state as the one to return to, sets `ScreenUiState::settingsOpen`, and enters `GameState::INIT_SETTINGS`. The title screen and the pause handler both call it.
+`openSettings(GameContext&)` is how the settings screen is entered. It records the current state as the one to return to, sets `ScreenUiState::settingsOpen`, saves the caller's screen ([below](#what-the-screen-borrows)), puts the cursor on `DISPLAY`, shown with the blink armed, notes whether the mouse is over the picture, cues the screen change and enters `SETTINGS` — all in the one call, so the screen is drawn from the frame it opens on. The title screen's settings item, A in a paused round and Start while a room's match is watched call it.
 
-`closeSettings(GameContext&)` takes the screen down with no press, whichever screen is up — the settings screen or any it has opened: it puts the caller's screen back, clears `settingsOpen` and returns to the recorded state. B on the settings screen comes through it, a two-player round calls it when the other copy ends the pause, and `peerLeft` calls it when the other copy leaves. Changes already made are kept, because each was written out as it was made. Call it only while `settingsOpen` is set.
+`closeSettings(GameContext&)` takes the screen down with no press, whichever screen is up — the settings screen or any it has opened: it puts the caller's screen back (`restoreCallerScreen`), clears `settingsOpen` and returns to the recorded state. B on the settings screen comes through it, a two-player round calls it when the other copy ends the pause, `peerLeft` calls it when the other copy leaves, and a watcher's copy calls it when the host starts a match it plays. Changes already made are kept, because each was written out as it was made. Call it only while `settingsOpen` is set.
 
 ### What the screen borrows
 
-`initSettingsScreen` copies the background map the display is reading, the object buffer, and the frame timer into `ScreenUiState` (`src/state/screen_ui_state.h`), and leaving puts all three back. That is why returning to a paused round is exact — the paused screen is restored rather than rebuilt.
+```cpp
+// src/systems/settings_screen.h
+void saveCallerScreen(GameContext& game);
+void restoreCallerScreen(GameContext& game);
+```
+
+`openSettings` calls `saveCallerScreen`, which copies the background map the display is reading, the object buffer, the frame timer and the tile sheet into `ScreenUiState` (`src/state/screen_ui_state.h`), empties the object buffer, selects the copyright-and-title sheet and lifts the sound driver's demo gate. `closeSettings` calls `restoreCallerScreen`, which puts every one of them back and forgets each object's past position, so nothing eases in from where it stood before. That is why returning to a paused round is exact — the paused screen is restored rather than rebuilt.
+
+The settings screen itself reads none of what it saves except the timer, which its cursor blinks on, and the demo gate, lifted so its cues sound after an attract demo has played. It is drawn as layers over whatever the map holds. The rest is saved for the screens it opens: the ghost, new-modes, fixes, stats and name-digits screens paint the background map and place their arrows as objects against the copyright-and-title sheet, and they leave their paint behind when they go back to the settings screen. Putting the caller's whole screen back on the way out is what removes it. The statistics menu calls the same pair for the same reason.
 
 **Returning to the title screen is the exception: its objects are re-derived, not put back.** The title's bottom row is a function of `Settings::showStats`, and that is one of the things this screen changes — so the snapshot is the row the player arrived with. Leaving calls `refreshTitleScreenObjects` (`src/systems/title_screens.h`) for the settings as they now stand.
 
 Re-deriving on the way out rather than leaving it to the title screen's own per-frame redraw matters because that redraw does not happen until the title's next tick, and frames are submitted before it. Those frames would carry the old row — and an object the game writes into the buffer itself is named for the entry it sits in (`src/render/sprites.cpp`), so the renderer matches the two rows and glides one word into the other's place.
 
-It paints on **whichever map is displayed**, so it never covers the map something else is writing: at the title screen and over a two-player pause that is the first map, and in a paused one-player round it is the second.
+The map saved is **whichever map is displayed**, so the screens the rows open paint over the map nothing else is writing: at the title screen and over a two-player pause that is the first map, and in a paused one-player round it is the second.
 
 ### Rows and pages
 
@@ -447,22 +455,61 @@ A page holds every row from its first row up to the next page's. `settingsPageOf
 
 No row carries a value of its own. The first page's rows are `display`, `palette` and `controls`, which open their screens, and `exit game`, which opens the confirm.
 
-**To add a row:** add an enumerator in the position it should be walked and give it a label in `labelFor`. If it starts a page, or a page would hold more than four rows, add or move an entry in `kSettingsFirstRowOfPage` and a title in `pageTitle`. Then handle it as exactly one kind:
+```cpp
+// src/systems/settings_screen.h
+struct SettingsRowReach { bool left = false; bool right = false; };
+SettingsRowReach settingsRowReach(SettingsRow row, const Settings& settings, bool overTwoPlayerRound) noexcept;
+std::string_view settingsRowLabel(SettingsRow row);
+std::string_view settingsPageTitle(std::uint8_t page);
+```
 
-- **A screen opener** — a case in the opener switch in `settingsScreen`, plus a right-only `reachOf` so the arrow points at the screen it leads to. Right, Confirm and Start all open it. A row that can have nothing to act on also gets a case in `settingsRowLocked`, and the label, the arrow and the press all follow from it. A value the player edits lives on the screen the row opens, the way fullscreen and the window size live on the Display screen.
+`settingsRowReach` is which arrows a row carries: the right one on a row that opens a screen, unless the row is locked, and never a left one. `settingsRowLabel` is a row's label and `settingsPageTitle` a page's heading. The picture and the tests read all three; the screen holds no copy of them.
+
+**To add a row:** add an enumerator in the position it should be walked and give it a label in `labelFor` in `settings_screen.cpp`, which `settingsRowLabel` reads. If it starts a page, or a page would hold more than four rows, add or move an entry in `kSettingsFirstRowOfPage` and a title in `pageTitle`, which `settingsPageTitle` reads. Then handle it as exactly one kind:
+
+- **A screen opener** — a case in `openRowScreen`, the switch that opens a row's screen, and in `settingsRowReach`'s list of rows with a right arrow. Right, Confirm, Start and a click on the row all open it. A row that can have nothing to act on also gets a case in `settingsRowLocked`, and the dimmed label, the missing arrow and the dead press and click all follow from it. A value the player edits lives on the screen the row opens, the way fullscreen and the window size live on the Display screen.
 - **An action** — a row in `confirmFor`, which maps a row to the `ConfirmAction` it raises, and a question for that action in `confirmContentFor`. Nothing else: the confirm itself is the shared question, and the branch that acts on the answer in `resetConfirmScreen` is the only other place an action is named.
 
-The page a row lands on, and the arrow that advertises the page beyond it, both follow from the enumerator's position and the page table.
+The page a row lands on, the arrow that advertises the page beyond it, and the band the mouse finds it in all follow from the enumerator's position and the page table.
 
 A label starts at `kLabelCol` (3). On a row that opens a screen it runs to the right arrow at `kOptionRightArrowCol` (19), so **sixteen cells is the most an opener's label can be**; an action row has no arrow and runs to the screen's edge, seventeen cells. The name-digits row reads `name digits` because `name entry digits` is seventeen, and the achievements reset reads `reset achvmnts` because `reset achievements` is eighteen.
 
 **To change where a row sits**, edit `kSettingsFirstRow` and `kSettingsRowStride` in `src/systems/settings_screen.h`. Every screen in the family reads that geometry, along with `kLabelCol`, `kCursorCol`, `kScreenTitleRow` and the `kOption*` columns, so a row on one of them lines up with a row on any other and with its own arrows.
 
+### Input and the mouse
+
+`settingsScreen` runs once a frame: `blinkScreenCursor`, then the mouse, then a dispatch table of the buttons, the first of them pressed being the frame's.
+
+| Input | Does |
+|---|---|
+| Up / Down | move the cursor one row, across a page break onto the next page; an end stop at the first row and the last moves nothing and cues nothing |
+| Right | open the screen of a row that opens one; nothing on an action row |
+| A / Start | open a row's screen, or ask an action row's question (`openResetConfirm`) |
+| B | leave (`closeSettings`), the screen change cued |
+| the mouse moving onto a row | put the cursor there, shown at once with the blink armed |
+| a left click on a row | what A does on that row; on a locked row nothing, and no cue |
+| a left click on a page arrow | turn to that page, the cursor on its first row, with the menu move; a click where no arrow is drawn does nothing |
+| the right button, or a click on the back arrow | leave, as B does |
+
+The mouse finds the parts through `src/render/screens/settings/layout.h`:
+
+```cpp
+namespace kirpich::render::settings_screen {
+constexpr std::optional<SettingsRow> rowAt(std::uint8_t page, int x, int y) noexcept;
+constexpr bool upArrowAt(int x, int y) noexcept;
+constexpr bool downArrowAt(int x, int y) noexcept;
+}
+```
+
+`rowAt` is the row of `page` under a point. A row holds the screen's whole width and its whole pitch centered on its line — the line above it, its own and the one below — so the rows of a page touch one another and the mouse never falls between two of them; the notes under the display and palette rows fall in those rows. The arrows are their own eight-pixel squares. The back arrow is the shared one (`src/systems/back_button.h`), shown while `ScreenUiState::settingsMouseHere` is set: from the frame the mouse first moves over the picture, or from the opening frame when it is there already, until it leaves.
+
+A locked row stays in the walk and under the mouse: the cursor goes onto it, and a press or a click on it opens nothing and cues nothing.
+
 ### Text
 
-Every string goes through `writeMapText` (`src/systems/screen.h`), which encodes through the character map and writes nothing at all for text it cannot spell. The font is one case, digits, and about ten punctuation glyphs — **no colon, slash, question mark or arrow**. Check any new string against `include/kirpich/char_tile.h` before committing to it.
+The settings screen, its confirm, the Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar, a question mark and an exclamation mark from the port's extras sheet, and leaves a cell empty for anything else. The font has one case and **no slash**, which is why a page heading reads `settings 1`.
 
-The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar, a question mark and an exclamation mark from the port's extras sheet, and leaves a cell empty for anything else.
+The screens the enhancement rows open write their text into the background map through `writeMapText` (`src/systems/screen.h`), which encodes through the character map and writes nothing at all for text it cannot spell. That font is one case, digits and about ten punctuation glyphs — **no colon, slash, question mark or arrow**. Check a string for one of them against `include/kirpich/char_tile.h` before committing to it.
 
 ## The color ramps
 
@@ -512,29 +559,46 @@ Object palettes take the ramp with its **last** entry replaced by transparency, 
 
 ## The drawn parts
 
-`settingsPageArrows(ui, ramp, atlas)` returns the settings screen's page arrows as sprites — `PageArrows` (`src/render/components/page_arrows.h`) named `settings-page`, the game's own selector tile given a quarter turn, which an object cannot express because the hardware has two flips and no rotation. Append it to the composed sprites before they are wrapped as the frame's sprite layer:
-
 ```cpp
-if (game.flow.gameState == kirpich::GameState::SETTINGS) {
-    const auto arrows = kirpich::render::settingsPageArrows(game.screens, paletteIndex, tiles);
-    sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-}
+// src/render/screens/settings/screen.h
+[[nodiscard]] bool   settingsScreenShown(kirpich::GameState state) noexcept;
+[[nodiscard]] Layers SettingsScreen(const kirpich::ScreenUiState& ui, const kirpich::Settings& s,
+                                    bool overTwoPlayerRound, bool blinkOn, const TileAtlas& atlas,
+                                    std::uint8_t ramp);
 ```
 
-`settingsRotationNote(ui, settings, ramp, atlas)` returns the settings screen's rotation note: `RotationNote` (`src/render/components/rotation_note.h`), the words `(rotating)` in `DimGlyphs`, from the label column on the empty line under the palette row (`kSettingsRotationNoteX`, `kSettingsRotationNoteY` in `src/render/settings_overlay.h`). The palette row's label and its arrow leave nine cells between them and the note takes ten, so it stands on the next line. It is drawn while the page shown holds the palette row and `Settings::paletteRotation` is not `OFF`, and is empty otherwise — and while the palette is locked, when the DMG tint note stands there instead. Append it beside the page arrows:
+`SettingsScreen` is the settings screen's picture: the page holding `ui.settingsRow`, read from its parameters each frame. `settingsScreenShown` holds for `SETTINGS`. It returns two layers, a backdrop and the content over it:
 
 ```cpp
-const auto note = kirpich::render::settingsRotationNote(game.screens, settings, paletteIndex, tiles);
-sprites.insert(sprites.end(), note.begin(), note.end());
+return {
+    BackgroundLayer("settings-backdrop", 0, Backdrop(atlas, ramp)),
+    SpriteLayer("settings-content", kContentZ, {
+        PageArrows("settings-page", page > 0, page + 1 < kSettingsPageCount, atlas, ramp),
+        Glyphs(settingsPageTitle(page), titleX(page), kTitleY, kPitch, atlas, ramp),
+        SettingsRows(page, s, overTwoPlayerRound, atlas, ramp),
+        displayPage ? DmgNote(s, kDmgNoteX, kDmgNoteY, kPitch, atlas, ramp) : Sprites{},
+        !palettePage        ? Sprites{}
+        : paletteLocked(s)  ? DmgTintNote(s, kPaletteNoteX, kPaletteNoteY, kPitch, atlas, ramp)
+                            : RotationNote(s, kPaletteNoteX, kPaletteNoteY, kPitch, atlas, ramp),
+        BackButton(ui.settingsMouseHere, atlas, ramp),
+        blinkOn ? Glyphs("-", kCursorX, rowY(ui.settingsRow), kPitch, atlas, ramp) : Sprites{},
+    }),
+};
 ```
 
-Three more parts are drawn the same way, each in `DimGlyphs` and each only while the page shown holds its row. The two notes are the DMG look's ([dmg-mode.md](dmg-mode.md#the-notes)):
+| Part | Component | Shown | Where |
+|---|---|---|---|
+| the page arrows, `settings-page-up` and `settings-page-down` | `PageArrows` (`render/components/page_arrows.h`), the game's own selector given a quarter turn | up while a page comes before this one, down while one follows it | above the heading, below the body |
+| the heading | `Glyphs` of `settingsPageTitle` | always | centered on the heading row |
+| a row | `OptionRow` (`render/components/option_row.h`) with no value: the label, and the right arrow `scroller-<line>-right` while `settingsRowReach` gives it one | the rows of the page shown | the label from `kLabelCol`, the arrow on `kOptionRightArrowCol` |
+| a locked row | `DimOptionRow`: the label dimmed, no arrow | while `settingsRowLocked` | the label's place |
+| `(dmg mode)` | `DmgNote` (`render/components/dmg_note.h`) | while the look is not `OFF` | under the display row |
+| `(rotating)` | `RotationNote` (`render/components/rotation_note.h`) | while `Settings::paletteRotation` is not `OFF` and the palette is not locked | under the palette row |
+| `(dmg tint)` | `DmgTintNote` (`render/components/dmg_tint_note.h`) | while the palette is locked (`paletteLocked`) | under the palette row, in the rotation note's place |
+| the back arrow | `BackButton` (`render/components/back_button.h`) | while `settingsMouseHere` | the top left |
+| the cursor | `Glyphs("-")` | while the blink is on | on the cursor's row, at `kOptionCursorX` |
 
-| Part | Shown | Where |
-|---|---|---|
-| `settingsDmgNote` — `(dmg mode)` (`render/components/dmg_note.h`) | while the look is not `OFF` | under the display row (`kSettingsDmgNoteX`, `kSettingsDmgNoteY`) |
-| `settingsDmgTintNote` — `(dmg tint)` (`render/components/dmg_tint_note.h`) | while the palette is locked (`paletteLocked`) | under the palette row, in the rotation note's place |
-| `settingsLockedLabels` — a locked row's label (`settingsRowLabel`) | while the row is locked (`settingsRowLocked`) | on the row |
+The notes stand only while the page shown holds their row. A note takes ten cells, and the palette row's label and its arrow leave nine between them, so each stands on the line under its row rather than beside the label.
 
 ```cpp
 // src/systems/settings_screen.h
@@ -542,9 +606,22 @@ Three more parts are drawn the same way, each in `DimGlyphs` and each only while
                                      bool overTwoPlayerRound) noexcept;
 ```
 
-Two rows lock, because what they open cannot act: `PALETTE` while the palette is locked, and `GHOST_PIECE` while the screen is over a two-player round (`settingsOverTwoPlayerRound`, `src/systems/picture.h`), where the host's rule decides the shadow ([two-player.md](two-player.md#the-rules)). The settings screen leaves a locked row's label out of the map, because a cell of the map has no dimmed form, and `settingsLockedLabels(ui, settings, overTwoPlayerRound, ramp, atlas)` is that label, drawn dimmed. The row carries no arrow and opens nothing on Right, Confirm or Start; the cursor still walks onto it. The host appends the three beside the page arrows and the rotation note.
+Two rows lock, because what they open cannot act: `PALETTE` while the palette is locked, and `GHOST_PIECE` while the screen is over a two-player round (`settingsOverTwoPlayerRound`, `src/systems/picture.h`), where the host's rule decides the shadow ([two-player.md](two-player.md#the-rules)).
 
-The arrow on a row that opens a screen is the same selector tile, unturned, placed in the object buffer by `drawValueArrows`. An arrow is emitted only where there is somewhere to go: none above the first page or below the last, and on a row only when the row opens a screen.
+Every place comes from `src/render/screens/settings/layout.h`, which derives it from the cell grid in `src/systems/settings_screen.h` through `optionPixels`; the hit tests above read the same constants. The host draws the screen in its run of declarative screens, ahead of the background map and the object buffer, which it does not draw while the screen is up:
+
+```cpp
+if (kirpich::render::settingsScreenShown(game.flow.gameState)) {
+    retropp::FrameDrawState screen;
+    screen.layers = kirpich::render::SettingsScreen(
+        game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
+        game.screens.cursorVisible, tiles, paletteIndex);
+    submit(screen);
+    return;
+}
+```
+
+Over a two-player pause the picture is the wide one, and the screen is centered in it as every 160-wide screen is.
 
 ## The Display and Palette screens
 
@@ -559,7 +636,7 @@ The first page's `display` and `palette` rows each open a screen of their own. B
 
 `openDisplaySettings(GameContext&, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN)` puts the Display screen's cursor on `row`, shows the cursor, arms the shared blink and enters `GameState::DISPLAY_SETTINGS`. `openPaletteSettings` does the same for `GameState::PALETTE_SETTINGS`, which has one row and so no cursor position to reset. The settings screen calls them from its rows, on Right, Confirm or Start, with the screen-change cue, and opens the Display screen on its first row. The DMG screen returns to it on `ASPECT`, the row that opened it.
 
-Neither screen writes the background map, touches the object buffer, or saves and restores the caller's picture: the settings screen saved that when it opened, and still holds it. B on either screen calls `returnToSettings`, which repaints the settings screen with its cursor on the row that opened the screen.
+Neither screen writes the background map, touches the object buffer, or saves and restores the caller's picture: the settings screen saved that when it opened, and still holds it. B on either screen calls `returnToSettings`, which returns to the settings screen with its cursor on the row that opened the screen.
 
 There is no initializing state. A screen that paints nothing up front has nothing to do on the frame it is entered, so opening it is a function call rather than a state of its own.
 
@@ -1313,7 +1390,7 @@ Both are machines, and neither owns a word of what it shows. The options, the fl
 kirpich::systems::installEnhancementScreens(
     dispatcher, settings,
     [&] { /* apply and save, as a settings row would */ },
-    settingsWiring);             // leaving any of them repaints the settings screen
+    settingsWiring);             // leaving any of them returns to the settings screen
 ```
 
 The host passes only what is genuinely its own: the `Settings` the flags reach into, and the seam a change fires. `settings` is held by reference in the installed handlers, so it must outlive the dispatcher — the same lifetime the settings wiring's own pointer demands. The seam and the wiring are copied.
@@ -1326,7 +1403,9 @@ An option's body is wrapped by hand to the twenty-cell screen, in the font's voc
 
 **An option table has to outlive the handlers that read it.** `CarouselWiring::options` is a borrowed span, and `installCarouselHandlers` copies the wiring into both slots it fills. A table cannot be static either, since each option points into one particular `Settings`. So the unit allocates each table on install and hands its owner to the installed handlers along with the wiring: the table lives as long as a handler that can read it.
 
-Option arrows are `carouselArrows(ui, ramp, atlas, optionCount)`, appended to the composed sprites the way the page arrow is. The up arrow sits **above** the shown option's title — the title belongs to the option, so an arrow inside what the option owns would read as the description scrolling — and the down arrow below the description; with one option neither is drawn.
+These screens paint the background map, and they leave their paint behind when they go back to the settings screen, which is drawn over it; `closeSettings` puts the caller's screen back, which removes it ([above](#what-the-screen-borrows)).
+
+Option arrows are `carouselArrows(ui, ramp, atlas, optionCount)` (`src/render/settings_overlay.h`), appended to the composed sprites the host builds from the object buffer. The up arrow sits **above** the shown option's title — the title belongs to the option, so an arrow inside what the option owns would read as the description scrolling — and the down arrow below the description; with one option neither is drawn.
 
 ## The first-launch preset
 

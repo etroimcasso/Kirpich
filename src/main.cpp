@@ -106,6 +106,7 @@
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
 #include "render/screens/settings/reset_confirm.h"
+#include "render/screens/settings/screen.h"
 #include "render/settings_overlay.h"
 #include "render/sprites.h"
 #include "render/stats_pages.h"
@@ -1273,6 +1274,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
+        // The settings screen, over whatever it was opened from.
+        if (kirpich::render::settingsScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::SettingsScreen(
+                game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
+                game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
         // The question the settings screen asks before a row erases something or ends the game.
         if (kirpich::render::resetConfirmShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
@@ -1357,32 +1368,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet, simTicks,
                                         tiles, sprites, paletteIndex, hiddenObjects);
 
-        // The settings screen's page arrow is the game's selector tile stood on end, which an object
-        // cannot express — the hardware has two flips and no quarter turn — so it joins the object
-        // buffer's sprites here rather than going through it. The DMG note under the display row, the
-        // rotation note or the DMG tint note under the palette row, and the palette row's dimmed label
-        // while the DMG tint holds the palette join them the same way, gated rather than written into
-        // the map.
         retropp::FrameDrawState frame;
-
-        if (game.flow.gameState == kirpich::GameState::SETTINGS) {
-            const auto arrows =
-                kirpich::render::settingsPageArrows(game.screens, paletteIndex, tiles);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-            const auto dmgNote =
-                kirpich::render::settingsDmgNote(game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), dmgNote.begin(), dmgNote.end());
-            const auto note =
-                kirpich::render::settingsRotationNote(game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), note.begin(), note.end());
-            const auto tintNote =
-                kirpich::render::settingsDmgTintNote(game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), tintNote.begin(), tintNote.end());
-            const auto lockedLabels = kirpich::render::settingsLockedLabels(
-                game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
-                paletteIndex, tiles);
-            sprites.insert(sprites.end(), lockedLabels.begin(), lockedLabels.end());
-        }
 
         // The heart-mode indicator, beside a difficulty screen's heading. Gated rather than written
         // into the map, so leaving the screen takes it off the display with nothing to undo.

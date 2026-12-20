@@ -722,7 +722,7 @@ TEST(RoomScreens, AWatchersStartOpensTheSettings) {
     GameContext game  = inRoom({"ann", "bob", "cid"}, false, GameState::SPECTATING);
     game.room.ownSeat = 2;
     frame(game, probe, {Action::Start});
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+    EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
     EXPECT_TRUE(game.screens.settingsOpen);
     EXPECT_EQ(game.screens.settingsReturn, GameState::SPECTATING);
 }
@@ -1153,7 +1153,7 @@ TEST(RoomScreens, TheInstallerFillsTheSixSlots) {
 
     GameContext watching = inRoom({"ann", "bob", "host"}, true, GameState::SPECTATING);
     dispatcher.tick(watching, actionSet({Action::Start}));
-    EXPECT_EQ(watching.flow.gameState, GameState::INIT_SETTINGS);
+    EXPECT_EQ(watching.flow.gameState, GameState::SETTINGS);
 }
 
 // ── The room's tie-breaker and its end ──────────────────────────────────────────────────────────

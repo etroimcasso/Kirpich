@@ -1,25 +1,23 @@
 #pragma once
 
-// The settings screen and the confirm that guards erasing the top scores.
+// The settings screen and the confirm that guards erasing a record or ending the game.
 //
-// Two screens, four game states — an init and a loop that reads input, for each. The settings screen paints
-// itself into the background map. The confirm is the shared two-answer question (systems/yes_no_question.h),
-// with a picture of its own in the settings screen's place (render/screens/settings/reset_confirm.h). Both are
-// free functions on GameContext, the same shape as the menu, title, and gameplay handlers, and they own no state
-// of their own: the cursor position and the caller's saved screen live on GameContext
-// (state/screen_ui_state.h), and the player's actual settings live outside it and reach these functions
-// through the wiring below.
+// Two screens, two game states: SETTINGS and RESET_CONFIRM, each a handler that reads input once a frame. Neither
+// writes the background map or the object buffer. Each is drawn as layers by the render layer from the state kept
+// here: the settings screen by SettingsScreen (render/screens/settings/screen.h), the confirm, which is the shared
+// two-answer question (systems/yes_no_question.h), by ResetConfirm (render/screens/settings/reset_confirm.h). The
+// handlers are free functions on GameContext, the same shape as the menu, title and gameplay handlers, and they own
+// no state of their own: the cursor and the caller's saved screen live on GameContext (state/screen_ui_state.h), and
+// the player's settings live outside it and reach these functions through the wiring below.
 //
-// The screen is opened from two places — the title screen's third item, and A in a paused round —
-// and returns to whichever one it came from. Opening it saves the background map the display is
-// reading and the object buffer; leaving it puts both back, which is what lets a paused round come
-// back with its paused screen, its hidden piece objects, and its music exactly as they were.
+// The settings screen is opened from three places - the title screen's settings item, A in a paused round, and
+// Start while a room's match is watched - and returns to whichever one it came from. Opening it enters SETTINGS at
+// once, so it is drawn from the frame it opens on. It also saves the caller's whole screen (saveCallerScreen below),
+// and leaving puts that screen back: a paused round comes back with its paused screen, its hidden piece objects and
+// its music exactly as they were.
 //
-// Every glyph these screens draw comes from the font (tile indices $00-$26) or the empty cell
-// ($2F). Those mean the same picture under both tile regimes (src/render/tile_atlas.h), so one
-// layout reads correctly whether the screen was opened from the title screen or from a round. There
-// is no colon, no slash and no question mark in the font, which is why a page heading reads
-// "settings 1" and every question is asked without one.
+// The font has no colon, no slash and no question mark, which is why a page heading reads "settings 1" and every
+// question is asked without one.
 
 #include <cstddef>
 #include <cstdint>
@@ -41,8 +39,8 @@ class GameStateDispatcher;
 // The settings screen, the screens its rows open and the render components that draw those screens
 // all read their geometry from here, so a row on one of them lines up with a row on any other.
 //
-// Cells, not pixels: (row, column) in the background map, the same units the rest of the screen uses.
-// A component that places sprites multiplies by the cell's eight pixels (src/render/components/option_row.h).
+// Cells, not pixels: (row, column) of the screen's grid of eight-pixel cells, the grid the background map is laid
+// out on. A component that places sprites multiplies by the cell's eight pixels (src/render/components/option_row.h).
 
 // An option row's place on its page. Every page lays its rows out the same way, and so does every
 // screen the page opens.
@@ -200,59 +198,67 @@ void blinkScreenCursor(GameContext& game);
 // settings behind it. Returns whether anything changed.
 bool changeSettings(GameContext& game, const SettingsWiring& wiring, const Settings& next);
 
-// Repaint the settings screen and hand control back to it, the cursor still on the row that opened the
-// screen being left. Used by the screens it opens — the confirm, the Display, Palette and Controls
-// screens, the carousels and the mode screen — because re-entering the init would save their own picture as the caller's
-// screen and lose the real one.
+// Hand control back to the settings screen, the cursor still on the row that opened the screen being left, shown at
+// once with the blink armed, and the back arrow shown if the mouse is over the picture. Cues the screen change. Used
+// by the screens it opens - the confirm, the Display, Palette and Controls screens, the carousels and the mode
+// screen. It saves nothing: the caller's screen was saved when the settings screen opened, and opening it again would
+// save the screen being left as the caller's.
 void returnToSettings(GameContext& game, const SettingsWiring& wiring);
 
 // Take the caller's whole screen, and put it back.
 //
-// A port screen paints over whatever was on the display, so the picture underneath is saved on the
-// way in and restored on the way out rather than rebuilt: that is what lets a paused round come back
-// with its paused screen, its hidden piece objects and its music exactly as they were, and what lets
-// the title screen come back without running the init that would clear the round it has just played.
+// Saving copies the background map the display is reading, the object buffer, the frame timer and the tile sheet
+// into ScreenUiState, then does what every port screen needs before it draws: it empties the object buffer, selects
+// the copyright-and-title art (the set the game's own selector arrow is a tile of), and lifts the sound driver's demo
+// gate for as long as the screen is up (see ScreenUiState::savedActiveDemo for why). Restoring puts every one of them
+// back and forgets every object's past position (GameContext::oamSources), so nothing on screen eases in from where
+// it stood before. It does not choose a state to hand control to - that is the caller's, because the screens that
+// use this leave in different directions.
 //
-// Saving also does the three things every port screen needs done before it draws: it empties the
-// object buffer, it selects the copyright-and-title art (the set the game's own selector arrow is a
-// tile of), and it lifts the sound driver's demo gate for as long as the screen is up. See the note
-// on ScreenUiState::savedActiveDemo for why the gate has to be lifted at all.
+// Two screens call the pair: the settings screen and the statistics menu (systems/stats_screens.h). The settings
+// screen is drawn as layers and reads none of what it saves except the timer, which its cursor blinks on, and the
+// demo gate. It saves the rest because the screens its rows open - the ghost, new-modes, fixes, stats and
+// name-digits screens - paint the background map and place their arrows as objects against the copyright-and-title
+// sheet, and the caller's screen has to be whole again when the settings screen closes. The statistics screens do
+// the same for themselves.
 //
-// Restoring puts every one of them back. It does not choose a state to hand control to — that is the
-// caller's, because the screens that use this leave in different directions.
-//
-// One saved picture serves every port screen, because only one of them is ever on the display. A
-// screen opened on top of another does NOT save again: the picture it is covering belongs to the
-// screen it was opened from, and saving it would store that screen as what the player returns to.
+// One saved screen serves every port screen, because only one of them is ever up. A screen opened on top of another
+// does NOT save again: what it covers belongs to the screen it was opened from, and saving it would store that
+// screen as the one the player returns to.
 void saveCallerScreen(GameContext& game);
 void restoreCallerScreen(GameContext& game);
 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────────
 
-// Remember the current state as the one to return to, and enter the settings screen. Called by the
-// title screen's third item and by A in a paused round; both leave the caller's screen untouched,
-// because the init below is what saves and repaints it.
+// Open the settings screen from whatever is up: remember the current state as the one to return to, save the
+// caller's screen (saveCallerScreen), put the cursor on the display row, shown with the blink armed, note whether
+// the mouse is over the picture, cue the screen change, and enter SETTINGS. The screen is drawn from the frame this
+// is called on. Called by the title screen's settings item, by A in a paused round, and by Start while a room's
+// match is watched.
 void openSettings(GameContext& game);
 
-// Take the settings screen down, or whichever screen it has opened, with no press: the caller's screen
-// put back and the caller's state dispatched next. Changes already made stay made. A settings screen
-// whose init has not run has saved nothing, so then only the state goes back. Leaving with B comes
-// through here; so do a two-player round resuming underneath (twoPlayerPauseBeat,
-// systems/two_player_round.h) and the other copy leaving (peerLeft, systems/link_notice.h). Call it
-// only while ScreenUiState::settingsOpen is set.
+// Take the settings screen down, or whichever screen it has opened, with no press: the caller's screen put back
+// (restoreCallerScreen) and the caller's state dispatched next. Changes already made stay made. Leaving with B comes
+// through here; so do a two-player round resuming underneath (twoPlayerPauseBeat, systems/two_player_round.h), the
+// other copy leaving (peerLeft, systems/link_notice.h) and a watched match ending. Call it only while
+// ScreenUiState::settingsOpen is set.
 void closeSettings(GameContext& game);
 
 // ── State handlers ────────────────────────────────────────────────────────────────────────────────
 
-// INIT_SETTINGS — save the caller's screen and object buffer, empty the buffer, and paint the
-// settings screen over the map the display is reading. Enters SETTINGS.
-void initSettingsScreen(GameContext& game, const SettingsWiring& wiring);
-
-// SETTINGS — one frame of the screen: blink the cursor, walk it through the rows across the pages,
-// open the screen a row points into (Right, Confirm or Start), open the confirm from a row that
-// erases something or ends the game, or leave. No row holds a value of its own; the values live on
-// the screens the rows open. A locked row (settingsRowLocked) stays in the walk, its label is drawn
-// dimmed, it carries no arrow, and a press on it opens nothing and cues nothing.
+// SETTINGS - one frame of the screen: blink the cursor, then take the mouse, then the buttons.
+//
+// The buttons: Up and Down walk the cursor through the rows across the pages, stopping at both ends; Right, Confirm
+// and Start open the screen a row points into; Confirm and Start on a row that erases something or ends the game
+// open the confirm (openResetConfirm); B leaves.
+//
+// The mouse: the right button or a click on the back arrow leaves, as B does; a click on a page arrow turns to that
+// page with the cursor on its first row; moving onto a row puts the cursor there, shown at once; a click on a row
+// does what Confirm does on it. Where each part stands for the mouse is in render/screens/settings/layout.h.
+//
+// No row holds a value of its own; the values live on the screens the rows open. A locked row (settingsRowLocked)
+// stays in the walk and under the mouse, its label is drawn dimmed, it carries no arrow, and a press or a click on it
+// opens nothing and cues nothing.
 void settingsScreen(GameContext& game, const SettingsWiring& wiring);
 
 // Whether a row of the settings screen is locked, because what it opens cannot act. The palette row is
@@ -262,9 +268,22 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring);
 [[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings,
                                      bool overTwoPlayerRound) noexcept;
 
-// The label a row reads on the settings screen. The screen writes it into the map; the render layer
-// asks for it where it draws a row's label itself.
+// Which arrows a row of the settings screen carries. No row holds a value, so a row never has a left arrow; a row
+// that opens a screen has the right one, saying there is a screen through it, unless it is locked. An action row -
+// the exit and the four resets - has neither.
+struct SettingsRowReach {
+    bool left  = false;
+    bool right = false;
+};
+[[nodiscard]] SettingsRowReach settingsRowReach(SettingsRow row, const Settings& settings,
+                                                bool overTwoPlayerRound) noexcept;
+
+// The label a row reads on the settings screen.
 [[nodiscard]] std::string_view settingsRowLabel(SettingsRow row);
+
+// A page's heading: "settings 1" for the first page, then "enhancements 1" to "enhancements 3". Each family counts
+// from one, and a space stands where a slash would. Empty for a page past the last.
+[[nodiscard]] std::string_view settingsPageTitle(std::uint8_t page);
 
 // What the confirm says: a heading, two lines of question, the second of which may be empty, and its two answers.
 struct ConfirmContent {
@@ -280,10 +299,10 @@ struct ConfirmContent {
 // writes nothing into the map.
 [[nodiscard]] ConfirmContent resetConfirmContent(const ScreenUiState& ui);
 
-// INIT_RESET_CONFIRM — open the confirm on its left answer: "no" for a row
-// that erases something and for the exit asked from the title screen, "title" for the exit asked from
-// a round. Enters RESET_CONFIRM.
-void initResetConfirmScreen(GameContext& game);
+// Open the confirm guarding `action`, on its left answer: "no" for a row that erases something and for the exit
+// asked from the title screen, "title" for the exit asked from a round. The cursor is shown with the blink armed and
+// the screen change cued; enters RESET_CONFIRM, which is drawn from the frame this is called on.
+void openResetConfirm(GameContext& game, ConfirmAction action);
 
 // RESET_CONFIRM — one frame of the confirm: blink the cursor, and act on the answer given. It is the shared
 // two-answer question, so the buttons and the mouse do here what they do on every other (twoChoiceFrame,
@@ -299,7 +318,7 @@ void resetConfirmScreen(GameContext& game, const SettingsWiring& wiring);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────
 
-// Install the four handlers into their dispatch slots.
+// Install the two handlers, SETTINGS and RESET_CONFIRM, into their dispatch slots.
 void installSettingsHandlers(GameStateDispatcher& dispatcher, SettingsWiring wiring);
 
 }  // namespace kirpich::systems
