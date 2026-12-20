@@ -38,7 +38,8 @@ std::array<std::uint8_t, kSettingsImageBytes> encodeSettings(const Settings& set
             static_cast<std::uint8_t>(settings.dmg.custom.grid ? 1 : 0),
             settings.dmg.contrast,
             static_cast<std::uint8_t>(settings.dmg.custom.shadow ? 1 : 0),
-            static_cast<std::uint8_t>(settings.dmg.custom.texture ? 1 : 0)};
+            static_cast<std::uint8_t>(settings.dmg.custom.texture ? 1 : 0),
+            static_cast<std::uint8_t>(settings.hideSinglePlayerStats ? 1 : 0)};
 }
 
 bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
@@ -65,6 +66,7 @@ bool decodeSettings(std::span<const std::uint8_t> image, Settings& settings) {
     if (image.size() > 16) settings.dmg.contrast = clampDmgContrast(image[16]);
     if (image.size() > 17) settings.dmg.custom.shadow = image[17] != 0;
     if (image.size() > 18) settings.dmg.custom.texture = image[18] != 0;
+    if (image.size() > 19) settings.hideSinglePlayerStats = image[19] != 0;
     return true;
 }
 
@@ -152,6 +154,13 @@ std::vector<std::byte> migrateSettingsV10ToV11(std::vector<std::byte> payload) {
     return payload;
 }
 
+std::vector<std::byte> migrateSettingsV11ToV12(std::vector<std::byte> payload) {
+    // One byte: version 12 carries the hide-1P-stats flag. A document written before it existed says
+    // nothing about it, so it comes up off, the figures crossing as they always had.
+    payload.push_back(std::byte{0});
+    return payload;
+}
+
 bool saveSettings(const Settings& settings, retropp::SaveStore& store) {
     const auto image = encodeSettings(settings);
     return store.write("settings", kSettingsSchemaVersion,
@@ -173,6 +182,7 @@ bool loadSettings(retropp::SaveStore& store, Settings& settings) {
     store.registerMigration(8, migrateSettingsV8ToV9);
     store.registerMigration(9, migrateSettingsV9ToV10);
     store.registerMigration(10, migrateSettingsV10ToV11);
+    store.registerMigration(11, migrateSettingsV11ToV12);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {

@@ -19,18 +19,29 @@
 //
 // An action that would change nothing is an end stop: it asks nothing and cues nothing.
 //
-// While a value is entered, Left and Right pick its place - hundreds, tens or ones - and Up and Down
-// step it by that place, clamped to 0-255, repeating while held on the game's own key repeat. Every
-// step that changes the value writes the working palette through the wiring's `apply` and then its
-// `save`. A keeps the value; B puts back the value it had when it was entered.
+// An entered value is the shared number entry (systems/number_entry.h), 0-255 in three places, opened
+// on the hundreds: Left and Right pick its place, Up and Down step it by that place, repeating while held
+// on the game's own key repeat, and a typed digit replaces the picked place's digit and moves the pick on.
+// Every change writes the working palette through the wiring's `apply` and then its `save`. A keeps the
+// value; B and Escape put back the value it had when it was entered.
+//
+// The mouse: the back arrow is at the top left while the mouse is over the picture, and a click on it
+// leaves as B does, as does the right button while no value is entered. Moving the mouse onto a row puts
+// the cursor there, and on a shade row onto a channel's value the channel; with a value entered, that
+// keeps the value and closes it, unless the mouse is over the value itself, its digits or its arrows. A left click on a row moves the cursor there and acts as A does - an action acts, a shade's value
+// is entered - and on the preset's arrows steps the preset. On an entered value a click on its arrows steps
+// it or moves its place and a click on a digit picks that place; a click anywhere else keeps it and then
+// acts where it landed. The right button puts an entered value back and closes it. Nothing in the held
+// preview takes the mouse; a question takes it as every question does.
 //
 // Holding Select shows the held preview in every mode - the walk, an entered value, a question - for
 // exactly as long as the button is down. While it is up no table runs: no press moves, steps, answers
 // or leaves, and nothing is cued. On release the editor is where it was, a question still up and an
 // entered value still entered at its place.
 //
-// Input is one dispatch table per mode - the walk and an entered value - so what a button does is data a
-// reader sees in one place; a question's is the shared yesNoQuestionFrame (systems/yes_no_question.h). The screen's own state is GameContext::paletteEditor.
+// The walk's input is a dispatch table, so what a button does is data a reader sees in one place; an
+// entered value's is the number entry's frame (numberEntryFrame) and a question's the shared
+// yesNoQuestionFrame (systems/yes_no_question.h). The screen's own state is GameContext::paletteEditor.
 
 #include <cstdint>
 
@@ -45,18 +56,14 @@ namespace kirpich::systems {
 class GameStateDispatcher;
 
 // Enter the screen: its state reset, the preset on the slot the working palette is saved in, or on
-// slot 1 when it is saved in none or `palettes` is null, the cursor shown and the shared blink armed.
-// It writes no background map and no object buffer.
+// slot 1 when it is saved in none or `palettes` is null, whether the mouse is here (mouseHereOnOpening),
+// the cursor shown and the shared blink armed. It writes no background map and no object buffer.
 void openPaletteEditor(GameContext& game, const CustomPalettes* palettes);
 
 // Whether the preset selector can move one step in `delta`'s direction (negative is left) from
 // `preset`: inside 1-99, and never with no palettes. The screen's step and its arrows both ask this.
 [[nodiscard]] bool presetCanStep(std::uint8_t preset, const CustomPalettes* palettes,
                                  int delta) noexcept;
-
-// What a step of `delta` (+1 up, -1 down) at `place` makes of `value`, clamped to 0-255. A result
-// equal to `value` is an end stop. The screen's step and its arrows both ask this.
-[[nodiscard]] std::uint8_t steppedValue(std::uint8_t value, DigitPlace place, int delta) noexcept;
 
 // Whether `action` - PaletteEditorRow::LOAD, SAVE or CLEAR - would change anything for slot `preset`:
 // load while the slot holds a palette other than the working one, save while the slot does not
@@ -66,11 +73,16 @@ void openPaletteEditor(GameContext& game, const CustomPalettes* palettes);
 [[nodiscard]] bool paletteEditorActionCanAct(PaletteEditorRow action, std::uint8_t preset,
                                              const CustomPalettes* palettes) noexcept;
 
-// One frame: blink the cursor and record whether Select is held as PaletteEditorState::previewing.
-// While it is held the frame ends there; otherwise the question's frame while a question is up, else
-// the entered value's frame while a value is entered, else the walk's table.
+// One frame: blink the cursor, bring PaletteEditorState::mouseHere up to date, and record whether Select
+// is held as PaletteEditorState::previewing. While it is held the frame ends there; otherwise the
+// question's frame while a question is up, else the mouse, else the entered value's frame while a value
+// is entered, else the walk's table.
 void paletteEditor(GameContext& game, const SettingsWiring& settings,
                    const CustomPaletteWiring& palettes);
+
+// Whether a value is being entered on the palette editor: the host declares text input while it is, so
+// the digit keys type into it (textFieldFocused, systems/text_input.h).
+[[nodiscard]] bool paletteEditorEntering(const GameContext& game) noexcept;
 
 // Install the screen's one handler into the PALETTE_EDITOR slot.
 void installPaletteEditor(GameStateDispatcher& dispatcher, SettingsWiring settings,

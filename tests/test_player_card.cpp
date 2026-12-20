@@ -48,7 +48,7 @@ const kirpich::render::TileAtlas kAtlas = [] {
 const IconSheet kSheet{.id = static_cast<retropp::AtlasId>(77), .uploaded = true};
 
 constexpr PlayerCardLayout kAt{
-    .iconX = 10, .iconY = 20, .textX = 40, .nameY = 21, .scoreY = 31, .valueEndX = 150};
+    .iconX = 10, .iconY = 20, .textX = 40, .nameY = 21, .scoreY = 31, .recordY = 41, .valueEndX = 150};
 
 Sprites card(const LinkedProfile& profile, SerialRole role = SerialRole::MASTER,
              const IconSheet& sheet = kSheet) {
@@ -104,6 +104,21 @@ TEST(PlayerCard, TheScoreEndsAtTheSamePixelAtAnyLength) {
     EXPECT_TRUE(drawn(one, Glyphs("7", 142, 31, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(card(standInProfile("mario", 4'294'967'295)),
                       Glyphs("4294967295", 70, 31, 8, kAtlas, kRamp)));
+}
+
+// The third row is `won-lost` under the score's label, with the matches won and lost ending where the score
+// does; a player who has played no match reads 0-0.
+TEST(PlayerCard, TheRecordStandsUnderTheScore) {
+    LinkedProfile profile = standInProfile("mario", 7);
+    const Sprites none    = card(profile);
+    EXPECT_TRUE(drawn(none, Glyphs("won-lost", 40, 41, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(none, Glyphs("0-0", 126, 41, 8, kAtlas, kRamp)));
+
+    profile.figures.matchesWon  = 1'234;
+    profile.figures.matchesLost = 56;
+    EXPECT_TRUE(drawn(card(profile), Glyphs("1234-56", 94, 41, 8, kAtlas, kRamp)));
+    EXPECT_EQ(kirpich::render::wonLostText(12, 7), "12-7");
+    EXPECT_EQ(kirpich::render::wonLostText(0, 0), "0-0");
 }
 
 // A player with no username is `player` behind a question mark, whatever icon they have drawn.

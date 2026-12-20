@@ -54,7 +54,7 @@ struct MultiplayerState {
     bool    garbageWipeActive = false;   // a garbage-driven field wipe is running (domain {0,2})
     bool    linesGoalReached = false;    // this side cleared its Type-B line goal
     bool    subsequentRound = false;     // not the first round of the match
-    uint8_t ourWins = 0, theirWins = 0;  // match tally (first to 4, shown as 5 stamps)
+    uint8_t ourWins = 0, theirWins = 0;  // match tally; a match to 4 shows the fourth win as 5 (winningTally)
     uint8_t advantageOurs = 0, advantageTheirs = 0, deuce = 0;  // dead victory-screen display path
     uint8_t garbageRowsToSend = 0;       // rows to send this clear, by clear kind {0,1,2,4}
     bool    winDoesNotCount = false;     // simultaneous round end; suppress the tally

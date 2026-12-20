@@ -45,10 +45,13 @@ add_library(kirpich-lib STATIC
     systems/link_transport.cpp
     systems/link_discovery.cpp
     systems/opponent_field.cpp
+    systems/spectate.cpp
     systems/picture.cpp
     systems/field_row.cpp
     systems/name_entry.cpp
     systems/text_field.cpp
+    systems/number_entry.cpp
+    systems/selector.cpp
     systems/text_input.cpp
     systems/two_player_names.cpp
     systems/two_player_round.cpp
@@ -61,6 +64,7 @@ add_library(kirpich-lib STATIC
     systems/demo.cpp
     systems/readouts.cpp
     systems/rising_floor.cpp
+    systems/room/room.cpp
     systems/screen.cpp
     systems/settings_screen.cpp
     systems/controls_screen.cpp
@@ -102,6 +106,8 @@ add_library(kirpich-lib STATIC
     render/components/yes_no_question.cpp
     render/components/back_button.cpp
     render/components/text_field.cpp
+    render/components/number_entry.cpp
+    render/components/selector.cpp
     render/components/name_entry.cpp
     render/components/question_mark.cpp
     render/components/profile_icon.cpp
@@ -111,6 +117,7 @@ add_library(kirpich-lib STATIC
     render/components/player_card.cpp
     render/components/sliding_piece.cpp
     render/opponent_field.cpp
+    render/watched.cpp
     render/two_player_names.cpp
     render/two_player_pause.cpp
     render/picture.cpp
@@ -129,6 +136,13 @@ add_library(kirpich-lib STATIC
     render/screens/icon_editor/tool_icon.cpp
     render/screens/icon_library/icon_library.cpp
     render/screens/icon_library/screen.cpp
+    render/screens/get_ready/get_ready.cpp
+    render/screens/get_ready/screen.cpp
+    render/screens/room/card_list.cpp
+    render/screens/room/room_screens.cpp
+    render/screens/room/roster.cpp
+    render/screens/room/screen.cpp
+    render/screens/room/spectate_screen.cpp
     render/screens/link_notice/link_notice.cpp
     render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp
@@ -136,13 +150,14 @@ add_library(kirpich-lib STATIC
     render/screens/controls/restore_confirm.cpp
     render/screens/controls/screen.cpp
     render/screens/connect/connect.cpp
+    render/screens/connect/connection_info.cpp
     render/screens/connect/menu_rows.cpp
+    render/screens/connect/room_lines.cpp
     render/screens/connect/screen.cpp
     render/screens/connect/status_line.cpp
     render/screens/display_settings/screen.cpp
     render/screens/dmg_screen/dmg_screen.cpp
     render/screens/dmg_screen/screen.cpp
-    render/screens/dmg_screen/selector_row.cpp
     render/screens/first_launch/first_launch.cpp
     render/screens/first_launch/screen.cpp
     render/screens/palette_editor/palette_editor.cpp

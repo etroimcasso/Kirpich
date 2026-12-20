@@ -804,6 +804,104 @@ TEST(DmgScreen, TheScreenDrawsThroughThePaletteInUse) {
     check(custom, green, "the green over a custom palette");
 }
 
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, const SettingsWiring& wiring, kirpich::systems::PointerState mouse) {
+    press(game, {});
+    game.joypad.pointer = mouse;
+    kirpich::systems::dmgScreen(game, wiring);
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+}  // namespace
+
+// Moving the mouse onto a row puts the cursor there and changes nothing.
+TEST(DmgScreen, TheMouseMovesTheCursorOntoARow) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = openScreen();
+    mouseFrame(game, w, {.cursor = {40, rowY(DmgScreenRow::SHADOW) + 3}, .onScreen = true, .moved = true});
+    EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::SHADOW);
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on a row cycles it to its next option, from the last back to the first: the selection through off, all
+// and - while it is offered - custom; a part off and on; the contrast up to 10 and round to 0.
+TEST(DmgScreen, AClickCyclesTheRow) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = openScreen();
+    const int   y    = rowY(DmgScreenRow::ENABLED) + 2;
+    mouseFrame(game, w, clickAt(100, y));
+    EXPECT_EQ(probe.settings.dmg.enabled, DmgEnabled::ALL);
+    EXPECT_EQ(probe.applied, 1);
+    mouseFrame(game, w, clickAt(100, y));
+    EXPECT_EQ(probe.settings.dmg.enabled, DmgEnabled::OFF) << "custom is not offered while every part is on";
+
+    probe.settings = dmg(DmgEnabled::CUSTOM, /*tint=*/false);
+    mouseFrame(game, w, clickAt(100, y));
+    EXPECT_EQ(probe.settings.dmg.enabled, DmgEnabled::OFF) << "from custom, the last, back to off";
+    mouseFrame(game, w, clickAt(100, y));
+    mouseFrame(game, w, clickAt(100, y));
+    EXPECT_EQ(probe.settings.dmg.enabled, DmgEnabled::CUSTOM);
+
+    mouseFrame(game, w, clickAt(30, rowY(DmgScreenRow::TINT)));
+    EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::TINT);
+    EXPECT_TRUE(probe.settings.dmg.custom.tint);
+    EXPECT_EQ(probe.settings.dmg.enabled, DmgEnabled::ALL) << "every part on again";
+
+    probe.settings.dmg.contrast = kirpich::kDmgContrastMax;
+    mouseFrame(game, w, clickAt(150, rowY(DmgScreenRow::CONTRAST) + 7));
+    EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::CONTRAST);
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin) << "round to the first";
+    mouseFrame(game, w, clickAt(150, rowY(DmgScreenRow::CONTRAST)));
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin + 1);
+}
+
+// A click on a locked row puts the cursor there and changes nothing.
+TEST(DmgScreen, AClickOnALockedRowChangesNothing) {
+    Probe probe;
+    probe.settings   = dmg(DmgEnabled::OFF);
+    const auto  w    = probe.wiring();
+    GameContext game = openScreen();
+    mouseFrame(game, w, clickAt(40, rowY(DmgScreenRow::GRID)));
+    EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::GRID);
+    EXPECT_EQ(probe.applied, 0);
+    EXPECT_EQ(probe.settings, dmg(DmgEnabled::OFF));
+}
+
+// The right button and a click on the up arrow each return to the Display screen on aspect.
+TEST(DmgScreen, TheMouseLeavesByTheRightButtonOrTheUpArrow) {
+    Probe      probe;
+    const auto w = probe.wiring();
+    for (const kirpich::systems::PointerState mouse :
+         {kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true},
+          clickAt(82, 10)}) {
+        GameContext game = openScreen();
+        walkTo(game, w, DmgScreenRow::GRID);
+        mouseFrame(game, w, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::DISPLAY_SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(game.displaySettings.row, kirpich::DisplaySettingsRow::ASPECT);
+    }
+}
+
+// The screen has no back arrow: none is drawn, and a click where other screens have one does nothing.
+TEST(DmgScreen, TheScreenHasNoBackArrow) {
+    Probe       probe;
+    const auto  w    = probe.wiring();
+    GameContext game = openScreen();
+    mouseFrame(game, w, clickAt(6, 6));
+    EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
+    EXPECT_EQ(probe.applied, 0);
+    EXPECT_FALSE(named(contentOf(draw(dmg(DmgEnabled::ALL))), "back-button"));
+}
+
 // (16) Within one frame no two objects share a name and nothing is drawn off the screen, over every
 // selection and set of custom parts, every row, and the sliding piece at either end of its track.
 TEST(DmgScreen, NoTwoObjectsInAFrameShareAName) {

@@ -6,7 +6,7 @@
 
 #include <kirpich/serial_role.h>
 
-#include "systems/two_player_round.h"  // kMatchWonTally
+#include "systems/two_player_round.h"  // winningTally
 
 namespace kirpich::systems {
 
@@ -288,8 +288,8 @@ void recordMatchEnd(GameContext& game) {
     TwoPlayerCounts* counts = openMatchCounts(game.stats);
     if (counts == nullptr) return;
     addSaturating(counts->matches, 1);
-    addSaturating(game.multiplayer.ourWins == kMatchWonTally ? counts->matchesWon
-                                                                       : counts->matchesLost,
+    addSaturating(game.multiplayer.ourWins == winningTally(game.flow.twoPlayerRules) ? counts->matchesWon
+                                                                                     : counts->matchesLost,
                   1);
     counts->longestMatchRounds =
         std::max<std::uint32_t>(counts->longestMatchRounds, game.stats.match.rounds);

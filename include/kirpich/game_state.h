@@ -113,21 +113,31 @@ enum class GameState : uint8_t {
     NAME_DIGITS_SCREEN      = 0x60,  // The name-digits screen
     DMG_SCREEN              = 0x61,  // The DMG mode's screen: its selection, its five parts, its contrast, and a preview that carries the look
     LINK_DROPPED            = 0x62,  // The other copy has left the link; a notice says so until a press
-    CONNECT_MENU            = 0x63,  // Connect: direct, search, tournament; Host: game, room, tournament; User: profile, settings - where two-player Start leads with nobody linked
+    CONNECT_MENU            = 0x63,  // Connect: direct, search, tournament; Host: game, room, tournament; User: profile - where two-player Start leads with nobody linked
     CONNECT_DIRECT          = 0x64,  // Dial an address the player types
     CONNECT_SEARCH          = 0x65,  // Find a host on the local network and dial it
-    HOST_SETUP              = 0x66,  // Open or password, the password, game options, start hosting
+    HOST_SETUP              = 0x66,  // Open or password, the password, the port, set game rules
     HOST_WAITING            = 0x67,  // Listening for the other copy; the handshake is clocked when both have accepted
-    GAME_OPTIONS            = 0x68,  // The rules of the game a host is about to host; opened from HOST_SETUP
+    GAME_RULES              = 0x68,  // The rules of the game or room a host is about to host, and start hosting; opened from either setup screen
     HOST_APPROVAL           = 0x69,  // A joiner has dialed in, and the host accepts or denies it
     JOIN_WAITING            = 0x6A,  // The joiner has dialed and waits for the host's answer
     JOIN_CONFIRM            = 0x6B,  // The host has accepted; the joiner sees the host and its rules, and accepts or denies
-    PROFILE                 = 0x6C,  // The player's profile: the icon, the username, the three figures, and edit profile
-    EDIT_PROFILE            = 0x6D,  // Username; icon editor, icon library and reset icon; exit. The username's name screen is a mode of this state
+    PROFILE                 = 0x6C,  // The player's profile: the icon, the username, the figures on three pages, and edit profile
+    EDIT_PROFILE            = 0x6D,  // Username; icon editor, icon library and reset icon; hide my 1p stats; exit. The username's name screen is a mode of this state
     ICON_EDITOR             = 0x6E,  // The pixel editor that draws the profile's icon
     ICON_LIBRARY            = 0x6F,  // A grid of icons to take as the profile's, in place of drawing one
     USERNAME_REQUIRED       = 0x70,  // The notice two-player Start shows while no username is set; its name screen is a mode of this state
     FIRST_LAUNCH            = 0x71,  // A first launch's question: purist, original or enhanced, ahead of the copyright screen
+    HOST_ROOM_SETUP         = 0x72,  // Host Room's page: Host Game's rows with max players
+    ROOM_LOBBY              = 0x73,  // A room between matches: who is seated, in queue order; the host starts a match here
+    ROOM_RESULT             = 0x74,  // After a room's match or a Host Game's, by role: who won, who lost, and the next challenger's card
+    ROOM_UPDATES            = 0x75,  // Room Updates: who has left the room since the last match ended
+    ROOM_TIE_BREAK          = 0x76,  // A Series tied at its end: the tied players, and the host starts their tie-breaker
+    ROOM_CHOICE             = 0x77,  // A room that has ended - a Series, a Knockout, or an Endless room its host ended: who won it, and the host plays again or closes the room
+    GET_READY               = 0x78,  // The countdown before every two-player round: get ready 3, 2, 1
+    SPECTATING              = 0x79,  // A seated player watching a room's match: the master's screen as relayed, the challenger's field beside it
+    ROOM_MENU               = 0x7A,  // The Room menu: the seats' cards, and on the host the card menu and the room's own menu
+    REMOVED_BY_HOST         = 0x7B,  // A room's host has removed this copy's player; a notice says so until a press
 };
 
 }  // namespace kirpich

@@ -21,11 +21,13 @@
 #include "render/screens/connect/connect_state.h"
 #include "render/screens/dmg_screen/dmg_screen_state.h"
 #include "render/screens/first_launch/first_launch_state.h"
+#include "render/screens/get_ready/get_ready_state.h"
 #include "render/screens/icon_editor/icon_editor_state.h"
 #include "render/screens/icon_library/icon_library_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
 #include "render/screens/profile/profile_state.h"
+#include "render/screens/room/room_screen_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
 #include "state/achievement_notice_state.h"
 #include "state/achievement_state.h"
@@ -40,6 +42,7 @@
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "state/playing_field_state.h"
+#include "state/room_state.h"
 #include "state/screen_ui_state.h"
 #include "state/sprite_renderer_state.h"
 #include "state/stats_state.h"
@@ -105,6 +108,19 @@ struct GameContext {
     // fields, the host's mode, what the screen is doing and the host a search found. The link itself is
     // the host's and lives outside the game state (see render/screens/connect/connect_state.h).
     ConnectState connect;
+
+    // The room this copy is in - who is seated and where, this copy's own seat, the match starting or just
+    // ended, and who has left. The room itself is the host's and lives outside the game state (see
+    // state/room_state.h and systems/room/room.h).
+    RoomState room;
+
+    // A room's screens' own state - how far the lobby's roster is scrolled, how this copy's last match ended,
+    // and where the next match's handshake stands (see render/screens/room/room_screen_state.h).
+    RoomScreenState roomScreen;
+
+    // The countdown before a two-player round - the number it shows and how long it has shown it (see
+    // render/screens/get_ready/get_ready_state.h).
+    GetReadyState getReady;
 
     // The profile screens' own state - which row the edit profile menu's cursor is on, whether the name
     // screen is up and what has been written on it, and whether the menu is asking to reset the icon. The

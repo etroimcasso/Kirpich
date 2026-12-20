@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -182,9 +183,10 @@ constexpr kirpich::render::IconSheet kOwnIcon{.id = static_cast<retropp::AtlasId
 // the same name.
 std::vector<retropp::Sprite> contentOf(const ProfileScreenState& ui, GameState state,
                                        const PlayerProfile& player = {}, const ProfileFigures& figures = {},
-                                       bool blinkOn = true) {
-    const auto layers =
-        kirpich::render::ProfileScreen(ui, state, player, figures, kOwnIcon, blinkOn, kAtlas, kRamp);
+                                       bool blinkOn = true, bool hideSinglePlayerStats = false) {
+    const auto layers = kirpich::render::ProfileScreen(
+        ui, state, kirpich::render::ownProfileSubject(player, figures, kOwnIcon), hideSinglePlayerStats, blinkOn,
+        kAtlas, kRamp);
     const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
     return {sprites.begin(), sprites.end()};
 }
@@ -215,25 +217,39 @@ std::ptrdiff_t glyphsAt(std::span<const retropp::Sprite> content, int y) {
 // ── The connection menu's user group ────────────────────────────────────────────────────────────
 
 TEST(ProfileScreens, OnlyTheUnfinishedMenuRowsCannotBeSelected) {
-    for (const ConnectMenuRow row : {ConnectMenuRow::DIRECT, ConnectMenuRow::SEARCH,
-                                     ConnectMenuRow::HOST_GAME, ConnectMenuRow::PROFILE}) {
+    for (const ConnectMenuRow row : {ConnectMenuRow::DIRECT, ConnectMenuRow::SEARCH, ConnectMenuRow::HOST_GAME,
+                                     ConnectMenuRow::HOST_ROOM, ConnectMenuRow::PROFILE}) {
         EXPECT_TRUE(sys::connectMenuRowSelectable(row)) << static_cast<int>(row);
     }
-    for (const ConnectMenuRow row : {ConnectMenuRow::JOIN_TOURNAMENT, ConnectMenuRow::HOST_ROOM,
-                                     ConnectMenuRow::HOST_TOURNAMENT, ConnectMenuRow::SETTINGS}) {
+    for (const ConnectMenuRow row : {ConnectMenuRow::JOIN_TOURNAMENT, ConnectMenuRow::HOST_TOURNAMENT}) {
         EXPECT_FALSE(sys::connectMenuRowSelectable(row)) << static_cast<int>(row);
     }
 }
 
+// The user group is `profile` alone, and it is the menu's last row: Down from it is an end stop.
+TEST(ProfileScreens, TheUserGroupIsProfileAlone) {
+    const auto rows = kirpich::render::MenuRows(ConnectMenuRow::PROFILE, false, kAtlas, kRamp);
+    EXPECT_TRUE(drawn(rows, Glyphs("user", 24, 108, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(rows, Glyphs("profile", 40, 119, 8, kAtlas, kRamp)));
+    EXPECT_EQ(glyphsAt(rows, 130), 0) << "nothing under profile";
+
+    GameContext game = atMenu(ConnectMenuRow::PROFILE);
+    frame(game, {}, {Action::MenuDown});
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "an end stop says nothing";
+}
+
 // Between `game` and `profile` the cursor steps over `room` and `tournament` both ways, in one move and one
 // cue.
-TEST(ProfileScreens, TheMenuCursorStepsFromGameToProfile) {
+TEST(ProfileScreens, TheMenuCursorStepsFromGameThroughRoomToProfile) {
     GameContext game = atMenu(ConnectMenuRow::HOST_GAME);
+    frame(game, {}, {Action::MenuDown});
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_ROOM);
     frame(game, {}, {Action::MenuDown});
     EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
     frame(game, {}, {Action::MenuUp});
-    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_GAME);
+    EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::HOST_ROOM);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
 }
 
@@ -255,7 +271,6 @@ TEST(ProfileScreens, TheMenuDrawsTheUserGroup) {
     const auto rows = kirpich::render::MenuRows(ConnectMenuRow::PROFILE, true, kAtlas, kRamp);
     EXPECT_TRUE(drawn(rows, Glyphs("user", 24, 108, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(rows, Glyphs("profile", 40, 119, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(rows, DimGlyphs("settings", 40, 130, 8, kAtlas, kRamp))) << "dimmed, as room is";
     EXPECT_TRUE(drawn(rows, Glyphs("-", 24, 119, 8, kAtlas, kRamp))) << "the cursor";
 }
 
@@ -282,8 +297,7 @@ TEST(ProfileScreens, BackFromTheProfileReturnsToItsMenuRow) {
 }
 
 TEST(ProfileScreens, NothingElseActsOnTheProfile) {
-    for (const Action press : {Action::MenuUp, Action::MenuDown, Action::MenuLeft, Action::MenuRight,
-                               Action::Select}) {
+    for (const Action press : {Action::MenuUp, Action::MenuDown, Action::Select}) {
         GameContext game = atProfile();
         frame(game, {}, {press});
         EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
@@ -300,7 +314,7 @@ TEST(ProfileScreens, TheEditMenuWalksItsRowsAndStops) {
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USERNAME);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "an end stop says nothing";
     for (const EditProfileRow row : {EditProfileRow::ICON_EDITOR, EditProfileRow::ICON_LIBRARY,
-                                     EditProfileRow::RESET_ICON, EditProfileRow::EXIT}) {
+                                     EditProfileRow::RESET_ICON, EditProfileRow::HIDE_STATS, EditProfileRow::EXIT}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.profileScreen.editRow, row);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
@@ -308,8 +322,9 @@ TEST(ProfileScreens, TheEditMenuWalksItsRowsAndStops) {
     frame(game, {}, {Action::MenuDown});
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    for (const EditProfileRow row : {EditProfileRow::RESET_ICON, EditProfileRow::ICON_LIBRARY,
-                                     EditProfileRow::ICON_EDITOR, EditProfileRow::USERNAME}) {
+    for (const EditProfileRow row : {EditProfileRow::HIDE_STATS, EditProfileRow::RESET_ICON,
+                                     EditProfileRow::ICON_LIBRARY, EditProfileRow::ICON_EDITOR,
+                                     EditProfileRow::USERNAME}) {
         frame(game, {}, {Action::MenuUp});
         EXPECT_EQ(game.profileScreen.editRow, row);
     }
@@ -323,7 +338,7 @@ TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
 
     for (const EditProfileRow row :
          {EditProfileRow::USERNAME, EditProfileRow::ICON_EDITOR, EditProfileRow::ICON_LIBRARY,
-          EditProfileRow::RESET_ICON, EditProfileRow::EXIT}) {
+          EditProfileRow::RESET_ICON, EditProfileRow::HIDE_STATS, EditProfileRow::EXIT}) {
         GameContext back = atEditProfile(row);
         frame(back, {}, {Action::Back});
         EXPECT_EQ(back.flow.gameState, GameState::PROFILE) << static_cast<int>(row);
@@ -420,17 +435,20 @@ TEST(ProfileScreens, TheEditMenuFollowsTheMouse) {
         int            y;
         EditProfileRow row;
     };
-    for (const Line& at : {Line{91, EditProfileRow::EXIT}, Line{30, EditProfileRow::USERNAME},
+    // The setting's row takes its own line and its value's, 90 to 113.
+    for (const Line& at : {Line{115, EditProfileRow::EXIT}, Line{30, EditProfileRow::USERNAME},
                            Line{41, EditProfileRow::USERNAME}, Line{54, EditProfileRow::ICON_EDITOR},
                            Line{66, EditProfileRow::ICON_LIBRARY}, Line{89, EditProfileRow::RESET_ICON},
-                           Line{90, EditProfileRow::EXIT}, Line{101, EditProfileRow::EXIT}}) {
+                           Line{90, EditProfileRow::HIDE_STATS}, Line{104, EditProfileRow::HIDE_STATS},
+                           Line{113, EditProfileRow::HIDE_STATS}, Line{114, EditProfileRow::EXIT},
+                           Line{125, EditProfileRow::EXIT}}) {
         game.screens.cursorVisible = false;
         frame(game, {}, {}, {}, mouseAt(at.y));
         EXPECT_EQ(game.profileScreen.editRow, at.row) << at.y;
         EXPECT_TRUE(game.screens.cursorVisible) << "shown where it has gone";
         EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "the mouse cues nothing";
     }
-    for (const int y : {29, 42, 53, 102}) {
+    for (const int y : {29, 42, 53, 126}) {
         frame(game, {}, {}, {}, mouseAt(y));
         EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT) << "no row is at " << y;
     }
@@ -440,7 +458,7 @@ TEST(ProfileScreens, TheEditMenuFollowsTheMouse) {
     frame(game, {}, {}, {}, still);
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT) << "a mouse lying still leaves the cursor be";
     frame(game, {}, {Action::MenuUp}, {}, still);
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::RESET_ICON) << "to the pad";
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::HIDE_STATS) << "to the pad";
 }
 
 TEST(ProfileScreens, TheEditMenuTakesAClick) {
@@ -472,7 +490,7 @@ TEST(ProfileScreens, TheEditMenuTakesAClick) {
     EXPECT_TRUE(game.profileScreen.naming);
 
     game = atEditProfile();
-    frame(game, w, {}, {}, click(92));
+    frame(game, w, {}, {}, click(116));
     EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
 
     game = atEditProfile(EditProfileRow::ICON_LIBRARY);
@@ -580,7 +598,7 @@ TEST(ProfileScreens, TheProfileTakesTheMouse) {
         return sys::PointerState{
             .cursor = {x, y}, .onScreen = true, .clicked = !right, .rightClicked = right};
     };
-    for (const int y : {122, 128, 133}) {
+    for (const int y : {126, 132, 137}) {
         GameContext game = atProfile();
         frame(game, {}, {}, {}, at(150, y));
         EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE) << y;
@@ -593,7 +611,7 @@ TEST(ProfileScreens, TheProfileTakesTheMouse) {
         EXPECT_EQ(game.connect.menuRow, ConnectMenuRow::PROFILE);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     }
-    for (const int y : {60, 121, 134}) {
+    for (const int y : {60, 125, 138}) {
         GameContext game = atProfile();
         frame(game, {}, {}, {}, at(80, y));
         EXPECT_EQ(game.flow.gameState, GameState::PROFILE) << y;
@@ -992,7 +1010,9 @@ TEST(ProfileScreens, TheProfileDrawsTheNameAndTheFigures) {
     EXPECT_TRUE(drawn(content, Glyphs("36", 136, 92, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("play time", 16, 104, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("1h 02m", 104, 104, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("edit profile", 24, 124, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("won-lost", 16, 116, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("0-0", 128, 116, 8, kAtlas, kRamp))) << "no match played";
+    EXPECT_TRUE(drawn(content, Glyphs("edit profile", 24, 128, 8, kAtlas, kRamp)));
 }
 
 TEST(ProfileScreens, AllTimeAloneIsUnderlined) {
@@ -1044,12 +1064,13 @@ TEST(ProfileScreens, ASavedIconStandsInTheFacesPlace) {
 }
 
 TEST(ProfileScreens, TheProfilesCursorBlinksBeforeEditProfile) {
-    const auto cursor = Glyphs("-", 8, 124, 8, kAtlas, kRamp);
+    const auto cursor = Glyphs("-", 8, 128, 8, kAtlas, kRamp);
     EXPECT_TRUE(drawn(contentOf({}, GameState::PROFILE, {}, {}, true), cursor));
     EXPECT_FALSE(drawn(contentOf({}, GameState::PROFILE, {}, {}, false), cursor));
 }
 
-// The three rows about the icon stand indented under their heading, with the cursor indented as they are.
+// The three rows about the icon stand indented under their heading, with the cursor indented as they are; the
+// setting's value takes the line under its row, so `exit` stands a line further down.
 TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
     struct Row {
         EditProfileRow   row;
@@ -1061,7 +1082,8 @@ TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
                           Row{EditProfileRow::ICON_EDITOR, "icon editor", 40, 56},
                           Row{EditProfileRow::ICON_LIBRARY, "icon library", 40, 68},
                           Row{EditProfileRow::RESET_ICON, "reset icon", 40, 80},
-                          Row{EditProfileRow::EXIT, "exit", 24, 92}}) {
+                          Row{EditProfileRow::HIDE_STATS, "hide my 1p stats", 24, 92},
+                          Row{EditProfileRow::EXIT, "exit", 24, 116}}) {
         const auto content = contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, player);
         const auto cursor  = Glyphs("-", at.x - 16, at.y, 8, kAtlas, kRamp);
         EXPECT_TRUE(drawn(content, Glyphs("edit profile", 32, 16, 8, kAtlas, kRamp)));
@@ -1071,7 +1093,7 @@ TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
         EXPECT_FALSE(drawn(contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, player, {}, false), cursor))
             << at.word;
         for (const retropp::Sprite& glyph : content) {
-            EXPECT_LE(glyph.y, 92) << "nothing stands under `exit`";
+            EXPECT_LE(glyph.y, 116) << "nothing stands under `exit`";
         }
     }
 }
@@ -1111,7 +1133,7 @@ TEST(ProfileScreens, TheNameScreenDrawsTheField) {
     EXPECT_EQ(up->x, 72) << "over the fourth place";
     EXPECT_EQ(up->y, 56);
     EXPECT_TRUE(named(content, "profile-field-down").has_value());
-    EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 92, 8, kAtlas, kRamp))) << "the menu is gone";
+    EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 116, 8, kAtlas, kRamp))) << "the menu is gone";
 
     EXPECT_FALSE(named(content, "back-button").has_value()) << "no mouse";
     ui.name.mouseHere = true;
@@ -1147,3 +1169,387 @@ TEST(ProfileScreens, TheNoticeDrawsItsLinesAndPresses) {
     EXPECT_EQ(kirpich::render::noticeLineCount(layout::kRequiredPassages, layout::kNoticeWidth),
               layout::kRequiredMaxLines);
 }
+
+// ── The profile's pages ─────────────────────────────────────────────────────────────────────────
+
+using kirpich::ProfilePage;
+
+// Left and Right step the page with TINK, Single Player at the left end and Multiplayer at the right, each an end
+// stop that says nothing. The screen opens on All-Time.
+TEST(ProfileScreens, TheProfileStepsItsPages) {
+    GameContext game = atProfile();
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
+    struct Step {
+        Action      press;
+        ProfilePage page;
+        SquareSfxId cue;
+    };
+    for (const Step& s : {Step{Action::MenuLeft, ProfilePage::SINGLE_PLAYER, SquareSfxId::TINK},
+                          Step{Action::MenuLeft, ProfilePage::SINGLE_PLAYER, SquareSfxId::NONE},
+                          Step{Action::MenuRight, ProfilePage::ALL_TIME, SquareSfxId::TINK},
+                          Step{Action::MenuRight, ProfilePage::MULTIPLAYER, SquareSfxId::TINK},
+                          Step{Action::MenuRight, ProfilePage::MULTIPLAYER, SquareSfxId::NONE}}) {
+        frame(game, {}, {s.press});
+        EXPECT_EQ(game.profileScreen.page, s.page);
+        EXPECT_EQ(game.audioCues.square, s.cue);
+        EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    }
+
+    sys::openProfile(game);
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME) << "opening the profile again starts on All-Time";
+}
+
+// A click on a page's arrow steps the page as Left and Right do; where no arrow is drawn a click does nothing.
+TEST(ProfileScreens, ThePageArrowsTakeAClick) {
+    const auto click = [](int x) {
+        return sys::PointerState{.cursor = {x, 70}, .onScreen = true, .clicked = true};
+    };
+    GameContext game = atProfile();
+    frame(game, {}, {}, {}, click(34));  // All-Time's left arrow, at 32
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::SINGLE_PLAYER);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, {}, {}, {}, click(14));  // where Single Player's left arrow would stand
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::SINGLE_PLAYER);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, {}, {}, {}, click(142));  // Single Player's right arrow, at 140
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
+    frame(game, {}, {}, {}, click(121));  // All-Time's right arrow, at 120
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::MULTIPLAYER);
+    frame(game, {}, {}, {}, click(80));  // the word itself
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::MULTIPLAYER);
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+}
+
+// Each page's word is centered and underlined with its arrows a glyph's space either side, where a page lies.
+TEST(ProfileScreens, EachPageDrawsItsWordAndArrows) {
+    struct Page {
+        ProfilePage           page;
+        std::string_view      word;
+        int                   x;
+        std::optional<int>    left, right;
+    };
+    for (const Page& at : {Page{ProfilePage::SINGLE_PLAYER, "single player", 28, std::nullopt, 140},
+                           Page{ProfilePage::ALL_TIME, "all-time", 48, 32, 120},
+                           Page{ProfilePage::MULTIPLAYER, "multiplayer", 36, 20, std::nullopt}}) {
+        const auto content = contentOf({.page = at.page}, GameState::PROFILE);
+        EXPECT_TRUE(drawn(content, Glyphs(at.word, at.x, 68, 8, kAtlas, kRamp,
+                                          kirpich::render::GlyphUnderline{.offset = {.y = 1}})))
+            << at.word;
+        const auto left  = named(content, "profile-page-left");
+        const auto right = named(content, "profile-page-right");
+        ASSERT_EQ(left.has_value(), at.left.has_value()) << at.word;
+        ASSERT_EQ(right.has_value(), at.right.has_value()) << at.word;
+        if (left) EXPECT_EQ(left->x, *at.left) << at.word;
+        if (right) EXPECT_EQ(right->x, *at.right) << at.word;
+        if (left) EXPECT_EQ(left->y, 68);
+        if (right) EXPECT_EQ(right->y, 68);
+    }
+}
+
+// Each page's four rows: Single Player the three game types' rounds, score, lines and tetrises; All-Time the
+// score, achievements, play time and won-lost record; Multiplayer the matches, those won and lost, and the rounds.
+TEST(ProfileScreens, EachPageDrawsItsFigures) {
+    const ProfileFigures figures{.score             = 9,
+                                 .achievements      = 8,
+                                 .playSeconds       = 60,
+                                 .onePlayerRounds   = 11,
+                                 .onePlayerScore    = 22,
+                                 .onePlayerLines    = 33,
+                                 .onePlayerTetrises = 44,
+                                 .matches           = 7,
+                                 .matchesWon        = 5,
+                                 .matchesLost       = 2,
+                                 .twoPlayerRounds   = 31};
+    struct Figure {
+        std::string_view label;
+        std::string_view value;
+    };
+    struct Page {
+        ProfilePage                page;
+        std::array<Figure, 4>      rows;
+    };
+    for (const Page& at :
+         {Page{ProfilePage::SINGLE_PLAYER, {{{"rounds", "11"}, {"score", "22"}, {"lines", "33"}, {"tetrises", "44"}}}},
+          Page{ProfilePage::ALL_TIME,
+               {{{"score", "9"}, {"achievements", "8"}, {"play time", "1m 00s"}, {"won-lost", "5-2"}}}},
+          Page{ProfilePage::MULTIPLAYER, {{{"matches", "7"}, {"won", "5"}, {"lost", "2"}, {"rounds", "31"}}}}}) {
+        const auto content = contentOf({.page = at.page}, GameState::PROFILE, {}, figures);
+        int        y       = 80;
+        for (const Figure& row : at.rows) {
+            EXPECT_TRUE(drawn(content, Glyphs(row.label, 16, y, 8, kAtlas, kRamp))) << row.label;
+            const int valueX = 152 - static_cast<int>(row.value.size()) * 8;
+            EXPECT_TRUE(drawn(content, Glyphs(row.value, valueX, y, 8, kAtlas, kRamp))) << row.label;
+            const auto inked = [](std::string_view text) {
+                return std::count_if(text.begin(), text.end(), [](char c) { return c != ' '; });
+            };
+            EXPECT_EQ(glyphsAt(content, y), inked(row.label) + inked(row.value))
+                << "the row is its label and its value, a space drawing nothing: " << row.label;
+            y += 12;
+        }
+    }
+}
+
+// Another player's profile is the same screen without `edit profile` and its cursor, the face of the role they
+// take for an undrawn icon, and, while they hide their one-player figures, no Single Player page: All-Time has no
+// left arrow, and a page state left on Single Player draws All-Time.
+TEST(ProfileScreens, AnotherPlayersProfileIsTheSameScreenToView) {
+    kirpich::LinkedProfile other{.name = nameOf("luigi")};
+    other.figures.score = 1'234;
+    const auto view = [&other](const ProfileScreenState& ui) {
+        const auto layers = kirpich::render::ProfileScreen(
+            ui, GameState::PROFILE, kirpich::render::subjectOf(other, kOwnIcon, kirpich::SerialRole::SLAVE), false,
+            true, kAtlas, kRamp);
+        const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
+        return std::vector<retropp::Sprite>{sprites.begin(), sprites.end()};
+    };
+
+    const auto shown = view({});
+    EXPECT_TRUE(drawn(shown, Glyphs("luigi", 112, 52, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(shown, Glyphs("1234", 120, 80, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(shown, kirpich::render::RoleFace("profile-face", kirpich::SerialRole::SLAVE, 72, 28, kAtlas,
+                                                        kRamp)))
+        << "the role they take";
+    EXPECT_EQ(glyphsAt(shown, 128), 0) << "no edit profile and no cursor";
+    EXPECT_TRUE(named(shown, "profile-page-left").has_value()) << "their Single Player page is there";
+
+    other.singlePlayerShown = false;
+    const auto hidden       = view({});
+    EXPECT_FALSE(named(hidden, "profile-page-left").has_value());
+    EXPECT_TRUE(named(hidden, "profile-page-right").has_value());
+    const auto stale = view({.page = ProfilePage::SINGLE_PLAYER});
+    EXPECT_TRUE(drawn(stale, Glyphs("all-time", 48, 68, 8, kAtlas, kRamp))) << "drawn as All-Time";
+    EXPECT_FALSE(named(stale, "profile-page-left").has_value());
+    EXPECT_TRUE(drawn(stale, Glyphs("1234", 120, 80, 8, kAtlas, kRamp)));
+}
+
+TEST(ProfileScreens, APageStepsOnlyWhereOneLies) {
+    EXPECT_TRUE(kirpich::pageCanStep(ProfilePage::ALL_TIME, true, -1));
+    EXPECT_FALSE(kirpich::pageCanStep(ProfilePage::ALL_TIME, false, -1)) << "no Single Player page to step to";
+    EXPECT_TRUE(kirpich::pageCanStep(ProfilePage::ALL_TIME, false, +1));
+    EXPECT_FALSE(kirpich::pageCanStep(ProfilePage::SINGLE_PLAYER, true, -1));
+    EXPECT_FALSE(kirpich::pageCanStep(ProfilePage::MULTIPLAYER, true, +1));
+    EXPECT_TRUE(kirpich::pageCanStep(ProfilePage::MULTIPLAYER, false, -1));
+}
+
+// ── Hide My 1P Stats ────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A player's settings, and every set of settings the wiring was asked to save.
+struct PlayerSettings {
+    kirpich::Settings              settings;
+    std::vector<kirpich::Settings> saved;
+
+    ProfileWiring wiring() {
+        return {.settings = {.settings = &settings,
+                             .save     = [this](const kirpich::Settings& s) { saved.push_back(s); }}};
+    }
+};
+
+}  // namespace
+
+// The setting's value stands on the line under its row: `off` with the arrow to its right, `on` with the arrow to
+// its left.
+TEST(ProfileScreens, TheEditMenuDrawsHideMyStats) {
+    const auto off = contentOf({.editRow = EditProfileRow::HIDE_STATS}, GameState::EDIT_PROFILE, {}, {}, true, false);
+    EXPECT_TRUE(drawn(off, Glyphs("hide my 1p stats", 24, 92, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(off, Glyphs("off", 80, 104, 8, kAtlas, kRamp)));
+    const auto right = named(off, "profile-hide-stats-right");
+    ASSERT_TRUE(right.has_value());
+    EXPECT_EQ(right->x, 144);
+    EXPECT_EQ(right->y, 104);
+    EXPECT_FALSE(named(off, "profile-hide-stats-left").has_value());
+
+    const auto on = contentOf({.editRow = EditProfileRow::HIDE_STATS}, GameState::EDIT_PROFILE, {}, {}, true, true);
+    EXPECT_TRUE(drawn(on, Glyphs("on", 80, 104, 8, kAtlas, kRamp)));
+    const auto left = named(on, "profile-hide-stats-left");
+    ASSERT_TRUE(left.has_value());
+    EXPECT_EQ(left->x, 72);
+    EXPECT_EQ(left->y, 104);
+    EXPECT_FALSE(named(on, "profile-hide-stats-right").has_value());
+}
+
+// A or Start gives the setting its other value, Right turns it on and Left off, each a change of the settings with
+// TINK that is saved; a press that changes nothing says nothing and saves nothing.
+TEST(ProfileScreens, HideMyStatsTakesThePad) {
+    PlayerSettings      player;
+    const ProfileWiring w    = player.wiring();
+    GameContext         game = atEditProfile(EditProfileRow::HIDE_STATS);
+    struct Step {
+        Action      press;
+        bool        hidden;
+        SquareSfxId cue;
+    };
+    for (const Step& s : {Step{Action::Confirm, true, SquareSfxId::TINK}, Step{Action::Start, false, SquareSfxId::TINK},
+                          Step{Action::MenuRight, true, SquareSfxId::TINK},
+                          Step{Action::MenuRight, true, SquareSfxId::NONE},
+                          Step{Action::MenuLeft, false, SquareSfxId::TINK},
+                          Step{Action::MenuLeft, false, SquareSfxId::NONE}}) {
+        frame(game, w, {s.press});
+        EXPECT_EQ(player.settings.hideSinglePlayerStats, s.hidden);
+        EXPECT_EQ(game.audioCues.square, s.cue);
+        EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
+        EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::HIDE_STATS);
+    }
+    ASSERT_EQ(player.saved.size(), 4u) << "one save a change";
+    EXPECT_TRUE(player.saved[0].hideSinglePlayerStats);
+    EXPECT_FALSE(player.saved[3].hideSinglePlayerStats);
+
+    // On any other row Left and Right do nothing.
+    for (const EditProfileRow row : {EditProfileRow::USERNAME, EditProfileRow::RESET_ICON, EditProfileRow::EXIT}) {
+        GameContext other = atEditProfile(row);
+        frame(other, w, {Action::MenuRight});
+        EXPECT_FALSE(player.settings.hideSinglePlayerStats) << static_cast<int>(row);
+        EXPECT_EQ(other.audioCues.square, SquareSfxId::NONE);
+    }
+
+    // With no settings behind the wiring nothing changes.
+    GameContext unwired = atEditProfile(EditProfileRow::HIDE_STATS);
+    frame(unwired, {}, {Action::Confirm});
+    EXPECT_EQ(unwired.flow.gameState, GameState::EDIT_PROFILE);
+    EXPECT_EQ(unwired.audioCues.square, SquareSfxId::NONE);
+}
+
+// A click on the setting's row or on its value gives it its other value and puts the cursor there.
+TEST(ProfileScreens, HideMyStatsTakesAClick) {
+    PlayerSettings      player;
+    const ProfileWiring w    = player.wiring();
+    GameContext         game = atEditProfile(EditProfileRow::USERNAME);
+    frame(game, w, {}, {}, {.cursor = {40, 94}, .onScreen = true, .clicked = true});
+    EXPECT_TRUE(player.settings.hideSinglePlayerStats);
+    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::HIDE_STATS);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {}, {}, {.cursor = {84, 106}, .onScreen = true, .clicked = true});
+    EXPECT_FALSE(player.settings.hideSinglePlayerStats) << "the value is its row's";
+}
+
+// The setting is the player's own: it changes what crosses to another player, never their own profile, which
+// shows every page.
+TEST(ProfileScreens, HidingMyStatsLeavesMyOwnProfileWhole) {
+    const auto content = contentOf({}, GameState::PROFILE, {}, {}, true, true);
+    EXPECT_TRUE(named(content, "profile-page-left").has_value());
+    GameContext game = atProfile();
+    frame(game, {}, {Action::MenuLeft});
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::SINGLE_PLAYER);
+}
+
+// ── Another player's profile, from the Room menu ────────────────────────────────────────────────
+
+namespace {
+
+// A room of three, this copy on the Room menu with its cursor on the second seat, which opens that player's
+// profile. `singlePlayerShown` is whether that player shows their one-player figures.
+GameContext viewingSecondSeat(bool singlePlayerShown = true) {
+    GameContext game;
+    game.room.inRoom = true;
+    for (const std::string_view name : {"ann", "bob", "cid"}) {
+        kirpich::LinkedProfile seat;
+        seat.name              = nameOf(name);
+        seat.singlePlayerShown = singlePlayerShown;
+        game.room.roster.push_back(seat);
+    }
+    game.flow.gameState              = GameState::ROOM_MENU;
+    game.roomScreen.menu.cursor      = 1;
+    game.roomScreen.menu.view        = kirpich::RoomMenuView::CARD_MENU;
+    game.roomScreen.menu.seats       = 3;
+    sys::openProfileOf(game, 1);
+    return game;
+}
+
+}  // namespace
+
+// openProfileOf opens the Profile screen on All-Time for the seat it names, with the screen-change cue.
+TEST(ProfileScreens, AnotherPlayersProfileOpensOnAllTime) {
+    GameContext game = viewingSecondSeat();
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_EQ(game.profileScreen.viewingSeat, std::optional<std::uint8_t>{1});
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(game.screens.cursorVisible);
+}
+
+// Another player's profile is not this player's to edit: A, Start and a click on the edit row do nothing.
+TEST(ProfileScreens, AnotherPlayersProfileCannotBeEdited) {
+    Player player;
+    for (const Action press : {Action::Confirm, Action::Start}) {
+        GameContext game = viewingSecondSeat();
+        frame(game, player.wiring(), {press});
+        EXPECT_EQ(game.flow.gameState, GameState::PROFILE) << static_cast<int>(press);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    GameContext game = viewingSecondSeat();
+    frame(game, player.wiring(), {}, {},
+          sys::PointerState{.cursor = {60, kirpich::render::profile::kEditProfileRowY + 2},
+                            .onScreen = true,
+                            .clicked  = true});
+    EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_TRUE(player.saved.empty());
+}
+
+// B, the back arrow and the right button return to the Room menu's cards, its cursor where it was.
+TEST(ProfileScreens, AnotherPlayersProfileReturnsToTheRoomMenu) {
+    const std::array<sys::PointerState, 3> ways{
+        sys::PointerState{},
+        sys::PointerState{.cursor = {6, 6}, .onScreen = true, .clicked = true},
+        sys::PointerState{.cursor = {80, 80}, .onScreen = true, .rightClicked = true},
+    };
+    for (std::size_t way = 0; way < ways.size(); ++way) {
+        GameContext game = viewingSecondSeat();
+        if (way == 0) {
+            frame(game, {}, {Action::Back});
+        } else {
+            frame(game, {}, {}, {}, ways[way]);
+        }
+        EXPECT_EQ(game.flow.gameState, GameState::ROOM_MENU) << way;
+        EXPECT_EQ(game.roomScreen.menu.view, kirpich::RoomMenuView::CARDS) << way;
+        EXPECT_EQ(game.roomScreen.menu.cursor, 1) << way;
+        EXPECT_FALSE(game.profileScreen.viewingSeat.has_value()) << way;
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN) << way;
+    }
+}
+
+// Its pages are the ones that player shows: with their one-player figures hidden, All-Time is the first.
+TEST(ProfileScreens, AnotherPlayersProfileStepsTheirPages) {
+    GameContext hidden = viewingSecondSeat(false);
+    frame(hidden, {}, {Action::MenuLeft});
+    EXPECT_EQ(hidden.profileScreen.page, ProfilePage::ALL_TIME);
+    EXPECT_EQ(hidden.audioCues.square, SquareSfxId::NONE);
+    frame(hidden, {}, {}, {}, sys::PointerState{.cursor = {34, 70}, .onScreen = true, .clicked = true});
+    EXPECT_EQ(hidden.profileScreen.page, ProfilePage::ALL_TIME) << "no arrow to click";
+
+    GameContext shown = viewingSecondSeat(true);
+    frame(shown, {}, {Action::MenuLeft});
+    EXPECT_EQ(shown.profileScreen.page, ProfilePage::SINGLE_PLAYER);
+    EXPECT_EQ(shown.audioCues.square, SquareSfxId::TINK);
+}
+
+// It gives way to the Room menu on the frame the room has something for the menu - a match starting, a match's end
+// not yet shown, the room's end, a player leaving, whose seat moves the seats behind it - or that player's seat is no
+// longer held.
+TEST(ProfileScreens, AnotherPlayersProfileGivesWayToTheRoom) {
+    for (int event = 0; event < 6; ++event) {
+        GameContext game = viewingSecondSeat();
+        switch (event) {
+            case 0: game.room.matchStart = kirpich::RoomMatchStart{}; break;
+            case 1: game.room.lastMatch = kirpich::MatchEnd{.winner = 0, .loser = 2}; break;
+            case 2: game.room.phase = kirpich::RoomPhase::OVER; break;
+            case 3: game.room.roster.resize(1); break;
+            case 4:
+                game.room.watching                     = true;
+                game.room.watched.screen.roundOnScreen = true;
+                break;
+            case 5: game.room.roster.erase(game.room.roster.begin()); break;  // a seat ahead leaves
+        }
+        frame(game, {});
+        EXPECT_EQ(game.flow.gameState, GameState::ROOM_MENU) << event;
+    }
+
+    // Opened from a menu over the watched match, the match going on is nothing new.
+    GameContext watching                       = viewingSecondSeat();
+    watching.roomScreen.menu.returnTo          = GameState::SPECTATING;
+    watching.room.watching                     = true;
+    watching.room.watched.screen.roundOnScreen = true;
+    frame(watching, {});
+    EXPECT_EQ(watching.flow.gameState, GameState::PROFILE);
+}
+

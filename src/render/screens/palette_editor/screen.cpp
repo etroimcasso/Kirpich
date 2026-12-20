@@ -7,9 +7,11 @@
 #include <string_view>
 
 #include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
+#include "render/components/number_entry.h"
 #include "render/components/page_arrows.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
@@ -26,7 +28,6 @@ using namespace palette_editor;
 namespace {
 
 using kirpich::ColorChannel;
-using kirpich::DigitPlace;
 using kirpich::PaletteEditorQuestion;
 using kirpich::PaletteEditorRow;
 
@@ -110,7 +111,8 @@ Sprites ActionLabel(std::string_view label, PaletteEditorRow action, std::uint8_
                : DimGlyphs(label, kLabelX, y, kGlyph, atlas, ramp);
 }
 
-// One shade's row: its number, then its three values, the entered one drawn selected.
+// One shade's row: its number, then its three values. The entered one is the number entry, drawn focused
+// with its arrows (NumberEntry); the others are plain digits.
 Sprites ShadeRow(std::size_t shade, const kirpich::PaletteEditorState& ui,
                  const kirpich::CustomPalettes& palettes, const TileAtlas& atlas,
                  std::uint8_t ramp) {
@@ -119,55 +121,29 @@ Sprites ShadeRow(std::size_t shade, const kirpich::PaletteEditorState& ui,
 
     const std::optional<std::size_t> editing = kirpich::shadeOf(ui.row);
     for (const ColorChannel channel : kChannels) {
-        const std::string text =
-            padded(kirpich::channelValue(palettes.working, shade, channel), kValueDigits);
-        const bool entered = ui.entering && editing == shade && ui.channel == channel;
-        const Sprites value = entered ? SelectedGlyphs(text, valueX(channel), y, kGlyph, atlas, ramp)
-                                      : Glyphs(text, valueX(channel), y, kGlyph, atlas, ramp);
+        const bool    entered = ui.entering && editing == shade && ui.channel == channel;
+        const Sprites value =
+            entered ? NumberEntry("value", *ui.entering, valueLayout(shade, channel),
+                                  NumberEntryLook::FOCUSED, atlas, ramp)
+                    : Glyphs(padded(kirpich::channelValue(palettes.working, shade, channel),
+                                    kValueDigits),
+                             valueX(channel), y, kGlyph, atlas, ramp);
         out.insert(out.end(), value.begin(), value.end());
     }
     return out;
 }
 
-// The row cursor: before a label on the four upper rows, before the channel's value on a shade row.
-// Not drawn while a value is entered.
+// The row cursor: before a label on the four upper rows, before the channel's value on a shade row. While a value
+// is entered it is drawn only where the mouse points, at the row and channel its next click lands on.
 Sprites RowCursor(const kirpich::PaletteEditorState& ui, bool blinkOn, const TileAtlas& atlas,
                   std::uint8_t ramp) {
-    if (ui.entering || !blinkOn) {
+    if (!blinkOn || (ui.entering && !ui.pointedRow)) {
         return {};
     }
-    const int x = kirpich::shadeOf(ui.row) ? valueX(ui.channel) - kValueCursorGap : kActionCursorX;
-    return Glyphs("-", x, rowY(ui.row), kGlyph, atlas, ramp);
-}
-
-// The entered value's selector: an arrow either side where the place can still move, and one over and
-// one under the digit being stepped where the value can still move.
-Sprites ValueSelector(const kirpich::PaletteEditorState& ui, const kirpich::CustomPalettes& palettes,
-                      const TileAtlas& atlas, std::uint8_t ramp) {
-    const std::optional<std::size_t> shade = kirpich::shadeOf(ui.row);
-    if (!ui.entering || !shade) {
-        return {};
-    }
-    const int          x     = valueX(ui.channel);
-    const int          y     = entryY(*shade);
-    const std::uint8_t value = kirpich::channelValue(palettes.working, *shade, ui.channel);
-    const int          digitX = x + static_cast<int>(ui.place) * kGlyph;
-
-    Sprites    out;
-    const auto add = [&out](const Sprites& part) { out.insert(out.end(), part.begin(), part.end()); };
-    if (ui.place != DigitPlace::HUNDREDS) {
-        add(Arrow("value-left", x - kValueCursorGap, y, ArrowDirection::LEFT, kArrowZ, atlas, ramp));
-    }
-    if (ui.place != DigitPlace::ONES) {
-        add(Arrow("value-right", x + kValueWidth, y, ArrowDirection::RIGHT, kArrowZ, atlas, ramp));
-    }
-    if (systems::steppedValue(value, ui.place, +1) != value) {
-        add(Arrow("digit-up", digitX, y - kArrowRise, ArrowDirection::UP, kArrowZ, atlas, ramp));
-    }
-    if (systems::steppedValue(value, ui.place, -1) != value) {
-        add(Arrow("digit-down", digitX, y + kArrowRise, ArrowDirection::DOWN, kArrowZ, atlas, ramp));
-    }
-    return out;
+    const PaletteEditorRow row     = ui.entering ? *ui.pointedRow : ui.row;
+    const ColorChannel     channel = ui.entering ? ui.pointedChannel : ui.channel;
+    const int x = kirpich::shadeOf(row) ? valueX(channel) - kValueCursorGap : kActionCursorX;
+    return Glyphs("-", x, rowY(row), kGlyph, atlas, ramp);
 }
 
 // The working palette's four colors, abutting down the right of the shade rows.
@@ -221,6 +197,7 @@ retropp::DrawLayer Editor(const kirpich::PaletteEditorState& ui,
                           const TileAtlas& atlas, std::uint8_t ramp) {
     return SpriteLayer("editor-content", kContentZ, {
         PageArrows("editor", /*up=*/true, /*down=*/false, atlas, ramp),
+        BackButton(ui.mouseHere, atlas, ramp),
         Heading(palettes, atlas, ramp),
         Glyphs("preset", kLabelX, kPresetY, kGlyph, atlas, ramp),
         PresetNumber(ui.preset, palettes, atlas, ramp),
@@ -240,7 +217,6 @@ retropp::DrawLayer Editor(const kirpich::PaletteEditorState& ui,
         ShadeRow(2, ui, palettes, atlas, ramp),
         ShadeRow(3, ui, palettes, atlas, ramp),
         RowCursor(ui, blinkOn, atlas, ramp),
-        ValueSelector(ui, palettes, atlas, ramp),
         ui.entering ? Glyphs(kHint, kHintX, kHintY, kGlyph, atlas, ramp) : Sprites{},
     }, LayerOptions{.regions = ShadeBand(palettes.working)});
 }

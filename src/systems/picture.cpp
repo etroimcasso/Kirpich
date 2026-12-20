@@ -8,12 +8,30 @@ bool settingsOverTwoPlayerRound(const GameContext& game) noexcept {
     return game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME;
 }
 
+bool roomMenuOverTwoPlayerRound(const GameContext& game) noexcept {
+    const bool overRound = game.roomScreen.menu.returnTo == GameState::TWO_PLAYER_GAME;
+    switch (game.flow.gameState) {
+        case GameState::ROOM_MENU: return overRound;
+        case GameState::PROFILE:   return overRound && game.profileScreen.viewingSeat.has_value();
+        default:                   return false;
+    }
+}
+
+bool hostsRoomRound(const GameContext& game) noexcept {
+    return game.room.inRoom && game.room.hosting && game.multiplayer.isMultiplayer;
+}
+
+bool settingsOverSpectating(const GameContext& game) noexcept {
+    return game.screens.settingsOpen && game.screens.settingsReturn == GameState::SPECTATING;
+}
+
 Picture pictureFor(const GameContext& game) noexcept {
     switch (game.flow.gameState) {
         case GameState::INIT_2P_MUSIC_SELECTION:
         case GameState::SELECT_2P_MUSIC:
         case GameState::INIT_2P_DIFFICULTY:
         case GameState::SELECT_2P_HEIGHT:
+        case GameState::GET_READY:
         case GameState::INIT_2P_GAME:
         case GameState::INIT_2P_GAME_2:
         case GameState::PREPARE_GARBAGE:
@@ -25,18 +43,63 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::TWO_PLAYER_VICTORY:
         case GameState::TWO_PLAYER_DEFEAT:
         case GameState::LINK_DROPPED:
+        case GameState::REMOVED_BY_HOST:
+        // The end-of-match screen, Room Updates and the room's end follow the result screens in their picture.
+        case GameState::ROOM_RESULT:
+        case GameState::ROOM_UPDATES:
+        case GameState::ROOM_TIE_BREAK:
+        case GameState::ROOM_CHOICE:
+        // A watcher sees the match in the picture its players do.
+        case GameState::SPECTATING:
             return Picture::TWO_PLAYER;
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+        // The Room menu, and another player's profile opened from it, are in the picture of the screen the menu
+        // opened from: the watched match's or the host's round's, or the lobby's.
+        case GameState::ROOM_MENU:
+        case GameState::PROFILE: {
+            const GameState from      = game.roomScreen.menu.returnTo;
+            const bool      fromMatch = from == GameState::SPECTATING || from == GameState::TWO_PLAYER_GAME;
+            const bool      onMenu    = game.flow.gameState == GameState::ROOM_MENU || game.profileScreen.viewingSeat;
+            return onMenu && fromMatch ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+        }
         default:
-            return settingsOverTwoPlayerRound(game) ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+            return settingsOverTwoPlayerRound(game) || settingsOverSpectating(game) ? Picture::TWO_PLAYER
+                                                                                     : Picture::GAME_BOY;
+    }
+}
+
+bool twoPlayerMatchOnScreen(const GameContext& game) noexcept {
+    switch (game.flow.gameState) {
+        case GameState::INIT_2P_MUSIC_SELECTION:
+        case GameState::SELECT_2P_MUSIC:
+        case GameState::INIT_2P_DIFFICULTY:
+        case GameState::SELECT_2P_HEIGHT:
+        case GameState::INIT_2P_GAME:
+        case GameState::GET_READY:
+        case GameState::INIT_2P_GAME_2:
+        case GameState::PREPARE_GARBAGE:
+        case GameState::TWO_PLAYER_GAME:
+        case GameState::TWO_PLAYER_END_JINGLE:
+        case GameState::INIT_2P_VICTORY:
+        case GameState::INIT_2P_DEFEAT:
+        case GameState::INIT_2P_GAME_3:
+        case GameState::TWO_PLAYER_VICTORY:
+        case GameState::TWO_PLAYER_DEFEAT:
+            return true;
+        case GameState::INIT_GAME_OVER:
+        case GameState::GAME_OVER_CURTAIN:
+            return game.multiplayer.isMultiplayer;
+        default:
+            return false;
     }
 }
 
 bool twoPlayerRoundOnScreen(const GameContext& game) noexcept {
     switch (game.flow.gameState) {
         // INIT_2P_GAME is not here: until its handler has drawn the round, the height screen is up.
+        case GameState::GET_READY:
         case GameState::INIT_2P_GAME_2:
         case GameState::PREPARE_GARBAGE:
         case GameState::TWO_PLAYER_GAME:
@@ -48,6 +111,9 @@ bool twoPlayerRoundOnScreen(const GameContext& game) noexcept {
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer;
+        // A watcher's picture is laid out as the master's screen it shows is.
+        case GameState::SPECTATING:
+            return game.room.watched.screen.roundOnScreen;
         case GameState::INIT_SETTINGS:
             return settingsOverTwoPlayerRound(game);
         default:

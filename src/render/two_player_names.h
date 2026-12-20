@@ -21,6 +21,7 @@
 #include "render/sprites.h"  // kSpriteSizePx
 #include "render/tile_atlas.h"
 #include "render/types.h"
+#include "state/game_rules.h"
 #include "state/multiplayer_state.h"
 #include "systems/game_context.h"
 #include "systems/two_player_names.h"
@@ -92,18 +93,28 @@ inline constexpr int kWinsNameY   = static_cast<int>(systems::kWinsTextRow) * kS
 
 // The usernames on a victory or defeat screen, in ink, over the cells its handler leaves blank: the other
 // side's on the top plate and this side's, by `multiplayer.role`, on the bottom one. A name longer than five
-// characters is on two lines, its first five on the row above the rest. At a tally of five the winner's name
-// is also written out before WINS!. A side with no username draws nothing, its plate reading the banner's own
-// letters.
+// characters is on two lines, its first five on the row above the rest. At the tally that wins a match played
+// to `rules` (systems::winningTally) the winner's name is also written out before WINS!. A side with no
+// username draws nothing, its plate reading the banner's own letters.
 [[nodiscard]] Sprites ResultNames(const systems::TwoPlayerSides& sides, const MultiplayerState& multiplayer,
-                                  const TileAtlas& atlas, std::uint8_t ramp);
+                                  const GameRules& rules, const TileAtlas& atlas, std::uint8_t ramp);
 
-// The players' icons on a victory or defeat screen: one in a box of a side's row for each round it has won
-// (systems::resultStamps), over that side's sheet, only for a side with an icon of its own. Keyed
-// `2p-stamp-top-<n>` and `2p-stamp-bottom-<n>` from 0. The other side's boxes are the banner's face stamps.
+// The players' icons on a victory or defeat screen: in the boxes of a side's row its face would be stamped in
+// (systems::resultStamps) - one a round won, or past four wins the first box alone - over that side's sheet,
+// only for a side with an icon of its own. Keyed `2p-stamp-top-<n>` and `2p-stamp-bottom-<n>` from 0. The
+// other side's boxes are the banner's face stamps.
 [[nodiscard]] Sprites ResultIcons(const systems::TwoPlayerSides& sides, const MultiplayerState& multiplayer,
-                                  const IconSheet& masterSheet, const IconSheet& slaveSheet,
-                                  const TileAtlas& atlas, std::uint8_t ramp);
+                                  const GameRules& rules, const IconSheet& masterSheet,
+                                  const IconSheet& slaveSheet, const TileAtlas& atlas, std::uint8_t ramp);
+
+// Past four wins, each side's tally on a victory or defeat screen: its decimal digits in ink, a digit a box
+// from the second box on, each centered in its box's inside (kTallyInset from the inside's corner), after the
+// face or icon in the first. The other side's on the top row and this side's on the bottom one, by
+// `multiplayer.role`. A tally of zero draws nothing; to four wins or fewer nothing is drawn, the stamps
+// counting the rounds. Keyed `2p-tally-top-<n>` and `2p-tally-bottom-<n>` from 0, the first digit 0.
+inline constexpr int kTallyInset = 4;
+[[nodiscard]] Sprites ResultTallies(const MultiplayerState& multiplayer, const GameRules& rules,
+                                    const TileAtlas& atlas, std::uint8_t ramp);
 
 // The depths the big winner's shoulders and icon are drawn at. The objects' depths run from 0 to one less than
 // kWinnerShouldersZ (render/sprites.h), the big winner's own the top sixteen of them, kWinnerUnderArmsZ + 1 up.

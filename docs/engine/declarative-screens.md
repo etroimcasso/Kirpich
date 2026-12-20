@@ -118,9 +118,14 @@ DrawLayer TwoChoiceQuestion(std::string_view key, std::string_view title, std::s
 Sprites TextField(std::string_view key, const kirpich::systems::TextField& field,
                   const TextFieldLayout& layout, TextFieldLook look, bool blinkOn,
                   const TileAtlas& atlas, std::uint8_t ramp);
+Sprites NumberEntry(std::string_view key, const kirpich::systems::NumberEntry& entry,
+                    NumberEntryLayout layout, NumberEntryLook look,
+                    const TileAtlas& atlas, std::uint8_t ramp);
+Sprites Selector(const SelectorLayout& layout, std::string_view label, std::string_view option,
+                 int index, int count, bool locked, const TileAtlas& atlas, std::uint8_t ramp);
 ```
 
-`Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two parentheses, an underscore, a vertical bar and a question mark draw from the port's own extras sheet** (`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity between frames without the caller naming it.
+`Glyphs` is a run of text as one sprite per character, placed by pixel rather than on the eight-pixel cell grid, drawn through an object palette so only the ink lands. **The font has the letters, the digits, a period and a hyphen; an asterisk, a colon, the two parentheses, an underscore, a vertical bar, a question mark and an exclamation mark draw from the port's own extras sheet** (`src/render/glyph_extras.h`) through the same palettes. A character neither can spell keeps its place in the run and draws nothing. Each glyph is named for where it sits, so a run holds its identity between frames without the caller naming it.
 
 `DimGlyphs` and `SelectedGlyphs` are the same run through the ramp's other two font object palettes, under the same names: dim is inked in the light shade, for text present but with nothing to do; selected is inked in the dark shade, for text being edited. A run that changes between the three keeps its identity.
 
@@ -144,7 +149,7 @@ Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5
 
 `color` takes any entry of any palette the renderer holds, not only the game's ramps, and it follows that palette when its colors change (`Renderer::updatePalette`). The index must be inside the palette: a `PaletteId` does not carry its length, so one past the end names a color of some other palette. `paletteFrom(color)` is the palette that reads a `PaletteColor` at index 0, for any art that inks one index. A line moved up into the run is drawn over the letters.
 
-`Arrow` is one sprite: the game's selector tile (`kSelectorTile`, `src/state/display_state.h`) from the copyright-and-title art, pointing `RIGHT` as drawn, `LEFT` flipped, `UP` and `DOWN` turned a quarter. Every arrow the render layer draws is one. `PageArrows` is a screen's pair of page arrows built from it: `<keyStem>-up` above the heading and `<keyStem>-down` below the body, on the center column, each only while its flag is set, at `kPageArrowZ` (100).
+`Arrow` is one sprite: the game's selector tile (`kSelectorTile`, `src/state/display_state.h`) from the copyright-and-title art, pointing `RIGHT` as drawn, `LEFT` flipped, `UP` and `DOWN` turned a quarter. Every arrow the render layer draws is one. `PageArrows` is a screen's pair of page arrows built from it: `<keyStem>-up` above the heading and `<keyStem>-down` below the body, on the center column, each only while its flag is set, at `kPageArrowZ` (100). Their places are public, for a screen that hit-tests them or stands a lone arrow in the same column: `kPageArrowX` (80), `kPageUpArrowY` (8) and `kPageDownArrowY` (128).
 
 `PiecePreview` is the seven pieces at their spawn orientation in two centered rows, L J I O over S Z T, at a fixed place every screen shares (`kPiecePreviewFirstRowY`, `kPiecePreviewSecondRowY`), each part named `<keyStem>-<kind>-<part>`.
 
@@ -177,11 +182,48 @@ The last two say what of a field the mouse is over, for a screen whose fields ta
 
 A `FOCUSED` field, the one the cursor is on, draws through `SelectedGlyphs`; its picked place is drawn only while `blinkOn`, and an up and a down arrow, `<key>-up` and `<key>-down`, stand `kTextFieldArrowRise` above and below it. A `PLAIN` one draws through `Glyphs` and a `DIMMED` one, which takes no press, through `DimGlyphs`, neither with arrows. The component returns sprites and draws no words of its own, so a field sits among a screen's rows, as the connect screens' address and passwords do, or on a name screen ([below](#a-name-screen)), as the rotation editor's name and the profile's username do. Every field shows an underscore in each empty place (`kTextFieldUnderscore`).
 
+`NumberEntry` is the picture of a number entry, `systems::NumberEntry` ([input.md](input.md#a-number-entry)), whichever screen holds it: every place of it a glyph apart from the layout's (x, y), zeros before the value.
+
+```cpp
+struct NumberEntryLayout { int x = 0, y = 0; };   // the first digit's top-left corner
+enum class NumberEntryLook : std::uint8_t { PLAIN, FOCUSED, DIMMED };
+
+enum class NumberEntryPart : std::uint8_t { DIGIT, UP_ARROW, DOWN_ARROW, LEFT_ARROW, RIGHT_ARROW };
+struct NumberEntryHit { NumberEntryPart part; int digit; };   // digit: the place, for DIGIT
+std::optional<NumberEntryHit> numberEntryHit(const NumberEntryLayout&, const kirpich::systems::NumberEntry&,
+                                             int x, int y) noexcept;
+```
+
+A `FOCUSED` entry, one being entered, draws its digits through `SelectedGlyphs`, with up to four arrows, each only where it acts: `<key>-left` a glyph before the digits while the pick can move left, `<key>-right` just after them while it can move right, and `<key>-up` and `<key>-down` `kNumberEntryArrowRise` (8) over and under the picked digit while a step that way changes the value. No place blinks: the selected ink says the value is entered and the arrows say which place is picked. A `PLAIN` entry draws through `Glyphs` and a `DIMMED` one through `DimGlyphs`, neither with arrows. `numberEntryHit` says which digit or arrow of a focused entry is under a pixel, reading the same arrows the picture draws; `clickNumberEntry` acts on a left click with it. The palette editor's channels are entries.
+
+`Selector` is a row reading one of a list of options, any number of them: the label, the option, and an arrow either side of the option while there is an option that way - `<label>-left` while `index` is past the first, `<label>-right` while it is before the last. A `locked` selector draws through `DimGlyphs` with no arrows.
+
+```cpp
+struct SelectorLayout {
+    int labelX = 0, leftArrowX = 0, valueX = 0, rightArrowX = 0, y = 0;   // all on the line at y
+    std::int32_t arrowZ = 30;
+};
+
+bool stepSelector(GameContext&, int& index, int count, int delta);   // src/systems/selector.h: true when it moved
+void cycleSelector(GameContext&, int& index, int count);
+```
+
+Its input is beside it (`src/systems/selector.h`), and every selector takes the same: Left and Right step through the options in their order with an end stop at each end that does nothing and says nothing, and a left click on the selector's row cycles to the next option, from the last back to the first, so a click on a selector of two gives it its other option. Each change cues TINK. The screen holds the index - or a value it maps to one - and calls the two from its own presses and clicks. The connect screens' mode, the Game Rules page's ghost piece and room mode, and every row of the DMG screen are selectors:
+
+```cpp
+int index = ui.rules.ghost ? 1 : 0;
+if (stepSelector(game, index, 2, +1)) ui.rules.ghost = index == 1;            // Right
+cycleSelector(game, index, 2);                                                 // a click on the row
+
+Selector(selectorAt(y), "ghost", ui.rules.ghost ? "on" : "off", ui.rules.ghost ? 1 : 0, 2,
+         /*locked=*/false, atlas, ramp)
+```
+
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.
 
 `NoticeLines` is a notice's words: each passage starts a line of its own, wraps to at most `width` characters and is centered across the screen a line at a time, the first line at `y` and each `step` below the last. `dots` periods follow the last line, which is centered without them, so the words stay put while a wait's dots grow; 0 draws none. `noticeLineCount` is how many lines the passages take, for a layout to check. The host's approval screen, the joiner's waiting and confirm screens ([two-player.md](two-player.md#the-pictures)) and the notice that a username is required ([player-profile.md](player-profile.md#a-username-is-required)) draw through it.
 
-`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has their own, drawn or taken from the library: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload. `RoleFace` stands for one who has a username and no icon of their own: Mario's face for the master, Luigi's for the slave, as four sprites named as the question mark's are. `PlayerCard` puts whichever of the three applies beside the player's name and all-time score, where its `PlayerCardLayout` says ([player-profile.md](player-profile.md#the-player-card)).
+`QuestionMark` is a 16 × 16 question mark, the size of a player's icon, for a player who has set no username ([player-profile.md](player-profile.md#the-pictures)): four sprites, `<keyStem>-tl`, `-tr`, `-bl` and `-br`. `ProfileIcon` is the icon of one who has their own, drawn or taken from the library: one sprite, named `key`, over the icon's own uploaded sheet, and nothing while the sheet holds no upload. `RoleFace` stands for one who has a username and no icon of their own: Mario's face for the master, Luigi's for the slave, as four sprites named as the question mark's are. `PlayerCard` puts whichever of the three applies beside the player's name, all-time score and won-lost record, where its `PlayerCardLayout` says ([player-profile.md](player-profile.md#the-player-card)).
 
 `Backdrop` is the plain field of cells behind everything else — the one part of such a screen that is tiles rather than sprites.
 
@@ -288,11 +330,11 @@ if (mouseGoesBack(game.joypad.pointer)) leave(game);
 BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
 ```
 
-A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library and the icon editor's Start menu have one.
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library, the icon editor's Start menu and the palette editor have one.
 
 ### A field among rows
 
-A text field that stands among a screen's rows is a row like any other until it is entered, on every screen that has one: the connect screens' address, passwords and port, and the name screen's name. How such a row behaves is `src/systems/field_row.h`; the screen keeps whether its field is entered as a value of its own state and hands it in with the field.
+A text field or a number entry that stands among a screen's rows is a row like any other until it is entered, on every screen that has one: the connect screens' address and passwords and the name screen's name are text fields, the host's port and the game's wins number entries. How such a row behaves is `src/systems/field_row.h`; the screen keeps whether its field is entered as a value of its own state and hands it in with the field.
 
 ```cpp
 void enterFieldRow(GameContext&, bool& entered);                             // A or a click: in, with TINK
@@ -300,10 +342,33 @@ void leaveFieldRow(GameContext&, bool& entered, TextField&);                 // 
 bool rightClickLeavesFieldRow(GameContext&, bool& entered, TextField* field); // the right button's step back
 void clickFieldRow(GameContext&, bool& entered, TextField&, const render::TextFieldLayout&, bool sameRow);
 template <typename Row>
-bool pointAtRow(GameContext&, Row& row, std::optional<Row> over, bool entered); // the mouse onto a row
+bool pointAtRow(GameContext&, Row& row, std::optional<std::uint8_t>& pointed, std::optional<Row> over,
+                bool entered);                                              // the mouse onto a row
+template <typename Row>
+Row drawnRow(Row row, std::optional<std::uint8_t> pointed, bool entered) noexcept;   // where the cursor is drawn
 ```
 
-The cursor walks past a field's row. A, or a click on the field, enters it, and only then do the pad and the keyboard write in it; the host declares text input only while a field is entered. The field's ways out — Escape, B on the first place, Backspace in an empty field — and a right click leave it with the cursor kept on its row (`leaveFieldRow`, `rightClickLeavesFieldRow`). `pointAtRow` puts the cursor on the row the mouse moves onto, but not while a field is entered, so a nudge of the mouse does not take the cursor from what is being typed; a click moves it whatever is entered. `clickFieldRow` enters the field and picks the place under the click, or turns the picked place by one of its arrows when the field was already entered and the cursor already on its row.
+The cursor walks past a field's row. A, or a click on the field, enters it, and only then do the pad and the keyboard write in it; the host declares text input only while a field is entered. The field's ways out — Escape, B on the first place, Backspace in an empty field — and a right click leave it with the cursor kept on its row (`leaveFieldRow`, `rightClickLeavesFieldRow`). `pointAtRow` puts the cursor on the row the mouse moves onto. With a field entered, moving never leaves it: `row` stays the entered one, which the keys go on writing in, and `pointed` holds the row under the mouse, where the next click lands, which `drawnRow` draws the cursor on. A click moves `row` whatever is entered, and the screen then leaves what was entered unless the click was on it. A screen whose entered field's arrows reach onto a neighbor's line hands its own row as `over` while the mouse is on them. `clickFieldRow` enters the field and picks the place under the click, or turns the picked place by one of its arrows when the field was already entered and the cursor already on its row.
+
+A number entry's row has calls of its own beside them:
+
+```cpp
+void enterEntryRow(GameContext&, bool& entered, NumberEntry&);    // A: in on its first digit, the value B puts back recorded
+void leaveEntryRow(GameContext&, bool& entered);                  // out, the value standing, the cursor kept on the row
+bool rightClickLeavesEntryRow(GameContext&, bool& entered, NumberEntry* entry);  // the value put back, and out
+bool clickEnteredEntry(GameContext&, NumberEntry* entry, const render::NumberEntryLayout&);  // its arrows and digits
+void clickEntryRow(GameContext&, bool& entered, NumberEntry&, const render::NumberEntryLayout&);  // in, on the clicked digit
+```
+
+An entered number stays entered as the mouse moves, as a field does. A screen asks `clickEnteredEntry` before it moves the cursor, because an arrow can stand on the line of the row beside it. The right button's step back out of an entered number puts its value back, as B does.
+
+Every one of these that moves the cursor shows it at once, through `showRowCursor`, so it never lands mid-blink and unseen:
+
+```cpp
+void showRowCursor(GameContext&);   // cursorVisible on, the blink timer re-armed (kScreenBlinkFrames)
+```
+
+A screen that moves its cursor by a means of its own — the name screen stepping between its rows, the palette editor pointing at a row while a channel is entered — calls it too.
 
 ### A name screen
 
@@ -341,7 +406,7 @@ switch (nameEntryFrame(game, ui.name)) {
 
 The field is a row among the two choices, as [above](#a-field-among-rows). On a row, Up and Down walk the field, `confirm` and `cancel`, stopping at either end; Tab or Select moves on, from `cancel` round to the field; A on the field enters it and on a choice takes it; Start confirms from any row; B and Escape cancel. In the entered field the field's own frame runs ([input.md](input.md#a-text-field)) — Up and Down turn the place, Left and Right step through the name — and finishing it confirms; its ways out leave it for its row, and Tab or Select leaves it for `confirm`. A move, entering and leaving cue TINK; confirming and cancelling cue nothing, so what follows is the screen's to cue.
 
-The mouse: moving it onto a row puts the cursor there, but not while the field is entered. Its left button on the field enters it and acts there; on a choice it takes it, from the field too. A right click in the entered field leaves it; anywhere else, and the back arrow, it cancels. `nameEntryRowAt` is the hit test: each row the screen's width, the field's from its up arrow's top to its down arrow's bottom. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
+The mouse: moving it onto a row puts the cursor there; with the field entered the field stays entered and the cursor is drawn on the row under the mouse, where the next click lands (`NameEntry::pointed`). Its left button on the field enters it and acts there; on a choice it takes it, from the field too. A right click in the entered field leaves it; anywhere else, and the back arrow, it cancels. `nameEntryRowAt` is the hit test: each row the screen's width, the field's from its up arrow's top to its down arrow's bottom. `NameEntry::mouseHere` is the back arrow's, kept current by the frame.
 
 The picture is one sprite layer: the back arrow, the title centered on the headings' line (`kNameEntryTitleY`), the field — where `nameEntryFieldLayout` puts a field of its length, centered on `kNameEntryFieldY` with an underscore in each empty place, `FOCUSED` with its arrows while it is entered and `PLAIN` otherwise, its sprites named `<key>-field…` — and `confirm` and `cancel` left-aligned at `kNameEntryChoiceX`, from `kNameEntryChoiceY` and `kNameEntryChoicePitch` apart. The cursor `-` stands `kNameEntryCursorGap` to the left of the row it is on — the field's first place or a choice — while `blinkOn`, and not while the field is entered, where the field's own pick blinks. Every name screen is laid out the same way; a screen supplies only the title and the field's length.
 
@@ -378,7 +443,7 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The nine connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu and status-line components. The profile screens do the same in `src/render/screens/profile/`: three states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function, and the icon library has `src/render/screens/icon_library/`, whose grid is its screen function's own. The first-launch question has `src/render/screens/first_launch/`: its state, its logic, its layout and its screen function ([settings.md](settings.md#the-first-launch-preset)). The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the lines the connect screens' notices and the profile screens' are written in, the player card on the connect screens' notices and the pictures on it, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The ten connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu and status-line components. The profile screens do the same in `src/render/screens/profile/`: three states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function, and the icon library has `src/render/screens/icon_library/`, whose grid is its screen function's own. The first-launch question has `src/render/screens/first_launch/`: its state, its logic, its layout and its screen function ([settings.md](settings.md#the-first-launch-preset)). A room's seven screens share `src/render/screens/room/`: one state struct (`room_screen_state.h`), one logic module with a handler per state (`room_screens.{h,cpp}`), one layout, one screen function for all but the watched match and one for it (`spectate_screen.{h,cpp}`), and the roster, the tied players' rows and the Room menu's cards (`card_list.{h,cpp}`) as components beside them ([rooms.md](rooms.md#the-screens)); the watched match draws the master's relayed screen through `src/render/watched.{h,cpp}`. The countdown before a two-player round has `src/render/screens/get_ready/`: its state, its logic, its layout and its screen function ([two-player.md](two-player.md#the-countdown)). The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the lines the connect screens' notices and the profile screens' are written in, the player card on the connect screens' notices and a room's end-of-match screen, and the picture a player stands for themselves by (`PlayerPicture`), which the card and a room's roster draw, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
 1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.

@@ -3,8 +3,8 @@
 // The DMG screen, as the layers it is.
 //
 // Two layers: the walls - the backdrop with a brick wall down each edge of the screen
-// (PreviewBackdrop) - and the content. The content is the up arrow; the "dmg mode" heading; the seven
-// rows (SelectorRow): `enabled`, reading `off`, `all` or `custom` - with no right arrow at `all` while
+// (PreviewBackdrop) - and the content. The content is the up arrow; the "dmg mode" heading; the seven rows, each a Selector with the options
+// row_options.h beside this file gives it: `enabled`, reading `off`, `all` or `custom` - with no right arrow at `all` while
 // `custom` is not offered (dmgCustomOffered, state/settings.h) - then `tint`, `ghost`, `grid`,
 // `shadow` and `texture`, each reading `on` or `off`, and `contrast`, reading its number 0 to 10,
 // each with an arrow on each side the value can still step to; the blinking cursor before the row it

@@ -1,8 +1,8 @@
 #pragma once
 
 // What the palette editor is currently showing: which row and channel the cursor is on, which preset
-// the actions name, whether a value is being entered, which question is up, and whether the held
-// preview has taken the screen.
+// the actions name, the value being entered, which question is up, whether the held preview has taken
+// the screen, and whether the mouse is here.
 //
 // This is the screen's own state, not the player's. The palettes it edits live in
 // state/custom_palettes.h and outlive a reset; where the cursor sits does not. It is a GameContext
@@ -16,6 +16,7 @@
 #include <optional>
 
 #include "state/custom_palettes.h"  // ColorChannel, kShadeCount
+#include "systems/number_entry.h"
 
 namespace kirpich {
 
@@ -49,26 +50,6 @@ static_assert(static_cast<std::size_t>(PaletteEditorRow::SHADE_4) -
     return static_cast<std::size_t>(row) - static_cast<std::size_t>(PaletteEditorRow::SHADE_1);
 }
 
-// The place of a value being entered: the digit Up and Down step.
-enum class DigitPlace : std::uint8_t {
-    HUNDREDS,
-    TENS,
-    ONES,
-};
-
-// What one step at `place` adds or takes away.
-[[nodiscard]] constexpr int placeStep(DigitPlace place) noexcept {
-    switch (place) {
-        case DigitPlace::HUNDREDS:
-            return 100;
-        case DigitPlace::TENS:
-            return 10;
-        case DigitPlace::ONES:
-            break;
-    }
-    return 1;
-}
-
 // Which question the screen is asking, if any.
 enum class PaletteEditorQuestion : std::uint8_t {
     NONE,
@@ -86,11 +67,9 @@ struct PaletteEditorState {
     // The slot the three actions name, 1-99.
     std::uint8_t preset = 1;
 
-    // A value is being entered: `place` is the digit Up and Down step, and `valueOnEntry` is what the
-    // value was when it was entered, which B puts back.
-    bool         entering     = false;
-    DigitPlace   place        = DigitPlace::HUNDREDS;
-    std::uint8_t valueOnEntry = 0;
+    // The value being entered, while one is: the cursor's channel on its shade row, 0-255 in three places
+    // (systems/number_entry.h). Its `valueOnEntry` is what B puts back.
+    std::optional<systems::NumberEntry> entering;
 
     // The question up, and the answer the cursor is on. A question opens on "no".
     PaletteEditorQuestion question  = PaletteEditorQuestion::NONE;
@@ -99,6 +78,14 @@ struct PaletteEditorState {
     // The held preview is up: Select was held on the frame the handler last ran. While it is set no
     // input table runs, so every other field keeps its value and the editor resumes on release.
     bool previewing = false;
+
+    // The mouse is over the picture, so the back arrow is drawn (systems/back_button.h).
+    bool mouseHere = false;
+
+    // While a value is entered, the row and the channel the mouse has moved onto - where its next click lands - which
+    // the cursor is drawn before; nothing while the mouse is on the entered value. The value stays entered.
+    std::optional<PaletteEditorRow> pointedRow{};
+    ColorChannel                    pointedChannel = ColorChannel::RED;
 
     void reset() { *this = PaletteEditorState{}; }
 

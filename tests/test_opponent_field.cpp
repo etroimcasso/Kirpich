@@ -182,6 +182,17 @@ TEST(OpponentField, ItIsForgottenOnceTheRoundIsOver) {
     sys::forgetOldOpponentField(game);
     EXPECT_EQ(game.link.opponent, someField()) << "kept under the settings, to come back to";
 
+    game.screens.settingsOpen         = false;
+    game.flow.gameState               = GameState::ROOM_MENU;
+    game.roomScreen.menu.returnTo     = GameState::TWO_PLAYER_GAME;
+    sys::forgetOldOpponentField(game);
+    EXPECT_EQ(game.link.opponent, someField()) << "kept under the Room menu over the round, to come back to";
+    game.flow.gameState               = GameState::PROFILE;
+    game.profileScreen.viewingSeat    = 1;
+    sys::forgetOldOpponentField(game);
+    EXPECT_EQ(game.link.opponent, someField()) << "and under a profile opened from it";
+    game.profileScreen.viewingSeat.reset();
+
     game.screens.settingsOpen = false;
     game.flow.gameState       = GameState::TWO_PLAYER_VICTORY;
     sys::forgetOldOpponentField(game);

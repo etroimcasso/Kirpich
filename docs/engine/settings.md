@@ -19,7 +19,7 @@ The player's display choices, the screens that edit them, and the color ramps th
 | The Display and Palette screens' logic | `src/systems/display_settings_screen.h`, `src/systems/palette_settings_screen.h` (and `.cpp`) |
 | The Display and Palette screens' components | `src/render/screens/display_settings/`, `src/render/screens/palette_settings/`, and the shared `src/render/components/option_row.h`, `scroller_arrows.h`, `piece_shape.h` |
 | The Controls screen | `src/systems/controls_screen.h` / `.cpp`, `src/state/controls_screen_state.h`, `src/render/screens/controls/` |
-| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its row component and its screen function; the piece it slides is `src/render/components/sliding_piece.h` |
+| The DMG screen | `src/render/screens/dmg_screen/` — its state, its logic, its layout, its rows' options and its screen function; each row is the shared selector (`src/render/components/selector.h`, `src/systems/selector.h`), and the piece it slides is `src/render/components/sliding_piece.h` |
 | The palette editor | `src/render/screens/palette_editor/` — its state, its logic, its layout and its screen function |
 | The rotation screen | `src/render/screens/palette_rotation/` — its state, its logic, its layout, its grid components and its screen function |
 | The rotation editor | `src/render/screens/rotation_editor/` — its state, its logic, its layout, its grid components and its screen function |
@@ -45,6 +45,7 @@ struct Settings {
     FullscreenScaling scaling = FullscreenScaling::FIT;      // how a fullscreen picture fills the screen
     FullscreenAspect  aspect  = FullscreenAspect::SQUARE;    // a Game Boy pixel's shape
     DmgMode           dmg;                                   // the original handheld's look
+    bool         hideSinglePlayerStats = false;              // the one-player figures are kept from other players
 };
 
 enum class DmgEnabled : std::uint8_t { OFF = 0, ALL = 1, CUSTOM = 2 };
@@ -90,6 +91,8 @@ constexpr FullscreenAspect fullscreenAspectOf(std::uint8_t byte) noexcept;
 
 `dmg` is the DMG look ([dmg-mode.md](dmg-mode.md)): `enabled` says whether it is drawn and which parts — none at `OFF`, every part at `ALL`, the parts in `custom` at `CUSTOM` — and `contrast` is the handheld's contrast wheel, 0 to 10, clamped on the way in by `clampDmgContrast`. `custom` is kept while the look is `OFF` or `ALL`, and `CUSTOM` is offered only while it differs from every part on (`dmgCustomOffered`). The look is `OFF` by default, with every custom part on and the contrast at 5. `DmgParts` and `DmgMode` have a defaulted `==`.
 
+`hideSinglePlayerStats` keeps the player's one-player figures from other players: while it is set, the profile another copy receives carries them as zeros and says they are hidden ([player-profile.md](player-profile.md#hiding-the-one-player-figures)). It hides nothing on the player's own screens. It is set on the edit profile menu, `hide my 1p stats`, not on the settings screen, and it is off by default.
+
 Three settings lock while another makes them meaningless:
 
 ```cpp
@@ -125,11 +128,11 @@ kirpich::loadSettings(saves, settings);   // false when there is nothing saved y
 
 ### The save document
 
-`"settings"`, **version 11**, nineteen bytes: the fullscreen flag as 0 or 1, the window scale, the ramp, then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1, then the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`, then the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and the fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and `fullscreenAspectOf`, then the DMG look's `enabled` as its `DmgEnabled` value, read back through `dmgEnabledOf`, its custom `tint`, `ghost` and `grid` flags, each as 0 or 1, its contrast as itself, read back through `clampDmgContrast`, and its custom `shadow` and `texture` flags, each as 0 or 1. Every flag reads back as on for any non-zero byte.
+`"settings"`, **version 12**, twenty bytes: the fullscreen flag as 0 or 1, the window scale, the ramp, then the ghost-piece, new-modes, audio-fix, show-stats and custom-palette flags, each as 0 or 1, then the palette-rotation mode as its `PaletteRotation` value, read back through `paletteRotationOf`, then the name-digits flag as 0 or 1, then the fullscreen scaling as its `FullscreenScaling` value and the fullscreen aspect as its `FullscreenAspect` value, read back through `fullscreenScalingOf` and `fullscreenAspectOf`, then the DMG look's `enabled` as its `DmgEnabled` value, read back through `dmgEnabledOf`, its custom `tint`, `ghost` and `grid` flags, each as 0 or 1, its contrast as itself, read back through `clampDmgContrast`, and its custom `shadow` and `texture` flags, each as 0 or 1, then the hide-1P-stats flag as 0 or 1. Every flag reads back as on for any non-zero byte.
 
-Each earlier version is shorter: version 1 stops after the ramp, version 2 adds the ghost-piece flag, version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats flag, version 6 the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, version 9 the scaling and the aspect, version 10 the DMG look's selection, its tint, ghost and grid parts and its contrast, and version 11 its shadow and texture parts. Each step's migration (`migrateSettingsV1ToV2` / `V2ToV3` / `V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9` / `V9ToV10` / `V10ToV11`) appends what its version adds at its default: one 0 byte up to version 8, which is off for a flag and `OFF` for the mode; two bytes for version 9, `FIT` then `SQUARE` (both 0); five for version 10, `0, 1, 1, 1, 5` — the look `OFF`, its three custom parts on, the contrast at its middle; and two for version 11, `1, 1` — the shadow and the texture on. `loadSettings` registers all ten on the store before reading, so a document written at any earlier version reaches the decoder at version 11's length. Each version's length is named: `kSettingsImageBytesV1` (3) to `kSettingsImageBytesV10` (17), and `kSettingsImageBytes` (19) for the current one.
+Each earlier version is shorter: version 1 stops after the ramp, version 2 adds the ghost-piece flag, version 3 the new-modes flag, version 4 the audio-fix flag, version 5 the show-stats flag, version 6 the custom-palette flag, version 7 the palette-rotation mode, version 8 the name-digits flag, version 9 the scaling and the aspect, version 10 the DMG look's selection, its tint, ghost and grid parts and its contrast, version 11 its shadow and texture parts, and version 12 the hide-1P-stats flag. Each step's migration (`migrateSettingsV1ToV2` / `V2ToV3` / `V3ToV4` / `V4ToV5` / `V5ToV6` / `V6ToV7` / `V7ToV8` / `V8ToV9` / `V9ToV10` / `V10ToV11` / `V11ToV12`) appends what its version adds at its default: one 0 byte up to version 8, which is off for a flag and `OFF` for the mode; two bytes for version 9, `FIT` then `SQUARE` (both 0); five for version 10, `0, 1, 1, 1, 5` — the look `OFF`, its three custom parts on, the contrast at its middle; two for version 11, `1, 1` — the shadow and the texture on; and one 0 byte for version 12, the one-player figures shown. `loadSettings` registers all eleven on the store before reading, so a document written at any earlier version reaches the decoder at version 12's length. Each version's length is named: `kSettingsImageBytesV1` (3) to `kSettingsImageBytesV11` (19), and `kSettingsImageBytes` (20) for the current one.
 
-`decodeSettings` accepts an image **shorter** than nineteen bytes and leaves every value the image does not carry at its default, which keeps a truncated file costing one setting rather than all of them. It refuses an empty image and one longer than this build writes.
+`decodeSettings` accepts an image **shorter** than twenty bytes and leaves every value the image does not carry at its default, which keeps a truncated file costing one setting rather than all of them. It refuses an empty image and one longer than this build writes.
 
 **To add a setting:**
 
@@ -459,7 +462,7 @@ A label starts at `kLabelCol` (3). On a row that opens a screen it runs to the r
 
 Every string goes through `writeMapText` (`src/systems/screen.h`), which encodes through the character map and writes nothing at all for text it cannot spell. The font is one case, digits, and about ten punctuation glyphs — **no colon, slash, question mark or arrow**. Check any new string against `include/kirpich/char_tile.h` before committing to it.
 
-The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar and a question mark from the port's extras sheet, and leaves a cell empty for anything else.
+The Display and Palette screens, the editors and the rotation screen draw their text as sprites through `Glyphs` (`src/render/components/glyphs.h`), which spells letters, digits, a period and a hyphen from the font, an asterisk, a colon, parentheses, an underscore, a vertical bar, a question mark and an exclamation mark from the port's extras sheet, and leaves a cell empty for anything else.
 
 ## The color ramps
 
@@ -685,24 +688,26 @@ Down from the Display screen's last row opens the screen that sets the DMG look 
 | File | Holds |
 |---|---|
 | `dmg_screen_state.h` | `DmgScreenState` — the row the cursor is on, and where the preview's sliding piece is on its track and which way it is going — with `DmgScreenRow`, `kDmgScreenRowCount` and `kDmgSlideSpan` |
-| `dmg_screen.h` / `.cpp` | the logic: opening, the frame handler and its input table, the installer |
-| `layout.h` | every position, in viewport pixels, and the checks that keep the parts clear of the walls and of each other |
-| `selector_row.h` / `.cpp` | `SelectorRow`, one row: a label, a value and its arrows |
+| `dmg_screen.h` / `.cpp` | the logic: opening, the frame handler, the mouse and the input table, the installer |
+| `row_options.h` | each row as a selector: `dmgRowOptions(settings, row)`, the option it reads, how many it has and whether it is locked; `withDmgRowOption(settings, row, index)`, the settings with the row reading another |
+| `layout.h` | every position, in viewport pixels, where the mouse finds each row (`rowAt`) and the up arrow (`upArrowAt`), and the checks that keep the parts clear of the walls and of each other |
 | `screen.h` / `.cpp` | `DmgScreen`, the layers |
 
-The piece the preview slides is the shared `SlidingPiece` (`src/render/components/sliding_piece.h`).
+Each row is the shared selector ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), and the piece the preview slides is the shared `SlidingPiece` (`src/render/components/sliding_piece.h`).
 
 ### The rows
 
-| Row | Left / Right |
+Each row is a selector, with the options `dmgRowOptions` gives it: Left and Right step through them with an end stop at each end, and a click on the row cycles to the next, from the last back to the first.
+
+| Row | Options, in order |
 |---|---|
-| `enabled` | step `DmgMode::enabled` along `off`, `all`, `custom` — `custom` only while it is offered (`dmgCustomOffered`) |
-| `tint` | turn the handheld's green off / on |
-| `ghost` | turn the trail off / on |
-| `grid` | turn the dot grid off / on |
-| `shadow` | turn each pixel's shadow off / on |
-| `texture` | turn the room's light and the backing's grain off / on |
-| `contrast` | step the wheel down / up, 0 to 10 |
+| `enabled` | `DmgMode::enabled`: `off`, `all`, `custom` — `custom` only while it is offered (`dmgCustomOffered`) |
+| `tint` | the handheld's green: off, on |
+| `ghost` | the trail: off, on |
+| `grid` | the dot grid: off, on |
+| `shadow` | each pixel's shadow: off, on |
+| `texture` | the room's light and the backing's grain: off, on |
+| `contrast` | the wheel: 0 to 10 |
 
 A part row reads `on` or `off`: every part on at `all`, the custom parts otherwise (`dmgPartsSelected`). Turning a part off or on copies what the five part rows read into `DmgMode::custom` with that one changed, and selects `custom` — or `all`, when that leaves every part on, which also takes `custom` off the walk. The contrast never changes the selection. While the look is `off` the part rows and the contrast row are locked (`dmgPartsLocked`): each keeps its value, is drawn dimmed, and takes no change. `enabled` never locks.
 
@@ -710,19 +715,27 @@ A part row reads `on` or `off`: every part on at `all`, the custom parts otherwi
 
 `openDmgScreen(GameContext&)` resets `DmgScreenState` — the cursor on `enabled`, the sliding piece at the start of its track going right — shows the cursor, arms the shared blink and enters `GameState::DMG_SCREEN`. The Display screen calls it on Down from its last row, with the screen-change cue. There is no initializing state.
 
-Up on `enabled` and B both leave: the screen-change cue, then `openDisplaySettings(game, DisplaySettingsRow::ASPECT)`, so the Display screen comes back with its cursor on the row that opened this one.
+Up on `enabled`, B, a click on the up arrow and the right button all leave: the screen-change cue, then `openDisplaySettings(game, DisplaySettingsRow::ASPECT)`, so the Display screen comes back with its cursor on the row that opened this one.
 
 ### Input
 
-`dmgScreen(game, wiring)` runs once a frame: `blinkScreenCursor`, then one pixel of the sliding piece, then the table.
+`dmgScreen(game, wiring)` runs once a frame: `blinkScreenCursor`, then one pixel of the sliding piece, then the mouse, then - when the mouse took nothing - the table.
 
 | Action | Does |
 |---|---|
 | MenuUp / MenuDown | move between the seven rows with TINK; Up on `enabled` leaves; Down on `contrast` is an end stop |
-| MenuLeft / MenuRight | step or turn the row's value through `changeSettings` |
+| MenuLeft / MenuRight | step the row's selector (`stepSelector`), written through `changeSettings` |
 | Back | leave |
 
-A change that lands on the value already held, or steps past either end, is an end stop: nothing is written, nothing is cued, and neither seam fires. Left and Right on a locked row change nothing and cue nothing. A change reaches the wiring's `apply` and `save`, exactly as one made on any other settings screen, so the look on every other screen follows it.
+| Mouse | Does |
+|---|---|
+| moving onto a row | the cursor there (`pointAtRow`), and nothing changes |
+| left button on a row | the cursor there, and the row's selector cycles to its next option (`cycleSelector`), written through `changeSettings` |
+| left button on the up arrow, or the right button anywhere | leave |
+
+The screen has no back arrow: the right button and the up arrow are the mouse's ways back.
+
+A step past either end is an end stop: nothing is written, nothing is cued, and neither seam fires. A locked row takes no step and no click: it changes nothing and cues nothing. A change reaches the wiring's `apply` and `save`, exactly as one made on any other settings screen, so the look on every other screen follows it.
 
 The sliding piece moves one pixel every frame the screen is up, pressed or not, across `kDmgSlideSpan` (128) pixels, and turns at either end: at the end the direction flips, and the next frame moves back. It advances in the handler, never in the render callback.
 
@@ -740,7 +753,7 @@ Two layers: `dmg-backdrop`, `PreviewBackdrop` — the backdrop with a brick wall
 |---|---|
 | the up page arrow, `dmg-up` | the shared page-arrow place, above the heading |
 | the heading `dmg mode` | x 48, y 16 |
-| the rows, `SelectorRow` | y 24, 32, 40, 48, 56, 64, 72, directly under the heading; the label at x 24, the value at x 96, the left arrow at x 88 and the right arrow at x 144, each where the value can step that way; dimmed and arrowless while locked |
+| the rows, each a `Selector` | y 24, 32, 40, 48, 56, 64, 72, directly under the heading; the label at x 24, the option at x 96, the left arrow at x 88 and the right arrow at x 144, each while there is an option that way; dimmed and arrowless while locked |
 | the cursor, a hyphen | x 8, on the row it is on, while the blink is on |
 | the seven pieces, `PiecePreview("dmg-preview", …)` | the place every screen draws them |
 | the sliding piece, `SlidingPiece("dmg-sliding-piece", PieceKind::O, …)` | a track from x 8 at y 120, `slideOffset` along it |
@@ -765,9 +778,9 @@ Down on the Palette screen opens the editor for the player's working palette and
 
 | File | Holds |
 |---|---|
-| `palette_editor_state.h` | `PaletteEditorState` — the row, the channel, the preset, the entered value, the question and the held preview's flag — and the enums it is made of |
-| `palette_editor.h` / `.cpp` | the logic: opening, the Select level, the three input tables, the installer, and the answers the picture asks for |
-| `layout.h` | every position, in viewport pixels, and the checks that keep the heading clear of the held preview |
+| `palette_editor_state.h` | `PaletteEditorState` — the row, the channel, the preset, the entered value, the question, the held preview's flag and whether the mouse is here — and the enums it is made of |
+| `palette_editor.h` / `.cpp` | the logic: opening, the Select level, the walk's table, the entered value's frame, the mouse, the installer, and the answers the picture and the host ask for |
+| `layout.h` | every position, in viewport pixels; what the mouse is over (`paletteEditorRowAt`, `channelAt`, `presetArrowAt`) and where an entered value stands (`valueLayout`); and the checks that keep the heading clear of the held preview and the mouse's rows clear of each other |
 | `screen.h` / `.cpp` | `PaletteEditorScreen`, the layers |
 
 The held preview is drawn from two shared components the rotation screen and the rotation editor draw too:
@@ -798,35 +811,53 @@ void openPaletteEditor(GameContext&, const CustomPalettes* palettes);
 void installPaletteEditor(GameStateDispatcher&, SettingsWiring, CustomPaletteWiring);
 ```
 
-`openPaletteEditor` resets `GameContext::paletteEditor`, puts the preset on `savedSlotOf(*palettes)` or on slot 1 when the working palette is saved in no slot or `palettes` is null, shows the cursor, arms the shared blink and enters `GameState::PALETTE_EDITOR`. The Palette screen calls it on Down with the screen-change cue. The editor takes the same `CustomPaletteWiring` the Palette screen takes; the host builds one and hands it to both installers. It also takes the `SettingsWiring`, for the one change it makes to the settings: clearing the slot that holds the palette in use.
+`openPaletteEditor` resets `GameContext::paletteEditor`, puts the preset on `savedSlotOf(*palettes)` or on slot 1 when the working palette is saved in no slot or `palettes` is null, records whether the mouse is here (`mouseHereOnOpening`), shows the cursor, arms the shared blink and enters `GameState::PALETTE_EDITOR`. The Palette screen calls it on Down with the screen-change cue. The editor takes the same `CustomPaletteWiring` the Palette screen takes; the host builds one and hands it to both installers. It also takes the `SettingsWiring`, for the one change it makes to the settings: clearing the slot that holds the palette in use.
 
-Up on the `preset` row and B on any row return to the Palette screen through `openPaletteSettings`, with the screen-change cue. The settings screen's cursor is untouched, so B from the Palette screen still lands on the Palette row. The editor writes no background map and no object buffer, and saves no caller.
+Up on the `preset` row, B on any row, a click on the back arrow and the right button while no value is entered return to the Palette screen through `openPaletteSettings`, with the screen-change cue. The settings screen's cursor is untouched, so B from the Palette screen still lands on the Palette row. The editor writes no background map and no object buffer, and saves no caller.
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `PaletteEditorState::previewing` is set to whether Select is held this frame, and while it is set the frame ends there. No table runs, so no press moves, steps, answers or leaves, nothing is cued and the key-repeat timer is untouched; on release the editor is where it was, a question still up and an entered value still entered at its place. A tap shows the preview for one frame. `reset()` and `openPaletteEditor` clear the flag.
+Each frame runs `blinkScreenCursor`, brings `PaletteEditorState::mouseHere` up to date (`mouseHereNow`, [declarative-screens.md](declarative-screens.md#a-back-arrow)), then reads Select as a level: `PaletteEditorState::previewing` is set to whether Select is held this frame, and while it is set the frame ends there. No table runs, so no press moves, steps, answers or leaves, nothing is cued and the key-repeat timer is untouched; on release the editor is where it was, a question still up and an entered value still entered at its place. A tap shows the preview for one frame. `reset()` and `openPaletteEditor` clear the flag.
 
-Otherwise a question takes the frame while one is up ([declarative-screens.md](declarative-screens.md#a-question)), and one of two dispatch tables runs when none is: an entered value's while a value is entered, and the walk's otherwise.
+Otherwise a question takes the frame while one is up ([declarative-screens.md](declarative-screens.md#a-question)). When none is, the mouse comes first ([below](#the-mouse-on-the-palette-editor)), and a frame its buttons took ends there; then the entered value's frame while a value is entered, and the walk's dispatch table otherwise.
 
-| Mode | Up / Down | Left / Right | A / Start | B |
-|---|---|---|---|---|
-| Walk | move the row; Up past `preset` leaves, Down at the last row is an end stop | the preset on its row, the channel on a shade row, nothing on an action row | the action on its row; enter the value on a shade row | leave |
-| Entered value | step the value by its place, on the key repeat | move the place | keep the value | put back the value it had when entered |
-| Question | — | pick `no` or `yes` | answer | `no` |
+| Mode | Up / Down | Left / Right | A / Start | B / Escape | Typing |
+|---|---|---|---|---|---|
+| Walk | move the row; Up past `preset` leaves, Down at the last row is an end stop | the preset on its row, the channel on a shade row, nothing on an action row | the action on its row; enter the value on a shade row | B leaves | — |
+| Entered value | step the value by its place, on the key repeat | move the place | keep the value | put back the value it had when entered | a digit replaces the picked place's digit |
+| Question | — | pick `no` or `yes` | answer | `no` | — |
 
-A move cues TINK and an end stop cues nothing, everywhere on the screen.
+A move cues TINK and an end stop cues nothing, everywhere on the screen. Tab, the next field, does nothing while a value is entered: the screen has no field after it.
 
 ### An entered value
 
-A value is one `std::uint8_t`. While it is entered, `place` (`DigitPlace::HUNDREDS`, `TENS`, `ONES`) is the digit Up and Down step:
+An entered value is the game's number entry ([input.md](input.md#a-number-entry)), held in `PaletteEditorState::entering` while there is one:
 
 ```cpp
-std::uint8_t steppedValue(std::uint8_t value, DigitPlace place, int delta) noexcept;
+std::optional<systems::NumberEntry> entering;   // the cursor's channel on its shade row, 0-255 in three places
+bool paletteEditorEntering(const GameContext&) noexcept;   // a value is entered on this screen
 ```
 
-`steppedValue` adds or takes `placeStep(place)` (100, 10 or 1) and clamps to 0-255: from `099` at the hundreds Up gives `199`, then `255`, then nothing. A step that returns the value unchanged is an end stop. Otherwise the working palette's channel takes the new value, the wiring's `apply` and then `save` fire, and the step cues TINK — so the atlas holds the new colors before anything names them.
+A on a value, or a click on it, opens the entry on the channel's value, `0` to `255` in three places, the pick on the hundreds; it zeroes `GameFlowState::keyRepeatTimer` and cues nothing. Each frame then runs `numberEntryFrame`: what was typed, then Up and Down by the picked place on the key repeat (a press at once, a hold again 23 frames later and every 9 after that), then the presses. From `099` at the hundreds Up gives `199`, then `255`, then nothing; a step that would change nothing is an end stop.
 
-Up and Down are read held, ahead of the table, through `keyRepeatFire` on `GameFlowState::keyRepeatTimer` (`src/systems/input.h`): a press steps at once, a hold steps again 23 frames later and every 9 frames after that. Entering a value zeroes the timer and cues nothing. B writes `valueOnEntry` back through `apply` and `save`, unless the value already is that, and cues nothing.
+After the frame, and after every click on the value, the channel is compared with the entry: when they differ the working palette's channel takes the entry's value and the wiring's `apply` and then `save` fire, so the atlas holds the new colors before anything names them. A keeps the value with TINK. B and Escape set the value back to `valueOnEntry` — written through `apply` and `save` unless the channel already holds it — and cue nothing.
+
+`textFieldFocused` answers true while `paletteEditorEntering` does, so the host declares text input and the digit keys type into the picked place rather than act ([input.md](input.md#typed-text)).
+
+### The mouse on the palette editor
+
+Ahead of the buttons, while no question is up and Select is not held:
+
+| The mouse | Does |
+|---|---|
+| moves onto a row (`paletteEditorRowAt`) | puts the cursor there, shown at once; on a shade row over a value's column (`channelAt`: its three digits and the gap before them) the channel too. With a value entered, the value stays entered and the pad and the keyboard go on writing in it: the cursor is drawn before the row and channel under the mouse (`PaletteEditorState::pointedRow`, `pointedChannel`), where the next click lands — nowhere while the mouse is on the value itself, its digits and its arrows, which can stand on the line of the row beside it |
+| left button on the back arrow | leaves, as B does |
+| right button | with a value entered, puts it back and closes it, as B does; with none, leaves |
+| left button on a row | moves the cursor there, then: on the preset's arrows (`presetArrowAt`) steps the preset; on an action row acts as A does; on a shade's value enters it |
+| left button on an entered value | `clickNumberEntry` at `valueLayout(shade, channel)`: an up or down arrow steps it, a left or right arrow moves the place, a digit picks it; beside its digits in its own column, nothing |
+| left button anywhere else, with a value entered | keeps the value with TINK, then acts where it landed as above |
+
+The rows of the mouse are the four lines above the shades, each a glyph high, and the four shade rows, each `kEntryPitch` tall and centered on its line, across the screen's width. Nothing in the held preview takes the mouse; a question takes it as every question does.
 
 ### The actions and their questions
 
@@ -859,7 +890,7 @@ Two layers: the backdrop (`editor-backdrop`, depth 0), and one of `editor-previe
 | `SAVE_OVER` | `save preset` | `replace` / `preset nn` |
 | `CLEAR` | `clear preset` | `empty` / `preset nn` |
 
-`editor-content` holds the up arrow (`PageArrows` named `editor`), the heading and its asterisk, the preset row — its number through `DimGlyphs` while the slot is empty — with `preset-left` / `preset-right` where `presetCanStep` allows, the three action labels — each through `DimGlyphs` while `paletteEditorActionCanAct` says it can do nothing — the four shade rows and the row cursor. While a value is entered its digits draw through `SelectedGlyphs`, the cursor is not drawn, `value-left` / `value-right` stand either side where the place can move, `digit-up` / `digit-down` stand over and under the digit being stepped where `steppedValue` would move it, and the hint `a confirms b cancels` stands at the bottom. The layer's `regions` are the band: the working palette's four colors as opaque `ColorFill` rectangles down the right of the shade rows.
+`editor-content` holds the up arrow (`PageArrows` named `editor`), the back arrow while `mouseHere` is set (`BackButton`), the heading and its asterisk, the preset row — its number through `DimGlyphs` while the slot is empty — with `preset-left` / `preset-right` where `presetCanStep` allows, the three action labels — each through `DimGlyphs` while `paletteEditorActionCanAct` says it can do nothing — the four shade rows and the row cursor. While a value is entered it is drawn as `NumberEntry("value", …, NumberEntryLook::FOCUSED)` at `valueLayout(shade, channel)`: its digits through `SelectedGlyphs`, `value-left` / `value-right` either side where the place can move, and `value-up` / `value-down` over and under the picked digit where a step would change the value. The cursor is not drawn, and the hint `a confirms b cancels` stands at the bottom. The layer's `regions` are the band: the working palette's four colors as opaque `ColorFill` rectangles down the right of the shade rows.
 
 **The editor draws through the built-in ramp underneath** — `clampShadeRamp(s.shadeRamp)`, never `paletteIndexOf(s)` — so stepping a value never recolors the editor itself. The band shows the working palette's colors directly.
 

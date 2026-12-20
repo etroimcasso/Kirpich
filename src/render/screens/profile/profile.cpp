@@ -12,6 +12,7 @@
 #include "data/sfx.h"                           // SquareSfxId
 #include "render/screens/connect/connect.h"     // openConnectMenu, returnToConnectMenu
 #include "render/screens/profile/layout.h"       // editProfileAt, editRowAt
+#include "render/screens/room/room_screens.h"   // roomEventWaiting
 #include "retropp/input.h"                      // actionId
 #include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
@@ -57,13 +58,53 @@ void moveTo(GameContext& game, GameState state) {
 
 // ── The profile ───────────────────────────────────────────────────────────────────────────────────
 
+bool viewingAnother(const GameContext& game) { return game.profileScreen.viewingSeat.has_value(); }
+
+// Another player's profile is theirs to edit, not this player's: A and Start do nothing on it.
 void openEditMenu(GameContext& game, const ProfileWiring&) {
+    if (viewingAnother(game)) {
+        return;
+    }
     game.profileScreen.editRow = EditProfileRow::USERNAME;
     moveTo(game, GameState::EDIT_PROFILE);
 }
 
+// Back to the Room menu's cards, the menu's cursor where it was.
+void returnToRoomMenu(GameContext& game) {
+    game.profileScreen.reset();
+    game.roomScreen.menu.view  = RoomMenuView::CARDS;
+    game.roomScreen.mouseHere  = mouseHereOnOpening(game.joypad.pointer);
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+    game.flow.gameState = GameState::ROOM_MENU;
+}
+
 void leaveProfile(GameContext& game, const ProfileWiring&) {
+    if (viewingAnother(game)) {
+        returnToRoomMenu(game);
+        return;
+    }
     returnToConnectMenu(game, ConnectMenuRow::PROFILE);
+}
+
+// Whether the profile shows the Single Player page: the player's own always does; another player's while they
+// show their one-player figures.
+bool singlePlayerShown(const GameContext& game) {
+    const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+    if (!seat) {
+        return true;
+    }
+    return *seat < game.room.roster.size() && game.room.roster[*seat].singlePlayerShown;
+}
+
+// Left and Right step the page, with TINK, stopping at the first and the last.
+void stepPage(GameContext& game, int delta) {
+    ProfilePage& page = game.profileScreen.page;
+    if (!pageCanStep(page, singlePlayerShown(game), delta)) {
+        return;
+    }
+    page = static_cast<ProfilePage>(static_cast<int>(page) + delta);
+    cue(game, SquareSfxId::TINK);
 }
 
 // The mouse on the profile. Returns whether one of its buttons was the frame's: the left one on `edit profile` or
@@ -75,6 +116,12 @@ bool profilePointerFrame(GameContext& game, const ProfileWiring& wiring) {
     }
     if (mouse.clicked && render::profile::editProfileAt(mouse.cursor.x, mouse.cursor.y)) {
         openEditMenu(game, wiring);
+        return true;
+    }
+    if (const int delta = render::profile::pageArrowAt(game.profileScreen.page, singlePlayerShown(game),
+                                                         mouse.cursor.x, mouse.cursor.y);
+        mouse.clicked && delta != 0) {
+        stepPage(game, delta);
         return true;
     }
     if (mouseGoesBack(mouse)) {
@@ -98,6 +145,20 @@ void walkRows(GameContext& game, int delta) {
 }
 
 void leaveEditMenu(GameContext& game, const ProfileWiring&) { moveTo(game, GameState::PROFILE); }
+
+// Hide My 1P Stats to `on`, through the wiring's settings, with TINK; on the value it already holds, an end stop.
+void setHideStats(GameContext& game, const ProfileWiring& wiring, bool on) {
+    Settings next              = wiring.settings.current();
+    next.hideSinglePlayerStats = on;
+    changeSettings(game, wiring.settings, next);
+}
+
+// Left and Right on the setting's row turn it off and on; on any other row they do nothing.
+void stepHideStats(GameContext& game, const ProfileWiring& wiring, bool on) {
+    if (game.profileScreen.editRow == EditProfileRow::HIDE_STATS) {
+        setHideStats(game, wiring, on);
+    }
+}
 
 // Raise the name screen, holding the player's username, the pick on its first place.
 void openNaming(GameContext& game, const ProfileWiring& wiring) {
@@ -126,10 +187,13 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
             if (wiring.openIconLibrary) wiring.openIconLibrary(game);
             return;
         case EditProfileRow::RESET_ICON:
-            if (wiring.profile != nullptr && iconCanReset(*wiring.profile)) {
+            if (wiring.profile != nullptr && iconCanReset(wiring.profile->iconEdited)) {
                 game.profileScreen.askingReset = true;
                 openYesNoQuestion(game, game.profileScreen.answerYes);
             }
+            return;
+        case EditProfileRow::HIDE_STATS:
+            setHideStats(game, wiring, !wiring.settings.current().hideSinglePlayerStats);
             return;
         case EditProfileRow::EXIT:
             leaveEditMenu(game, wiring);
@@ -237,6 +301,8 @@ struct Bind {
 };
 
 constexpr std::array kProfileBinds{
+    Bind{Action::MenuLeft, [](GameContext& g, const ProfileWiring&) { stepPage(g, -1); }},
+    Bind{Action::MenuRight, [](GameContext& g, const ProfileWiring&) { stepPage(g, +1); }},
     Bind{Action::Confirm, openEditMenu},
     Bind{Action::Start, openEditMenu},
     Bind{Action::Back, leaveProfile},
@@ -245,6 +311,8 @@ constexpr std::array kProfileBinds{
 constexpr std::array kEditBinds{
     Bind{Action::MenuUp, [](GameContext& g, const ProfileWiring&) { walkRows(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const ProfileWiring&) { walkRows(g, +1); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, false); }},
+    Bind{Action::MenuRight, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, true); }},
     Bind{Action::Confirm, chooseRow},
     Bind{Action::Start, chooseRow},
     Bind{Action::Back, leaveEditMenu},
@@ -268,7 +336,7 @@ void dispatch(GameContext& game, const ProfileWiring& wiring, std::span<const Bi
 
 }  // namespace
 
-bool iconCanReset(const PlayerProfile& profile) noexcept { return profile.iconEdited; }
+bool iconCanReset(bool iconEdited) noexcept { return iconEdited; }
 
 void openProfile(GameContext& game) {
     game.profileScreen.reset();
@@ -288,8 +356,24 @@ bool profileNaming(const GameContext& game) noexcept {
            game.profileScreen.naming && nameEntryTyping(game.profileScreen.name);
 }
 
+void openProfileOf(GameContext& game, std::uint8_t seat) {
+    game.profileScreen.reset();
+    game.profileScreen.viewingSeat = seat;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+    findMouse(game);
+    game.flow.gameState = GameState::PROFILE;
+}
+
 void profileScreen(GameContext& game, const ProfileWiring& wiring) {
     beginFrame(game);
+    // Another player's profile gives way to the Room menu once the room has something for it, or once that player
+    // has left.
+    if (const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+        seat && (*seat >= game.room.roster.size() || roomEventWaiting(game))) {
+        returnToRoomMenu(game);
+        return;
+    }
     if (!profilePointerFrame(game, wiring)) {
         dispatch(game, wiring, kProfileBinds);
     }

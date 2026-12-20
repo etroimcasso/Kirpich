@@ -166,7 +166,7 @@ TEST(CoreEnums, GameStateValuesMatchFixture) {
 // disassembly describes them — so what is pinned is the shape they have to keep. They start at 0x40,
 // they are distinct, they sit clear of every cartridge state, and the dispatch table is exactly big
 // enough to hold the highest of them.
-constexpr std::array<GameState, 48> kAllPortGameStates{{
+constexpr std::array<GameState, 58> kAllPortGameStates{{
     GameState::INIT_SETTINGS,          GameState::SETTINGS,
     GameState::INIT_RESET_CONFIRM,     GameState::RESET_CONFIRM,
     GameState::INIT_MODE_SCREEN,       GameState::MODE_SCREEN,
@@ -186,11 +186,16 @@ constexpr std::array<GameState, 48> kAllPortGameStates{{
     GameState::LINK_DROPPED,           GameState::CONNECT_MENU,
     GameState::CONNECT_DIRECT,         GameState::CONNECT_SEARCH,
     GameState::HOST_SETUP,             GameState::HOST_WAITING,
-    GameState::GAME_OPTIONS,           GameState::HOST_APPROVAL,
+    GameState::GAME_RULES,           GameState::HOST_APPROVAL,
     GameState::JOIN_WAITING,           GameState::JOIN_CONFIRM,
     GameState::PROFILE,                GameState::EDIT_PROFILE,
     GameState::ICON_EDITOR,            GameState::ICON_LIBRARY,
     GameState::USERNAME_REQUIRED,      GameState::FIRST_LAUNCH,
+    GameState::HOST_ROOM_SETUP,        GameState::ROOM_LOBBY,
+    GameState::ROOM_RESULT,            GameState::ROOM_UPDATES,
+    GameState::ROOM_TIE_BREAK,         GameState::ROOM_CHOICE,
+    GameState::GET_READY,              GameState::SPECTATING,
+    GameState::ROOM_MENU,              GameState::REMOVED_BY_HOST,
 }};
 
 TEST(CoreEnums, PortGameStatesSitAboveTheCartridgeRange) {
@@ -207,7 +212,10 @@ TEST(CoreEnums, PortGameStatesSitAboveTheCartridgeRange) {
 
     // The dispatch table is indexed by the state byte, so it has to reach the highest one there is.
     const std::uint8_t highest = *values.rbegin();
-    EXPECT_EQ(highest, raw(GameState::FIRST_LAUNCH));
+    EXPECT_EQ(highest, raw(GameState::REMOVED_BY_HOST));
+    EXPECT_EQ(raw(GameState::REMOVED_BY_HOST), 0x7B);
+    EXPECT_EQ(raw(GameState::SPECTATING), 0x79);
+    EXPECT_EQ(raw(GameState::ROOM_MENU), 0x7A);
     EXPECT_EQ(kirpich::systems::kGameStateCount, static_cast<std::size_t>(highest) + 1)
         << "every state the game can write must have a slot to dispatch through";
 }

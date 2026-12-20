@@ -114,11 +114,20 @@ std::vector<std::byte> migrateProfileV1ToV2(std::vector<std::byte> payload) {
     return payload;
 }
 
-LinkedProfile linkedProfile(const PlayerProfile& profile, const ProfileFigures& figures) noexcept {
-    return {.name       = profile.name,
-            .iconEdited = profile.iconEdited,
-            .icon       = profile.icon,
-            .figures    = figures};
+LinkedProfile linkedProfile(const PlayerProfile& profile, const ProfileFigures& figures,
+                            bool showSinglePlayer) noexcept {
+    LinkedProfile linked{.name              = profile.name,
+                         .iconEdited        = profile.iconEdited,
+                         .icon              = profile.icon,
+                         .figures           = figures,
+                         .singlePlayerShown = showSinglePlayer};
+    if (!showSinglePlayer) {
+        linked.figures.onePlayerRounds   = 0;
+        linked.figures.onePlayerScore    = 0;
+        linked.figures.onePlayerLines    = 0;
+        linked.figures.onePlayerTetrises = 0;
+    }
+    return linked;
 }
 
 std::array<std::uint8_t, kProfileImageBytes> encodeProfile(const PlayerProfile& profile) {

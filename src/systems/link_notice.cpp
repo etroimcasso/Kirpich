@@ -7,10 +7,12 @@
 #include <kirpich/game_state.h>
 #include <kirpich/serial_role.h>
 
-#include "retropp/input.h"  // actionId
+#include "render/screens/room/room_screens.h"  // enterRoomResult
+#include "retropp/input.h"                      // actionId
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/picture.h"  // settingsOverTwoPlayerRound, settingsOverSpectating, roomMenuOverTwoPlayerRound
 #include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
@@ -24,6 +26,10 @@ bool pressed(const GameContext& game, Action action) {
 // The places a copy can be without being part of a two-player conversation: no role elected, or the
 // title and copyright screens, where a role elected by a finished handshake is not yet in use.
 bool outsideTwoPlayerPlay(const GameContext& game) {
+    // A copy waiting in a room is in the room's conversation whether or not a role has been elected.
+    if (game.room.inRoom) {
+        return false;
+    }
     if (game.multiplayer.role != SerialRole::MASTER && game.multiplayer.role != SerialRole::SLAVE) {
         return true;
     }
@@ -39,9 +45,9 @@ bool outsideTwoPlayerPlay(const GameContext& game) {
     }
 }
 
-// The protocol back to boot. Whether a peer is connected, whether the serial interrupt is enabled and who
-// is on the other end are about the cable, not the conversation, and are kept.
-void resetProtocol(GameContext& game) {
+}  // namespace
+
+void returnProtocolToBoot(GameContext& game) {
     game.multiplayer.reset();
 
     LinkState&  link          = game.link;
@@ -55,6 +61,8 @@ void resetProtocol(GameContext& game) {
     link.opponentProfile     = profile;
     link.opponentIconPending = iconPending;
 }
+
+namespace {
 
 void toTitle(GameContext& game) { game.flow.gameState = GameState::INIT_TITLE_SCREEN; }
 
@@ -84,7 +92,7 @@ void dispatch(GameContext& game, std::span<const Bind> binds) {
 }  // namespace
 
 void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
-    if (game.flow.gameState == GameState::LINK_DROPPED) {
+    if (game.flow.gameState == GameState::LINK_DROPPED || game.flow.gameState == GameState::REMOVED_BY_HOST) {
         return;
     }
     recordLinkDropped(game);
@@ -92,7 +100,7 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     if (outsideTwoPlayerPlay(game)) {
         // On the title screen the two-player flag is the cursor, so it stays where the player left it.
         const bool cursor = game.multiplayer.isMultiplayer;
-        resetProtocol(game);
+        returnProtocolToBoot(game);
         game.multiplayer.isMultiplayer = cursor;
         return;
     }
@@ -101,20 +109,68 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     endRound(game, wiring.now ? wiring.now() : 0);
     recordMatchAbandoned(game);
 
-    if (game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME) {
+    if (settingsOverTwoPlayerRound(game) || settingsOverSpectating(game)) {
         closeSettings(game);
     }
+    if (roomMenuOverTwoPlayerRound(game)) {
+        closeRoomMenuOverRound(game);
+    }
 
-    resetProtocol(game);
+    returnProtocolToBoot(game);
+    game.room.reset();
     game.flow.paused              = false;
     game.audioCues.resetRequested = true;  // the round's music stops under the notice
     game.flow.gameState           = GameState::LINK_DROPPED;
+}
+
+void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring) {
+    endRound(game, wiring.now ? wiring.now() : 0);
+    recordMatchAbandoned(game);
+
+    if (settingsOverTwoPlayerRound(game)) {
+        closeSettings(game);
+    }
+    if (roomMenuOverTwoPlayerRound(game)) {
+        closeRoomMenuOverRound(game);
+    }
+
+    // No barrier is waiting on this copy, so the protocol goes back to boot at once.
+    returnProtocolToBoot(game);
+    game.multiplayer.isMultiplayer = true;
+    game.flow.paused               = false;
+    game.audioCues.resetRequested  = true;
+    // The host has ended the match already: there is nothing to report.
+    enterRoomResult(game, /*won=*/true, /*report=*/false);
+}
+
+void removedByHost(GameContext& game, const LinkNoticeWiring& wiring) {
+    // Both do nothing when no round or no match is open.
+    endRound(game, wiring.now ? wiring.now() : 0);
+    recordMatchAbandoned(game);
+
+    if (settingsOverTwoPlayerRound(game) || settingsOverSpectating(game)) {
+        closeSettings(game);
+    }
+
+    returnProtocolToBoot(game);
+    game.room.reset();
+    game.roomScreen.reset();
+    game.flow.paused              = false;
+    game.audioCues.resetRequested = true;
+    game.flow.gameState           = GameState::REMOVED_BY_HOST;
+}
+
+void roomClosedByHost(GameContext& game, const LinkNoticeWiring& wiring) {
+    removedByHost(game, wiring);
+    game.link.roomClosedByHost = true;
+    game.flow.gameState        = GameState::LINK_DROPPED;
 }
 
 void linkNotice(GameContext& game) { dispatch(game, kNoticeBinds); }
 
 void installLinkNotice(GameStateDispatcher& dispatcher) {
     dispatcher.setHandler(GameState::LINK_DROPPED, linkNotice);
+    dispatcher.setHandler(GameState::REMOVED_BY_HOST, linkNotice);
 }
 
 }  // namespace kirpich::systems

@@ -109,12 +109,25 @@ struct PlayerProfile {
     friend constexpr bool operator==(const PlayerProfile&, const PlayerProfile&) = default;
 };
 
-// The three figures a profile shows: the whole game's score, how many achievements are earned, and the time
-// played in rounds, in whole seconds with pauses left out - not the time the program has been open.
+// The figures a profile shows, on the Profile screen's three pages and on a player's card. All-Time: the whole
+// game's score, how many achievements are earned, and the time played in rounds, in whole seconds with pauses
+// left out - not the time the program has been open. Single Player: the rounds, score, lines and tetrises of the
+// three game types, heart and not. Multiplayer: the two-player matches, those won and lost, and the rounds played;
+// the won-lost record is the won and the lost.
 struct ProfileFigures {
     std::uint32_t score        = 0;
     std::size_t   achievements = 0;
     std::uint32_t playSeconds  = 0;
+
+    std::uint32_t onePlayerRounds   = 0;
+    std::uint32_t onePlayerScore    = 0;
+    std::uint32_t onePlayerLines    = 0;
+    std::uint32_t onePlayerTetrises = 0;
+
+    std::uint32_t matches         = 0;
+    std::uint32_t matchesWon      = 0;
+    std::uint32_t matchesLost     = 0;
+    std::uint32_t twoPlayerRounds = 0;
 
     friend constexpr bool operator==(const ProfileFigures&, const ProfileFigures&) = default;
 };
@@ -128,12 +141,17 @@ struct LinkedProfile {
     ProfileIcon             icon       = blankProfileIcon();
     ProfileFigures          figures{};
 
+    // Whether the one-player figures are shown: false when the player hides them (Settings::hideSinglePlayerStats),
+    // and then they cross as zeros and another player sees no Single Player page.
+    bool singlePlayerShown = true;
+
     friend constexpr bool operator==(const LinkedProfile&, const LinkedProfile&) = default;
 };
 
-// `profile` as it is sent to another copy, carrying `figures`.
-[[nodiscard]] LinkedProfile linkedProfile(const PlayerProfile&  profile,
-                                          const ProfileFigures& figures) noexcept;
+// `profile` as it is sent to another copy, carrying `figures`. With `showSinglePlayer` false the one-player
+// figures are zeros and `singlePlayerShown` is false.
+[[nodiscard]] LinkedProfile linkedProfile(const PlayerProfile& profile, const ProfileFigures& figures,
+                                          bool showSinglePlayer) noexcept;
 
 // The save document: schema version and image size. The name is spelled as a literal at the call sites,
 // as the other documents' are.

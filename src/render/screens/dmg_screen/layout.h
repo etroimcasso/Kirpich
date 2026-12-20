@@ -14,13 +14,16 @@
 // is the walls' interior below them; the sliding piece runs along the band's bottom edge.
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include <kirpich/piece_kind.h>
 
 #include "render/components/piece_preview.h"     // kPiecePreviewFirstRowY, kPiecePreviewSecondRowY
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
+#include "render/components/selector.h"         // SelectorLayout
 #include "render/screens/dmg_screen/dmg_screen_state.h"
+#include "systems/settings_screen.h"  // kPageArrowCol, kPageUpArrowRow
 
 namespace kirpich::render::dmg_screen {
 
@@ -82,6 +85,36 @@ inline constexpr std::int32_t kArrowZ   = 30;
     return kFirstRowY + static_cast<int>(row) * kRowPitch;
 }
 
+// The row under the point (x, y), for the mouse: each the screen's whole width and its own line, the lines
+// touching one another; nothing above the first or below the last.
+[[nodiscard]] constexpr std::optional<kirpich::DmgScreenRow> rowAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth || y < kFirstRowY) {
+        return std::nullopt;
+    }
+    const int line = (y - kFirstRowY) / kRowPitch;
+    if (line >= static_cast<int>(kirpich::kDmgScreenRowCount)) {
+        return std::nullopt;
+    }
+    return static_cast<kirpich::DmgScreenRow>(line);
+}
+
+// The up page arrow (render/components/page_arrows.h), for the mouse: its glyph above the heading.
+inline constexpr int kUpArrowX = static_cast<int>(kirpich::systems::kPageArrowCol) * kGlyph;
+inline constexpr int kUpArrowY = static_cast<int>(kirpich::systems::kPageUpArrowRow) * kGlyph;
+[[nodiscard]] constexpr bool upArrowAt(int x, int y) noexcept {
+    return x >= kUpArrowX && x < kUpArrowX + kGlyph && y >= kUpArrowY && y < kUpArrowY + kGlyph;
+}
+
+// A row's selector (render/components/selector.h), in the columns every row shares.
+[[nodiscard]] constexpr SelectorLayout selectorLayout(kirpich::DmgScreenRow row) noexcept {
+    return {.labelX      = kLabelX,
+            .leftArrowX  = kLeftArrowX,
+            .valueX      = kValueX,
+            .rightArrowX = kRightArrowX,
+            .y           = rowY(row),
+            .arrowZ      = kArrowZ};
+}
+
 static_assert(kHeadingX >= kBandLeft, "the heading runs into the left wall");
 static_assert(kHeadingX + static_cast<int>(kHeading.size()) * kGlyph <= kBandRight,
               "the heading runs into the right wall");
@@ -104,5 +137,11 @@ static_assert(kPiecePreviewSecondRowY + kPiecePreviewShapeSpan <= kSlidingPieceY
 static_assert(kSlidingPieceMaxX + kSlidingPieceSide <= kBandRight,
               "the sliding piece runs into the right wall");
 static_assert(kBandBottom <= kScreenHeight, "the band runs off the bottom of the screen");
+static_assert(kUpArrowY + kGlyph <= kHeadingY, "the up arrow runs into the heading");
+static_assert(rowAt(kLabelX, rowY(kirpich::DmgScreenRow::ENABLED)) == kirpich::DmgScreenRow::ENABLED &&
+                  rowAt(kRightArrowX, rowY(kirpich::DmgScreenRow::CONTRAST) + kGlyph - 1) ==
+                      kirpich::DmgScreenRow::CONTRAST &&
+                  !rowAt(kLabelX, rowY(kirpich::DmgScreenRow::CONTRAST) + kGlyph) && !rowAt(kLabelX, kHeadingY),
+              "the mouse finds each row on its line");
 
 }  // namespace kirpich::render::dmg_screen

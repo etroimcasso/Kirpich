@@ -1,14 +1,15 @@
 #pragma once
 
-// What the connect screens are currently showing: which row each screen's cursor is on, the three text
-// fields, whether the host wants a password, the rules it sets, what the joiner's screen is doing, the
-// host a search has found, the joiner asking to connect, the host this copy dialed, what each of the
-// two has accepted, and the counts the dial's spacing, the host's announce and the waits' dots run on.
+// What the connect screens are currently showing: which row each screen's cursor is on, the two text
+// fields and the number entries, whether the host wants a password, the rules it sets, what the joiner's
+// screen is doing, the host a search has found, the joiner asking to connect, the host this copy dialed,
+// what each of the two has accepted, and the counts the dial's spacing, the host's announce and the waits'
+// dots run on.
 //
 // This is the screens' own state, not the player's: nothing here persists. A cold boot and the reset
 // chord both return it to the values below (GameContext::reset), and opening the connection menu does
 // the same (openConnectMenu, connect.h beside this file). It is a GameContext member of its own,
-// because the nine screens own their whole state space in one place.
+// because the ten screens own their whole state space in one place.
 
 #include <array>
 #include <cstddef>
@@ -20,20 +21,35 @@
 #include <kirpich/game_state.h>
 
 #include "state/game_rules.h"
+#include "state/room_state.h"  // RoomKind
+#include "systems/number_entry.h"
 #include "systems/text_field.h"
 
 namespace kirpich {
 
-// How many places the address, password and port fields use. Forty takes three lines of sixteen inside
-// the screen's margins (layout.h beside this file); sixteen is one line, and the password a joiner sends
-// with its hello (systems/link_transport.h); five hold every port's digits, up to 65535.
+// How many places the address and password fields use, and the port and wins entries show. Forty takes
+// three lines of sixteen inside the screen's margins (layout.h beside this file); sixteen is one line, and
+// the password a joiner sends with its hello (systems/link_transport.h); five hold every port, up to
+// 65535; three hold every number of wins, up to 255.
 inline constexpr std::uint8_t kAddressLimit  = 40;
 inline constexpr std::uint8_t kPasswordLimit = 16;
 inline constexpr std::uint8_t kPortLimit     = 5;
+inline constexpr std::uint8_t kWinsPlaces    = 3;
+inline constexpr std::uint32_t kHighestPort  = 65535;
+
+// Host Room's page: the most players a room seats, in two places; and a Series' games, in two places on the
+// Game Rules page Host Room opens.
+inline constexpr std::uint8_t kMaxPlayersPlaces = 2;
+inline constexpr std::uint8_t kGamesPlaces      = 2;
+
+// The GameRules::wins a room hosts with. A room has no wins rule - its Game Rules page holds the ghost piece and
+// the room's mode - and with this value each of its games ends at the first round won (winningTally,
+// systems/two_player_round.h).
+inline constexpr std::uint8_t kRoomDefaultWins = 1;
 
 // The connection menu's rows, top to bottom: under `connect`, direct, search and tournament; under
-// `host`, game, room and tournament; under `user`, profile and settings. Both tournament rows, HOST_ROOM
-// and SETTINGS are drawn dimmed and the cursor never stands on them.
+// `host`, game, room and tournament; under `user`, profile. Both tournament rows are drawn dimmed and the
+// cursor never stands on them. PROFILE is last.
 enum class ConnectMenuRow : std::uint8_t {
     DIRECT,
     SEARCH,
@@ -42,7 +58,6 @@ enum class ConnectMenuRow : std::uint8_t {
     HOST_ROOM,
     HOST_TOURNAMENT,
     PROFILE,
-    SETTINGS,
 };
 
 // The direct screen's rows: the address field, the password field, and `connect`.
@@ -52,12 +67,14 @@ enum class ConnectDirectRow : std::uint8_t { ADDRESS, PASSWORD, CONNECT };
 // `connect`.
 enum class ConnectSearchRow : std::uint8_t { PASSWORD, CONNECT };
 
-// The host's setup screen's rows: open or password, the password field, the port field, `game
-// options`, and `start hosting`.
-enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, OPTIONS, START };
+// The host's setup screens' rows: open or password, the password field, the port entry, on Host Room's page
+// alone the max players entry, and `set game rules`, which opens the Game Rules page.
+enum class HostSetupRow : std::uint8_t { MODE, PASSWORD, PORT, MAX_PLAYERS, RULES };
 
-// The game options screen's rows, one a rule of GameRules.
-enum class GameOptionsRow : std::uint8_t { GHOST };
+// The Game Rules page's rows: the ghost piece; the wins entry, on the page Host Game opens alone; the room's
+// mode, on the page Host Room opens alone; a Series' games entry, on that page while the mode reads series;
+// and `start hosting`, last.
+enum class GameRulesRow : std::uint8_t { GHOST, WINS, MODE, GAMES, START };
 
 // What a joiner's screen, or the host's, is doing, and so what its status line says.
 enum class ConnectStatus : std::uint8_t {
@@ -73,10 +90,10 @@ enum class ConnectStatus : std::uint8_t {
     REFUSED_BUSY,      // the host has another copy, or is on no screen that takes one
     DECLINED,          // the host denied this copy
     BAD_ADDRESS,       // the address has no host or no port
-    BAD_PORT,          // the host's port is not a number from 0 to 65535
     CANNOT_SEARCH,     // another program holds the port a search listens on
     CANNOT_HOST,       // no port could be taken to listen on
     DROPPED,           // the copy that was linked has gone
+    ROOM_FULL,         // the room this copy dialed has every seat taken
 };
 
 // An address held as text, zeros past its end. 46 places hold a v6 literal's longest spelling.
@@ -95,13 +112,24 @@ using AddressPlaces = std::array<char, 46>;
     return places;
 }
 
+// A room as a host's announce tells it: its kind (RoomKind's byte, or kNoRoomKind for a Host Game), how many
+// players it seats now and how many it holds.
+struct AnnouncedRoom {
+    std::uint8_t kind       = 0;
+    std::uint8_t count      = 0;
+    std::uint8_t maxPlayers = 0;
+
+    friend bool operator==(const AnnouncedRoom&, const AnnouncedRoom&) = default;
+};
+
 // A host a search heard: its address as the announce's sender named it, the port its link listens on,
-// whether it wants a password, and the rules of the game it hosts.
+// whether it wants a password, the rules of the game it hosts, and its room, if it hosts one.
 struct FoundHost {
     AddressPlaces host{};
     std::uint16_t port  = 0;
     bool          keyed = false;
     GameRules     rules{};
+    AnnouncedRoom room{};
 
     friend bool operator==(const FoundHost&, const FoundHost&) = default;
 };
@@ -119,28 +147,51 @@ struct ConnectState {
     ConnectDirectRow directRow  = ConnectDirectRow::ADDRESS;
     ConnectSearchRow searchRow  = ConnectSearchRow::PASSWORD;
     HostSetupRow     hostRow    = HostSetupRow::MODE;
-    GameOptionsRow   optionsRow = GameOptionsRow::GHOST;
+    GameRulesRow     rulesRow   = GameRulesRow::GHOST;
 
     // The joiner's address, kAddressLimit places, and the password: the joiner's on the direct and
     // search screens, the host's own on its setup screen. kPasswordLimit places.
     systems::TextField address{};
     systems::TextField password{};
 
-    // The port the host listens on, kPortLimit places of digits; empty, or 0, means the operating system
-    // picks it.
-    systems::TextField port{};
+    // The port the host listens on, 0 to 65535 in kPortLimit places; 0 means the operating system picks
+    // it. Opened at 0 each time the setup screen opens from the menu.
+    systems::NumberEntry port{};
 
-    // The field on the cursor's row has been entered - by A or a click - and takes the pad and the keyboard.
-    // The cursor stands on a field's row without entering it; Up and Down walk past it then. Leaving the field
-    // by any of its ways out, moving to the next row and changing screens all clear it.
+    // How many round wins take a match, kWinsLow to kWinsHigh in kWinsPlaces places, entered on the Game Rules
+    // page Host Game opens. Opened at kDefaultWins with the setup screen; `rules.wins` follows it there.
+    systems::NumberEntry wins{};
+
+    // The field or number entry on the cursor's row has been entered - by A or a click - and takes the pad and
+    // the keyboard. The cursor stands on its row without entering it; Up and Down walk past it then. Leaving
+    // it by any of its ways out, a click anywhere else, moving to the next row and changing screens all clear
+    // it. Moving the mouse does not.
     bool fieldEntered = false;
+
+    // While something is entered, the row the mouse has moved onto - where the next click lands - which the
+    // cursor is drawn on in place of the entered row; nothing while the mouse is on the entered row
+    // (pointAtRow, systems/field_row.h). Held as the screen's row's value; cleared with nothing entered.
+    std::optional<std::uint8_t> pointedRow{};
 
     // The setup screen's mode: open (false) or password (true).
     bool hostKeyed = false;
 
-    // The rules the host sets on the game options screen. Not a setting and not kept between games:
-    // opening the menu and opening the setup screen from it both return every rule to off. The game
-    // takes them when hosting starts (GameFlowState::twoPlayerRules).
+    // The setup screen is Host Room's page, not Host Game's.
+    bool hostingRoom = false;
+
+    // Host Room's page: the most players the room seats, kRoomPlayersLow to kRoomPlayersHigh in
+    // kMaxPlayersPlaces places, opened at kRoomPlayersDefault.
+    systems::NumberEntry maxPlayers{};
+
+    // The Game Rules page Host Room opens: the room's mode, opened at series; and a Series' games,
+    // kGamesLow to kGamesHigh (systems/room/room.h) in kGamesPlaces places, opened at kGamesDefault.
+    RoomKind             roomKind = RoomKind::SERIES;
+    systems::NumberEntry games{};
+
+    // The rules the host sets on the Game Rules page. Not a setting and not kept between games: opening the
+    // menu and opening a setup screen from it both return the ghost piece to off, and the wins to kDefaultWins
+    // for a game or kRoomDefaultWins for a room. The game takes them when hosting starts
+    // (GameFlowState::twoPlayerRules).
     GameRules rules{};
 
     ConnectStatus status = ConnectStatus::IDLE;
@@ -170,6 +221,10 @@ struct ConnectState {
     // accepted peer.
     bool          joinerKnocking = false;
     AddressPlaces joinerName{};
+
+    // The screen the approval screen returns to once it is answered: the waiting screen, or the room's screen
+    // the joiner was raised over.
+    GameState approvalReturn = GameState::HOST_WAITING;
 
     // The joiner the host accepted has accepted the game: set by the transport when its CONFIRM arrives,
     // cleared when the host accepts a joiner. The host clocks the handshake once it holds this.

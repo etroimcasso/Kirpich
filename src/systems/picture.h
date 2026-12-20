@@ -26,22 +26,47 @@ enum class Picture : std::uint8_t {
     TWO_PLAYER,  // 256 x 144
 };
 
-// The picture the game is drawn into. TWO_PLAYER in every two-player state, setup and result screens
-// and the dropped-link notice included; in the two game-over states while the round is a two-player
-// one; and under the settings screen, or any screen it opens, over a paused two-player round. GAME_BOY
-// otherwise. The title screen, the connect screens and the profile screens are GAME_BOY whatever the
-// title's cursor is on.
+// The picture the game is drawn into. TWO_PLAYER in every two-player state, the setup and result screens,
+// the dropped-link notice and the notice a removed player sees included; on the end-of-match screen and a
+// room's Room Updates, tie-breaker screen and choice screen; while a seated player watches a room's match
+// (SPECTATING); in the two game-over states while the round is a two-player one; under the settings
+// screen, or any screen it opens, over a paused two-player round or over a match being watched; and on the Room
+// menu, and another player's profile opened from it, while the menu was opened from the watched match or over the
+// host's paused round. GAME_BOY otherwise. The title screen, the connect screens - Host Room's page among them - a
+// room's lobby, the Room menu opened from it, and the profile screens are GAME_BOY whatever the title's cursor is
+// on.
 [[nodiscard]] Picture pictureFor(const GameContext& game) noexcept;
 
 // Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so
 // whether the opponent's field is drawn beside it. True from the tick that draws the round's screen
 // until the tick that draws the result screen, the game-over curtain and the final board's hold
 // included, and for the tick that opens the settings screen over a pause, which has not painted yet.
+// While this copy watches a room's match it is what the screen it last held says (ScreenFrame::roundOnScreen):
+// the master's round stands at the left, as the master's own does, and the winner's victory screen is centered;
+// the settings opened over a watched match are centered.
 [[nodiscard]] bool twoPlayerRoundOnScreen(const GameContext& game) noexcept;
+
+// Whether a two-player match is the screen that is up: the music and height screens, the countdown, the round's
+// states, the game-over states while the round is a two-player one, and the result screens. Not the
+// end-of-match screen that follows them, and not the settings screen over a pause.
+[[nodiscard]] bool twoPlayerMatchOnScreen(const GameContext& game) noexcept;
 
 // Whether the settings screen, or any screen it opens, is over a paused two-player round, which is
 // still there to come back to when they close. ScreenUiState::settingsOpen alone does not say so: the
 // settings open from the title screen too.
 [[nodiscard]] bool settingsOverTwoPlayerRound(const GameContext& game) noexcept;
+
+// Whether the Room menu, or another player's profile opened from it, is over the host's paused round
+// (RoomMenuState::returnTo is TWO_PLAYER_GAME), which is still there to come back to when they close. The round
+// is centered under it, as under the settings screen.
+[[nodiscard]] bool roomMenuOverTwoPlayerRound(const GameContext& game) noexcept;
+
+// Whether this copy hosts a room and is in a two-player round of it - the copy whose pause shows the room hint
+// (render/two_player_pause.h) and on whose paused round Select opens the Room menu (handleStartSelect).
+[[nodiscard]] bool hostsRoomRound(const GameContext& game) noexcept;
+
+// Whether the settings screen, or any screen it opens, is over a room's match this copy watches
+// (SPECTATING), which is there to come back to when they close.
+[[nodiscard]] bool settingsOverSpectating(const GameContext& game) noexcept;
 
 }  // namespace kirpich::systems

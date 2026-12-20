@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string_view>
 
 #include "data/scene_sprites.h"  // SceneSprite
 #include "state/display_state.h"  // BackgroundMap
@@ -117,6 +118,10 @@ void state0CUnknown(GameContext& game);
 // play Start pauses on either copy, and unpauses only on the copy that paused: it changes
 // LinkState::pausedHere, asks for the other copy to be told, and puts the change into effect
 // (applyTwoPlayerPause). On a copy the other one has paused, Start does nothing.
+//
+// On a room host's copy, while a round it plays is paused (hostsRoomRound), Select opens the Room menu over
+// the round (openRoomMenu, returning to TWO_PLAYER_GAME) instead of toggling the preview piece. Unpaused, on a
+// joiner's copy and in a Host Game, Select toggles the preview piece as always.
 [[nodiscard]] bool handleStartSelect(GameContext& game, const SoftResetHook& softReset = {},
                                      const NowNanos& now = {});
 
@@ -157,6 +162,28 @@ inline constexpr std::size_t kSettingsHintCol = 3;
 // Write the hint's words into `map`. The one-player round init writes them into the second map, the
 // paused screen; a two-player pause draws the same picture over the round (render/two_player_pause.h).
 void stampSettingsHint(BackgroundMap& map);
+
+// The room hint on a room host's pause, "hit select" over "room", in the two rows under the settings hint:
+// each line centered across the field's ten columns, as the settings hint's lines are. It names the button
+// that opens the Room menu over the paused round (handleStartSelect).
+inline constexpr std::string_view kRoomHintSelectWords = "hit select";
+inline constexpr std::string_view kRoomHintRoomWords   = "room";
+inline constexpr std::size_t      kRoomHintRow         = kSettingsHintRow + 2;
+
+// The column that centers `words` across the field's ten columns, the odd cell to the right.
+[[nodiscard]] constexpr std::size_t centeredInField(std::string_view words) noexcept {
+    return kPlayingFieldOriginCol + (kPlayingFieldCols - words.size()) / 2;
+}
+
+static_assert(kRoomHintRow + 1 < kPlayingFieldRows, "the room hint's two rows are inside the field");
+static_assert(kRoomHintSelectWords.size() <= kPlayingFieldCols && kRoomHintRoomWords.size() <= kPlayingFieldCols,
+              "the room hint's words are inside the field's ten columns");
+static_assert(centeredInField(kRoomHintSelectWords) == 2 && centeredInField(kRoomHintRoomWords) == 5,
+              "the room hint stands where the approved pause picture draws it");
+
+// Write the room hint's words into `map`. Only a two-player pause draws it (render/two_player_pause.h), and only
+// on a room host's copy.
+void stampRoomHint(BackgroundMap& map);
 
 // PrintPauseText (tetris.asm:4561-4575): the word PAUSE in the five cells at row 7, columns 14-18 of
 // `map` ($98EE), the panel's blank strip between the height and the lines. A two-player pause prints

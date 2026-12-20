@@ -1,6 +1,8 @@
 #include "render/screens/dmg_screen/dmg_screen.h"
 
 #include <array>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -11,8 +13,12 @@
 #include "retropp/input.h"  // actionId
 #include "state/display_settings_state.h"
 #include "state/settings.h"
+#include "render/screens/dmg_screen/layout.h"       // rowAt, upArrowAt
+#include "render/screens/dmg_screen/row_options.h"
 #include "systems/display_settings_screen.h"  // openDisplaySettings
+#include "systems/field_row.h"                // pointAtRow
 #include "systems/game_state_dispatcher.h"
+#include "systems/selector.h"
 
 namespace kirpich::systems {
 
@@ -43,79 +49,45 @@ void moveRow(GameContext& game, int delta) {
     game.audioCues.square = SquareSfxId::TINK;
 }
 
-// Step the selection one value along OFF, ALL, CUSTOM - CUSTOM only while it is offered
-// (dmgCustomOffered); either end is an end stop.
-void stepEnabled(GameContext& game, const SettingsWiring& wiring, int delta) {
-    Settings  next = wiring.current();
-    const int to   = static_cast<int>(next.dmg.enabled) + delta;
-    if (to < 0 || to >= static_cast<int>(kDmgEnabledCount)) {
+// Change the row the cursor is on (systems/selector.h): a `step` of -1 or +1 steps it, as Left and Right do, and
+// 0 cycles it, as a click on its row does. A locked row takes no change and cues nothing, and an end stop does
+// nothing.
+void changeRow(GameContext& game, const SettingsWiring& wiring, int step) {
+    const Settings      current = wiring.current();
+    const DmgScreenRow  row     = game.dmgScreen.row;
+    const DmgRowOptions options = dmgRowOptions(current, row);
+    if (options.locked) {
         return;
     }
-    if (static_cast<DmgEnabled>(to) == DmgEnabled::CUSTOM && !dmgCustomOffered(next)) {
+    int index = options.index;
+    if (step == 0) {
+        cycleSelector(game, index, options.count);
+    } else if (!stepSelector(game, index, options.count, step)) {
         return;
     }
-    next.dmg.enabled = static_cast<DmgEnabled>(to);
-    changeSettings(game, wiring, next);
+    changeSettings(game, wiring, withDmgRowOption(current, row, index));
 }
 
-// Turn the part on the cursor's row off (delta < 0) or on (delta > 0). The custom parts take what the
-// rows read, with this one changed, and the selection becomes CUSTOM - or ALL, when that leaves every
-// part on. A part already reading the value is an end stop, and while the look is OFF the parts take
-// no change.
-void setPart(GameContext& game, const SettingsWiring& wiring, int delta) {
-    Settings next = wiring.current();
-    if (dmgPartsLocked(next)) {
-        return;
+// The mouse, ahead of the buttons: the right button leaves, as B does, a click on the up arrow leaves as Up on the
+// first row does, moving onto a row puts the cursor there, and a click on a row changes it to its next option.
+// Answers whether one of its buttons was the frame's.
+bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
+    DmgScreenState&     ui    = game.dmgScreen;
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouse.onScreen && mouse.rightClicked) {
+        leave(game);
+        return true;
     }
-    DmgParts   parts = dmgPartsSelected(next);
-    const bool on    = delta > 0;
-    bool&      part  = game.dmgScreen.row == DmgScreenRow::TINT    ? parts.tint
-                       : game.dmgScreen.row == DmgScreenRow::GHOST ? parts.ghost
-                       : game.dmgScreen.row == DmgScreenRow::SHADOW ? parts.shadow
-                       : game.dmgScreen.row == DmgScreenRow::TEXTURE  ? parts.texture
-                                                                    : parts.grid;
-    if (part == on) {
-        return;
+    if (mouse.onScreen && mouse.clicked && render::dmg_screen::upArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+        leave(game);
+        return true;
     }
-    part             = on;
-    next.dmg.custom  = parts;
-    next.dmg.enabled = parts == DmgParts{} ? DmgEnabled::ALL : DmgEnabled::CUSTOM;
-    changeSettings(game, wiring, next);
-}
-
-// Step the contrast one along the wheel, 0 to 10; either end is an end stop, and while the look is OFF
-// the contrast takes no change. It is no part of the choice between ALL and CUSTOM, so the selection is
-// left as it is.
-void stepContrast(GameContext& game, const SettingsWiring& wiring, int delta) {
-    Settings next = wiring.current();
-    if (dmgPartsLocked(next)) {
-        return;
+    std::optional<std::uint8_t> pointed;  // nothing on this screen is entered
+    if (!pointAtRow(game, ui.row, pointed, render::dmg_screen::rowAt(mouse.cursor.x, mouse.cursor.y), false)) {
+        return false;
     }
-    const int to = static_cast<int>(next.dmg.contrast) + delta;
-    if (to < static_cast<int>(kDmgContrastMin) || to > static_cast<int>(kDmgContrastMax)) {
-        return;
-    }
-    next.dmg.contrast = static_cast<std::uint8_t>(to);
-    changeSettings(game, wiring, next);
-}
-
-// Left and Right: the selection on its row, the part on a part row, the contrast on its row.
-void sideways(GameContext& game, const SettingsWiring& wiring, int delta) {
-    switch (game.dmgScreen.row) {
-        case DmgScreenRow::ENABLED:
-            stepEnabled(game, wiring, delta);
-            return;
-        case DmgScreenRow::CONTRAST:
-            stepContrast(game, wiring, delta);
-            return;
-        case DmgScreenRow::TINT:
-        case DmgScreenRow::GHOST:
-        case DmgScreenRow::GRID:
-        case DmgScreenRow::SHADOW:
-        case DmgScreenRow::TEXTURE:
-            break;
-    }
-    setPart(game, wiring, delta);
+    changeRow(game, wiring, 0);
+    return true;
 }
 
 // One pixel along the sliding piece's track. At either end the direction turns, so the next frame
@@ -141,8 +113,8 @@ struct Bind {
 constexpr std::array kBinds{
     Bind{Action::MenuUp, [](GameContext& g, const SettingsWiring&) { moveRow(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const SettingsWiring&) { moveRow(g, +1); }},
-    Bind{Action::MenuLeft, [](GameContext& g, const SettingsWiring& w) { sideways(g, w, -1); }},
-    Bind{Action::MenuRight, [](GameContext& g, const SettingsWiring& w) { sideways(g, w, +1); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, -1); }},
+    Bind{Action::MenuRight, [](GameContext& g, const SettingsWiring& w) { changeRow(g, w, +1); }},
     Bind{Action::Back, [](GameContext& g, const SettingsWiring&) { leave(g); }},
 };
 
@@ -167,6 +139,9 @@ void openDmgScreen(GameContext& game) {
 void dmgScreen(GameContext& game, const SettingsWiring& wiring) {
     blinkScreenCursor(game);
     advanceSlide(game);
+    if (pointerFrame(game, wiring)) {
+        return;
+    }
     dispatch(game, wiring, kBinds);
 }
 

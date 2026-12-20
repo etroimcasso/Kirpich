@@ -18,7 +18,8 @@
 #include "data/scene_sprites.h"
 #include "data/sfx.h"
 #include "data/tilemaps.h"  // kMultiplayerVictoryTopTilemap, kMultiplayerVictoryBottomTilemap
-#include "retropp/input.h"  // actionId
+#include "render/screens/room/room_screens.h"  // enterRoomResult
+#include "retropp/input.h"                      // actionId
 #include "systems/boot.h"   // clearFirstBackgroundMap
 #include "systems/game_state_dispatcher.h"
 #include "systems/menu_screens.h"     // loadSceneSprites, clearOamObjects
@@ -27,7 +28,7 @@
 #include "systems/sprite_renderer.h"  // renderSprites
 #include "systems/stats.h"            // recordTwoPlayerOutcome, recordMatchEnd
 #include "systems/two_player_names.h"  // twoPlayerSides, the plates' and the WINS line's places
-#include "systems/two_player_round.h"  // copyObjects, kGaugeTile, kMatchWonTally
+#include "systems/two_player_round.h"  // copyObjects, kGaugeTile, matchWon, winningTally
 
 namespace kirpich::systems {
 
@@ -43,8 +44,8 @@ constexpr std::uint8_t kCryFrames  = 15;
 constexpr std::uint8_t kScreenDelayFrames      = 40;
 constexpr std::uint8_t kVictoryCountdownBeats  = 29;
 
-// The tally a match is promoted from: four wins win the match, and the screen shows five.
-constexpr std::uint8_t kPromotedTally = kMatchWonTally - 1;
+// The tally the cartridge's match is promoted from: four wins win it, and the screen shows five.
+constexpr std::uint8_t kPromotedTally = kDefaultWins;
 
 // Where the victory screen's two banners go in the first map ($9800 and $9980). Where each side's name sits
 // in them ($9841, $9A01) and where a won match's line starts ($98A5) are in systems/two_player_names.h.
@@ -78,7 +79,6 @@ constexpr std::uint8_t kUnderlineTile = kGaugeTile;
 // small loser), and the loser's two (the big loser and the small winner).
 constexpr std::size_t kVictorySprites = 3;
 constexpr std::size_t kDefeatSprites  = 2;
-constexpr std::size_t kBigWinnerSlot     = 0;
 constexpr std::size_t kBigWinnerLowSlot  = 1;
 constexpr std::size_t kSmallLoserSlot    = 2;
 constexpr std::size_t kBigLoserSlot      = 0;
@@ -167,15 +167,19 @@ void drawVictoryStamps(BackgroundMap& map, std::size_t row, std::size_t col, std
     }
 }
 
-// Call_1085 (tetris.asm:2530-2570): a tally of four becomes five - this side's first, then the other
-// side's. The routine's other branches read the advantage and deuce bytes, which nothing ever sets
+// Call_1085 (tetris.asm:2530-2570): in a match to four wins, a tally of four becomes five - this side's
+// first, then the other side's. A match to any other number of wins is won at that number, and nothing is
+// promoted. The routine's other branches read the advantage and deuce bytes, which nothing ever sets
 // (see the contract's dead-path note), so they are not ported; the zeroing of those bytes on this
 // path is kept.
-void promoteFourWins(MultiplayerState& multiplayer) {
+void promoteFourWins(MultiplayerState& multiplayer, const GameRules& rules) {
+    if (rules.wins != kDefaultWins) {
+        return;
+    }
     if (multiplayer.ourWins == kPromotedTally) {
-        multiplayer.ourWins = kMatchWonTally;
+        multiplayer.ourWins = winningTally(rules);
     } else if (multiplayer.theirWins == kPromotedTally) {
-        multiplayer.theirWins = kMatchWonTally;
+        multiplayer.theirWins = winningTally(rules);
     } else {
         return;
     }
@@ -221,23 +225,25 @@ void drawWinsLine(BackgroundMap& map, const TwoPlayerSide& side, SerialRole role
     printUnderlinedText(map, kWinsTextRow, kWinsTextCol + nameLength, text.last(kWinsWordLength));
 }
 
-// One side's wins: NAME WINS! underlined at five, and its stamps. A player with an icon of their own is
-// stamped with that, which the frame draws in the boxes this leaves blank.
-void drawSideWins(BackgroundMap& map, std::uint8_t wins, const TwoPlayerSide& side, SerialRole role,
-                  std::size_t stampsRow) {
-    if (wins == kMatchWonTally) {
+// One side's wins: NAME WINS! underlined at the tally that wins the match, and its stamps (resultStamps). A
+// player with an icon of their own is stamped with that, which the frame draws in the boxes this leaves blank,
+// and past four wins the frame draws the tally's digits in the boxes after the first.
+void drawSideWins(BackgroundMap& map, std::uint8_t wins, const GameRules& rules, const TwoPlayerSide& side,
+                  SerialRole role, std::size_t stampsRow) {
+    if (wins == winningTally(rules)) {
         drawWinsLine(map, side, role);
     }
     if (!side.ownIcon) {
         drawVictoryStamps(map, stampsRow, kResultStampsCol,
                           role == SerialRole::MASTER ? kMarioFaceStampTile : kLuigiFaceStampTile,
-                          resultStamps(wins));
+                          resultStamps(wins, rules));
     }
 }
 
 // DrawVictoryScreen (tetris.asm:2369-2502): the link-cable art, the first map cleared and the two
-// banners drawn into it, each side's name - the other side's at the top and this side's at the bottom - a
-// tally of four promoted to five, each side's stamps and - at five - its WINS text, and the objects
+// banners drawn into it, each side's name - the other side's at the top and this side's at the bottom - in
+// a match to four wins a tally of four promoted to five, each side's stamps and - at the tally that wins
+// the match - its WINS text, and the objects
 // cleared. The stored banners have MARIO at the top and LUIGI at the bottom, which is the slave's view; the
 // original swaps them on the master, and writing both plates on both copies comes to the same cells. The
 // advantage and deuce branches read bytes nothing sets and are not ported (the contract's dead-path note).
@@ -259,24 +265,21 @@ void drawVictoryScreen(GameContext& game, const TwoPlayerSides& sides) {
     drawPlateName(map, kResultTopNameRow, theirs, theirRole);
     drawPlateName(map, kResultBottomNameRow, ours, ourRole);
 
+    const GameRules& rules = game.flow.twoPlayerRules;
     if (!multiplayer.winDoesNotCount) {
-        promoteFourWins(multiplayer);
+        promoteFourWins(multiplayer, rules);
     }
 
-    drawSideWins(map, multiplayer.ourWins, ours, ourRole, kResultBottomStampsRow);
-    drawSideWins(map, multiplayer.theirWins, theirs, theirRole, kResultTopStampsRow);
+    drawSideWins(map, multiplayer.ourWins, rules, ours, ourRole, kResultBottomStampsRow);
+    drawSideWins(map, multiplayer.theirWins, rules, theirs, theirRole, kResultTopStampsRow);
 
     clearOamObjects(game);
-}
-
-bool matchWon(const MultiplayerState& multiplayer) {
-    return multiplayer.ourWins == kMatchWonTally || multiplayer.theirWins == kMatchWonTally;
 }
 
 // ShowPushStart / HidePushStart (tetris.asm:2320-2367). Only the master's Start leaves the screen, so
 // only the master shows the words, and never once the match has been won.
 void showPushStart(GameContext& game) {
-    if (matchWon(game.multiplayer) || !isMaster(game)) {
+    if (matchWon(game.multiplayer, game.flow.twoPlayerRules) || !isMaster(game)) {
         return;
     }
     copyObjects(game, kPushStartFirstObject, kPushStartObjects);
@@ -318,7 +321,7 @@ void animateVictoryScreen(GameContext& game) {
     }
 
     SpriteSlot& loser = slots[kSmallLoserSlot];
-    if (game.multiplayer.ourWins == kMatchWonTally) {
+    if (game.multiplayer.ourWins == winningTally(game.flow.twoPlayerRules)) {
         const std::uint8_t beat = flow.coarseCountdown;
         if (beat == kSmallLoserHideBeat) {
             loser.hidden = true;
@@ -359,7 +362,7 @@ void animateDefeatScreen(GameContext& game) {
     }
 
     SpriteSlot& loser = slots[kBigLoserSlot];
-    if (game.multiplayer.theirWins == kMatchWonTally) {
+    if (game.multiplayer.theirWins == winningTally(game.flow.twoPlayerRules)) {
         const std::uint8_t beat = flow.coarseCountdown;
         if (beat == kBigLoserHideBeat) {
             loser.hidden = true;
@@ -412,7 +415,8 @@ void initResultScreen(GameContext& game, const PlayerProfile* profile, bool won)
 
     game.flow.gameState = won ? GameState::TWO_PLAYER_VICTORY : GameState::TWO_PLAYER_DEFEAT;
     const std::uint8_t tally = won ? multiplayer.ourWins : multiplayer.theirWins;
-    game.audioCues.music = tally == kMatchWonTally ? MusicId::MULTIPLAYER_VICTORY : MusicId::ROUND_OVER;
+    game.audioCues.music = tally == winningTally(game.flow.twoPlayerRules) ? MusicId::MULTIPLAYER_VICTORY
+                                                                            : MusicId::ROUND_OVER;
 }
 
 // GameState_20 / GameState_21: one body for the two. The original tests the transfer flag at the top
@@ -424,7 +428,8 @@ void resultScreen(GameContext& game, bool won) {
     bool leave = false;
     if (isMaster(game)) {
         const std::uint8_t tally = won ? multiplayer.ourWins : multiplayer.theirWins;
-        leave = tally == kMatchWonTally ? game.flow.coarseCountdown == 0 : pressed(game, Action::Start);
+        leave = tally == winningTally(game.flow.twoPlayerRules) ? game.flow.coarseCountdown == 0
+                                                                : pressed(game, Action::Start);
         if (leave) {
             multiplayer.tx          = kSerialStartGame;
             multiplayer.sendPending = kSerialStartGame;
@@ -505,12 +510,14 @@ void twoPlayerRematch(GameContext& game) {
         return;
     }
     game.audioCues.resetRequested = true;  // InitAudio (:2647)
-    if (matchWon(multiplayer)) {
+    if (matchWon(multiplayer, game.flow.twoPlayerRules)) {
         recordMatchEnd(game);
-    } else {
-        multiplayer.subsequentRound = true;
+        // The match's end has a screen of its own, in a room and in a Host Game alike.
+        enterRoomResult(game, multiplayer.ourWins == winningTally(game.flow.twoPlayerRules), /*report=*/true);
+        return;
     }
-    game.flow.gameState = GameState::INIT_2P_DIFFICULTY;
+    multiplayer.subsequentRound = true;
+    game.flow.gameState         = GameState::INIT_2P_DIFFICULTY;
 }
 
 void installTwoPlayerVictoryHandlers(GameStateDispatcher& dispatcher, const PlayerProfile* profile) {

@@ -12,13 +12,17 @@
 //   TWO_PLAYER_VICTORY     the victory screen's animation, until the master leaves it
 //   TWO_PLAYER_DEFEAT      the defeat screen's animation, until the master leaves it
 //   INIT_2P_GAME_3         both sides meet at a barrier again; the match goes on with the next round,
-//                          or, when a side has reached four wins, starts again from the height screen
+//                          or, when a side's tally has won it, the end-of-match screen
+//                          (ROOM_RESULT, render/screens/room/room_screens.h) follows
 //
 // A drawn round - both sides ended in the same exchange - raises no tally, and its screen hides the
-// crying loser. The match is first to four wins, shown as five stamps: the screen promotes a tally of
-// four to five, and the screen of a match that has been won runs for a fixed count of beats and then
-// leaves by itself. Below five, the master's Start leaves (only the master's screen shows PUSH START),
-// and the slave leaves when it reads the master's start code.
+// crying loser. A match is first to the host's wins (GameRules::wins, read from GameFlowState::twoPlayerRules)
+// and is won at winningTally (systems/two_player_round.h). At four wins it is the cartridge's: the screen
+// promotes a tally of four to five, a stamp a win, four stamps at five. To fewer wins a stamp a win; past four
+// the row holds the face in its first box and the tally's digits after it (ResultTallies,
+// render/two_player_names.h). The screen of a match that has been won runs for a fixed count of beats and then
+// leaves by itself. Below it, the master's Start leaves (only the master's screen shows PUSH START), and the
+// slave leaves when it reads the master's start code.
 //
 // The screens are the cartridge's own: the first background map drawn from the two banner strips, each
 // side's name and wins, and the characters as scene sprites. A side's name is its player's username where
@@ -29,12 +33,18 @@
 // the exact protocol is in docs/contracts/serial-multiplayer-state.md, and the guide is
 // docs/engine/two-player.md.
 
+#include <cstddef>
+
 #include "state/player_profile.h"  // PlayerProfile
 #include "systems/game_context.h"
 
 namespace kirpich::systems {
 
 class GameStateDispatcher;
+
+// The victory screen's big winner is the scene's first sprite slot (SpriteRendererState::slots); which of its
+// poses it is in is that slot's sprite.
+inline constexpr std::size_t kBigWinnerSlot = 0;
 
 // GameState_1B (tetris.asm:1962-2004) — the round has ended on this side. Once timer1 runs out: the
 // protocol goes to ACKNOWLEDGE, a round both sides ended in the same exchange is marked as not counting
@@ -76,9 +86,12 @@ void twoPlayerDefeatScreen(GameContext& game);
 
 // GameState_1F (tetris.asm:2635-2659) — once timer1 runs out: the objects cleared, the round's
 // not-counting mark cleared, and both sides meet at the rematch barrier. Through it, the sound driver is
-// reinitialized and the copy goes to the height screen's init. Below a tally of five the next round of
-// the match starts from there at once (subsequentRound); at five the match is recorded as won or lost,
-// and a new match starts from the height screen with the tallies cleared.
+// reinitialized. Below the match's winning tally the copy goes to the height screen's init, and the next
+// round of the match starts from there at once (subsequentRound). At it the match is recorded as won or
+// lost, and the copy goes to the end-of-match screen (ROOM_RESULT, enterRoomResult in
+// render/screens/room/room_screens.h) as the match's winner or loser - in a room telling the host how it
+// ended, and in a Host Game waiting there for the master's Start, which takes both copies to the height
+// screen for the next match.
 void twoPlayerRematch(GameContext& game);
 
 // ── Installer ───────────────────────────────────────────────────────────────────────────────────────

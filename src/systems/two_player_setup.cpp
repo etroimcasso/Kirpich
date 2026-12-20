@@ -1,5 +1,6 @@
 #include "systems/two_player_setup.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -19,6 +20,7 @@
 #include "data/scene_sprites.h"
 #include "data/sfx.h"
 #include "data/tilemaps.h"  // kMultiplayerDifficultyTilemap, kMultiplayerGameplayTilemap
+#include "render/screens/get_ready/get_ready.h"  // installGetReady
 #include "retropp/input.h"  // actionId
 #include "state/link_state.h"
 #include "state/playing_field_state.h"
@@ -157,26 +159,22 @@ void walkHeightCursor(GameContext& game, std::uint8_t& height) {
 
 // GameState_17.startGameplay + 3 (tetris.asm:1113-1139), the round start. Reached from the height
 // screen on a first round, after its object clear, and from the difficulty init on a rematch, which
-// cleared the objects itself.
+// cleared the objects itself. A send still pending is withdrawn, so the master clocks no byte at the slave
+// before the bulk transfer.
 //
-// A first round goes to the round init on the next tick, the master laying its starting garbage on
-// the way. A rematch lays the master's garbage and runs the whole round init now, in the same tick - the
-// original jumps into GameState_18 just past its screen-off call ($828), which is the rest of it.
+// The master lays its starting garbage. A first round then goes to the round init on the next tick; a
+// rematch runs the whole round init now, in the same tick - the original jumps into GameState_18 just past
+// its screen-off call ($828), which is the rest of it. Either way the round init ends in the countdown.
 void roundStart(GameContext& game, const TwoPlayerWiring& wiring) {
-    const auto layGarbage = [&game, &wiring] {
-        if (!isMaster(game)) {
-            return;
-        }
+    game.multiplayer.sendPending = 0;
+    if (isMaster(game)) {
         game.flow.completedRowCount = 0;
         vm::initGarbage(game, wiring.garbageFold, vm::kMultiplayerGarbageTopRow);
-    };
-
+    }
     if (!game.multiplayer.subsequentRound) {
         game.flow.gameState = GameState::INIT_2P_GAME;
-        layGarbage();
         return;
     }
-    layGarbage();
     initTwoPlayerRound(game, wiring.profile);
 }
 
@@ -401,7 +399,7 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
     MultiplayerState& multiplayer = game.multiplayer;
 
     if (isMaster(game)) {
-        // A starts the round as Start does, as it confirms the music on the screen before.
+        // A sends the start code as Start does, as it confirms the music on the screen before.
         if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
             multiplayer.tx                = kSerialStartGame;
             multiplayer.transferCompleted = 0;
@@ -506,8 +504,11 @@ void initTwoPlayerRound(GameContext& game, const PlayerProfile* profile) {
     game.display.secondMap[kHeightRow][kHeightCol] = height;
 
     flow.gameType             = GameType::TYPE_B;
-    flow.gameState            = GameState::INIT_2P_GAME_2;
     multiplayer.protocolState = SerialState::RECEIVE;
+
+    // The countdown, from 3, over the round's screen; the bulk transfer follows it.
+    game.getReady.reset();
+    flow.gameState = GameState::GET_READY;
 }
 
 void twoPlayerBulkTransfer(GameContext& game, const NowNanos& now) {
@@ -648,6 +649,7 @@ void onRulesArrived(GameContext& game, const RulesFrame& frame) {
     }
     game.flow.twoPlayerHeart       = frame.heart;
     game.flow.twoPlayerRules.ghost = frame.ghost;
+    game.flow.twoPlayerRules.wins  = std::max(frame.wins, kWinsLow);
     setTwoPlayerGravity(game.flow);
 }
 
@@ -675,6 +677,7 @@ void installTwoPlayerSetupHandlers(GameStateDispatcher& dispatcher, TwoPlayerWir
         twoPlayerBulkTransfer(g, now);
     });
     dispatcher.setHandler(GameState::PREPARE_GARBAGE, prepareTwoPlayerRound);
+    installGetReady(dispatcher);
 }
 
 }  // namespace kirpich::systems

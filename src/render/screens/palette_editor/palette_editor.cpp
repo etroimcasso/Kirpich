@@ -1,6 +1,5 @@
 #include "render/screens/palette_editor/palette_editor.h"
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -9,11 +8,15 @@
 #include <kirpich/action.h>
 #include <kirpich/game_state.h>
 
-#include "data/sfx.h"         // SquareSfxId
-#include "render/palettes.h"  // freshCustomPalette
-#include "retropp/input.h"    // actionId
+#include "data/sfx.h"                              // SquareSfxId
+#include "render/components/number_entry.h"        // numberEntryHit
+#include "render/palettes.h"                       // freshCustomPalette
+#include "render/screens/palette_editor/layout.h"  // the mouse's rows, channels and arrows
+#include "retropp/input.h"                         // actionId
+#include "systems/back_button.h"
+#include "systems/field_row.h"                     // pointAtRow
 #include "systems/game_state_dispatcher.h"
-#include "systems/input.h"    // keyRepeatFire
+#include "systems/number_entry.h"
 #include "systems/yes_no_question.h"
 
 namespace kirpich::systems {
@@ -23,6 +26,8 @@ namespace {
 bool pressed(const GameContext& game, Action action) {
     return game.joypad.pressed.test(retropp::actionId(action));
 }
+
+namespace layout = render::palette_editor;
 
 bool held(const GameContext& game, Action action) {
     return game.joypad.held.test(retropp::actionId(action));
@@ -146,15 +151,18 @@ void clearPreset(GameContext& game, const SettingsWiring& settings,
     }
 }
 
+// A channel's value is entered in three places, 000-255.
+constexpr std::uint8_t kChannelPlaces = 3;
+
 void enterValue(GameContext& game, const CustomPaletteWiring& wiring) {
     PaletteEditorState&              ui    = game.paletteEditor;
     const std::optional<std::size_t> shade = shadeOf(ui.row);
     if (!shade || wiring.palettes == nullptr) {
         return;
     }
-    ui.entering            = true;
-    ui.place               = DigitPlace::HUNDREDS;
-    ui.valueOnEntry        = channelValue(wiring.palettes->working, *shade, ui.channel);
+    ui.entering.emplace();
+    openNumberEntry(*ui.entering, channelValue(wiring.palettes->working, *shade, ui.channel), 0, 255,
+                    kChannelPlaces);
     game.flow.keyRepeatTimer = 0;
 }
 
@@ -196,49 +204,38 @@ void choose(GameContext& game, const CustomPaletteWiring& wiring) {
 
 // ── An entered value ──────────────────────────────────────────────────────────────────────────────
 
-void stepValue(GameContext& game, const CustomPaletteWiring& wiring, int delta) {
+// The entered value into the working palette, put into effect and written, when the entry holds another
+// value than the channel. Every step, typed digit and click that changes the entry passes through here.
+void writeEntered(GameContext& game, const CustomPaletteWiring& wiring) {
     const PaletteEditorState&        ui    = game.paletteEditor;
     const std::optional<std::size_t> shade = shadeOf(ui.row);
-    if (!shade || wiring.palettes == nullptr) {
+    if (!ui.entering || !shade || wiring.palettes == nullptr) {
         return;
     }
-    const std::uint8_t value = channelValue(wiring.palettes->working, *shade, ui.channel);
-    const std::uint8_t next  = steppedValue(value, ui.place, delta);
-    if (next == value) {
+    const auto value = static_cast<std::uint8_t>(ui.entering->value);
+    if (channelValue(wiring.palettes->working, *shade, ui.channel) == value) {
         return;
     }
-    setChannelValue(wiring.palettes->working, *shade, ui.channel, next);
+    setChannelValue(wiring.palettes->working, *shade, ui.channel, value);
     commitWorking(wiring);
-    cue(game, SquareSfxId::TINK);
-}
-
-void movePlace(GameContext& game, int delta) {
-    const int next = static_cast<int>(game.paletteEditor.place) + delta;
-    if (next < static_cast<int>(DigitPlace::HUNDREDS) || next > static_cast<int>(DigitPlace::ONES)) {
-        return;
-    }
-    game.paletteEditor.place = static_cast<DigitPlace>(next);
-    cue(game, SquareSfxId::TINK);
 }
 
 void keepValue(GameContext& game) {
-    game.paletteEditor.entering = false;
+    game.paletteEditor.entering.reset();
+    game.paletteEditor.pointedRow.reset();
     cue(game, SquareSfxId::TINK);
 }
 
 // B: the value goes back to what it was when it was entered, unannounced.
 void cancelValue(GameContext& game, const CustomPaletteWiring& wiring) {
-    PaletteEditorState&              ui    = game.paletteEditor;
-    const std::optional<std::size_t> shade = shadeOf(ui.row);
-    ui.entering                            = false;
-    if (!shade || wiring.palettes == nullptr) {
+    PaletteEditorState& ui = game.paletteEditor;
+    if (!ui.entering) {
         return;
     }
-    if (channelValue(wiring.palettes->working, *shade, ui.channel) == ui.valueOnEntry) {
-        return;
-    }
-    setChannelValue(wiring.palettes->working, *shade, ui.channel, ui.valueOnEntry);
-    commitWorking(wiring);
+    ui.entering->value = ui.entering->valueOnEntry;
+    writeEntered(game, wiring);
+    ui.entering.reset();
+    ui.pointedRow.reset();
 }
 
 // ── A question ────────────────────────────────────────────────────────────────────────────────────
@@ -301,23 +298,6 @@ constexpr std::array kWalkBinds{
          [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { leave(g); }},
 };
 
-// Up and Down are not here: an entered value reads them as held, on the key repeat, ahead of this
-// table (paletteEditor).
-constexpr std::array kEnteringBinds{
-    Bind{Action::MenuLeft,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { movePlace(g, -1); }},
-    Bind{Action::MenuRight,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { movePlace(g, +1); }},
-    Bind{Action::Confirm,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { keepValue(g); }},
-    Bind{Action::Start,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { keepValue(g); }},
-    Bind{Action::Back,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring& w) {
-             cancelValue(g, w);
-         }},
-};
-
 void dispatch(GameContext& game, const SettingsWiring& settings, const CustomPaletteWiring& wiring,
               std::span<const Bind> binds) {
     for (const Bind& bind : binds) {
@@ -328,35 +308,138 @@ void dispatch(GameContext& game, const SettingsWiring& settings, const CustomPal
     }
 }
 
-// An entered value's frame: Up, then Down, on the key repeat - a press steps at once, a hold steps
-// again after 23 frames and every 9 after that - and only then the table. A held direction is the
-// whole frame's input.
-void enteringFrame(GameContext& game, const SettingsWiring& settings,
-                   const CustomPaletteWiring& wiring) {
-    const bool upPressed   = pressed(game, Action::MenuUp);
-    const bool upHeld      = held(game, Action::MenuUp);
-    const bool downPressed = pressed(game, Action::MenuDown);
-    const bool downHeld    = held(game, Action::MenuDown);
+// An entered value's frame: the number entry's (numberEntryFrame), then the channel written from it. A keeps
+// the value with a cue; B and Escape put it back, unannounced. Tab, the next field, has none to go to here.
+void enteringFrame(GameContext& game, const CustomPaletteWiring& wiring) {
+    PaletteEditorState&     ui     = game.paletteEditor;
+    const NumberEntryResult result = numberEntryFrame(game, *ui.entering);
+    writeEntered(game, wiring);
+    switch (result) {
+        case NumberEntryResult::KEPT:
+            keepValue(game);
+            return;
+        case NumberEntryResult::RESTORED:
+            ui.entering.reset();
+            ui.pointedRow.reset();
+            return;
+        case NumberEntryResult::EDITING:
+        case NumberEntryResult::NEXT_FIELD:
+            return;
+    }
+}
 
-    if (upPressed || upHeld) {
-        if (keyRepeatFire(game.flow.keyRepeatTimer, upPressed, upHeld)) {
-            stepValue(game, wiring, +1);
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// A click on the entered value: its arrows step the value or move its place, and a digit picks that place
+// (clickNumberEntry), the channel written from it. A click in the value's own column, beside its digits,
+// does nothing. Answers whether the click was the value's.
+bool clickEnteredValue(GameContext& game, const CustomPaletteWiring& wiring) {
+    PaletteEditorState&              ui    = game.paletteEditor;
+    const std::optional<std::size_t> shade = shadeOf(ui.row);
+    if (!ui.entering || !shade) {
+        return false;
+    }
+    if (clickNumberEntry(game, *ui.entering, layout::valueLayout(*shade, ui.channel))) {
+        writeEntered(game, wiring);
+        return true;
+    }
+    const retropp::Vec2i at = game.joypad.pointer.cursor;
+    return layout::paletteEditorRowAt(at.x, at.y) == ui.row && layout::channelAt(at.x) == ui.channel;
+}
+
+// What a left click on a row does once the cursor is there: on the preset's arrows it steps the preset, on
+// an action it acts as A does, and on a shade's value it enters it.
+void clickRow(GameContext& game, const CustomPaletteWiring& wiring, bool onValue) {
+    const PaletteEditorRow row = game.paletteEditor.row;
+    const retropp::Vec2i   at  = game.joypad.pointer.cursor;
+    if (row == PaletteEditorRow::PRESET) {
+        if (const int delta = layout::presetArrowAt(at.x, at.y); delta != 0) {
+            stepPreset(game, wiring, delta);
         }
+    } else if (!shadeOf(row) || onValue) {
+        choose(game, wiring);
+    }
+}
+
+// The mouse moving, with no button, while a value is entered: the value stays entered, and the cursor is drawn on the
+// row and the channel the mouse is over, where its next click lands - nothing while the mouse is on the entered
+// value, its digits and its arrows, or on its own row and channel.
+void pointWhileEntering(GameContext& game, std::optional<PaletteEditorRow> over,
+                        std::optional<ColorChannel> channel) {
+    PaletteEditorState&              ui    = game.paletteEditor;
+    const PointerState&              mouse = game.joypad.pointer;
+    const std::optional<std::size_t> shade = shadeOf(ui.row);
+    if (!over || !shade) {
         return;
     }
-    if (downPressed || downHeld) {
-        if (keyRepeatFire(game.flow.keyRepeatTimer, downPressed, downHeld)) {
-            stepValue(game, wiring, -1);
-        }
-        return;
+    const bool onValue = render::numberEntryHit(layout::valueLayout(*shade, ui.channel), *ui.entering,
+                                                mouse.cursor.x, mouse.cursor.y)
+                             .has_value();
+    const ColorChannel at = channel.value_or(ui.channel);
+    if (onValue || (*over == ui.row && at == ui.channel)) {
+        ui.pointedRow.reset();
+    } else {
+        ui.pointedRow     = over;
+        ui.pointedChannel = at;
     }
-    dispatch(game, settings, wiring, kEnteringBinds);
+    showRowCursor(game);
+}
+
+// The mouse, ahead of the buttons. The right button puts an entered value back and closes it, as B does,
+// and with none entered it leaves, as does a click on the back arrow. Moving onto a row puts the cursor
+// there, and on a shade row onto a channel's value the channel; with a value entered, moving leaves it
+// entered and draws the cursor where the next click lands (pointWhileEntering). A left click on the
+// entered value is the value's (clickEnteredValue); anywhere else it keeps the value, as A does, and then
+// moves the cursor and acts where it landed (clickRow). Answers whether one of its buttons was the frame's.
+bool pointerFrame(GameContext& game, const CustomPaletteWiring& wiring) {
+    PaletteEditorState& ui    = game.paletteEditor;
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen) {
+        return false;
+    }
+    if (ui.entering && mouse.rightClicked) {
+        cancelValue(game, wiring);
+        return true;
+    }
+    if (mouseGoesBack(mouse)) {
+        leave(game);
+        return true;
+    }
+    if (ui.entering && mouse.clicked) {
+        if (clickEnteredValue(game, wiring)) {
+            ui.pointedRow.reset();
+            return true;
+        }
+        keepValue(game);
+    }
+
+    const std::optional<PaletteEditorRow> over = layout::paletteEditorRowAt(mouse.cursor.x, mouse.cursor.y);
+    const std::optional<ColorChannel>     channel =
+        over && shadeOf(*over) ? layout::channelAt(mouse.cursor.x) : std::nullopt;
+    if (!ui.entering) {
+        ui.pointedRow.reset();
+    } else if (mouse.moved && !mouse.clicked) {
+        pointWhileEntering(game, over, channel);
+        return false;
+    }
+    const bool entered = ui.entering.has_value();
+    std::optional<std::uint8_t> pointed;  // the editor keeps its own, with the channel (pointWhileEntering)
+    const bool                  clicked = pointAtRow(game, ui.row, pointed, over, entered);
+    if (channel && (clicked || (mouse.moved && !entered))) {
+        ui.channel = *channel;
+    }
+    if (!clicked) {
+        return mouse.clicked;
+    }
+    clickRow(game, wiring, channel.has_value());
+    return true;
 }
 
 }  // namespace
 
 void openPaletteEditor(GameContext& game, const CustomPalettes* palettes) {
     game.paletteEditor.reset();
+    game.paletteEditor.mouseHere = mouseHereOnOpening(game.joypad.pointer);
     if (palettes != nullptr) {
         game.paletteEditor.preset = savedSlotOf(*palettes).value_or(1);
     }
@@ -371,11 +454,6 @@ bool presetCanStep(std::uint8_t preset, const CustomPalettes* palettes, int delt
     }
     const int next = static_cast<int>(preset) + delta;
     return next >= 1 && next <= static_cast<int>(kCustomPaletteSlotCount);
-}
-
-std::uint8_t steppedValue(std::uint8_t value, DigitPlace place, int delta) noexcept {
-    const int next = static_cast<int>(value) + delta * placeStep(place);
-    return static_cast<std::uint8_t>(std::clamp(next, 0, 255));
 }
 
 bool paletteEditorActionCanAct(PaletteEditorRow action, std::uint8_t preset,
@@ -398,18 +476,26 @@ bool paletteEditorActionCanAct(PaletteEditorRow action, std::uint8_t preset,
 
 void paletteEditor(GameContext& game, const SettingsWiring& settings,
                    const CustomPaletteWiring& palettes) {
+    PaletteEditorState& ui = game.paletteEditor;
     blinkScreenCursor(game);
-    game.paletteEditor.previewing = held(game, Action::Select);
-    if (game.paletteEditor.previewing) {
+    ui.mouseHere  = mouseHereNow(ui.mouseHere, game.joypad.pointer);
+    ui.previewing = held(game, Action::Select);
+    if (ui.previewing) {
         return;
     }
-    if (game.paletteEditor.question != PaletteEditorQuestion::NONE) {
+    if (ui.question != PaletteEditorQuestion::NONE) {
         questionFrame(game, settings, palettes);
-    } else if (game.paletteEditor.entering) {
-        enteringFrame(game, settings, palettes);
+    } else if (pointerFrame(game, palettes)) {
+        return;
+    } else if (ui.entering) {
+        enteringFrame(game, palettes);
     } else {
         dispatch(game, settings, palettes, kWalkBinds);
     }
+}
+
+bool paletteEditorEntering(const GameContext& game) noexcept {
+    return game.flow.gameState == GameState::PALETTE_EDITOR && game.paletteEditor.entering.has_value();
 }
 
 void installPaletteEditor(GameStateDispatcher& dispatcher, SettingsWiring settings,

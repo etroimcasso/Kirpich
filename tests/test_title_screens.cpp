@@ -362,6 +362,27 @@ TEST(TitleScreens, TitleInitVectors) {
     }
 }
 
+// The title screen opens with the cursor in the column the one/two-player flag names, from its first frame: a
+// return from two-player shows it on 2P at once rather than on 1P for a frame.
+TEST(TitleScreens, TheCursorOpensOnThePlayerCountItWasLeftOn) {
+    GameContext twoPlayers;
+    twoPlayers.multiplayer.isMultiplayer = true;
+    kirpich::systems::initTitleScreen(twoPlayers);
+    EXPECT_EQ(twoPlayers.engine.oam[0], (OamEntry{.y = kCursorY, .x = kCursorX2P, .tile = kCursorTile}));
+
+    GameContext heart;
+    heart.multiplayer.isMultiplayer = true;
+    heart.flow.heartMode            = 1;
+    kirpich::systems::initTitleScreen(heart);
+    EXPECT_EQ(heart.engine.oam[0].x, static_cast<std::uint8_t>(kCursorX2P - 1)) << "the heart's own place by the 2";
+
+    GameContext onePlayer;
+    onePlayer.screens.titleSettingsSelected = true;
+    kirpich::systems::initTitleScreen(onePlayer);
+    EXPECT_EQ(onePlayer.engine.oam[0].x, kCursorX1P) << "back on the player-count row, on 1P";
+    EXPECT_EQ(onePlayer.engine.oam[0].y, kCursorY);
+}
+
 // ── Test 4: TitleCursorVectors ──────────────────────────────────────────────────────────────────────
 // GameState_07 cursor input (tetris.asm:657-731): Right moves 1P->2P only; Left moves 2P->1P only; the
 // OAM X is placed accordingly; nothing else changes.

@@ -49,6 +49,7 @@
 #include "state/screen_ui_state.h"
 #include "state/settings.h"
 #include "systems/game_context.h"
+#include "systems/number_entry.h"
 #include "systems/palette_settings_screen.h"
 #include "systems/settings_screen.h"
 
@@ -60,7 +61,6 @@ using kirpich::Action;
 using kirpich::ColorChannel;
 using kirpich::CustomPalettes;
 using kirpich::CustomPaletteSlot;
-using kirpich::DigitPlace;
 using kirpich::GameState;
 using kirpich::PaletteEditorQuestion;
 using kirpich::PaletteEditorRow;
@@ -302,6 +302,14 @@ constexpr std::array kNoPreviewKeys{
     std::string_view{"digit-down"},
 };
 
+// A channel's value entered at `place` (0 the hundreds), as the editor opens one.
+kirpich::systems::NumberEntry channelEntry(std::uint32_t value, std::uint8_t place) {
+    kirpich::systems::NumberEntry entry;
+    kirpich::systems::openNumberEntry(entry, value, 0, 255, 3);
+    entry.place = place;
+    return entry;
+}
+
 }  // namespace
 
 // ── The logic ─────────────────────────────────────────────────────────────────────────────────────
@@ -332,7 +340,7 @@ TEST(PalettePreview, NoTableRunsWhilePreviewing) {
         Session s(probe);
         s.toRow(PaletteEditorRow::SHADE_1);
         s.step({Action::Select, Action::Confirm});
-        EXPECT_FALSE(s.ui().entering) << "A does not enter the value";
+        EXPECT_FALSE(s.ui().entering.has_value()) << "A does not enter the value";
         EXPECT_EQ(s.sound(), SquareSfxId::NONE);
         s.step({Action::Select, Action::MenuDown});
         EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_1) << "Down does not move the row";
@@ -364,7 +372,7 @@ TEST(PalettePreview, NoTableRunsWhilePreviewing) {
         Session s(probe);
         s.toRow(PaletteEditorRow::SHADE_1);
         s.step({Action::Confirm});
-        ASSERT_TRUE(s.ui().entering);
+        ASSERT_TRUE(s.ui().entering.has_value());
         s.game.flow.keyRepeatTimer = 5;
         const int applies          = probe.applies;
         const int saves            = probe.saves;
@@ -378,7 +386,7 @@ TEST(PalettePreview, NoTableRunsWhilePreviewing) {
         EXPECT_EQ(probe.applies, applies);
         EXPECT_EQ(probe.saves, saves);
         EXPECT_EQ(s.game.flow.keyRepeatTimer, 5);
-        EXPECT_TRUE(s.ui().entering);
+        EXPECT_TRUE(s.ui().entering.has_value());
     }
 
     // A question up with "yes" chosen: A does not answer it.
@@ -408,7 +416,7 @@ TEST(PalettePreview, ReleasingResumesTheEditorWhereItWas) {
     s.toRow(PaletteEditorRow::SHADE_2);
     s.step({Action::Confirm});
     s.step({Action::MenuRight});
-    ASSERT_EQ(s.ui().place, DigitPlace::TENS);
+    ASSERT_EQ(s.ui().entering->place, 1);
     const PaletteEditorState before = s.ui();
 
     s.game.flow.timer1           = 0;
@@ -679,8 +687,7 @@ TEST(PalettePreview, ThePreviewTakesTheScreenFromAQuestionAndAnEnteredValue) {
     }
 
     const auto entering = draw(PaletteEditorState{.row        = PaletteEditorRow::SHADE_1,
-                                                  .entering   = true,
-                                                  .place      = DigitPlace::TENS,
+                                                  .entering   = channelEntry(0, 1),
                                                   .previewing = true},
                                p, true);
     const auto content  = spritesOf(entering);
@@ -702,13 +709,12 @@ TEST(PalettePreview, ThePreviewTakesTheScreenFromAQuestionAndAnEnteredValue) {
 // walls - swept over every mode the preview can be held from, saved and unsaved.
 TEST(PalettePreview, EveryPreviewFrameNamesEachObjectOnceAndStaysBetweenTheWalls) {
     std::vector<PaletteEditorState> states{PaletteEditorState{.preset = 4, .previewing = true}};
-    for (const DigitPlace place : {DigitPlace::HUNDREDS, DigitPlace::TENS, DigitPlace::ONES}) {
+    for (const std::uint8_t place : {0, 1, 2}) {
         for (const PaletteEditorRow row : {PaletteEditorRow::SHADE_1, PaletteEditorRow::SHADE_4}) {
             for (const ColorChannel channel : kChannels) {
                 states.push_back(PaletteEditorState{.row        = row,
                                                     .channel    = channel,
-                                                    .entering   = true,
-                                                    .place      = place,
+                                                    .entering   = channelEntry(0, place),
                                                     .previewing = true});
             }
         }

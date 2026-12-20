@@ -22,11 +22,13 @@
 #include "retropp/input.h"   // actionId
 #include "state/playing_field_state.h"
 #include "state/sprite_renderer_state.h"
+#include "render/screens/room/room_screens.h"  // openRoomMenu
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/line_clear.h"    // checkForCompletedRows, moveBlocksDownAfterLineClear, clearLineClearsList
 #include "systems/stats.h"         // beginRound, endRound, pauseRound, resumeRound
 #include "systems/menu_screens.h"  // clearOamObjects
+#include "systems/picture.h"       // hostsRoomRound
 #include "systems/piece.h"         // rotateAndShiftPiece, dropPiece, lockPieceIntoBackground, nextPiece
 #include "systems/readouts.h"      // printLevel, printLinesSeed, printStartHeight, printRise, copyLinesToSecondMap
 #include "systems/rising_floor.h"  // armRiseCounter
@@ -141,6 +143,11 @@ void stampPauseMessage(BackgroundMap& map) {
 void stampSettingsHint(BackgroundMap& map) {
     writeMapText(map, kSettingsHintRow, kSettingsHintCol + 1, "hit a");
     writeMapText(map, kSettingsHintRow + 1, kSettingsHintCol, "settings");
+}
+
+void stampRoomHint(BackgroundMap& map) {
+    writeMapText(map, kRoomHintRow, centeredInField(kRoomHintSelectWords), kRoomHintSelectWords);
+    writeMapText(map, kRoomHintRow + 1, centeredInField(kRoomHintRoomWords), kRoomHintRoomWords);
 }
 
 void printTwoPlayerPause(BackgroundMap& map) {
@@ -364,6 +371,12 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     // init runs on the next tick.
     if (game.flow.paused && pressed(game, Action::Confirm)) {
         openSettings(game);
+        return true;
+    }
+
+    // On a room host's paused round Select opens the Room menu over it, which returns here still paused.
+    if (game.flow.paused && hostsRoomRound(game) && pressed(game, Action::Select)) {
+        openRoomMenu(game, GameState::TWO_PLAYER_GAME);
         return true;
     }
 

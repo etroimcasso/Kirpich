@@ -47,12 +47,13 @@ GameContext settingsOver(GameState from, GameState showing) {
 constexpr std::array kEveryTwoPlayerState{
     GameState::INIT_2P_MUSIC_SELECTION, GameState::SELECT_2P_MUSIC,
     GameState::INIT_2P_DIFFICULTY,      GameState::SELECT_2P_HEIGHT,
+    GameState::GET_READY,
     GameState::INIT_2P_GAME,            GameState::INIT_2P_GAME_2,
     GameState::PREPARE_GARBAGE,         GameState::TWO_PLAYER_GAME,
     GameState::TWO_PLAYER_END_JINGLE,   GameState::INIT_2P_VICTORY,
     GameState::INIT_2P_DEFEAT,          GameState::INIT_2P_GAME_3,
     GameState::TWO_PLAYER_VICTORY,      GameState::TWO_PLAYER_DEFEAT,
-    GameState::LINK_DROPPED,
+    GameState::LINK_DROPPED,            GameState::REMOVED_BY_HOST,
 };
 
 constexpr std::array kSettingsScreens{
@@ -89,15 +90,75 @@ TEST(Picture, EveryTwoPlayerStateTakesTheWiderPicture) {
     }
 }
 
+// A room's result screen, its Room Updates page, its tie-breaker screen and its choice screen follow the result
+// screens into the wide picture.
+TEST(Picture, ARoomsEndOfMatchScreensTakeTheWiderPicture) {
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_RESULT)), Picture::TWO_PLAYER);
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_UPDATES)), Picture::TWO_PLAYER);
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_TIE_BREAK)), Picture::TWO_PLAYER);
+    EXPECT_EQ(pictureFor(at(GameState::ROOM_CHOICE)), Picture::TWO_PLAYER);
+}
+
+// The Room menu, and another player's profile opened from it, take the picture of the screen the menu opened from:
+// the wide one over the watched match, the Game Boy's over the lobby. The player's own profile is the Game Boy's
+// whatever the menu last held.
+TEST(Picture, TheRoomMenuTakesThePictureItOpenedFrom) {
+    GameContext menu = at(GameState::ROOM_MENU);
+    menu.roomScreen.menu.returnTo = GameState::SPECTATING;
+    EXPECT_EQ(pictureFor(menu), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(menu)) << "centered";
+    menu.roomScreen.menu.returnTo = GameState::ROOM_LOBBY;
+    EXPECT_EQ(pictureFor(menu), Picture::GAME_BOY);
+
+    GameContext profile                  = at(GameState::PROFILE);
+    profile.roomScreen.menu.returnTo     = GameState::SPECTATING;
+    profile.profileScreen.viewingSeat    = 1;
+    EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER);
+    profile.roomScreen.menu.returnTo = GameState::ROOM_LOBBY;
+    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY);
+    profile.roomScreen.menu.returnTo = GameState::SPECTATING;
+    profile.profileScreen.viewingSeat.reset();
+    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
+}
+
+// Over the host's paused round the menu, and another player's profile opened from it, take the wide picture,
+// centered, as the settings over the round do; they are what roomMenuOverTwoPlayerRound answers, and nothing else is.
+TEST(Picture, TheRoomMenuOverTheHostsRoundTakesTheWiderPicture) {
+    GameContext menu              = at(GameState::ROOM_MENU);
+    menu.roomScreen.menu.returnTo = GameState::TWO_PLAYER_GAME;
+    EXPECT_EQ(pictureFor(menu), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(menu)) << "centered";
+    EXPECT_TRUE(kirpich::systems::roomMenuOverTwoPlayerRound(menu));
+
+    GameContext profile               = at(GameState::PROFILE);
+    profile.roomScreen.menu.returnTo  = GameState::TWO_PLAYER_GAME;
+    profile.profileScreen.viewingSeat = 1;
+    EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(profile)) << "centered";
+    EXPECT_TRUE(kirpich::systems::roomMenuOverTwoPlayerRound(profile));
+    profile.profileScreen.viewingSeat.reset();
+    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
+    EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(profile));
+
+    for (const GameState from : {GameState::ROOM_LOBBY, GameState::SPECTATING}) {
+        GameContext other              = at(GameState::ROOM_MENU);
+        other.roomScreen.menu.returnTo = from;
+        EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(other)) << static_cast<int>(from);
+    }
+    GameContext round              = at(GameState::TWO_PLAYER_GAME);
+    round.roomScreen.menu.returnTo = GameState::TWO_PLAYER_GAME;
+    EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(round)) << "the round itself";
+}
+
 // The title screen's two-player flag is its cursor, so it says nothing about the picture.
 TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
     for (const bool cursorOnTwoPlayers : {false, true}) {
         for (const GameState state :
              {GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::HOST_WAITING,
-              GameState::GAME_OPTIONS, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
+              GameState::GAME_RULES, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
               GameState::JOIN_CONFIRM, GameState::PROFILE, GameState::EDIT_PROFILE,
               GameState::ICON_EDITOR, GameState::ICON_LIBRARY, GameState::USERNAME_REQUIRED,
-              GameState::NORMAL_GAMEPLAY}) {
+              GameState::HOST_ROOM_SETUP, GameState::ROOM_LOBBY, GameState::NORMAL_GAMEPLAY}) {
             EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
                 << static_cast<int>(state);
         }
@@ -130,12 +191,12 @@ TEST(Picture, TheSettingsKeepThePictureTheyWereOpenedOver) {
 
 // ── What shares it ────────────────────────────────────────────────────────────────────────────────
 
-// The round is up from the tick that drew it to the tick that draws the result screen over it. The
-// height screen is still up while INIT_2P_GAME waits to run, and the final board is while the result
-// screen's init waits out its delay.
+// The round is up from the tick that drew it - the countdown is counted over it - to the tick that draws
+// the result screen over it. The height screen is still up while INIT_2P_GAME waits to run, and the final
+// board is while the result screen's init waits out its delay.
 TEST(Picture, TheRoundIsOnScreenFromItsDrawingToTheResultScreens) {
     for (const GameState state :
-         {GameState::INIT_2P_GAME_2, GameState::PREPARE_GARBAGE, GameState::TWO_PLAYER_GAME,
+         {GameState::GET_READY, GameState::INIT_2P_GAME_2, GameState::PREPARE_GARBAGE, GameState::TWO_PLAYER_GAME,
           GameState::TWO_PLAYER_END_JINGLE, GameState::INIT_2P_VICTORY, GameState::INIT_2P_DEFEAT}) {
         EXPECT_TRUE(twoPlayerRoundOnScreen(at(state))) << static_cast<int>(state);
     }
@@ -148,6 +209,28 @@ TEST(Picture, TheRoundIsOnScreenFromItsDrawingToTheResultScreens) {
     }
 }
 
+// A two-player match is up from the music screen to the result screens, the curtain only in a two-player round.
+// The end-of-match screen, the notices and the settings over a pause are not the match.
+TEST(Picture, TheMatchIsOnScreenFromTheMusicScreenToTheResultScreens) {
+    using kirpich::systems::twoPlayerMatchOnScreen;
+    for (const GameState state : kEveryTwoPlayerState) {
+        const bool notice = state == GameState::LINK_DROPPED || state == GameState::REMOVED_BY_HOST;
+        EXPECT_EQ(twoPlayerMatchOnScreen(at(state)), !notice) << static_cast<int>(state);
+    }
+    for (const GameState state : {GameState::INIT_GAME_OVER, GameState::GAME_OVER_CURTAIN}) {
+        EXPECT_TRUE(twoPlayerMatchOnScreen(at(state, true)));
+        EXPECT_FALSE(twoPlayerMatchOnScreen(at(state, false)));
+    }
+    for (const GameState state : {GameState::ROOM_RESULT, GameState::ROOM_UPDATES, GameState::ROOM_LOBBY,
+                                  GameState::TITLE_SCREEN, GameState::NORMAL_GAMEPLAY}) {
+        EXPECT_FALSE(twoPlayerMatchOnScreen(at(state))) << static_cast<int>(state);
+    }
+    for (const GameState screen : kSettingsScreens) {
+        EXPECT_FALSE(twoPlayerMatchOnScreen(settingsOver(GameState::TWO_PLAYER_GAME, screen)))
+            << static_cast<int>(screen);
+    }
+}
+
 // Over a pause the settings stand alone, centered as every screen but a round is, with no opponent's
 // field. The tick that opens them has painted nothing yet, so the round is still up for it.
 TEST(Picture, TheSettingsOverAPauseAreCentered) {
@@ -157,6 +240,31 @@ TEST(Picture, TheSettingsOverAPauseAreCentered) {
         EXPECT_EQ(kirpich::render::screenOffsetX(kTwoPlayerPicture, round),
                   screen == GameState::INIT_SETTINGS ? 0 : 48)
             << static_cast<int>(screen);
+    }
+}
+
+// A watcher sees the match in the wide picture, laid out as the master's relayed screen says: at the left beside
+// the challenger's field while the master's round is up, centered otherwise. The settings opened over a watched
+// match keep the wide picture and stand centered, the tick that opens them included; it is not the match.
+TEST(Picture, AWatchedMatchIsLaidOutAsTheMastersScreen) {
+    using kirpich::systems::settingsOverSpectating;
+    using kirpich::systems::twoPlayerMatchOnScreen;
+    GameContext watching = at(GameState::SPECTATING);
+    EXPECT_EQ(pictureFor(watching), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(watching)) << "the master's music screen";
+    EXPECT_FALSE(twoPlayerMatchOnScreen(watching)) << "a watcher's own screen is no match it sends";
+    watching.room.watched.screen.roundOnScreen = true;
+    EXPECT_TRUE(twoPlayerRoundOnScreen(watching)) << "the master's round";
+
+    for (const GameState screen : kSettingsScreens) {
+        GameContext over = settingsOver(GameState::SPECTATING, screen);
+        over.room.watched.screen.roundOnScreen = true;
+        EXPECT_EQ(pictureFor(over), Picture::TWO_PLAYER) << static_cast<int>(screen);
+        EXPECT_FALSE(twoPlayerRoundOnScreen(over)) << static_cast<int>(screen);
+        EXPECT_FALSE(twoPlayerMatchOnScreen(over)) << static_cast<int>(screen);
+        EXPECT_TRUE(settingsOverSpectating(over));
+        EXPECT_FALSE(settingsOverTwoPlayerRound(over));
+        EXPECT_FALSE(settingsOverSpectating(settingsOver(GameState::TWO_PLAYER_GAME, screen)));
     }
 }
 

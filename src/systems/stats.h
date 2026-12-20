@@ -98,12 +98,12 @@ void recordGarbageSent(GameContext& game, std::uint8_t rows);
 // An attack of `rows` rows has risen into this side's field.
 void recordGarbageReceived(GameContext& game, std::uint8_t rows);
 
-// A side has reached four wins, shown as five: count the match as won or lost by this side's tally,
-// let its round count compete for the longest, and close the match block.
+// A side's tally has won the match (winningTally, systems/two_player_round.h): count the match as won or lost
+// by this side's tally, let its round count compete for the longest, and close the match block.
 void recordMatchEnd(GameContext& game);
 
-// The match ended before either side reached four wins - a reset, a quit, or the link dropping: count
-// it as abandoned and close the match block.
+// The match ended before either side's tally won it - a reset, a quit, or the link dropping: count it as
+// abandoned and close the match block.
 void recordMatchAbandoned(GameContext& game);
 
 // The other copy has left the link. Counted whether or not a match is open.

@@ -5,7 +5,7 @@
 
 ## Concept
 
-Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds wins the match. Each player sees the other's field beside their own, and the other's stack as the game's own gauge, pauses together when either of them pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
+Two-player play as the game plays it: two copies, each playing its own field, racing to thirty lines. Clearing two or more rows at once sends garbage up the other player's field; the first to clear their lines, or the last not to top out, wins the round, and the first to four rounds — or as many as the host set — wins the match. Each player sees the other's field beside their own, and the other's stack as the game's own gauge, pauses together when either of them pauses, and sees the result on a victory or defeat screen ([`victory-defeat-screens.md`](victory-defeat-screens.md)) before the next round starts.
 
 The requests behind it: *"make sure you understand the game's original serial protocol for connections, because that needs to be implemented and sent over the network"*; *"for 2 player mode, I want it to be like modern tetris, so basically a second instance of the game field running next to yours, showing your opponent's play"*; and *"we do the original as the base, and add the opponent board on top"*. So the round and the match are the game's own, byte for byte over the link ([`serial-protocol.md`](serial-protocol.md)), and the opponent's field is drawn beside it from a message of its own, without changing a byte of the game's protocol.
 
@@ -40,6 +40,8 @@ The one-player pause switches to the paused screen; the cartridge's two-player p
 ### The settings screen is the options screen
 
 Two-player play has no options screen of its own. Everything there is to change is on the settings screen, which either player opens with A during a pause, and the pause says so. HIT A / SETTINGS is on it, as on the one-player pause.
+
+In a room, the host's pause also reads HIT SELECT / ROOM under it, and Select opens the room's **Room** menu over the paused round ([`rooms.md`](rooms.md#the-room-menu-from-the-hosts-pause)). Everywhere else Select toggles the next piece, paused or not.
 
 There is no garbage option either, because the cartridge's own attack is one: clearing two or more rows at once sends garbage to the other player.
 
@@ -79,11 +81,13 @@ The achievement set has nothing for two-player play, so a two-player round arms 
 
 - **On, both copies draw the falling piece's shadow; off, neither does.** Neither player's own ghost setting counts in a two-player round, so the settings screen's `ghost` row is dimmed and locked while it is open over one.
 - **The rules cross twice.** The host's welcome gives them to the joiner, whose player accepts them before the match, and the master's rules message restates them at every round's start beside the heart rule, so a round can never be played by two sets.
-- **They last as long as the link.** A rematch keeps them, and so does a reset on either copy while the two stay linked: whichever copy starts the next match, it is still the host's game. Letting a reset clear them was the alternative; a joiner that reset and started first would have turned the host's rule off for both.
+- **They last as long as the link.** A rematch keeps them: whichever copy starts the next match, it is still the host's game. They were first kept through a reset on either copy while the two stayed linked, because a joiner that reset and started first would otherwise have turned the host's rule off for both. A reset now always hangs up (*"yes, always hang up on reset"*), so it ends the game and its rules with it, and the next game's rules are the next host's.
 - **The shadow steps aside for the pause**, as it does in a one-player round.
 - **The opponent's field is drawn without one.** It shows their field and their piece, and a shadow there would say nothing the player can use.
 
-Each round and match is recorded under its rules, so the statistics tell a game with the ghost piece on from one without it ([`statistics.md`](statistics.md)).
+The second is **Wins**, how many round wins take the match, four by default: *"Wins is a game setting for all modes"*. At four the match is the game's own, its fourth win shown as five; any other number, one to 255, is won at that number, and the result screens show a tally past four as digits ([`victory-defeat-screens.md`](victory-defeat-screens.md)). It crosses as the ghost piece does, in the welcome and in every round's rules message.
+
+Each round and match is recorded under the ghost rule, so the statistics tell a game with the ghost piece on from one without it ([`statistics.md`](statistics.md)). The wins name no table of their own: they decide how long a match is, not how a round is played, and a match is counted won or lost by whichever side reached them.
 
 Heart is not one of these rules. It is the master's own title-screen setting, read as each round is laid, as on the cartridge.
 
@@ -100,9 +104,17 @@ Heart is not one of these rules. It is the master's own title-screen setting, re
 - **The opponent's field draws through the player's own palette**, so the two fields look alike.
 - **The aspect has nothing to choose**, because the picture is 16:9 with square pixels ([`fullscreen-scaling.md`](fullscreen-scaling.md)).
 
+### A won match ends on the end-of-match screen
+
+A match that has been won goes on, past the victory or defeat screen, to one more screen: **You Won!** or **You Lost!**, and the other player's card under **The Next Challenger**. It is the room's end-of-match screen, which the owner meant to serve both: *"the screen to play the next opponent can be reused as a rematch / replay screen"*. In Host Game the next challenger is the same opponent; the host's copy shows **Push Start**, and its Start begins the next match from the height screen, the tallies cleared, as the victory screen's Start once did. The card's won-lost record counts the match just played. A room's form of the screen is [`rooms.md`](rooms.md#the-end-of-match-screens)'s.
+
+### Get Ready before every round
+
+Two players who are not in one room cannot see each other get ready, so every two-player round begins with a countdown on both copies, in a Host Game and in a room: **Get Ready** over 3, 2 and 1, half a second each, and then the pieces fall. *"when a game starts, there needs to be a new screen that counts down from like 3, so the two players can be prepared"*, *"This goes for *all* games. Since it's not in person, we have to do stuff like this"*. It is drawn inside both fields, over the round's own screen, in the shape of the pause message: *"So the text will go inside each side's field, like how the pause text is inserted in the single player game"*. It comes after the height screen on a first round and before every rematch round; no press acts on it, the pause cannot be taken during it, and each copy's field crosses to the other while it counts. How it fits the setup's flow is [`../engine/two-player.md`](../engine/two-player.md#the-countdown)'s; the decision, and the **Go!** that was taken out of it, is recorded with the rooms it was made for ([`rooms.md`](rooms.md#get-ready-before-every-round)).
+
 ### A dropped link is shown, not followed silently
 
-See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a notice. A copy whose opponent leaves mid-match ends its round and its match as abandoned and shows CONNECTION DROPPED until the player presses Confirm or Start.
+See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a notice. A copy whose opponent leaves mid-match ends its round and its match as abandoned and shows CONNECTION DROPPED until the player presses Confirm or Start. In a room, a member whose host closed the room reads GAME ENDED BY HOST in its place, and a player the host removed reads YOU HAVE BEEN REMOVED BY THE HOST; neither is counted as a dropped link ([`rooms.md`](rooms.md#the-hosts-form-of-the-menu)).
 
 ## Implementation details
 
@@ -110,13 +122,14 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 |---|---|
 | The frame, the stack measure, the status byte, the gauge, the attack's apply | `src/systems/two_player_round.{h,cpp}` |
 | The round's end, the victory and defeat screens, the rematch | `src/systems/two_player_victory.{h,cpp}` |
+| The end-of-match screen | `enterRoomResult` and `roomResult` in `src/render/screens/room/room_screens.{h,cpp}`, drawn by `RoomScreen` (`screen.{h,cpp}` beside it) |
 | The players' usernames on the setup and result screens, and their icons in the boxes | `src/systems/two_player_names.{h,cpp}`, `src/render/two_player_names.{h,cpp}` ([`player-profile.md`](player-profile.md#the-username-replaces-mario-and-luigi)) |
 | What is sent of a field and what is kept | `src/systems/opponent_field.{h,cpp}`, `FieldFrame` and `LinkState::opponent` (`src/state/link_state.h`) |
 | The opponent's field and piece | `src/render/opponent_field.{h,cpp}`, on a layer from `src/render/components/tile_layer.{h,cpp}` |
 | Which picture is up, and where a screen sits in it | `src/systems/picture.{h,cpp}`, `src/render/picture.{h,cpp}` |
 | The pause: Start, its effect, the word | `handleStartSelect`, `applyTwoPlayerPause`, `printTwoPlayerPause` (`src/systems/gameplay.{h,cpp}`) |
 | One pause between two copies, and the settings it closes | `twoPlayerPauseBeat`, `onPauseArrived` (`src/systems/two_player_round.{h,cpp}`), `LinkMessage::PAUSE` (`src/systems/link_transport.{h,cpp}`) |
-| The pause screen | `src/render/two_player_pause.{h,cpp}`; its words, `stampPauseMessage` and `stampSettingsHint` (`src/systems/gameplay.{h,cpp}`) |
+| The pause screen | `src/render/two_player_pause.{h,cpp}`; its words, `stampPauseMessage`, `stampSettingsHint` and, on a room host's copy, `stampRoomHint` (`src/systems/gameplay.{h,cpp}`) |
 | Quitting to the title screen | `resetConfirmScreen` (`src/systems/settings_screen.cpp`) and `SettingsWiring::leaveRound`, filled in `src/main.cpp` |
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
 | The host's rules | `GameRules` (`src/state/game_rules.h`), `GameFlowState::twoPlayerRules`; `WelcomeFrame` and `RulesFrame` (`src/systems/link_transport.{h,cpp}`), `onRulesArrived`; kept through a reset by `softReset` (`src/systems/boot.cpp`) |
@@ -128,9 +141,9 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The host's wiring | `src/main.cpp` |
 | Tests | `tests/test_two_player_round.cpp`, `tests/test_two_player_victory.cpp`, `tests/test_two_player_match.cpp`, `tests/test_two_player_names.cpp`, `tests/test_two_player_pause_menu.cpp`, `tests/test_opponent_field.cpp`, `tests/test_picture.cpp`, `tests/test_two_player_pause_screen.cpp`, `tests/test_stats_two_player.cpp`, `tests/test_link_notice.cpp`, `tests/test_game_rules.cpp`, `tests/test_ghost_piece.cpp` |
 
-A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to four, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
+A round is thirty lines at level 1, Type B. The danger music plays at a stack of twelve rows. An attack of five rows or more is ignored on receipt. A match is first to the wins the host set, four unless it set another number; at four it is the game's own, shown as five. The guide is [`../engine/two-player.md`](../engine/two-player.md).
 
 ## Open questions / future work
 
 - **Two-player achievements.**
-- **Hosting a room, and a server.** Several players in a queue, the winner staying on, a screen showing the [profiles](player-profile.md) of who is there, and a server application that hosts games without the game running — dimmed on the connection menu until it is built ([`connecting.md`](connecting.md)).
+- **A server.** A room runs in all three modes, with watching and the Room menu ([`rooms.md`](rooms.md)); a server application that hosts games without the game running is still to come.

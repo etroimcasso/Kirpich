@@ -2,7 +2,7 @@
 
 // The connection menu's rows, as sprites: the `connect` heading with `direct`, `search` and
 // `tournament` under it, the `host` heading with `game`, `room` and `tournament` under it, the `user`
-// heading with `profile` and `settings` under it, and the cursor before the row it is on while
+// heading with `profile` under it, and the cursor before the row it is on while
 // `blinkOn`. A row the cursor cannot stand on (connectMenuRowSelectable, connect.h) is drawn dimmed: it
 // is present and cannot be chosen yet. Laid out by layout.h beside this file.
 

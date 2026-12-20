@@ -58,16 +58,17 @@ struct PointerState {
 //
 // `typed` is the keyboard's committed text, UTF-8 in the order it was typed, with each Backspace as
 // '\b' in its place (retropp::InputState::textEntered). It is filled only on a tick the host declared
-// text input for, which it does while a text field has the cursor (textFieldFocused,
+// text input for, which it does while a text field or a number entry is being written (textFieldFocused,
 // systems/text_input.h); on every other tick it is empty. The dispatcher writes it after the sample
 // (GameStateDispatcher::tick); a text field reads it with the buttons (textFieldFrame,
-// systems/text_field.h).
+// systems/text_field.h) and a number entry reads its digits (numberEntryFrame, systems/number_entry.h).
 //
 // `pointer` is the mouse, written by the dispatcher on every tick the host hands it one; with none it reads
 // as a mouse off the picture. The title screen (systems/title_screens.h), the connection menu
 // (render/screens/connect/connect.h), the profile, its edit menu and the name screen
 // (render/screens/profile/profile.h), the icon editor (render/screens/icon_editor/icon_editor.h), the icon library
-// (render/screens/icon_library/icon_library.h) and the yes/no question (systems/yes_no_question.h) read it.
+// (render/screens/icon_library/icon_library.h), the palette editor (render/screens/palette_editor/palette_editor.h)
+// and the yes/no question (systems/yes_no_question.h) read it.
 struct JoypadState {
     retropp::ActionSet              held;
     retropp::ActionSet              pressed;

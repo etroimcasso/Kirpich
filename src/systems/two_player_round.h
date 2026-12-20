@@ -25,6 +25,8 @@
 #include <span>
 
 #include "data/misc.h"  // OamObject
+#include "state/game_rules.h"
+#include "state/multiplayer_state.h"
 #include "systems/game_context.h"
 #include "systems/stats.h"             // NowNanos
 #include "systems/two_player_setup.h"  // TwoPlayerWiring, MusicQuery
@@ -48,9 +50,17 @@ inline constexpr std::uint8_t kGaugeTile        = 0xB6;
 // A stack this many rows high plays the danger music (tetris.asm:1750).
 inline constexpr std::uint8_t kDangerHeight = 12;
 
-// A match is first to four round wins, shown as five: the victory screen promotes a tally of four to
-// five, and a tally of five has won the match.
-inline constexpr std::uint8_t kMatchWonTally = 5;
+// The tally that has won a match played to `rules`: GameRules::wins, except at four, where the match is
+// the cartridge's - first to four round wins, shown as five: the victory screen promotes a tally of four
+// to five, and a tally of five has won the match.
+[[nodiscard]] constexpr std::uint8_t winningTally(const GameRules& rules) noexcept {
+    return rules.wins == kDefaultWins ? kDefaultWins + 1 : rules.wins;
+}
+
+// Whether either side's tally has won the match played to `rules`.
+[[nodiscard]] constexpr bool matchWon(const MultiplayerState& multiplayer, const GameRules& rules) noexcept {
+    return multiplayer.ourWins == winningTally(rules) || multiplayer.theirWins == winningTally(rules);
+}
 
 // Call_725 (tetris.asm:1064-1071): copy stored objects into the object buffer from entry `first` on.
 void copyObjects(GameContext& game, std::size_t first, std::span<const OamObject> objects);
@@ -114,13 +124,14 @@ void readRoundStatus(GameContext& game, std::uint64_t nowNanos);
 void onPauseArrived(GameContext& game, bool held);
 
 // Keep the pause in step with the two copies, once a tick between the link's arrivals and the dispatch.
-// In a two-player round, or under the settings screen over one, and nowhere else:
+// In a two-player round, or under the settings screen or the Room menu over one, and nowhere else:
 //
 //   - both copies pausing at once leaves the master holding the pause: the slave lets go of its own and
 //     says so;
-//   - a pause that has ended takes the settings screen down, and any screen it opened, so the dispatch
-//     that follows finds the round (closeSettings, systems/settings_screen.h). Only the other copy can
-//     end a pause while one of those is up;
+//   - a pause that has ended takes the settings screen down, and any screen it opened, or the Room menu,
+//     and another player's profile opened from it, so the dispatch that follows finds the round
+//     (closeSettings, systems/settings_screen.h; closeRoomMenuOverRound, render/screens/room/room_screens.h).
+//     Only the other copy can end a pause while one of those is up;
 //   - the pause or the end of one is put into effect (applyTwoPlayerPause, systems/gameplay.h).
 //
 // A pause that arrives before this copy's round has started waits for it, and one that arrives after

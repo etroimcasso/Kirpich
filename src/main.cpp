@@ -21,7 +21,9 @@
 // enable, which the cable's own state carries (state/link_state.h). docs/contracts/boot.md §4 accounts for
 // every line of the original's startup routine and what became of it.
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
@@ -85,6 +87,8 @@
 #include "render/screens/dmg_screen/screen.h"
 #include "render/screens/first_launch/first_launch.h"
 #include "render/screens/first_launch/screen.h"
+#include "render/screens/get_ready/layout.h"
+#include "render/screens/get_ready/screen.h"
 #include "render/screens/icon_editor/icon_editor.h"
 #include "render/screens/icon_editor/screen.h"
 #include "render/screens/icon_library/icon_library.h"
@@ -95,6 +99,9 @@
 #include "render/screens/palette_rotation/screen.h"
 #include "render/screens/profile/profile.h"
 #include "render/screens/profile/screen.h"
+#include "render/screens/room/room_screens.h"
+#include "render/screens/room/screen.h"
+#include "render/screens/room/spectate_screen.h"
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
@@ -144,6 +151,7 @@
 #include "systems/serial_link.h"
 #include "systems/settings_screen.h"
 #include "systems/sound.h"
+#include "systems/spectate.h"
 #include "systems/stats.h"
 #include "systems/stats_screens.h"
 #include "systems/text_input.h"
@@ -406,6 +414,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // profile that has one (LinkState::opponentProfile), so it is left in place when they go.
     kirpich::render::IconSheet opponentIcon;
 
+    // The icon of each seat of the room this copy is in, by seat, uploaded when the room names a seat whose
+    // player has one of their own (RoomState::iconsPending). A seat's sheet is read only while its player has
+    // an icon of their own, so a sheet left from an earlier player is never drawn.
+    std::array<kirpich::render::IconSheet, kirpich::systems::kRoomPlayersHigh> roomIcons{};
+
     // The icons a player can take without drawing one, read from their own extracted art. It outlives the
     // dispatcher, whose icon library handler reads the icons, and the loop that draws them.
     const kirpich::render::IconLibrary library = kirpich::render::loadIconLibrary(renderer);
@@ -475,12 +488,16 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // copies before anything else crosses. It outlives the game state, so a soft reset leaves two
     // linked copies linked at their title screens. When the other copy leaves, it closes an abandoned
     // round against the same clock every round is timed by. Each copy tells the other who its player is as
-    // the two pair, with the figures as the records hold them then.
+    // the two pair, with the figures as the records hold them then - the one-player ones as zeros while the
+    // player hides them.
     kirpich::systems::LinkTransport transport{
-        kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game] {
-            return kirpich::linkedProfile(
-                profile, kirpich::systems::profileFigures(game.stats, game.achievements));
+        kirpich::systems::LinkNoticeWiring{.now = nowNanos}, [&profile, &game, &settings] {
+            return kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                                          !settings.hideSinglePlayerStats);
         }};
+
+    // The room this copy hosts, while it hosts one: the transport seats its joiners in it (serveRoom).
+    kirpich::systems::Room room;
 
     // The datagram sockets a waiting host announces itself from and a searching joiner hears it on.
     kirpich::systems::LinkDiscovery discovery;
@@ -710,11 +727,31 @@ int main(int /*argc*/, char* /*argv*/[]) {
             }
             return std::nullopt;
         },
-        .stopHosting   = [&transport] { transport.reopen(); },
+        .hostRoom = [&transport, &room, &profile, &game, &settings](
+                        std::string_view, std::uint16_t asked, int maxPlayers, kirpich::RoomKind kind,
+                        int games) -> std::optional<kirpich::systems::HostStarted> {
+            const std::optional<std::uint16_t> port = transport.host(asked);
+            if (!port) {
+                return std::nullopt;
+            }
+            room = kirpich::systems::Room{
+                kirpich::linkedProfile(profile, kirpich::systems::profileFigures(game.stats, game.achievements),
+                                       !settings.hideSinglePlayerStats),
+                maxPlayers, kind, games};
+            transport.serveRoom(room);
+            return kirpich::systems::HostStarted{.port = *port};
+        },
+        .stopHosting   = [&transport] { transport.stopHosting(); },
         .approveJoiner = [&transport, &game] { transport.approve(game); },
         .declineJoiner = [&transport] { transport.decline(); },
         .announce      = [&discovery, &game] {
-            discovery.announce(game.connect.hostPort, game.connect.hostKeyed, game.connect.rules);
+            const kirpich::AnnouncedRoom announced =
+                game.room.hosting
+                    ? kirpich::AnnouncedRoom{.kind       = static_cast<std::uint8_t>(game.room.kind),
+                                             .count      = static_cast<std::uint8_t>(game.room.roster.size()),
+                                             .maxPlayers = static_cast<std::uint8_t>(game.room.maxPlayers)}
+                    : kirpich::AnnouncedRoom{};
+            discovery.announce(game.connect.hostPort, game.connect.hostKeyed, game.connect.rules, announced);
         },
         .startSearch = [&discovery] { return discovery.listen(); },
         .stopSearch  = [&discovery] { discovery.stop(); },
@@ -736,6 +773,19 @@ int main(int /*argc*/, char* /*argv*/[]) {
         .backoffSeed = discovery.tag(),
     };
     kirpich::systems::installConnectScreens(dispatcher, connectWiring);
+
+    // A room's screens: the lobby, the end-of-match screen, Room Updates, the tie-breaker screen and the choice
+    // screen. They reach the room through the transport, which holds it on the host and hears it on a joiner.
+    const kirpich::systems::RoomWiring roomWiring{
+        .startMatch = [&transport, &game] { return transport.startRoomMatch(game); },
+        .report     = [&transport, &game](bool won) { transport.reportResult(game, won); },
+        .restart    = [&transport, &game] { transport.restartRoom(game); },
+        .closeRoom  = [&game, &connectWiring] { kirpich::systems::stopHostingToGameRules(game, connectWiring); },
+        .removePlayer = [&transport, &game](int seat) { transport.removeFromRoom(game, seat); },
+        .endGame      = [&transport, &game] { transport.endRoom(game); },
+        .markLastGame = [&transport, &game](bool last) { transport.markLastGame(game, last); },
+    };
+    kirpich::systems::installRoomScreens(dispatcher, roomWiring, connectWiring);
 
     // What the two screens that change the icon save with: the profile's document is written, and the icon,
     // once there is one, becomes the sheet the profile shows.
@@ -771,8 +821,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // The profile screens, opened by the connection menu's `profile` row, and the notice two-player Start
     // opens while the player has no username. They edit the player's profile and write its document on every
-    // change. The reset chord leaves the profile alone, as it leaves the settings: neither is part of the
-    // game state.
+    // change, and the edit profile menu's Hide My 1P Stats changes the settings as the settings screen does. The
+    // reset chord leaves the profile alone, as it leaves the settings: neither is part of the game state.
     kirpich::systems::installProfileScreens(
         dispatcher, kirpich::systems::ProfileWiring{
                         .profile = &profile,
@@ -788,6 +838,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
                             [iconLibraryWiring](kirpich::systems::GameContext& g) {
                                 kirpich::systems::openIconLibrary(g, iconLibraryWiring);
                             },
+                        .settings = settingsWiring,
                     });
 
     kirpich::systems::SoundSystem sound;
@@ -974,6 +1025,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::systems::textFieldFocused(game)) {
             platform.textInput();
         }
+        // A room's host asks its player about a joiner only between matches: on the room's screens and the Room
+        // menu, and on the approval screen raised over one of them.
+        {
+            using kirpich::GameState;
+            const GameState state = game.flow.gameState;
+            // Not on the Room menu over the host's own round: a joiner's approval waits for the match to end.
+            const bool menuOffRound =
+                state == GameState::ROOM_MENU && !kirpich::menuOverOwnRound(game.roomScreen.menu);
+            transport.holdOpen(game.room.hosting &&
+                               (state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT ||
+                                state == GameState::ROOM_UPDATES || state == GameState::ROOM_TIE_BREAK ||
+                                state == GameState::ROOM_CHOICE || menuOffRound ||
+                                state == GameState::HOST_APPROVAL));
+        }
         transport.drain(game);
 
         // A profile that has just arrived brings its icon, which becomes a sheet here: once, on the tick it
@@ -984,8 +1049,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
             }
             game.link.opponentIconPending = false;
         }
+        // And so does a seat's, when the room names one: once, before anything can draw it.
+        for (const int seat : game.room.iconsPending) {
+            const auto at = static_cast<std::size_t>(seat);
+            if (seat >= 0 && at < game.room.roster.size() && at < roomIcons.size() &&
+                game.room.roster[at].iconEdited) {
+                kirpich::render::uploadIcon(renderer, roomIcons[at], game.room.roster[at].icon);
+            }
+        }
+        game.room.iconsPending.clear();
 
         kirpich::systems::twoPlayerPauseBeat(game, nowNanos);
+        // A match the host has just started that this copy plays closes the settings it has open over the match
+        // it was watching, so the dispatch finds the watched match, which takes the new one up.
+        kirpich::systems::leaveSettingsForMatch(game);
         dispatcher.tick(game, held, in.textEntered(),
                         kirpich::render::pointerInScreen(
                             kirpich::systems::pointerState(in),
@@ -1096,10 +1173,17 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
-        // The dropped-link notice is built the same way: an icon and two words.
+        // The dropped-link notice is built the same way: an icon and two words. So is the notice a player the
+        // room's host removed sees: the icon and three lines.
         if (kirpich::render::linkNoticeShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
-            screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex);
+            screen.layers = kirpich::render::LinkNotice(tiles, paletteIndex, game.link.roomClosedByHost);
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::removedNoticeShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::RemovedNotice(tiles, paletteIndex);
             submit(screen);
             return;
         }
@@ -1115,19 +1199,60 @@ int main(int /*argc*/, char* /*argv*/[]) {
             screen.layers = kirpich::render::ConnectScreen(
                 game.connect, game.flow.gameState, game.flow.twoPlayerRules, ownAddress,
                 game.link.opponentProfile, opponentIcon, game.screens.cursorVisible, tiles,
-                paletteIndex);
+                paletteIndex, game.room);
             submit(screen);
             return;
         }
 
-        // And the profile screens. The three figures are read from the records as the frame is built, so
-        // what is on the screen is what the statistics and the achievements hold.
-        if (kirpich::render::profileScreenShown(game.flow.gameState)) {
+        // So is a room's match as a seated player who does not play it watches it: the master's round, with the
+        // challenger's field beside it, and the winner's victory screen, as their copies relay them.
+        if (kirpich::render::spectateShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
-            screen.layers = kirpich::render::ProfileScreen(
-                game.profileScreen, game.flow.gameState, profile,
-                kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon,
-                game.screens.cursorVisible, tiles, paletteIndex);
+            screen.layers = kirpich::render::SpectateScreen(game.room, game.flow.twoPlayerRules, roomIcons, library,
+                                                            simTicks, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // So are a room's screens, and a Host Game's end-of-match screen.
+        if (kirpich::render::roomScreenShown(game.flow.gameState)) {
+            // The host's lobby can show, on the page above its roster, where the room can be reached.
+            std::string ownAddress;
+            kirpich::render::RoomConnection connection;
+            if (game.room.hosting && game.roomScreen.connectionShown) {
+                ownAddress         = connectWiring.ownAddress().value_or(std::string{});
+                connection.address = ownAddress;
+                connection.port    = game.connect.hostPort;
+                if (game.connect.hostKeyed) {
+                    connection.password = kirpich::systems::textFieldValue(game.connect.password);
+                }
+            }
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::RoomScreen(
+                game.roomScreen, game.room, game.flow.gameState, game.flow.twoPlayerRules, game.multiplayer.role,
+                game.link.opponentProfile, opponentIcon, roomIcons, game.screens.cursorVisible, tiles, paletteIndex,
+                connection);
+            submit(screen);
+            return;
+        }
+
+        // And the profile screens. The figures are read from the records as the frame is built, so what is on
+        // the screen is what the statistics and the achievements hold. Another player's profile, opened from the
+        // Room menu, is theirs as their seat holds it, the face of the role their seat plays standing in for an
+        // undrawn icon.
+        if (kirpich::render::profileScreenShown(game.flow.gameState)) {
+            const std::optional<std::uint8_t> seat = game.profileScreen.viewingSeat;
+            const kirpich::render::ProfileSubject subject =
+                seat && *seat < game.room.roster.size() && *seat < roomIcons.size()
+                    ? kirpich::render::subjectOf(game.room.roster[*seat], roomIcons[*seat],
+                                                 *seat == 0 ? kirpich::SerialRole::MASTER
+                                                            : kirpich::SerialRole::SLAVE)
+                    : kirpich::render::ownProfileSubject(
+                          profile, kirpich::systems::profileFigures(game.stats, game.achievements), ownIcon);
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ProfileScreen(game.profileScreen, game.flow.gameState, subject,
+                                                           settings.hideSinglePlayerStats,
+                                                           game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }
@@ -1350,10 +1475,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 add(kirpich::render::RoundIcon(ownIsMaster ? sides.master : sides.slave, ownIcon, tiles,
                                                paletteIndex));
             }
+            // The countdown before the round, inside both fields.
+            if (kirpich::render::countdownShown(game.flow.gameState)) {
+                namespace get_ready = kirpich::render::get_ready;
+                add(kirpich::render::FieldCountdown(get_ready::kOwnFieldX, game.getReady.count, tiles,
+                                                    paletteIndex));
+                add(kirpich::render::FieldCountdown(get_ready::kOtherFieldX, game.getReady.count, tiles,
+                                                    paletteIndex));
+            }
             if (kirpich::render::twoPlayerResultShown(game)) {
-                add(kirpich::render::ResultNames(sides, game.multiplayer, tiles, paletteIndex));
-                add(kirpich::render::ResultIcons(sides, game.multiplayer, masterIcon, slaveIcon, tiles,
+                const kirpich::GameRules& rules = game.flow.twoPlayerRules;
+                add(kirpich::render::ResultNames(sides, game.multiplayer, rules, tiles, paletteIndex));
+                add(kirpich::render::ResultIcons(sides, game.multiplayer, rules, masterIcon, slaveIcon, tiles,
                                                  paletteIndex));
+                add(kirpich::render::ResultTallies(game.multiplayer, rules, tiles, paletteIndex));
                 const bool wearsShoulders = kirpich::render::iconWearsShoulders(library, profile.icon);
                 add(kirpich::render::WinnerShoulders(game, ownIsMaster ? sides.master : sides.slave,
                                                      wearsShoulders, tiles, paletteIndex));
@@ -1380,10 +1515,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
                 {.scroll = {.x = -kirpich::render::kOpponentFieldX}}));
         }
 
-        // A two-player pause stays on the map in play, so its pause screen goes over it.
+        // A two-player pause stays on the map in play, so its pause screen goes over it. A room host's pause
+        // carries the room hint, Select opening the Room menu there.
         if (kirpich::render::twoPlayerPauseShown(game)) {
             for (retropp::DrawLayer& layer : kirpich::render::TwoPlayerPauseScreen(
-                     /*canContinue=*/game.link.pausedHere, tiles, paletteIndex)) {
+                     /*canContinue=*/game.link.pausedHere, /*roomHint=*/kirpich::systems::hostsRoomRound(game),
+                     tiles, paletteIndex)) {
                 frame.layers.push_back(std::move(layer));
             }
         }

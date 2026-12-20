@@ -334,37 +334,82 @@ TEST(PlayerProfile, AUsernameReadFromBytesIsOneTheGameCanDraw) {
 TEST(PlayerProfile, TheSentProfileIsThePlayersWithTheFiguresGiven) {
     PlayerProfile mine = seeded();
     const ProfileFigures figures{.score = 9, .achievements = 8, .playSeconds = 7};
-    const kirpich::LinkedProfile sent = kirpich::linkedProfile(mine, figures);
+    const kirpich::LinkedProfile sent = kirpich::linkedProfile(mine, figures, true);
     EXPECT_EQ(sent.name, mine.name);
     EXPECT_TRUE(sent.iconEdited);
     EXPECT_EQ(sent.icon, mine.icon);
     EXPECT_EQ(sent.figures, figures);
+    EXPECT_TRUE(sent.singlePlayerShown);
 
     mine.iconHelpSeen = !mine.iconHelpSeen;
-    EXPECT_EQ(kirpich::linkedProfile(mine, figures), sent) << "the editor's flag is the player's own";
-    EXPECT_EQ(kirpich::linkedProfile({}, {}), kirpich::LinkedProfile{});
+    EXPECT_EQ(kirpich::linkedProfile(mine, figures, true), sent) << "the editor's flag is the player's own";
+    EXPECT_EQ(kirpich::linkedProfile({}, {}, true), kirpich::LinkedProfile{});
+}
+
+// A player who hides their one-player figures sends them as zeros, says so, and sends every other figure as it is.
+TEST(PlayerProfile, HiddenOnePlayerFiguresAreSentAsZeros) {
+    const ProfileFigures figures{.score             = 9,
+                                 .achievements      = 8,
+                                 .playSeconds       = 7,
+                                 .onePlayerRounds   = 6,
+                                 .onePlayerScore    = 5,
+                                 .onePlayerLines    = 4,
+                                 .onePlayerTetrises = 3,
+                                 .matches           = 12,
+                                 .matchesWon        = 7,
+                                 .matchesLost       = 5,
+                                 .twoPlayerRounds   = 40};
+    const kirpich::LinkedProfile hidden = kirpich::linkedProfile(seeded(), figures, false);
+    EXPECT_FALSE(hidden.singlePlayerShown);
+    EXPECT_EQ(hidden.figures, (ProfileFigures{.score           = 9,
+                                              .achievements    = 8,
+                                              .playSeconds     = 7,
+                                              .matches         = 12,
+                                              .matchesWon      = 7,
+                                              .matchesLost     = 5,
+                                              .twoPlayerRounds = 40}));
+
+    const kirpich::LinkedProfile shown = kirpich::linkedProfile(seeded(), figures, true);
+    EXPECT_TRUE(shown.singlePlayerShown);
+    EXPECT_EQ(shown.figures, figures);
 }
 
 // ── The figures ─────────────────────────────────────────────────────────────────────────────────
 
 // The score and the time played fold every table - each game type, heart and two-player - and the time
-// is the rounds', never the program's.
+// is the rounds', never the program's. The one-player figures fold the three game types, heart and not, and
+// the two-player ones every two-player table.
 TEST(PlayerProfile, TheFiguresReadTheWholeGame) {
     kirpich::StatsState stats;
-    stats.typeA[0]                   = {.seconds = 1, .score = 100};
-    stats.typeB[3][2]                = {.seconds = 20, .score = 2'000};
-    stats.typeCHeart[9][5]           = {.seconds = 300, .score = 30'000};
-    stats.twoPlayer[0][1].play       = {.seconds = 4'000, .score = 400'000};
-    stats.twoPlayer[3][5].play       = {.seconds = 50'000, .score = 5'000'000};
-    stats.applicationSeconds         = 999'999;
+    stats.typeA[0]             = {.rounds = 1, .seconds = 1, .score = 100, .lines = 10, .tetrises = 1};
+    stats.typeB[3][2]          = {.rounds = 2, .seconds = 20, .score = 2'000, .lines = 20, .tetrises = 2};
+    stats.typeCHeart[9][5]     = {.rounds = 4, .seconds = 300, .score = 30'000, .lines = 40, .tetrises = 4};
+    stats.twoPlayer[0][1].play = {.rounds = 8, .seconds = 4'000, .score = 400'000, .lines = 80, .tetrises = 8};
+    stats.twoPlayer[3][5].play = {.rounds = 16, .seconds = 50'000, .score = 5'000'000, .lines = 160};
+    stats.twoPlayer[0][1].match.matches     = 3;
+    stats.twoPlayer[0][1].match.matchesWon  = 2;
+    stats.twoPlayer[0][1].match.matchesLost = 1;
+    stats.twoPlayer[3][5].match.matches     = 5;
+    stats.twoPlayer[3][5].match.matchesWon  = 1;
+    stats.twoPlayer[3][5].match.matchesLost = 3;
+    stats.applicationSeconds   = 999'999;
 
     kirpich::AchievementState achievements;
     achievements.unlocked[0].unlocked     = true;
     achievements.unlocked[17].unlocked    = true;
     achievements.unlocked.back().unlocked = true;
 
-    EXPECT_EQ(profileFigures(stats, achievements),
-              (ProfileFigures{.score = 5'432'100, .achievements = 3, .playSeconds = 54'321}));
+    EXPECT_EQ(profileFigures(stats, achievements), (ProfileFigures{.score             = 5'432'100,
+                                                                   .achievements      = 3,
+                                                                   .playSeconds       = 54'321,
+                                                                   .onePlayerRounds   = 7,
+                                                                   .onePlayerScore    = 32'100,
+                                                                   .onePlayerLines    = 70,
+                                                                   .onePlayerTetrises = 7,
+                                                                   .matches           = 8,
+                                                                   .matchesWon        = 3,
+                                                                   .matchesLost       = 4,
+                                                                   .twoPlayerRounds   = 24}));
     EXPECT_EQ(profileFigures({}, {}), ProfileFigures{});
 }
 

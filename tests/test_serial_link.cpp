@@ -28,6 +28,7 @@
 #include "systems/menu_screens.h"
 #include "systems/serial_link.h"
 #include "systems/title_screens.h"
+#include "systems/two_player_setup.h"
 
 namespace {
 
@@ -192,6 +193,73 @@ TEST(SerialLink, TheTitleScreenElectsRoles) {
     EXPECT_EQ(dialed.multiplayer.transferCompleted, 1);
     EXPECT_EQ(dialer.multiplayer.transferCompleted, 1);
     EXPECT_EQ(dialer.link.handshakeWait, 0);
+}
+
+// A room's next match is clocked from its lobby, its result screen, its Room Updates page, its tie-breaker screen,
+// its choice screen or its Room menu, and each elects a role as the title screen does.
+TEST(SerialLink, TheRoomsScreensElectRoles) {
+    for (const GameState screen : {GameState::ROOM_LOBBY, GameState::ROOM_RESULT, GameState::ROOM_UPDATES,
+                                   GameState::ROOM_TIE_BREAK, GameState::ROOM_CHOICE, GameState::ROOM_MENU}) {
+        GameContext dialer = atTitle();
+        GameContext dialed = atTitle();
+        dialer.flow.gameState = screen;
+        dialed.flow.gameState = screen;
+        sys::startHandshake(dialer);
+        exchange(dialer, dialed);
+        EXPECT_EQ(dialed.multiplayer.role, SerialRole::SLAVE);
+        EXPECT_EQ(dialer.multiplayer.role, SerialRole::MASTER);
+        EXPECT_EQ(dialed.flow.gameState, screen) << "a room's screen is not sent to the title";
+    }
+}
+
+// Another player's profile, opened from the Room menu, is told its next match as the menu is; the player's own
+// profile is not in a room, and a byte there sends the copy to the title.
+TEST(SerialLink, AnotherPlayersProfileElectsRoles) {
+    GameContext dialer                 = atTitle();
+    GameContext viewer                 = atTitle();
+    dialer.flow.gameState              = GameState::ROOM_LOBBY;
+    viewer.flow.gameState              = GameState::PROFILE;
+    viewer.profileScreen.viewingSeat   = 0;
+    sys::startHandshake(dialer);
+    exchange(dialer, viewer);
+    EXPECT_EQ(viewer.multiplayer.role, SerialRole::SLAVE);
+    EXPECT_EQ(viewer.flow.gameState, GameState::PROFILE);
+
+    GameContext own       = atTitle();
+    own.flow.gameState    = GameState::PROFILE;
+    sys::onClockArrived(own, kMaster);
+    EXPECT_EQ(own.flow.gameState, GameState::INIT_TITLE_SCREEN);
+}
+
+// A copy watching a room's match is told its next match there, and so is one with the settings screen - or any
+// screen it opens - over the match it watches: each elects a role and stays where it is.
+TEST(SerialLink, AWatcherElectsRolesUnderItsSettingsToo) {
+    for (const GameState showing : {GameState::SPECTATING, GameState::SETTINGS, GameState::PALETTE_EDITOR}) {
+        GameContext dialer          = atTitle();
+        GameContext dialed          = atTitle();
+        dialer.flow.gameState       = GameState::ROOM_LOBBY;
+        dialed.flow.gameState       = showing;
+        if (showing != GameState::SPECTATING) {
+            dialed.screens.settingsOpen   = true;
+            dialed.screens.settingsReturn = GameState::SPECTATING;
+        }
+        sys::startHandshake(dialer);
+        exchange(dialer, dialed);
+        EXPECT_EQ(dialed.multiplayer.role, SerialRole::SLAVE) << static_cast<int>(showing);
+        EXPECT_EQ(dialer.multiplayer.role, SerialRole::MASTER);
+        EXPECT_EQ(dialed.flow.gameState, showing) << "not sent to the title";
+    }
+
+    // The settings over anything else still send a copy to the title.
+    GameContext dialer            = atTitle();
+    GameContext dialed            = atTitle();
+    dialer.flow.gameState         = GameState::ROOM_LOBBY;
+    dialed.flow.gameState         = GameState::SETTINGS;
+    dialed.screens.settingsOpen   = true;
+    dialed.screens.settingsReturn = GameState::TWO_PLAYER_GAME;
+    sys::startHandshake(dialer);
+    exchange(dialer, dialed);
+    EXPECT_EQ(dialed.flow.gameState, GameState::INIT_TITLE_SCREEN);
 }
 
 // No cable, and a cable with nobody answering: the transfer completes having read nothing a role
@@ -415,9 +483,9 @@ TEST(SerialLink, TheDemoStagesZeroAndAnnouncesItsExit) {
     EXPECT_EQ(leaving.flow.gameState, GameState::INIT_TITLE_SCREEN);
 }
 
-// The transport runs the interrupt in the order the bytes crossed, even when a reply and a clock
-// arrive in the same tick.
-TEST(SerialLink, ArrivalsAreAppliedInArrivalOrder) {
+// The transport runs the interrupt in the order the bytes crossed, one transfer a drain, even when a reply
+// and a clock arrive in the same tick: the reply first, and the clock at the next drain.
+TEST(SerialLink, ArrivalsAreAppliedInArrivalOrderOneTransferADrain) {
     sys::LinkTransport sender;
     sys::LinkTransport receiver;
     ASSERT_EQ(sender.openInProcess("serial link arrival order", true), retropp::net::Status::Ok);
@@ -428,16 +496,82 @@ TEST(SerialLink, ArrivalsAreAppliedInArrivalOrder) {
     to.multiplayer.role          = SerialRole::SLAVE;
     to.multiplayer.protocolState = SerialState::RECEIVE;
 
-    // The reply first, then a clock: the receiver latches 0x11, then 0x22 over it.
     from.link.outgoing.push_back({LinkByteKind::SHIFT, 0x11});
     from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x22});
     sender.send(from);
 
-    // Both must be waiting before the one drain, so the merge is what decides the order.
+    // Both must be waiting before the first drain, so the transport is what spaces them.
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x11) << "the reply, alone";
+    EXPECT_EQ(outgoingCount(to), 0u) << "a reply is not answered";
 
-    EXPECT_EQ(to.multiplayer.rx, 0x22);
+    to.multiplayer.transferCompleted = 0;
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x22) << "the clock, a drain later";
+    EXPECT_EQ(to.multiplayer.transferCompleted, 1);
     ASSERT_EQ(outgoingCount(to), 1u) << "the clock is answered";
     EXPECT_EQ(to.link.outgoing[0].kind, LinkByteKind::SHIFT);
+}
+
+// Two clocks that reach the slave together are read a tick apart, so neither byte is lost under the other.
+TEST(SerialLink, TwoClocksThatArriveTogetherAreReadATickApart) {
+    sys::LinkTransport sender;
+    sys::LinkTransport receiver;
+    ASSERT_EQ(sender.openInProcess("serial link two clocks", true), retropp::net::Status::Ok);
+    ASSERT_EQ(receiver.openInProcess("serial link two clocks", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext to;
+    to.multiplayer.role          = SerialRole::SLAVE;
+    to.multiplayer.protocolState = SerialState::RECEIVE;
+    to.link.staged               = 0x55;
+
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x31});
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x32});
+    sender.send(from);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x31);
+    EXPECT_EQ(outgoingCount(to), 1u) << "one answer this drain";
+    to.link.outgoing = {};
+    to.multiplayer.transferCompleted = 0;
+
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.rx, 0x32);
+    EXPECT_EQ(to.multiplayer.transferCompleted, 1);
+    EXPECT_EQ(outgoingCount(to), 1u);
+
+    to.link.outgoing = {};
+    to.multiplayer.transferCompleted = 0;
+    receiver.drain(to);
+    EXPECT_EQ(to.multiplayer.transferCompleted, 0) << "nothing more waits";
+}
+
+// The music screen's confirmation and the master's first byte from the height screen reaching the slave
+// together: the slave reads the confirmation and follows the master off the music screen, rather than reading
+// only the byte after it and staying behind.
+TEST(SerialLink, TheMusicConfirmationIsReadWhenTheNextByteArrivesWithIt) {
+    sys::LinkTransport sender;
+    sys::LinkTransport receiver;
+    ASSERT_EQ(sender.openInProcess("serial link music confirmation", true), retropp::net::Status::Ok);
+    ASSERT_EQ(receiver.openInProcess("serial link music confirmation", false), retropp::net::Status::Ok);
+
+    GameContext from;
+    GameContext slave;
+    slave.multiplayer.role          = SerialRole::SLAVE;
+    slave.multiplayer.isMultiplayer = true;
+    slave.link.serialEnabled        = true;
+    sys::initTwoPlayerMusicSelection(slave);
+    ASSERT_EQ(slave.flow.gameState, GameState::SELECT_2P_MUSIC);
+
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, kirpich::kSerialMusicChosen});
+    from.link.outgoing.push_back({LinkByteKind::CLOCK, 0x00});
+    sender.send(from);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    receiver.drain(slave);
+    sys::selectTwoPlayerMusic(slave);
+    EXPECT_EQ(slave.flow.gameState, GameState::INIT_2P_DIFFICULTY);
 }

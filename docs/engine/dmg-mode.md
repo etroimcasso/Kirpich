@@ -259,7 +259,7 @@ The player sets the look on the DMG screen, below the Display screen: Down from 
 
 `DmgScreen` returns two layers: `dmg-backdrop`, the backdrop with a brick wall down each edge (`PreviewBackdrop`), and `dmg-content` at z 10 holding the up page arrow, the heading `dmg mode`, the seven rows, the blinking cursor, the seven pieces (`PiecePreview`) and the sliding piece. Everything draws through the palette in use, `paletteIndexOf(s)` — the handheld's green while the tint is drawn. Neither layer carries a region or an effect: the frame carries the look over the whole screen, as on every other screen, so the player sees the rows, the walls and the pieces through it while setting it.
 
-**The rows.** Each is a `SelectorRow` (`selector_row.h` in the screen's folder): the label at x 24, the value at x 96, the left arrow at x 88 while the value can step left and the right arrow at x 144 while it can step right. The rows stand 8 pixels apart from y 24, directly under the heading; the cursor is a hyphen at x 8.
+**The rows.** Each is the shared `Selector` (`src/render/components/selector.h`), with the options `dmgRowOptions` gives it (`row_options.h` in the screen's folder): the label at x 24, the option at x 96, the left arrow at x 88 while there is an option before it and the right arrow at x 144 while there is one after it. The rows stand 8 pixels apart from y 24, directly under the heading; the cursor is a hyphen at x 8.
 
 | Row | Reads | Arrows |
 |---|---|---|

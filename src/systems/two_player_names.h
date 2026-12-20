@@ -130,9 +130,14 @@ inline constexpr std::size_t kResultBottomStampsRow = 15;
 inline constexpr std::size_t kResultStampsCol       = 7;
 inline constexpr std::size_t kResultStampPitch      = 3;
 
-// How many of a side's boxes are stamped at a tally of `wins`: one a win, and all four at the five a won
-// match is shown as.
-[[nodiscard]] std::uint8_t resultStamps(std::uint8_t wins) noexcept;
+// How many of a side's boxes are stamped with its face at a tally of `wins` in a match played to `rules`. To
+// four wins or fewer: one a win, and all four at the five a match to four is shown as. Past four wins: the
+// face in the first box once the side has won a round, the tally's digits standing in the boxes after it
+// (render/two_player_names.h, ResultTallies), and none before.
+[[nodiscard]] std::uint8_t resultStamps(std::uint8_t wins, const GameRules& rules) noexcept;
+
+// The boxes a side's row has: the face and three digits past four wins.
+inline constexpr std::size_t kResultBoxes = 4;
 
 // Where a won match's line starts: the winner's name, then WINS!, across the middle of the screen.
 inline constexpr std::size_t kWinsTextRow = 5;

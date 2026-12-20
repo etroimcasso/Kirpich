@@ -26,6 +26,7 @@
 #include <kirpich/game_state.h>
 
 #include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/glyphs.h"
 #include "render/components/page_arrows.h"
 #include "render/glyph_extras.h"
@@ -41,8 +42,10 @@
 #include "state/settings.h"
 #include "systems/game_context.h"
 #include "systems/list_screen.h"
+#include "systems/number_entry.h"
 #include "systems/palette_settings_screen.h"
 #include "systems/settings_screen.h"
+#include "systems/text_input.h"
 
 namespace {
 
@@ -52,7 +55,6 @@ using kirpich::Action;
 using kirpich::ColorChannel;
 using kirpich::CustomPalettes;
 using kirpich::CustomPaletteSlot;
-using kirpich::DigitPlace;
 using kirpich::GameState;
 using kirpich::PaletteEditorQuestion;
 using kirpich::PaletteEditorRow;
@@ -205,6 +207,20 @@ struct Session {
         hold(game, as);
         kirpich::systems::paletteEditor(game, wiring, custom);
     }
+    // One frame with the mouse as `mouse` says and no button pressed; the mouse leaves the picture after it.
+    void pointer(kirpich::systems::PointerState mouse, std::string_view typed = {}) {
+        press(game, {});
+        game.joypad.pointer = mouse;
+        for (const char c : typed) game.joypad.typed.push_back(c);
+        kirpich::systems::paletteEditor(game, wiring, custom);
+        game.joypad.pointer = {};
+        game.joypad.typed   = {};
+    }
+    void moveTo(int x, int y) { pointer({.cursor = {x, y}, .onScreen = true, .moved = true}); }
+    void clickAt(int x, int y) { pointer({.cursor = {x, y}, .onScreen = true, .clicked = true}); }
+    void rightClickAt(int x, int y) {
+        pointer({.cursor = {x, y}, .onScreen = true, .rightClicked = true});
+    }
     PaletteEditorState& ui() { return game.paletteEditor; }
     SquareSfxId         sound() const { return game.audioCues.square; }
 
@@ -254,6 +270,14 @@ std::string padded(unsigned value, std::size_t width) {
 
 constexpr std::array kChannels{ColorChannel::RED, ColorChannel::GREEN, ColorChannel::BLUE};
 
+// A channel's value entered at `place` (0 the hundreds), as the editor opens one.
+kirpich::systems::NumberEntry channelEntry(std::uint32_t value, std::uint8_t place) {
+    kirpich::systems::NumberEntry entry;
+    kirpich::systems::openNumberEntry(entry, value, 0, 255, 3);
+    entry.place = place;
+    return entry;
+}
+
 }  // namespace
 
 // ── The logic ─────────────────────────────────────────────────────────────────────────────────────
@@ -269,9 +293,7 @@ TEST(PaletteEditor, OpeningResetsTheStateAndSeedsThePreset) {
     game.paletteEditor = PaletteEditorState{.row          = PaletteEditorRow::SHADE_3,
                                             .channel      = ColorChannel::BLUE,
                                             .preset       = 50,
-                                            .entering     = true,
-                                            .place        = DigitPlace::ONES,
-                                            .valueOnEntry = 9,
+                                            .entering     = channelEntry(9, 2),
                                             .question     = PaletteEditorQuestion::CLEAR,
                                             .answerYes    = true};
     game.screens.cursorVisible = false;
@@ -383,16 +405,16 @@ TEST(PaletteEditor, EnteringAValue) {
     s.step({Action::MenuRight});
 
     s.step({Action::Confirm});
-    EXPECT_TRUE(s.ui().entering);
-    EXPECT_EQ(s.ui().place, DigitPlace::HUNDREDS);
-    EXPECT_EQ(s.ui().valueOnEntry, 123);
+    ASSERT_TRUE(s.ui().entering.has_value());
+    EXPECT_EQ(s.ui().entering->place, 0);
+    EXPECT_EQ(s.ui().entering->valueOnEntry, 123u);
     EXPECT_EQ(s.sound(), SquareSfxId::NONE);
 
     s.step({Action::MenuDown});
     EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_2) << "Down steps the value, not the row";
     s.step({Action::Back});
     EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_EDITOR) << "B leaves the value, not the screen";
-    EXPECT_FALSE(s.ui().entering);
+    EXPECT_FALSE(s.ui().entering.has_value());
 }
 
 // The stepping law: one clamped value stepped by its place. From 099 at the hundreds Up gives 199,
@@ -425,9 +447,10 @@ TEST(PaletteEditor, TheSteppingLawClampsAndCommitsInOrder) {
 
     // 005 at the ones.
     kirpich::setChannelValue(probe.palettes.working, 0, ColorChannel::RED, 5);
+    s.ui().entering->value = 5;
     s.step({Action::MenuRight});
     s.step({Action::MenuRight});
-    ASSERT_EQ(s.ui().place, DigitPlace::ONES);
+    ASSERT_EQ(s.ui().entering->place, 2);
     for (int v = 4; v >= 0; --v) {
         s.step({Action::MenuDown});
         EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 0, ColorChannel::RED), v);
@@ -439,14 +462,11 @@ TEST(PaletteEditor, TheSteppingLawClampsAndCommitsInOrder) {
 
     // 250 at the tens.
     kirpich::setChannelValue(probe.palettes.working, 0, ColorChannel::RED, 250);
+    s.ui().entering->value = 250;
     s.step({Action::MenuLeft});
-    ASSERT_EQ(s.ui().place, DigitPlace::TENS);
+    ASSERT_EQ(s.ui().entering->place, 1);
     s.step({Action::MenuUp});
     EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 0, ColorChannel::RED), 255);
-
-    EXPECT_EQ(kirpich::systems::steppedValue(99, DigitPlace::HUNDREDS, +1), 199);
-    EXPECT_EQ(kirpich::systems::steppedValue(199, DigitPlace::HUNDREDS, +1), 255);
-    EXPECT_EQ(kirpich::systems::steppedValue(30, DigitPlace::HUNDREDS, -1), 0);
 }
 
 // Left and Right move the place with an end stop at each end and a cue on every move.
@@ -457,15 +477,15 @@ TEST(PaletteEditor, ThePlaceMovesWithEndStops) {
     s.step({Action::Confirm});
 
     s.step({Action::MenuLeft});
-    EXPECT_EQ(s.ui().place, DigitPlace::HUNDREDS);
+    EXPECT_EQ(s.ui().entering->place, 0);
     EXPECT_EQ(s.sound(), SquareSfxId::NONE);
     s.step({Action::MenuRight});
-    EXPECT_EQ(s.ui().place, DigitPlace::TENS);
+    EXPECT_EQ(s.ui().entering->place, 1);
     EXPECT_EQ(s.sound(), SquareSfxId::TINK);
     s.step({Action::MenuRight});
-    EXPECT_EQ(s.ui().place, DigitPlace::ONES);
+    EXPECT_EQ(s.ui().entering->place, 2);
     s.step({Action::MenuRight});
-    EXPECT_EQ(s.ui().place, DigitPlace::ONES);
+    EXPECT_EQ(s.ui().entering->place, 2);
     EXPECT_EQ(s.sound(), SquareSfxId::NONE);
 }
 
@@ -511,7 +531,7 @@ TEST(PaletteEditor, AKeepsTheValueAndBPutsItBack) {
     s.step({Action::MenuUp});
     ASSERT_EQ(kirpich::channelValue(probe.palettes.working, 2, ColorChannel::BLUE), 140);
     s.step({Action::Confirm});
-    EXPECT_FALSE(s.ui().entering);
+    EXPECT_FALSE(s.ui().entering.has_value());
     EXPECT_EQ(s.sound(), SquareSfxId::TINK);
     EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 2, ColorChannel::BLUE), 140);
 
@@ -520,7 +540,7 @@ TEST(PaletteEditor, AKeepsTheValueAndBPutsItBack) {
     ASSERT_EQ(kirpich::channelValue(probe.palettes.working, 2, ColorChannel::BLUE), 240);
     probe.events.clear();
     s.step({Action::Back});
-    EXPECT_FALSE(s.ui().entering);
+    EXPECT_FALSE(s.ui().entering.has_value());
     EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 2, ColorChannel::BLUE), 140);
     EXPECT_EQ(probe.events, (std::vector<std::string>{"apply", "save"}));
     ASSERT_TRUE(probe.lastApplied);
@@ -748,10 +768,288 @@ TEST(PaletteEditor, ANullPaletteWiringIsInert) {
     }
     step(Action::MenuDown);
     step(Action::Confirm);
-    EXPECT_FALSE(game.paletteEditor.entering);
+    EXPECT_FALSE(game.paletteEditor.entering.has_value());
 
     step(Action::Back);
     EXPECT_EQ(game.flow.gameState, GameState::PALETTE_SETTINGS);
+}
+
+// ── The number entry, the keyboard and the mouse ──────────────────────────────────────────────────
+
+// An entered value is the shared number entry, 0-255 in three places on the hundreds, and the host declares
+// text input exactly while it is entered, so a typed digit lands in the picked place and is written.
+TEST(PaletteEditor, AnEnteredValueTakesTypedDigits) {
+    Probe probe;
+    kirpich::setChannelValue(probe.palettes.working, 0, ColorChannel::GREEN, 128);
+    Session s(probe);
+    s.toRow(PaletteEditorRow::SHADE_1);
+    s.step({Action::MenuRight});
+    EXPECT_FALSE(kirpich::systems::textFieldFocused(s.game));
+
+    s.step({Action::Confirm});
+    ASSERT_TRUE(s.ui().entering.has_value());
+    EXPECT_EQ(*s.ui().entering, (kirpich::systems::NumberEntry{.value = 128, .low = 0, .high = 255,
+                                                                .places = 3, .place = 0,
+                                                                .valueOnEntry = 128}));
+    EXPECT_TRUE(kirpich::systems::paletteEditorEntering(s.game));
+    EXPECT_TRUE(kirpich::systems::textFieldFocused(s.game)) << "the digit keys type";
+
+    probe.events.clear();
+    s.pointer({}, "2");
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 0, ColorChannel::GREEN), 228);
+    EXPECT_EQ(probe.events, (std::vector<std::string>{"apply", "save"}));
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+    EXPECT_EQ(s.ui().entering->place, 1);
+
+    s.step({Action::Confirm});
+    EXPECT_FALSE(kirpich::systems::paletteEditorEntering(s.game));
+    EXPECT_FALSE(kirpich::systems::textFieldFocused(s.game));
+
+    s.step({Action::Confirm});
+    s.pointer({}, "9");
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 0, ColorChannel::GREEN), 255) << "928 is held";
+    s.step({Action::LeaveField});
+    EXPECT_FALSE(s.ui().entering.has_value());
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 0, ColorChannel::GREEN), 228)
+        << "Escape puts it back, as B does";
+}
+
+// Where the mouse finds the rows, the channels and the preset's arrows.
+TEST(PaletteEditor, TheMousesRowsChannelsAndArrows) {
+    using layout::channelAt;
+    using layout::paletteEditorRowAt;
+    using layout::presetArrowAt;
+    EXPECT_EQ(paletteEditorRowAt(0, 32), PaletteEditorRow::PRESET);
+    EXPECT_EQ(paletteEditorRowAt(159, 39), PaletteEditorRow::PRESET);
+    EXPECT_EQ(paletteEditorRowAt(40, 40), PaletteEditorRow::LOAD);
+    EXPECT_EQ(paletteEditorRowAt(40, 48), PaletteEditorRow::SAVE);
+    EXPECT_EQ(paletteEditorRowAt(40, 63), PaletteEditorRow::CLEAR);
+    EXPECT_FALSE(paletteEditorRowAt(40, 64)) << "between the actions and the shades";
+    EXPECT_EQ(paletteEditorRowAt(40, 68), PaletteEditorRow::SHADE_1);
+    EXPECT_EQ(paletteEditorRowAt(40, 83), PaletteEditorRow::SHADE_1);
+    EXPECT_EQ(paletteEditorRowAt(40, 84), PaletteEditorRow::SHADE_2);
+    EXPECT_EQ(paletteEditorRowAt(40, 131), PaletteEditorRow::SHADE_4);
+    EXPECT_FALSE(paletteEditorRowAt(40, 132));
+    EXPECT_FALSE(paletteEditorRowAt(40, 31));
+    EXPECT_FALSE(paletteEditorRowAt(160, 32));
+
+    EXPECT_FALSE(channelAt(15));
+    EXPECT_EQ(channelAt(16), ColorChannel::RED) << "the gap before red, where the cursor stands";
+    EXPECT_EQ(channelAt(47), ColorChannel::RED);
+    EXPECT_EQ(channelAt(48), ColorChannel::GREEN);
+    EXPECT_EQ(channelAt(111), ColorChannel::BLUE);
+    EXPECT_FALSE(channelAt(112));
+
+    EXPECT_EQ(presetArrowAt(104, 32), -1);
+    EXPECT_EQ(presetArrowAt(111, 39), -1);
+    EXPECT_EQ(presetArrowAt(152, 32), +1);
+    EXPECT_EQ(presetArrowAt(120, 32), 0) << "the number";
+    EXPECT_EQ(presetArrowAt(152, 40), 0);
+
+    EXPECT_EQ(layout::valueLayout(1, ColorChannel::GREEN).x, 56);
+    EXPECT_EQ(layout::valueLayout(1, ColorChannel::GREEN).y, 88);
+}
+
+// The back arrow: there from the mouse's first move over the picture until it leaves, as it opens when the
+// mouse is already here, and never over a question or the held preview. A click on it leaves as B does, and so
+// does the right button anywhere while no value is entered.
+TEST(PaletteEditor, TheBackArrow) {
+    Probe   probe;
+    Session s(probe);
+    EXPECT_FALSE(s.ui().mouseHere);
+    EXPECT_FALSE(named(spritesOf(draw(s.ui(), probe.palettes)), "back-button"));
+
+    s.moveTo(120, 20);
+    EXPECT_TRUE(s.ui().mouseHere);
+    const auto arrow = named(spritesOf(draw(s.ui(), probe.palettes)), "back-button");
+    ASSERT_TRUE(arrow);
+    const auto want = kirpich::render::BackButton(true, kAtlas, kPlayerRamp);
+    ASSERT_EQ(want.size(), 1u);
+    EXPECT_EQ(arrow->x, want[0].x);
+    EXPECT_EQ(arrow->y, want[0].y);
+    EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_EDITOR) << "moving the mouse leaves nothing";
+
+    PaletteEditorState asking = s.ui();
+    asking.question           = PaletteEditorQuestion::CLEAR;
+    EXPECT_FALSE(named(spritesOf(draw(asking, probe.palettes)), "back-button"));
+
+    s.pointer({.cursor = {120, 20}, .onScreen = false});
+    EXPECT_FALSE(s.ui().mouseHere) << "off the picture";
+
+    s.clickAt(8, 8);
+    EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_SETTINGS);
+    EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
+
+    Session t(probe);
+    t.rightClickAt(120, 100);
+    EXPECT_EQ(t.game.flow.gameState, GameState::PALETTE_SETTINGS) << "the right button anywhere";
+
+    GameContext game;
+    game.joypad.pointer = {.cursor = {50, 50}, .onScreen = true};
+    kirpich::systems::openPaletteEditor(game, &probe.palettes);
+    EXPECT_TRUE(game.paletteEditor.mouseHere) << "the mouse is here as the screen opens";
+}
+
+// Moving the mouse onto a row puts the cursor there, and onto a shade's value the channel, shown at once. With a value
+// entered, moving the mouse never closes it: the cursor is drawn on the row and channel the mouse is over, where the
+// next click lands, and the pad goes on stepping the entered value.
+TEST(PaletteEditor, MovingTheMousePutsTheCursorOnTheRow) {
+    Probe   probe;
+    Session s(probe);
+    s.game.screens.cursorVisible = false;
+    s.moveTo(30, 50);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SAVE);
+    EXPECT_TRUE(s.game.screens.cursorVisible);
+
+    s.moveTo(90, 100);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+    EXPECT_EQ(s.ui().channel, ColorChannel::BLUE);
+    s.moveTo(140, 100);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+    EXPECT_EQ(s.ui().channel, ColorChannel::BLUE) << "the band is no channel's";
+
+    s.moveTo(30, 100);
+    s.step({Action::Confirm});
+    ASSERT_TRUE(s.ui().entering.has_value());
+    s.moveTo(26, 104);  // the hundreds' digit
+    EXPECT_TRUE(s.ui().entering.has_value());
+    s.moveTo(26, 96);  // its up arrow, on the line of the row above
+    EXPECT_TRUE(s.ui().entering.has_value()) << "over the value's arrow";
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+
+    EXPECT_FALSE(s.ui().pointedRow.has_value()) << "over the value's own arrow";
+
+    probe.events.clear();
+    s.moveTo(90, 120);
+    EXPECT_TRUE(s.ui().entering.has_value()) << "moving the mouse never closes the value";
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+    EXPECT_EQ(s.ui().channel, ColorChannel::RED);
+    EXPECT_EQ(s.ui().pointedRow, PaletteEditorRow::SHADE_4) << "where the next click lands";
+    EXPECT_EQ(s.ui().pointedChannel, ColorChannel::BLUE);
+    EXPECT_TRUE(probe.events.empty());
+    EXPECT_EQ(s.sound(), SquareSfxId::NONE);
+    EXPECT_TRUE(named(spritesOf(draw(s.ui(), probe.palettes, true)), glyphKey(80, 120)))
+        << "the cursor is drawn before shade 4's blue";
+
+    const int red = kirpich::channelValue(probe.palettes.working, 2, ColorChannel::RED);
+    s.step({Action::MenuUp});
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 2, ColorChannel::RED), std::min(red + 100, 255))
+        << "the pad still steps the entered value";
+
+    s.moveTo(60, 106);
+    EXPECT_EQ(s.ui().pointedRow, PaletteEditorRow::SHADE_3) << "another channel of its own row";
+    EXPECT_EQ(s.ui().pointedChannel, ColorChannel::GREEN);
+    s.moveTo(26, 104);
+    EXPECT_FALSE(s.ui().pointedRow.has_value()) << "back on the value";
+    s.moveTo(30, 122);
+    s.clickAt(30, 122);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_4) << "a click outside closes the value and acts there";
+    ASSERT_TRUE(s.ui().entering.has_value());
+    EXPECT_FALSE(s.ui().pointedRow.has_value());
+}
+
+// A left click acts where it lands: on an action as A does, on the preset's arrows a step, on a shade's value
+// it enters it, and on the preset's label or a shade's number it only moves the cursor.
+TEST(PaletteEditor, AClickActsOnTheRow) {
+    Probe probe;
+    probe.palettes         = threeSlots();
+    probe.palettes.working = rampFrom(99);
+    Session s(probe);
+
+    s.clickAt(155, 35);
+    EXPECT_EQ(s.ui().preset, 2) << "the preset's right arrow";
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+    s.clickAt(106, 33);
+    EXPECT_EQ(s.ui().preset, 1) << "its left arrow";
+    s.clickAt(155, 35);
+
+    s.clickAt(40, 50);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SAVE);
+    EXPECT_EQ(probe.palettes.slots[1], (CustomPaletteSlot{.present = true, .shades = rampFrom(99)}))
+        << "save, into the empty slot";
+
+    s.clickAt(40, 58);
+    EXPECT_EQ(s.ui().question, PaletteEditorQuestion::CLEAR) << "clear asks, as A does";
+    s.step({Action::Back});
+
+    s.clickAt(30, 34);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::PRESET);
+    EXPECT_EQ(s.ui().preset, 2) << "the label steps nothing";
+
+    s.clickAt(10, 104);
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
+    EXPECT_FALSE(s.ui().entering.has_value()) << "the shade's number enters nothing";
+
+    s.clickAt(60, 102);
+    EXPECT_EQ(s.ui().channel, ColorChannel::GREEN);
+    ASSERT_TRUE(s.ui().entering.has_value()) << "the green value is entered";
+    EXPECT_EQ(s.ui().entering->value, kirpich::channelValue(probe.palettes.working, 2, ColorChannel::GREEN));
+}
+
+// On an entered value a click on its arrows steps it or moves its place and a click on a digit picks that
+// place, each written as the pad's would be; a click beside its digits in its own column does nothing; a
+// click anywhere else keeps it and acts where it landed; the right button puts it back and closes it.
+TEST(PaletteEditor, AClickOnAnEnteredValue) {
+    Probe probe;
+    kirpich::setChannelValue(probe.palettes.working, 1, ColorChannel::GREEN, 128);
+    Session s(probe);
+    s.clickAt(60, 90);  // shade 2's green
+    ASSERT_TRUE(s.ui().entering.has_value());
+    ASSERT_EQ(s.ui().row, PaletteEditorRow::SHADE_2);
+
+    probe.events.clear();
+    s.clickAt(58, 81);  // over the hundreds
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN), 228);
+    EXPECT_EQ(probe.events, (std::vector<std::string>{"apply", "save"}));
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+
+    s.clickAt(82, 90);  // the right arrow
+    EXPECT_EQ(s.ui().entering->place, 1);
+    s.clickAt(74, 90);  // the ones' digit
+    EXPECT_EQ(s.ui().entering->place, 2);
+    s.clickAt(74, 97);  // under it
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN), 227);
+
+    s.clickAt(60, 85);  // the green column, above the digits, with no arrow there
+    EXPECT_TRUE(s.ui().entering.has_value()) << "beside its digits does nothing";
+    EXPECT_EQ(s.ui().entering->place, 2);
+
+    s.rightClickAt(120, 20);
+    EXPECT_FALSE(s.ui().entering.has_value());
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN), 128)
+        << "the right button puts it back";
+    EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_EDITOR) << "and leaves nothing";
+
+    s.clickAt(60, 90);
+    s.clickAt(58, 81);
+    ASSERT_EQ(kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN), 228);
+    s.clickAt(30, 122);  // shade 4's red
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN), 228) << "kept";
+    EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_4);
+    EXPECT_EQ(s.ui().channel, ColorChannel::RED);
+    ASSERT_TRUE(s.ui().entering.has_value()) << "and the clicked value entered";
+    EXPECT_EQ(s.ui().entering->valueOnEntry,
+              kirpich::channelValue(probe.palettes.working, 3, ColorChannel::RED));
+
+    s.clickAt(80, 16);  // the heading
+    EXPECT_FALSE(s.ui().entering.has_value()) << "a click off the rows keeps the value and closes it";
+    EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_EDITOR);
+}
+
+// Nothing in the held preview takes the mouse.
+TEST(PaletteEditor, TheHeldPreviewTakesNoClick) {
+    Probe   probe;
+    probe.palettes = threeSlots();
+    Session s(probe);
+    press(s.game, {});
+    s.game.joypad.held  = actionSet({Action::Select});
+    s.game.joypad.pointer = {.cursor = {8, 8}, .onScreen = true, .clicked = true};
+    kirpich::systems::paletteEditor(s.game, s.wiring, s.custom);
+    EXPECT_TRUE(s.ui().previewing);
+    EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_EDITOR) << "the back arrow is not there to click";
+    s.game.joypad.pointer = {.cursor = {155, 35}, .onScreen = true, .clicked = true};
+    kirpich::systems::paletteEditor(s.game, s.wiring, s.custom);
+    EXPECT_EQ(s.ui().preset, 1);
 }
 
 // ── The picture ───────────────────────────────────────────────────────────────────────────────────
@@ -885,7 +1183,7 @@ TEST(PaletteEditor, TheCursor) {
 
     const auto content = spritesOf(draw(
         PaletteEditorState{.row = PaletteEditorRow::SHADE_2, .channel = ColorChannel::GREEN,
-                           .entering = true},
+                           .entering = channelEntry(0, 0)},
         p, true));
     EXPECT_FALSE(named(content, glyphKey(48, 88))) << "no cursor while a value is entered";
 }
@@ -898,8 +1196,7 @@ TEST(PaletteEditor, TheEnteredValuesSelector) {
     kirpich::setChannelValue(p.working, 1, ColorChannel::GREEN, 128);
     const PaletteEditorState ui{.row      = PaletteEditorRow::SHADE_2,
                                 .channel  = ColorChannel::GREEN,
-                                .entering = true,
-                                .place    = DigitPlace::TENS};
+                                .entering = channelEntry(128, 1)};
     const auto content = spritesOf(draw(ui, p));
 
     expectRun(content,
@@ -922,26 +1219,25 @@ TEST(PaletteEditor, TheEnteredValuesSelector) {
     };
     expectArrow("value-left", 48, 88, true, retropp::Rotation::None);
     expectArrow("value-right", 80, 88, false, retropp::Rotation::None);
-    expectArrow("digit-up", 64, 80, false, retropp::Rotation::Rot270);
-    expectArrow("digit-down", 64, 96, false, retropp::Rotation::Rot90);
+    expectArrow("value-up", 64, 80, false, retropp::Rotation::Rot270);
+    expectArrow("value-down", 64, 96, false, retropp::Rotation::Rot90);
     expectRun(content, kirpich::render::Glyphs("a confirms b cancels", 0, 136, 8, kAtlas, kPlayerRamp),
               "the hint");
 
-    const auto at = [&p](DigitPlace place, std::uint8_t value) {
+    const auto at = [&p](std::uint8_t place, std::uint8_t value) {
         CustomPalettes q = p;
         kirpich::setChannelValue(q.working, 1, ColorChannel::GREEN, value);
         PaletteEditorState u{.row      = PaletteEditorRow::SHADE_2,
                              .channel  = ColorChannel::GREEN,
-                             .entering = true,
-                             .place    = place};
+                             .entering = channelEntry(value, place)};
         const auto c = spritesOf(draw(u, q));
         return std::array{named(c, "value-left").has_value(), named(c, "value-right").has_value(),
-                          named(c, "digit-up").has_value(), named(c, "digit-down").has_value()};
+                          named(c, "value-up").has_value(), named(c, "value-down").has_value()};
     };
-    EXPECT_EQ(at(DigitPlace::HUNDREDS, 128), (std::array{false, true, true, true}));
-    EXPECT_EQ(at(DigitPlace::ONES, 128), (std::array{true, false, true, true}));
-    EXPECT_EQ(at(DigitPlace::TENS, 255), (std::array{true, true, false, true}));
-    EXPECT_EQ(at(DigitPlace::TENS, 0), (std::array{true, true, true, false}));
+    EXPECT_EQ(at(0, 128), (std::array{false, true, true, true}));
+    EXPECT_EQ(at(2, 128), (std::array{true, false, true, true}));
+    EXPECT_EQ(at(1, 255), (std::array{true, true, false, true}));
+    EXPECT_EQ(at(1, 0), (std::array{true, true, true, false}));
 }
 
 // The preset's number is dimmed exactly while its slot is empty.
@@ -1050,11 +1346,11 @@ TEST(PaletteEditor, TheEditorDrawsThroughTheRampUnderneath) {
 TEST(PaletteEditor, EveryFrameNamesEachObjectOnceAndStaysOnScreen) {
     CustomPalettes p = threeSlots();
     std::vector<PaletteEditorState> states{PaletteEditorState{.preset = 4}};
-    for (const DigitPlace place : {DigitPlace::HUNDREDS, DigitPlace::TENS, DigitPlace::ONES}) {
+    for (const std::uint8_t place : {0, 1, 2}) {
         for (const PaletteEditorRow row : {PaletteEditorRow::SHADE_1, PaletteEditorRow::SHADE_4}) {
             for (const ColorChannel channel : kChannels) {
                 states.push_back(PaletteEditorState{
-                    .row = row, .channel = channel, .entering = true, .place = place});
+                    .row = row, .channel = channel, .entering = channelEntry(0, place)});
             }
         }
     }

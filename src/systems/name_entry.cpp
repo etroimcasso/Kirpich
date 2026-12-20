@@ -111,8 +111,12 @@ NameEntryResult nameEntryFrame(GameContext& game, NameEntry& entry) {
     if (mouseGoesBack(mouse)) {
         return NameEntryResult::CANCELLED;
     }
-    const NameEntryRow was = entry.row;
-    if (pointAtRow(game, entry.row, render::nameEntryRowAt(mouse.cursor.x, mouse.cursor.y), entry.entered)) {
+    const NameEntryRow                was  = entry.row;
+    const std::optional<NameEntryRow> over = render::nameEntryRowAt(mouse.cursor.x, mouse.cursor.y);
+    if (!over && mouse.onScreen && mouse.clicked) {
+        entry.entered = false;  // a click on no row leaves the field, what is written standing
+    }
+    if (pointAtRow(game, entry.row, entry.pointed, over, entry.entered)) {
         if (entry.row == NameEntryRow::FIELD) {
             clickFieldRow(game, entry.entered, entry.field, render::nameEntryFieldLayout(entry.field.limit),
                           was == NameEntryRow::FIELD);
