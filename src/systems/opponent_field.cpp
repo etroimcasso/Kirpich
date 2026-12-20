@@ -30,7 +30,7 @@ FieldFrame fieldFrame(const GameContext& game) {
 void onFieldArrived(GameContext& game, const FieldFrame& frame) { game.link.opponent = frame; }
 
 void forgetOldOpponentField(GameContext& game) {
-    if (!twoPlayerRoundOnScreen(game) && !settingsOverTwoPlayerRound(game)) {
+    if (!twoPlayerRoundOnScreen(game) && !settingsOverTwoPlayerRound(game) && !roomMenuOverTwoPlayerRound(game)) {
         game.link.opponent = FieldFrame{};
     }
 }

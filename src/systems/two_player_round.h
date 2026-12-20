@@ -124,13 +124,14 @@ void readRoundStatus(GameContext& game, std::uint64_t nowNanos);
 void onPauseArrived(GameContext& game, bool held);
 
 // Keep the pause in step with the two copies, once a tick between the link's arrivals and the dispatch.
-// In a two-player round, or under the settings screen over one, and nowhere else:
+// In a two-player round, or under the settings screen or the Room menu over one, and nowhere else:
 //
 //   - both copies pausing at once leaves the master holding the pause: the slave lets go of its own and
 //     says so;
-//   - a pause that has ended takes the settings screen down, and any screen it opened, so the dispatch
-//     that follows finds the round (closeSettings, systems/settings_screen.h). Only the other copy can
-//     end a pause while one of those is up;
+//   - a pause that has ended takes the settings screen down, and any screen it opened, or the Room menu,
+//     and another player's profile opened from it, so the dispatch that follows finds the round
+//     (closeSettings, systems/settings_screen.h; closeRoomMenuOverRound, render/screens/room/room_screens.h).
+//     Only the other copy can end a pause while one of those is up;
 //   - the pause or the end of one is put into effect (applyTwoPlayerPause, systems/gameplay.h).
 //
 // A pause that arrives before this copy's round has started waits for it, and one that arrives after

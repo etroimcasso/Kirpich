@@ -12,7 +12,7 @@
 #include "state/link_state.h"
 #include "state/multiplayer_state.h"
 #include "systems/game_state_dispatcher.h"
-#include "systems/picture.h"  // settingsOverTwoPlayerRound, settingsOverSpectating
+#include "systems/picture.h"  // settingsOverTwoPlayerRound, settingsOverSpectating, roomMenuOverTwoPlayerRound
 #include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
@@ -112,6 +112,9 @@ void peerLeft(GameContext& game, const LinkNoticeWiring& wiring) {
     if (settingsOverTwoPlayerRound(game) || settingsOverSpectating(game)) {
         closeSettings(game);
     }
+    if (roomMenuOverTwoPlayerRound(game)) {
+        closeRoomMenuOverRound(game);
+    }
 
     returnProtocolToBoot(game);
     game.room.reset();
@@ -126,6 +129,9 @@ void opponentLeftRoom(GameContext& game, const LinkNoticeWiring& wiring) {
 
     if (settingsOverTwoPlayerRound(game)) {
         closeSettings(game);
+    }
+    if (roomMenuOverTwoPlayerRound(game)) {
+        closeRoomMenuOverRound(game);
     }
 
     // No barrier is waiting on this copy, so the protocol goes back to boot at once.

@@ -31,7 +31,7 @@ void onFieldArrived(GameContext& game, const FieldFrame& frame);
 
 // Forget the opponent's field once this copy's round is over, so the next round opens on an empty one
 // rather than on the last one's final board. Keeps it while the round is up, and under the settings
-// screen over a pause, where it comes back when they close. The transport calls it every tick before
+// screen or the Room menu over a pause, where it comes back when they close. The transport calls it every tick before
 // it applies what arrived.
 void forgetOldOpponentField(GameContext& game);
 

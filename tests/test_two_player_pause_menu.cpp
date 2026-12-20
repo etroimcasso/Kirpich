@@ -24,11 +24,13 @@
 #include "data/scene_sprites.h"
 #include "data/tilemaps.h"
 #include "render/screens/connect/connect.h"
+#include "render/screens/room/room_screen_state.h"
 #include "state/display_state.h"
 #include "state/playing_field_state.h"
 #include "state/screen_ui_state.h"
 #include "systems/game_context.h"
 #include "systems/gameplay.h"
+#include "systems/link_notice.h"
 #include "systems/link_transport.h"
 #include "systems/screen.h"
 #include "systems/settings_screen.h"
@@ -343,4 +345,79 @@ TEST(TwoPlayerPauseMenu, AHostCanJoinAfterItsJoinerLeaves) {
         if (hosting.connect.joinerKnocking) host.approve(hosting);
         return game.link.linked && hosting.link.linked;
     }));
+}
+
+namespace {
+
+// Make `game` a room's host and open the Room menu over its paused round with Select.
+void openRoomMenuFromPause(GameContext& game) {
+    game.room.inRoom  = true;
+    game.room.hosting = true;
+    game.room.roster  = {standInProfile("host", 100), standInProfile("luigi", 100)};
+    press(game, {Action::Select});
+    ASSERT_TRUE(sys::handleStartSelect(game));
+    release(game);
+    ASSERT_EQ(game.flow.gameState, GameState::ROOM_MENU);
+}
+
+}  // namespace
+
+// The other copy ending the pause takes the host's Room menu down - and another player's profile opened from it, or
+// a question it is asking - so the dispatch finds the round, its screen as it was.
+TEST(TwoPlayerPauseMenu, TheUnpauseClosesTheRoomMenuOverTheRound) {
+    for (const int over : {0, 1, 2}) {
+        SCOPED_TRACE(over == 0 ? "the cards" : over == 1 ? "a profile" : "a question");
+        Pair         p         = pausedPair(/*masterPauses=*/true);
+        GameContext& host      = p.slave;
+        const auto   mapBefore = host.display.map;
+        const auto   oamBefore = host.engine.oam;
+        openRoomMenuFromPause(host);
+        if (over == 1) {
+            host.flow.gameState               = GameState::PROFILE;
+            host.profileScreen.viewingSeat    = 1;
+        } else if (over == 2) {
+            host.roomScreen.asking = true;
+            host.roomScreen.menu.ask = kirpich::RoomMenuAsk::END;
+        }
+
+        sys::twoPlayerPauseBeat(host);
+        EXPECT_NE(host.flow.gameState, GameState::TWO_PLAYER_GAME) << "the pause still holds";
+
+        sys::onPauseArrived(host, false);
+        sys::twoPlayerPauseBeat(host);
+        EXPECT_EQ(host.flow.gameState, GameState::TWO_PLAYER_GAME);
+        EXPECT_FALSE(host.flow.paused);
+        EXPECT_FALSE(host.roomScreen.asking);
+        EXPECT_EQ(host.roomScreen.menu, kirpich::RoomMenuState{});
+        EXPECT_FALSE(host.profileScreen.viewingSeat.has_value());
+        EXPECT_EQ(host.engine.oam, oamBefore);
+        sys::printTwoPlayerPause(host.display.map);
+        EXPECT_EQ(host.display.map, mapBefore) << "the round's screen is put back";
+    }
+}
+
+// The opponent leaving the room, or the link dropping, takes the menu down first: the copy goes on to the
+// end-of-match screen, or to the dropped notice, with no menu left to come back to.
+TEST(TwoPlayerPauseMenu, LeavingClosesTheRoomMenuOverTheRound) {
+    {
+        Pair p = pausedPair();
+        openRoomMenuFromPause(p.slave);
+        p.slave.flow.gameState            = GameState::PROFILE;
+        p.slave.profileScreen.viewingSeat = 1;
+        sys::opponentLeftRoom(p.slave, {});
+        EXPECT_EQ(p.slave.roomScreen.menu, kirpich::RoomMenuState{});
+        EXPECT_FALSE(p.slave.profileScreen.viewingSeat.has_value()) << "the profile opened from the menu is closed";
+        EXPECT_TRUE(p.slave.flow.gameState == GameState::ROOM_RESULT ||
+                    p.slave.flow.gameState == GameState::ROOM_UPDATES);
+    }
+    {
+        Pair p = pausedPair();
+        openRoomMenuFromPause(p.slave);
+        p.slave.flow.gameState            = GameState::PROFILE;
+        p.slave.profileScreen.viewingSeat = 1;
+        sys::peerLeft(p.slave);
+        EXPECT_EQ(p.slave.roomScreen.menu, kirpich::RoomMenuState{});
+        EXPECT_FALSE(p.slave.profileScreen.viewingSeat.has_value());
+        EXPECT_EQ(p.slave.flow.gameState, GameState::LINK_DROPPED);
+    }
 }

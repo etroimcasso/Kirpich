@@ -17,7 +17,8 @@
 #include "systems/line_clear.h"    // checkForCompletedRows, moveBlocksDownAfterLineClear
 #include "systems/menu_screens.h"  // switchMusic
 #include "systems/piece.h"         // rotateAndShiftPiece, dropPiece, lockPieceIntoBackground
-#include "systems/picture.h"          // settingsOverTwoPlayerRound
+#include "render/screens/room/room_screens.h"  // closeRoomMenuOverRound
+#include "systems/picture.h"          // settingsOverTwoPlayerRound, roomMenuOverTwoPlayerRound
 #include "systems/settings_screen.h"  // closeSettings
 
 namespace kirpich::systems {
@@ -265,7 +266,7 @@ void readRoundStatus(GameContext& game, std::uint64_t nowNanos) {
 void onPauseArrived(GameContext& game, bool held) { game.link.pausedThere = held; }
 
 void twoPlayerPauseBeat(GameContext& game, const NowNanos& now) {
-    const bool covered = settingsOverTwoPlayerRound(game);
+    const bool covered = settingsOverTwoPlayerRound(game) || roomMenuOverTwoPlayerRound(game);
     if (game.flow.gameState != GameState::TWO_PLAYER_GAME && !covered) {
         return;
     }
@@ -277,7 +278,11 @@ void twoPlayerPauseBeat(GameContext& game, const NowNanos& now) {
     }
     // The round is about to run again, so whatever is over it comes down first.
     if (covered && !link.pausedHere && !link.pausedThere) {
-        closeSettings(game);
+        if (roomMenuOverTwoPlayerRound(game)) {
+            closeRoomMenuOverRound(game);
+        } else {
+            closeSettings(game);
+        }
     }
     applyTwoPlayerPause(game, now);
 }

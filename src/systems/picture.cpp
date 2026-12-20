@@ -8,6 +8,15 @@ bool settingsOverTwoPlayerRound(const GameContext& game) noexcept {
     return game.screens.settingsOpen && game.screens.settingsReturn == GameState::TWO_PLAYER_GAME;
 }
 
+bool roomMenuOverTwoPlayerRound(const GameContext& game) noexcept {
+    const bool overRound = game.roomScreen.menu.returnTo == GameState::TWO_PLAYER_GAME;
+    switch (game.flow.gameState) {
+        case GameState::ROOM_MENU: return overRound;
+        case GameState::PROFILE:   return overRound && game.profileScreen.viewingSeat.has_value();
+        default:                   return false;
+    }
+}
+
 bool hostsRoomRound(const GameContext& game) noexcept {
     return game.room.inRoom && game.room.hosting && game.multiplayer.isMultiplayer;
 }
@@ -47,13 +56,14 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer ? Picture::TWO_PLAYER : Picture::GAME_BOY;
         // The Room menu, and another player's profile opened from it, are in the picture of the screen the menu
-        // opened from: the watched match's, or the lobby's.
+        // opened from: the watched match's or the host's round's, or the lobby's.
         case GameState::ROOM_MENU:
-            return game.roomScreen.menu.returnTo == GameState::SPECTATING ? Picture::TWO_PLAYER : Picture::GAME_BOY;
-        case GameState::PROFILE:
-            return game.profileScreen.viewingSeat && game.roomScreen.menu.returnTo == GameState::SPECTATING
-                       ? Picture::TWO_PLAYER
-                       : Picture::GAME_BOY;
+        case GameState::PROFILE: {
+            const GameState from      = game.roomScreen.menu.returnTo;
+            const bool      fromMatch = from == GameState::SPECTATING || from == GameState::TWO_PLAYER_GAME;
+            const bool      onMenu    = game.flow.gameState == GameState::ROOM_MENU || game.profileScreen.viewingSeat;
+            return onMenu && fromMatch ? Picture::TWO_PLAYER : Picture::GAME_BOY;
+        }
         default:
             return settingsOverTwoPlayerRound(game) || settingsOverSpectating(game) ? Picture::TWO_PLAYER
                                                                                      : Picture::GAME_BOY;

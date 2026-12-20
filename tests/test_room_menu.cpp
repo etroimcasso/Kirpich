@@ -36,6 +36,8 @@
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "systems/game_context.h"
+#include "systems/link_discovery.h"  // kAnnounceEveryTicks
+#include "systems/picture.h"         // roomMenuOverTwoPlayerRound
 #include "two_player_test_support.h"  // standInProfile
 
 namespace {
@@ -575,7 +577,7 @@ TEST(RoomMenu, TheCardMenuTakesTheMouse) {
 
 // ── The host's menu ─────────────────────────────────────────────────────────────────────────────
 
-// The host's Start on the cards opens its menu. In an Endless room with a standing winner and no match being
+// The host's Start on the cards opens its menu. In an Endless room with a standing winner, or with a match being
 // played: `end game` at (24, 72) and `close room` at (24, 88), the cursor on the first. Otherwise `close room`
 // alone at 72.
 TEST(RoomMenu, TheHostsMenuOffersEndGameWhileTheRoomCanEnd) {
@@ -597,12 +599,22 @@ TEST(RoomMenu, TheHostsMenuOffersEndGameWhileTheRoomCanEnd) {
     frame(game, probe, {Action::MenuDown});
     EXPECT_EQ(game.roomScreen.menu.hostRow, RoomHostMenuRow::CLOSE_ROOM);
 
-    for (const int otherwise : {0, 1, 2}) {
+    // During a match it is offered too, with or without a standing winner: it marks the match the room's last.
+    for (const bool standing : {true, false}) {
+        GameContext playing       = onMenu({"host", "luigi"}, true);
+        playing.room.matchPlaying = true;
+        if (!standing) playing.room.standing.reset();
+        frame(playing, probe, {Action::Start});
+        EXPECT_EQ(playing.roomScreen.menu.hostRow, RoomHostMenuRow::END_GAME) << standing;
+        const r::Layers layers = screenOf(playing);
+        EXPECT_TRUE(drawnAt(contentOf(layers), "end game", 24, 72)) << standing;
+    }
+
+    for (const int otherwise : {0, 1}) {
         GameContext other   = onMenu({"host", "luigi"}, true);
         other.room.standing = 0;
         if (otherwise == 0) other.room.kind = RoomKind::SERIES;
         if (otherwise == 1) other.room.standing.reset();
-        if (otherwise == 2) other.room.matchPlaying = true;
         frame(other, probe, {Action::Start});
         EXPECT_EQ(other.roomScreen.menu.hostRow, RoomHostMenuRow::CLOSE_ROOM) << otherwise;
         r::Layers  layers  = screenOf(other);
@@ -818,4 +830,121 @@ TEST(RoomMenu, ThePlacesAreTheApprovedPictures) {
     EXPECT_EQ(layout::menuScrollArrowAt(78, 46), std::optional<bool>{false});
     EXPECT_EQ(layout::menuRowY(layout::kCardMenuFirstRowY, 1), 92);
     EXPECT_EQ(layout::menuRowY(layout::kHostMenuFirstRowY, 1), 88);
+}
+
+// ── Over the host's paused round ─────────────────────────────────────────────────────────────────
+
+namespace {
+
+// The host's menu over its own paused round, in a room of `kind` with a match being played.
+GameContext overHostsRound(RoomKind kind = RoomKind::ENDLESS) {
+    GameContext game        = onMenu({"host", "luigi", "toad"}, true, GameState::TWO_PLAYER_GAME);
+    game.flow.paused        = true;
+    game.room.kind          = kind;
+    game.room.matchPlaying  = true;
+    return game;
+}
+
+}  // namespace
+
+// The round's exchange owns the staged byte, so the menu over it stages nothing, and the host does not announce
+// the room from it, as it does not from the round. The same menu from the lobby does both.
+TEST(RoomMenu, OverTheHostsRoundTheMenuLeavesTheLinkAlone) {
+    Probe       probe;
+    GameContext game = overHostsRound();
+    constexpr std::uint8_t kRoundByte = 0x42;  // neither role's code
+    static_assert(kRoundByte != static_cast<std::uint8_t>(SerialRole::SLAVE));
+    game.link.staged = kRoundByte;
+    for (std::uint32_t i = 0; i <= sys::kAnnounceEveryTicks; ++i) frame(game, probe);
+    EXPECT_EQ(game.link.staged, kRoundByte);
+    EXPECT_EQ(probe.announced, 0);
+
+    Probe       lobbyProbe;
+    GameContext lobby = onMenu({"host", "luigi"}, true);
+    lobby.link.staged = kRoundByte;
+    for (std::uint32_t i = 0; i <= sys::kAnnounceEveryTicks; ++i) frame(lobby, lobbyProbe);
+    EXPECT_EQ(lobby.link.staged, static_cast<std::uint8_t>(SerialRole::SLAVE));
+    EXPECT_GT(lobbyProbe.announced, 0);
+}
+
+// B on the cards goes back to the round, still paused, with the screen-change cue.
+TEST(RoomMenu, OverTheHostsRoundBReturnsToThePausedRound) {
+    Probe       probe;
+    GameContext game = overHostsRound();
+    frame(game, probe, {Action::Back});
+    EXPECT_EQ(game.flow.gameState, GameState::TWO_PLAYER_GAME);
+    EXPECT_TRUE(game.flow.paused);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+// Every card's menu offers `view profile` alone, the host's own and the others'; Down stays on it. The same card
+// from the lobby offers `remove player` too.
+TEST(RoomMenu, OverTheHostsRoundEveryCardOffersViewProfileAlone) {
+    Probe probe;
+    for (int seat = 0; seat < 3; ++seat) {
+        GameContext game = overHostsRound();
+        for (int i = 0; i < seat; ++i) frame(game, probe, {Action::MenuDown});
+        frame(game, probe, {Action::Confirm});
+        ASSERT_EQ(game.roomScreen.menu.view, RoomMenuView::CARD_MENU) << seat;
+        frame(game, probe, {Action::MenuDown});
+        EXPECT_EQ(game.roomScreen.menu.cardRow, RoomCardMenuRow::VIEW_PROFILE) << seat;
+        const r::Layers layers  = screenOf(game);
+        const auto      content = contentOf(layers);
+        EXPECT_TRUE(drawnAt(content, "view profile", 24, layout::menuRowY(layout::kCardMenuFirstRowY, 0))) << seat;
+        EXPECT_FALSE(drawnAt(content, "remove player", 24, layout::menuRowY(layout::kCardMenuFirstRowY, 1))) << seat;
+    }
+
+    GameContext lobby = onMenu({"host", "luigi", "toad"}, true);
+    frame(lobby, probe, {Action::MenuDown});
+    frame(lobby, probe, {Action::Confirm});
+    const r::Layers layers = screenOf(lobby);
+    EXPECT_TRUE(drawnAt(contentOf(layers), "remove player", 24, layout::menuRowY(layout::kCardMenuFirstRowY, 1)));
+}
+
+// In an Endless room the host's menu over its round offers `end game` alone - no `close room` - and the cards'
+// presses name Start. In a Series or a Knockout it offers nothing: Start does nothing and the presses are B's alone.
+TEST(RoomMenu, OverTheHostsRoundTheHostsMenuOffersEndGameAlone) {
+    Probe       probe;
+    GameContext endless = overHostsRound();
+    {
+        const r::Layers layers = screenOf(endless);
+        expectDrawn(contentOf(layers), centered("start menu  b back", 132), "the host's presses");
+    }
+    frame(endless, probe, {Action::Start});
+    ASSERT_EQ(endless.roomScreen.menu.view, RoomMenuView::HOST_MENU);
+    EXPECT_EQ(endless.roomScreen.menu.hostRow, RoomHostMenuRow::END_GAME);
+    frame(endless, probe, {Action::MenuDown});
+    EXPECT_EQ(endless.roomScreen.menu.hostRow, RoomHostMenuRow::END_GAME) << "one row";
+    EXPECT_EQ(endless.audioCues.square, SquareSfxId::NONE);
+    {
+        const r::Layers layers  = screenOf(endless);
+        const auto      content = contentOf(layers);
+        EXPECT_TRUE(drawnAt(content, "end game", 24, 72));
+        EXPECT_FALSE(drawnAt(content, "close room", 24, 88));
+        EXPECT_FALSE(drawnAt(content, "close room", 24, 72));
+    }
+
+    for (const RoomKind kind : {RoomKind::SERIES, RoomKind::KNOCKOUT}) {
+        GameContext game = overHostsRound(kind);
+        frame(game, probe, {Action::Start});
+        EXPECT_EQ(game.roomScreen.menu.view, RoomMenuView::CARDS) << static_cast<int>(kind);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << static_cast<int>(kind);
+        const r::Layers layers  = screenOf(game);
+        const auto      content = contentOf(layers);
+        expectDrawn(content, centered("b back", 132), "B alone");
+        EXPECT_FALSE(drawnAt(content, "start menu  b back", layout::centeredX("start menu  b back"), 132));
+    }
+}
+
+// A on a card's `view profile` opens that player's profile over the round, which is still the menu's to come back
+// to.
+TEST(RoomMenu, OverTheHostsRoundAProfileOpensOverTheRound) {
+    Probe       probe;
+    GameContext game = overHostsRound();
+    frame(game, probe, {Action::MenuDown});
+    frame(game, probe, {Action::Confirm});
+    frame(game, probe, {Action::Confirm});
+    ASSERT_EQ(game.flow.gameState, GameState::PROFILE);
+    EXPECT_EQ(game.profileScreen.viewingSeat, std::optional<std::uint8_t>{1});
+    EXPECT_TRUE(sys::roomMenuOverTwoPlayerRound(game));
 }

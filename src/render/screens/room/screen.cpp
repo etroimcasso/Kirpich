@@ -189,7 +189,8 @@ void tieBreakPicture(Picture& p, const kirpich::RoomState& room, std::span<const
 }
 
 // The Room menu's cards: the lobby's heading and count line, two of the seats' cards with the cursor's corners and
-// the standing winner's mark, and the presses - a member's, or the host's, whose Start opens its menu.
+// the standing winner's mark, and the presses - a member's, or the host's, whose Start opens its menu while that
+// offers a row, and otherwise B alone.
 void menuCardsPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
                       std::span<const IconSheet> roomIcons, bool blinkOn) {
     const std::string countLine = std::string{connect::roomKindWord(room.kind)} + "  " +
@@ -199,7 +200,10 @@ void menuCardsPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirp
     CardListPicture cards = CardList(room, ui.menu.first, ui.menu.cursor, roomIcons, blinkOn, p.atlas(), p.ramp());
     p.add(cards.sprites);
     p.addRegions(cards.regions);
-    p.centered(room.hosting ? kMenuHostPresses : kMenuPresses, kNoticePressesY);
+    const std::string_view presses = !room.hosting                                      ? kMenuPresses
+                                     : kirpich::hostMenuRowCount(room, ui.menu) > 0 ? kMenuHostPresses
+                                                                                    : kBackPress;
+    p.centered(presses, kNoticePressesY);
 }
 
 // A row of one of the host's two menus, and the cursor before it while it is the cursor's and the blink is on.
@@ -210,8 +214,8 @@ void menuRow(Picture& p, std::string_view label, int y, bool cursorHere, bool bl
     }
 }
 
-// The card menu: the card of the seat the cursor is on, then `view profile` and, on every card but the host's own,
-// `remove player`.
+// The card menu: the card of the seat the cursor is on, then `view profile` and, while the menu offers it
+// (cardMenuOffersRemove), `remove player`.
 void cardMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room,
                      std::span<const IconSheet> roomIcons, bool blinkOn) {
     p.centered(lobbyHeading(room), kScreenHeadingY);
@@ -222,13 +226,14 @@ void cardMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpi
     }
     const bool onRemove = ui.menu.cardRow == kirpich::RoomCardMenuRow::REMOVE_PLAYER;
     menuRow(p, kViewProfile, menuRowY(kCardMenuFirstRowY, 0), !onRemove, blinkOn);
-    if (kirpich::cardMenuOffersRemove(room, seat)) {
+    if (kirpich::cardMenuOffersRemove(room, ui.menu, seat)) {
         menuRow(p, kRemovePlayer, menuRowY(kCardMenuFirstRowY, 1), onRemove, blinkOn);
     }
     p.centered(kBackPress, kNoticePressesY);
 }
 
-// The host's menu: `end game` while the room can end, then `close room`.
+// The host's menu: the rows it offers, top to bottom - `end game` while the room can end, then `close room` but
+// over the host's own round.
 void hostMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpich::RoomState& room, bool blinkOn) {
     using kirpich::RoomHostMenuRow;
     p.centered(lobbyHeading(room), kScreenHeadingY);
@@ -237,8 +242,10 @@ void hostMenuPicture(Picture& p, const kirpich::RoomScreenState& ui, const kirpi
         const int endRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::END_GAME);
         menuRow(p, kEndGame, menuRowY(kHostMenuFirstRowY, endRow), cursorRow == endRow, blinkOn);
     }
-    const int closeRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::CLOSE_ROOM);
-    menuRow(p, kCloseRoom, menuRowY(kHostMenuFirstRowY, closeRow), cursorRow == closeRow, blinkOn);
+    if (kirpich::hostMenuOffersClose(ui.menu)) {
+        const int closeRow = kirpich::hostMenuRowIndex(room, RoomHostMenuRow::CLOSE_ROOM);
+        menuRow(p, kCloseRoom, menuRowY(kHostMenuFirstRowY, closeRow), cursorRow == closeRow, blinkOn);
+    }
     p.centered(kBackPress, kNoticePressesY);
 }
 

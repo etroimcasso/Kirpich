@@ -89,18 +89,20 @@
 // playing takes it on to the tie-breaker screen or the choice screen; the host's copy announces the room, as its
 // lobby does.
 //
-// The Room menu (ROOM_MENU) opens from the lobby and from the watched match, for the host and a joiner alike
-// (openRoomMenu), and returns to the one it opened from. It shows the seats' cards, two at a time in queue order,
-// the cursor on one, the first seat's when it opens.
+// The Room menu (ROOM_MENU) opens from the lobby and from the watched match, for the host and a joiner alike, and
+// from the host's own paused round by Select (openRoomMenu; handleStartSelect, systems/gameplay.h), and returns to
+// the one it opened from - the round still paused. It shows the seats' cards, two at a time in queue order, the
+// cursor on one, the first seat's when it opens.
 //
 //   Up, Down       the cursor a card, with TINK, stopping at either end; the cards follow so the cursor's is shown
 //   A              a joiner: that player's profile (openProfileOf, render/screens/profile/profile.h), which
 //                  returns here; the host: that card's menu
-//   Start          the host: its menu for the room
+//   Start          the host: its menu for the room, while that offers a row
 //   B              back to the screen the menu opened from
 //
 // The card menu, the host's: the card, then `view profile` and `remove player`, the cursor on the first.
-// `remove player` is not offered on the host's own card.
+// `remove player` is not offered on the host's own card, nor on any card over the host's own round
+// (cardMenuOffersRemove, room_screen_state.h).
 //
 //   Up, Down       the cursor a row, with TINK, stopping at either end
 //   A              `view profile`: that player's profile, which returns to the cards; `remove player` asks
@@ -109,8 +111,10 @@
 //                  is as it was
 //   B              back to the cards
 //
-// The host's menu: `end game` while the room is Endless, a match has been won and none is being played
-// (hostMenuOffersEnd, room_screen_state.h), then `close room`; the cursor on the first.
+// The host's menu: `end game` while the room is Endless and either a match is being played or one has been won
+// (hostMenuOffersEnd, room_screen_state.h), then `close room` but over the host's own round (hostMenuOffersClose);
+// the cursor on the first. Over the host's own round in a Series or a Knockout it has no row, and Start on the
+// cards does nothing.
 //
 //   Up, Down       as on the card menu
 //   A              `end game` asks first, `end the game?` / `<standing winner> has won`; on "yes" the game ends
@@ -122,9 +126,15 @@
 // Opened from the lobby, the menu gives way to the watched match once its round reaches this copy, as the lobby
 // does; opened from the watched match, it stays up while the match goes on. A player leaving moves every seat behind
 // theirs up, so the card menu and the question about removing a player, which name a seat, give way to the cards,
-// removing nobody. A match's end brings it to the
-// end-of-match screen, and a room that has stopped playing to the tie-breaker screen or the choice screen, as it
-// brings the lobby. The host's copy announces the room from it.
+// removing nobody. A match's end brings it to the end-of-match screen, and a room that has stopped playing to the
+// tie-breaker screen or the choice screen, as it brings the lobby. The host's copy announces the room from it.
+//
+// Over the host's own paused round the menu is centered in the two-player picture, as the settings screen over a
+// round is (roomMenuOverTwoPlayerRound, systems/picture.h). It leaves the round's link exchange alone - it stages no
+// answer for a next match's handshake - and the host neither announces the room from it nor lets a joiner knock: an
+// approval waits for the match to end. When the other copy ends the pause, or the match ends under it, the menu, a
+// profile opened from it and a question it is asking come down at once (closeRoomMenuOverRound), and the round
+// plays on.
 //
 // On all seven a room's next match is taken up as the host tells it (RoomState::matchStart): a copy that plays
 // it clocks the handshake when it is the master, or answers the master's clock, and both go to the music
@@ -135,7 +145,7 @@
 // The host raises its approval screen over the lobby, the end-of-match screen, Room Updates, the tie-breaker
 // screen, the choice screen and the Room menu when a joiner asks to come in, and the approval returns to the
 // screen it was raised over; the host program asks for a joiner only between matches, so the approval waits while
-// the host watches.
+// the host watches or plays.
 //
 // The mouse: the back arrow at the top left of the lobby, of a room's end-of-match screen, of Room Updates, of the
 // tie-breaker screen and of a joiner's choice screen (systems/back_button.h), and the right button anywhere on
@@ -211,6 +221,11 @@ void roomMenu(GameContext& game, const RoomWiring& room, const ConnectWiring& co
 // Open the Room menu on its cards, the cursor on the first seat, to return to `returnTo` - ROOM_LOBBY,
 // SPECTATING, or TWO_PLAYER_GAME for the host's paused round (handleStartSelect) - with the screen-change cue.
 void openRoomMenu(GameContext& game, GameState returnTo);
+
+// Take down the Room menu over the host's paused round, and another player's profile opened from it or a question
+// it is asking, so the dispatch that follows finds the round: the pause has ended under it, or the match is over.
+// The round is as it was, nothing of it having been borrowed; no cue sounds.
+void closeRoomMenuOverRound(GameContext& game);
 
 // Whether the room has something waiting that the Room menu acts on: a match the host has started, a match's end
 // or the room's tie-breaker or end not yet shown, a player having left since the menu last looked

@@ -31,31 +31,41 @@ enum class RoomMenuView : std::uint8_t { CARDS, CARD_MENU, HOST_MENU };
 // an Endless room's game, or close the room.
 enum class RoomMenuAsk : std::uint8_t { REMOVE, END, CLOSE };
 
-// The card menu's rows, top to bottom. REMOVE_PLAYER is not offered on the host's own card
-// (cardMenuOffersRemove).
+// The card menu's rows, top to bottom. REMOVE_PLAYER is not always offered (cardMenuOffersRemove).
 enum class RoomCardMenuRow : std::uint8_t { VIEW_PROFILE, REMOVE_PLAYER };
 
-// The host's menu's rows, top to bottom. END_GAME is offered only while an Endless room can end
-// (hostMenuOffersEnd); CLOSE_ROOM always is, and is the first row while END_GAME is not offered.
+// The host's menu's rows, top to bottom. Each is offered only while it can act (hostMenuOffersEnd,
+// hostMenuOffersClose); the rows offered stand in this order from the top.
 enum class RoomHostMenuRow : std::uint8_t { END_GAME, CLOSE_ROOM };
 
-// Whether the card menu for seat `seat` offers `remove player`: on the host, for every seat but its own.
-[[nodiscard]] constexpr bool cardMenuOffersRemove(const RoomState& room, int seat) noexcept {
-    return room.hosting && seat != room.ownSeat;
-}
+// The Room menu's own state.
+struct RoomMenuState;
 
-// Whether the host's menu offers `end game`: in an Endless room, once a match has been won - there is a standing
-// winner to win the room - and while none is being played.
+// Whether the menu is over the host's own paused round (RoomMenuState::returnTo is TWO_PLAYER_GAME). There it
+// offers only what leaves the match to be played out: each card's `view profile`, and the host's `end game`.
+[[nodiscard]] constexpr bool menuOverOwnRound(const RoomMenuState& menu) noexcept;
+
+// Whether the card menu for seat `seat` offers `remove player`: on the host, for every seat but its own, and not
+// over its own round.
+[[nodiscard]] constexpr bool cardMenuOffersRemove(const RoomState& room, const RoomMenuState& menu, int seat) noexcept;
+
+// Whether the host's menu offers `end game`: in an Endless room while a match is being played, which it marks the
+// room's last, and between matches once one has been won, which ends the room with its standing winner.
 [[nodiscard]] constexpr bool hostMenuOffersEnd(const RoomState& room) noexcept {
-    return room.kind == RoomKind::ENDLESS && room.standing.has_value() && !room.matchPlaying;
+    return room.kind == RoomKind::ENDLESS && (room.matchPlaying || room.standing.has_value());
 }
 
-// How many rows the host's menu has, and where `row` stands among them, counted from the top.
-[[nodiscard]] constexpr int hostMenuRowCount(const RoomState& room) noexcept {
-    return hostMenuOffersEnd(room) ? 2 : 1;
-}
+// Whether the host's menu offers `close room`: everywhere but over the host's own round.
+[[nodiscard]] constexpr bool hostMenuOffersClose(const RoomMenuState& menu) noexcept;
+
+// How many rows the host's menu has - none over the host's own round in a Series or a Knockout, where Start on
+// the cards does nothing - where `row` stands among them, counted from the top, and which row stands at `index`.
+[[nodiscard]] constexpr int hostMenuRowCount(const RoomState& room, const RoomMenuState& menu) noexcept;
 [[nodiscard]] constexpr int hostMenuRowIndex(const RoomState& room, RoomHostMenuRow row) noexcept {
-    return hostMenuOffersEnd(room) ? static_cast<int>(row) : 0;
+    return row == RoomHostMenuRow::CLOSE_ROOM && hostMenuOffersEnd(room) ? 1 : 0;
+}
+[[nodiscard]] constexpr RoomHostMenuRow hostMenuRowAt(const RoomState& room, int index) noexcept {
+    return index == 0 && hostMenuOffersEnd(room) ? RoomHostMenuRow::END_GAME : RoomHostMenuRow::CLOSE_ROOM;
 }
 
 // The Room menu's own state.
@@ -70,7 +80,8 @@ struct RoomMenuState {
     RoomCardMenuRow cardRow = RoomCardMenuRow::VIEW_PROFILE;
     RoomHostMenuRow hostRow = RoomHostMenuRow::END_GAME;
 
-    // The room screen the menu was opened from, which B returns to: ROOM_LOBBY or SPECTATING.
+    // The screen the menu was opened from, which B returns to: ROOM_LOBBY, SPECTATING, or TWO_PLAYER_GAME for the
+    // host's paused round.
     GameState returnTo = GameState::ROOM_LOBBY;
 
     // The question being asked, while RoomScreenState::asking is set on the menu.
@@ -83,6 +94,17 @@ struct RoomMenuState {
 
     friend constexpr bool operator==(const RoomMenuState&, const RoomMenuState&) = default;
 };
+
+constexpr bool menuOverOwnRound(const RoomMenuState& menu) noexcept {
+    return menu.returnTo == GameState::TWO_PLAYER_GAME;
+}
+constexpr bool cardMenuOffersRemove(const RoomState& room, const RoomMenuState& menu, int seat) noexcept {
+    return room.hosting && seat != room.ownSeat && !menuOverOwnRound(menu);
+}
+constexpr bool hostMenuOffersClose(const RoomMenuState& menu) noexcept { return !menuOverOwnRound(menu); }
+constexpr int  hostMenuRowCount(const RoomState& room, const RoomMenuState& menu) noexcept {
+    return (hostMenuOffersEnd(room) ? 1 : 0) + (hostMenuOffersClose(menu) ? 1 : 0);
+}
 
 struct RoomScreenState {
     // The first of the roster's rows the lobby shows: 0 shows the queue from its front.

@@ -49,7 +49,8 @@ void moveTo(GameContext& game, GameState state) {
 }
 
 // What every screen does first each frame. A copy in a room offers the SLAVE code to whoever clocks it, as a
-// copy on a connect screen does, so the next match's master finds its answer staged. The last match's end and its
+// copy on a connect screen does, so the next match's master finds its answer staged - except under the Room menu
+// over the host's own paused round, where the round's exchange owns the staged byte. The last match's end and its
 // departures are kept as the room holds them, so the end-of-match screen and Room Updates still show them once the
 // next match's start has emptied the room's.
 void beginFrame(GameContext& game) {
@@ -57,7 +58,7 @@ void beginFrame(GameContext& game) {
     blinkScreenCursor(game);
     ++ui.tick;
     ui.mouseHere = mouseHereNow(ui.mouseHere, game.joypad.pointer);
-    if (game.room.inRoom) {
+    if (game.room.inRoom && !(game.flow.gameState == GameState::ROOM_MENU && menuOverOwnRound(ui.menu))) {
         game.link.staged = static_cast<std::uint8_t>(SerialRole::SLAVE);
     }
     if (game.room.lastMatch) {
@@ -391,7 +392,8 @@ void menuBack(GameContext& game) {
 
 // The menu kept within the room as it stands: the cursor on a seat the roster holds and its card shown; once a
 // player has left - every seat behind theirs moved up, so a seat no longer names whom it named - the card menu and
-// a question about removing a player give way to the cards; the host's cursor on a row its menu offers.
+// a question about removing a player give way to the cards; the host's cursor on a row its menu offers, and its
+// menu given way to the cards while it offers none.
 void keepMenuInRoom(GameContext& game) {
     RoomMenuState&  menu  = game.roomScreen.menu;
     const int       seats = static_cast<int>(game.room.roster.size());
@@ -411,8 +413,10 @@ void keepMenuInRoom(GameContext& game) {
     const int lowFirst  = std::max(0, menu.cursor - layout::kMenuCards + 1);
     const int highFirst = std::min<int>(menu.cursor, lastFirst);
     menu.first          = static_cast<std::uint8_t>(std::clamp<int>(menu.first, lowFirst, highFirst));
-    if (!cardMenuOffersRemove(game.room, menu.cursor)) menu.cardRow = RoomCardMenuRow::VIEW_PROFILE;
-    if (!hostMenuOffersEnd(game.room)) menu.hostRow = RoomHostMenuRow::CLOSE_ROOM;
+    if (!cardMenuOffersRemove(game.room, menu, menu.cursor)) menu.cardRow = RoomCardMenuRow::VIEW_PROFILE;
+    const int hostRows = hostMenuRowCount(game.room, menu);
+    if (hostMenuRowIndex(game.room, menu.hostRow) >= hostRows) menu.hostRow = hostMenuRowAt(game.room, 0);
+    if (menu.view == RoomMenuView::HOST_MENU && hostRows == 0) menu.view = RoomMenuView::CARDS;
 }
 
 // Up and Down on the cards: the cursor a card, with TINK, the cards following so the cursor's is shown; beyond
@@ -459,10 +463,12 @@ void chooseCard(GameContext& game) {
     showMenuView(game, RoomMenuView::CARD_MENU);
 }
 
-// The host's Start on the cards: its menu, the cursor on its first row.
+// The host's Start on the cards: its menu, the cursor on its first row. Nothing while the menu offers no row.
 void openHostMenu(GameContext& game) {
-    game.roomScreen.menu.hostRow =
-        hostMenuOffersEnd(game.room) ? RoomHostMenuRow::END_GAME : RoomHostMenuRow::CLOSE_ROOM;
+    if (hostMenuRowCount(game.room, game.roomScreen.menu) == 0) {
+        return;
+    }
+    game.roomScreen.menu.hostRow = hostMenuRowAt(game.room, 0);
     showMenuView(game, RoomMenuView::HOST_MENU);
 }
 
@@ -491,14 +497,14 @@ void chooseHostMenuRow(GameContext& game) {
 void stepMenuRow(GameContext& game, int delta) {
     RoomMenuState& menu = game.roomScreen.menu;
     if (menu.view == RoomMenuView::CARD_MENU) {
-        const int rows = cardMenuOffersRemove(game.room, menu.cursor) ? 2 : 1;
+        const int rows = cardMenuOffersRemove(game.room, menu, menu.cursor) ? 2 : 1;
         const int next = static_cast<int>(menu.cardRow) + delta;
         if (next < 0 || next >= rows) return;
         menu.cardRow = static_cast<RoomCardMenuRow>(next);
     } else {
         const int next = hostMenuRowIndex(game.room, menu.hostRow) + delta;
-        if (next < 0 || next >= hostMenuRowCount(game.room)) return;
-        menu.hostRow = hostMenuOffersEnd(game.room) ? static_cast<RoomHostMenuRow>(next) : RoomHostMenuRow::CLOSE_ROOM;
+        if (next < 0 || next >= hostMenuRowCount(game.room, menu)) return;
+        menu.hostRow = hostMenuRowAt(game.room, next);
     }
     showRowCursor(game);
     cue(game, SquareSfxId::TINK);
@@ -566,7 +572,7 @@ bool menuPointerFrame(GameContext& game) {
             return false;
         }
         case RoomMenuView::CARD_MENU: {
-            const int rows = cardMenuOffersRemove(game.room, menu.cursor) ? 2 : 1;
+            const int rows = cardMenuOffersRemove(game.room, menu, menu.cursor) ? 2 : 1;
             const std::optional<int> row = layout::menuRowAt(layout::kCardMenuFirstRowY, rows, x, y);
             if (!row || !(mouse.moved || mouse.clicked)) return false;
             menu.cardRow = static_cast<RoomCardMenuRow>(*row);
@@ -579,10 +585,9 @@ bool menuPointerFrame(GameContext& game) {
         }
         case RoomMenuView::HOST_MENU: {
             const std::optional<int> row =
-                layout::menuRowAt(layout::kHostMenuFirstRowY, hostMenuRowCount(game.room), x, y);
+                layout::menuRowAt(layout::kHostMenuFirstRowY, hostMenuRowCount(game.room, menu), x, y);
             if (!row || !(mouse.moved || mouse.clicked)) return false;
-            menu.hostRow =
-                hostMenuOffersEnd(game.room) ? static_cast<RoomHostMenuRow>(*row) : RoomHostMenuRow::CLOSE_ROOM;
+            menu.hostRow = hostMenuRowAt(game.room, *row);
             showRowCursor(game);
             if (mouse.clicked) {
                 chooseHostMenuRow(game);
@@ -733,6 +738,17 @@ void openRoomMenu(GameContext& game, GameState returnTo) {
     moveTo(game, GameState::ROOM_MENU);
 }
 
+void closeRoomMenuOverRound(GameContext& game) {
+    RoomScreenState& ui = game.roomScreen;
+    if (ui.asking) {
+        ui.asking = false;
+        closeYesNoQuestion(game, ui.answerYes);
+    }
+    ui.menu                        = RoomMenuState{};
+    game.profileScreen.viewingSeat = std::nullopt;
+    game.flow.gameState            = GameState::TWO_PLAYER_GAME;
+}
+
 bool roomEventWaiting(const GameContext& game) noexcept {
     const RoomState&       room = game.room;
     const RoomScreenState& ui   = game.roomScreen;
@@ -765,7 +781,10 @@ void roomMenu(GameContext& game, const RoomWiring& room, const ConnectWiring& co
         toRoomEnd(game);
         return;
     }
-    if (game.room.hosting && (ui.tick - 1) % kAnnounceEveryTicks == 0 && connect.announce) {
+    // The host announces the room from the menu as from the lobby, but not from over its own round, as it does
+    // not from the round.
+    if (game.room.hosting && !menuOverOwnRound(ui.menu) && (ui.tick - 1) % kAnnounceEveryTicks == 0 &&
+        connect.announce) {
         connect.announce();
     }
     keepMenuInRoom(game);

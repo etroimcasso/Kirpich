@@ -31,9 +31,10 @@ enum class Picture : std::uint8_t {
 // room's Room Updates, tie-breaker screen and choice screen; while a seated player watches a room's match
 // (SPECTATING); in the two game-over states while the round is a two-player one; under the settings
 // screen, or any screen it opens, over a paused two-player round or over a match being watched; and on the Room
-// menu, and another player's profile opened from it, while the menu was opened from the watched match. GAME_BOY
-// otherwise. The title screen, the connect screens - Host Room's page among them - a room's lobby, the Room
-// menu opened from it, and the profile screens are GAME_BOY whatever the title's cursor is on.
+// menu, and another player's profile opened from it, while the menu was opened from the watched match or over the
+// host's paused round. GAME_BOY otherwise. The title screen, the connect screens - Host Room's page among them - a
+// room's lobby, the Room menu opened from it, and the profile screens are GAME_BOY whatever the title's cursor is
+// on.
 [[nodiscard]] Picture pictureFor(const GameContext& game) noexcept;
 
 // Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so
@@ -54,6 +55,11 @@ enum class Picture : std::uint8_t {
 // still there to come back to when they close. ScreenUiState::settingsOpen alone does not say so: the
 // settings open from the title screen too.
 [[nodiscard]] bool settingsOverTwoPlayerRound(const GameContext& game) noexcept;
+
+// Whether the Room menu, or another player's profile opened from it, is over the host's paused round
+// (RoomMenuState::returnTo is TWO_PLAYER_GAME), which is still there to come back to when they close. The round
+// is centered under it, as under the settings screen.
+[[nodiscard]] bool roomMenuOverTwoPlayerRound(const GameContext& game) noexcept;
 
 // Whether this copy hosts a room and is in a two-player round of it - the copy whose pause shows the room hint
 // (render/two_player_pause.h) and on whose paused round Select opens the Room menu (handleStartSelect).

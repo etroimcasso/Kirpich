@@ -121,6 +121,35 @@ TEST(Picture, TheRoomMenuTakesThePictureItOpenedFrom) {
     EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
 }
 
+// Over the host's paused round the menu, and another player's profile opened from it, take the wide picture,
+// centered, as the settings over the round do; they are what roomMenuOverTwoPlayerRound answers, and nothing else is.
+TEST(Picture, TheRoomMenuOverTheHostsRoundTakesTheWiderPicture) {
+    GameContext menu              = at(GameState::ROOM_MENU);
+    menu.roomScreen.menu.returnTo = GameState::TWO_PLAYER_GAME;
+    EXPECT_EQ(pictureFor(menu), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(menu)) << "centered";
+    EXPECT_TRUE(kirpich::systems::roomMenuOverTwoPlayerRound(menu));
+
+    GameContext profile               = at(GameState::PROFILE);
+    profile.roomScreen.menu.returnTo  = GameState::TWO_PLAYER_GAME;
+    profile.profileScreen.viewingSeat = 1;
+    EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER);
+    EXPECT_FALSE(twoPlayerRoundOnScreen(profile)) << "centered";
+    EXPECT_TRUE(kirpich::systems::roomMenuOverTwoPlayerRound(profile));
+    profile.profileScreen.viewingSeat.reset();
+    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
+    EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(profile));
+
+    for (const GameState from : {GameState::ROOM_LOBBY, GameState::SPECTATING}) {
+        GameContext other              = at(GameState::ROOM_MENU);
+        other.roomScreen.menu.returnTo = from;
+        EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(other)) << static_cast<int>(from);
+    }
+    GameContext round              = at(GameState::TWO_PLAYER_GAME);
+    round.roomScreen.menu.returnTo = GameState::TWO_PLAYER_GAME;
+    EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(round)) << "the round itself";
+}
+
 // The title screen's two-player flag is its cursor, so it says nothing about the picture.
 TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
     for (const bool cursorOnTwoPlayers : {false, true}) {

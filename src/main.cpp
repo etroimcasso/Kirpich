@@ -1029,10 +1029,13 @@ int main(int /*argc*/, char* /*argv*/[]) {
         {
             using kirpich::GameState;
             const GameState state = game.flow.gameState;
+            // Not on the Room menu over the host's own round: a joiner's approval waits for the match to end.
+            const bool menuOffRound =
+                state == GameState::ROOM_MENU && !kirpich::menuOverOwnRound(game.roomScreen.menu);
             transport.holdOpen(game.room.hosting &&
                                (state == GameState::ROOM_LOBBY || state == GameState::ROOM_RESULT ||
                                 state == GameState::ROOM_UPDATES || state == GameState::ROOM_TIE_BREAK ||
-                                state == GameState::ROOM_CHOICE || state == GameState::ROOM_MENU ||
+                                state == GameState::ROOM_CHOICE || menuOffRound ||
                                 state == GameState::HOST_APPROVAL));
         }
         transport.drain(game);
