@@ -1494,7 +1494,12 @@ TEST(LinkTransport, AKnockoutsEndByALeavingPlayerReachesEveryMember) {
     EXPECT_EQ(ann.game.room.phase, RoomPhase::PLAYING);
 
     bob.reset();
-    ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] { return ann.game.room.phase == RoomPhase::OVER; }));
+    // A ROOM empties a member's roster and the SEATs behind it fill it again, and a drain can read the ROOM before
+    // they arrive: the wait holds until the whole roster of two has.
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann}, [&] {
+        return ann.game.room.phase == RoomPhase::OVER && ann.game.room.roster.size() == 2 &&
+               ann.game.room.standings.size() == 2;
+    }));
     EXPECT_EQ(ann.game.room.winner, 0);
     EXPECT_EQ(ann.game.room.roster.size(), 2u);
     EXPECT_FALSE(ann.game.room.lastMatch->next);
@@ -1606,8 +1611,11 @@ TEST(LinkTransport, EndingAnEndlessRoomReachesEveryMember) {
     EXPECT_EQ(r.room.phase(), RoomPhase::OVER);
     EXPECT_EQ(r.host.game.room.phase, RoomPhase::OVER);
     EXPECT_EQ(r.host.game.room.winner, 0);
+    // A ROOM empties a member's roster and the SEATs behind it fill it again: the wait holds until each whole
+    // roster of three has arrived.
     ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] {
-        return ann.game.room.phase == RoomPhase::OVER && bob.game.room.phase == RoomPhase::OVER;
+        return ann.game.room.phase == RoomPhase::OVER && bob.game.room.phase == RoomPhase::OVER &&
+               ann.game.room.roster.size() == 3 && bob.game.room.roster.size() == 3;
     }));
     for (const RoomCopy* c : {&ann, &bob}) {
         EXPECT_EQ(c->game.room.winner, 0);
@@ -1644,8 +1652,11 @@ TEST(LinkTransport, AMatchMarkedTheLastEndsTheRoomOnEveryCopy) {
     EXPECT_EQ(r.host.game.room.phase, RoomPhase::OVER);
     EXPECT_EQ(r.host.game.room.winner, 0);
     EXPECT_FALSE(r.host.game.room.lastGame);
+    // A ROOM empties a member's roster and the SEATs behind it fill it again: the wait holds until each whole
+    // roster of three has arrived.
     ASSERT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] {
-        return ann.game.room.phase == RoomPhase::OVER && bob.game.room.phase == RoomPhase::OVER;
+        return ann.game.room.phase == RoomPhase::OVER && bob.game.room.phase == RoomPhase::OVER &&
+               ann.game.room.roster.size() == 3 && bob.game.room.roster.size() == 3;
     }));
     for (const RoomCopy* c : {&ann, &bob}) {
         EXPECT_EQ(c->game.room.winner, 0);
