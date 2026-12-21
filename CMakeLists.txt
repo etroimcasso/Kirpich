@@ -13,7 +13,7 @@ if(APPLE)
 endif()
 
 project(kirpich
-    VERSION 0.10.4
+    VERSION 1.0.0
     DESCRIPTION "C++ port of kaspermeerts/tetris (Game Boy DMG)"
     LANGUAGES CXX
 )
