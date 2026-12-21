@@ -26,7 +26,9 @@
 #include <kirpich/game_state.h>
 #include <kirpich/piece_kind.h>
 
+#include "render/screens/settings/screen.h"
 #include "render/components/glyphs.h"
+#include "render/components/page_arrows.h"
 #include "render/components/piece_shape.h"
 #include "render/palettes.h"
 #include "render/screens/palette_settings/layout.h"
@@ -36,9 +38,17 @@
 #include "state/settings.h"
 #include "systems/game_context.h"
 #include "systems/palette_settings_screen.h"
+#include "systems/palette_walk.h"
 #include "systems/settings_screen.h"
 
 namespace {
+
+// Whether the palette walk can step `delta` from where the settings stand: its own answer, which the
+// Palette screen's arrows must agree with.
+bool walkCanStep(const kirpich::Settings& s, const kirpich::CustomPalettes* palettes, int delta) {
+    return kirpich::systems::nextPaletteChoice(kirpich::systems::paletteChoiceOf(s, palettes), palettes, delta)
+        .has_value();
+}
 
 using kirpich::Action;
 using kirpich::CustomPalettes;
@@ -194,7 +204,6 @@ GameContext openPalette(const SettingsWiring& wiring) {
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::PALETTE;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
@@ -203,7 +212,7 @@ GameContext openPalette(const SettingsWiring& wiring) {
 
 kirpich::render::Layers draw(const Settings& s, const CustomPalettes& palettes,
                              bool blinkOn = true) {
-    return kirpich::render::PaletteSettingsScreen(s, palettes, blinkOn, kAtlas);
+    return kirpich::render::PaletteSettingsScreen({}, s, palettes, blinkOn, kAtlas);
 }
 
 kirpich::render::Layers draw(std::uint8_t ramp, bool blinkOn = true) {
@@ -377,9 +386,9 @@ TEST(PaletteSettingsScreen, BackReturnsToTheSettingsScreenOnItsRow) {
     EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::PALETTE);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
-    const std::size_t line = kirpich::systems::settingsRowLine(SettingsRow::PALETTE);
-    EXPECT_EQ(game.display.map[line][kirpich::systems::kCursorCol],
-              static_cast<std::uint8_t>(kirpich::CharTile::HYPHEN));
+    // The settings screen is the one drawn, with its cursor shown on that row.
+    EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
+    EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(probe.applied, 0) << "leaving changes nothing";
 }
 
@@ -476,6 +485,7 @@ TEST(PaletteSettingsScreen, AnUnsavedCustomPaletteReadsCAndStepsBackOntoTheWalk)
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
 
     probe.settings = Settings{.shadeRamp = 12, .customPalette = true};
+    game           = openPalette(wiring);  // the screen opened again on the unsaved palette
     press(game, {Action::MenuRight});
     kirpich::systems::paletteSettingsScreen(game, wiring, custom);
     EXPECT_TRUE(probe.settings.customPalette);
@@ -511,12 +521,12 @@ TEST(PaletteSettingsScreen, TheValueReadsTheSlotAsTwoDigits) {
 TEST(PaletteSettingsScreen, ArrowsAgreeWithTheWalkAtEveryStop) {
     const auto arrows = [](const Settings& s, const CustomPalettes& p) {
         const auto content = contentOf(draw(s, p));
-        return std::pair{named(content, "scroller-5-left").has_value(),
-                         named(content, "scroller-5-right").has_value()};
+        return std::pair{named(content, "palette-left").has_value(),
+                         named(content, "palette-right").has_value()};
     };
     const auto canStep = [](const Settings& s, const CustomPalettes& p) {
-        return std::pair{kirpich::systems::paletteCanStep(s, &p, -1),
-                         kirpich::systems::paletteCanStep(s, &p, +1)};
+        return std::pair{walkCanStep(s, &p, -1),
+                         walkCanStep(s, &p, +1)};
     };
     const CustomPalettes three = threeSlots();
 
@@ -551,8 +561,8 @@ TEST(PaletteSettingsScreen, ArrowsAgreeWithTheWalkAtEveryStop) {
 
     // The arrows' own cells, and the left one flipped, unchanged by the walk growing.
     const auto content = contentOf(draw(3));
-    const auto left    = named(content, "scroller-5-left");
-    const auto right   = named(content, "scroller-5-right");
+    const auto left    = named(content, "palette-left");
+    const auto right   = named(content, "palette-right");
     ASSERT_TRUE(left && right);
     EXPECT_EQ(left->x, kLeftArrowX);
     EXPECT_TRUE(left->flipX);
@@ -621,8 +631,8 @@ TEST(PaletteSettingsScreen, ANullPaletteWiringLeavesTheScreenAsItWas) {
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
 
     const Settings custom{.shadeRamp = 12, .customPalette = true};
-    EXPECT_FALSE(kirpich::systems::paletteCanStep(custom, nullptr, +1));
-    EXPECT_TRUE(kirpich::systems::paletteCanStep(custom, nullptr, -1));
+    EXPECT_FALSE(walkCanStep(custom, nullptr, +1));
+    EXPECT_TRUE(walkCanStep(custom, nullptr, -1));
 
     probe.settings = custom;
     press(game, {Action::MenuLeft});
@@ -798,7 +808,7 @@ TEST(PaletteSettingsScreen, TheRowReadsTheNumberFromTheValueColumn) {
 TEST(PaletteSettingsScreen, ArrowsStandOnlyWhereThePaletteCanStep) {
     const auto arrows = [](std::uint8_t ramp) {
         const auto content = contentOf(draw(ramp));
-        return std::pair{named(content, "scroller-5-left"), named(content, "scroller-5-right")};
+        return std::pair{named(content, "palette-left"), named(content, "palette-right")};
     };
 
     auto [left, right] = arrows(0);
@@ -965,8 +975,8 @@ TEST(PaletteSettingsScreen, TheDmgTintLocksTheSelectorToDmg) {
         EXPECT_EQ(got->tile, want.tile);
         EXPECT_EQ(got->palette, kAtlas.palettes[green].fontSpriteDim) << "drawn faded";
     }
-    EXPECT_FALSE(named(content, "scroller-5-left")) << "a locked row has no arrows";
-    EXPECT_FALSE(named(content, "scroller-5-right")) << "a locked row has no arrows";
+    EXPECT_FALSE(named(content, "palette-left")) << "a locked row has no arrows";
+    EXPECT_FALSE(named(content, "palette-right")) << "a locked row has no arrows";
 
     // CUSTOM with the tint off: the lock lifts, and the player's ramp is back with its arrows.
     Settings open        = probe.settings;
@@ -974,6 +984,156 @@ TEST(PaletteSettingsScreen, TheDmgTintLocksTheSelectorToDmg) {
     open.dmg.custom.tint = false;
     const auto unlocked  = contentOf(draw(open, kNoSlots));
     expectValue(unlocked, std::to_string(kPlayerRamp + 1), kPlayerRamp);
-    EXPECT_TRUE(named(unlocked, "scroller-5-left"));
-    EXPECT_TRUE(named(unlocked, "scroller-5-right"));
+    EXPECT_TRUE(named(unlocked, "palette-left"));
+    EXPECT_TRUE(named(unlocked, "palette-right"));
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, const SettingsWiring& wiring, const CustomPaletteWiring& custom,
+                kirpich::systems::PointerState mouse) {
+    press(game, {});
+    game.joypad.pointer = mouse;
+    kirpich::systems::paletteSettingsScreen(game, wiring, custom);
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+}  // namespace
+
+// The back arrow is drawn while the mouse is over the picture and not otherwise; the screen finds the mouse as it
+// opens, and from its first move after.
+TEST(PaletteSettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const Settings s{.shadeRamp = kPlayerRamp};
+    EXPECT_FALSE(named(contentOf(kirpich::render::PaletteSettingsScreen({}, s, kNoSlots, true, kAtlas)),
+                       "back-button"));
+    EXPECT_TRUE(named(contentOf(kirpich::render::PaletteSettingsScreen({.mouseHere = true}, s, kNoSlots, true,
+                                                                       kAtlas)),
+                      "back-button"));
+
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    const auto  custom = probe.custom();
+    GameContext game;
+    game.joypad.pointer = {.cursor = {60, 100}, .onScreen = true};
+    kirpich::systems::openPaletteSettings(game);
+    EXPECT_TRUE(game.paletteSettings.mouseHere) << "a mouse already over the picture";
+
+    game.joypad.pointer = {};
+    kirpich::systems::openPaletteSettings(game);
+    ASSERT_FALSE(game.paletteSettings.mouseHere) << "a mouse that has never moved";
+    mouseFrame(game, wiring, custom, {.cursor = {60, 100}, .onScreen = true, .moved = true});
+    EXPECT_TRUE(game.paletteSettings.mouseHere) << "its first move";
+}
+
+// The back arrow and the right button each go back to the settings screen on its Palette row, as B does.
+TEST(PaletteSettingsScreen, TheMouseGoesBackByTheBackArrowOrTheRightButton) {
+    Probe      probe;
+    const auto wiring = probe.wiring();
+    const auto custom = probe.custom();
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        GameContext game = openPalette(wiring);
+        mouseFrame(game, wiring, custom, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(game.screens.settingsRow, SettingsRow::PALETTE);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on the row's words, or on the swatch under them, moves to the next stop of the walk, from the last back to
+// the first; a click on one of its arrows steps that way, and on the arrow's column at the end of the walk does
+// nothing.
+TEST(PaletteSettingsScreen, AClickOnTheWordsCyclesThePaletteAndAnArrowStepsIt) {
+    Probe probe;
+    probe.settings.shadeRamp = kPlayerRamp;
+    const auto  wiring       = probe.wiring();
+    const auto  custom       = probe.custom();
+    GameContext game         = openPalette(wiring);
+
+    mouseFrame(game, wiring, custom, clickAt(kRightArrowX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 1) << "the right arrow steps on";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    mouseFrame(game, wiring, custom, clickAt(kLeftArrowX + 7, kLineY + 7));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp) << "the left arrow steps back";
+    mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 1) << "the words, to the next";
+    mouseFrame(game, wiring, custom, clickAt(kScreenWidth / 2, kirpich::render::palette_settings::kSwatchY));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 2) << "the swatch is the row's";
+
+    probe.settings.shadeRamp = kLastRamp;
+    game                     = openPalette(wiring);  // the screen opened again on the last ramp
+    const int applied        = probe.applied;
+    mouseFrame(game, wiring, custom, clickAt(kRightArrowX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, kLastRamp) << "the right arrow at the last is its end stop";
+    EXPECT_EQ(probe.applied, applied);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, 0) << "the words, round to the first";
+}
+
+// While the DMG tint holds the palette a click on the row changes nothing and cues nothing.
+TEST(PaletteSettingsScreen, AClickOnTheLockedRowChangesNothing) {
+    Probe probe;
+    probe.settings.shadeRamp   = kPlayerRamp;
+    probe.settings.dmg.enabled = kirpich::DmgEnabled::ALL;
+    const auto  wiring         = probe.wiring();
+    const auto  custom         = probe.custom();
+    GameContext game;
+    kirpich::systems::openPaletteSettings(game);
+    for (const int x : {kLeftArrowX, kValueX, kRightArrowX}) {
+        mouseFrame(game, wiring, custom, clickAt(x, kLineY));
+        EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp) << x;
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << x;
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on the up arrow opens the rotation screen and on the down arrow the palette editor, as Up and Down do.
+TEST(PaletteSettingsScreen, AClickOnAPageArrowOpensTheScreenThatWay) {
+    Probe      probe;
+    const auto wiring = probe.wiring();
+    const auto custom = probe.custom();
+
+    GameContext up = openPalette(wiring);
+    mouseFrame(up, wiring, custom, clickAt(kirpich::render::kPageArrowX, kirpich::render::kPageUpArrowY));
+    EXPECT_EQ(up.flow.gameState, GameState::PALETTE_ROTATION);
+    EXPECT_EQ(up.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+
+    GameContext down = openPalette(wiring);
+    mouseFrame(down, wiring, custom,
+               clickAt(kirpich::render::kPageArrowX + 7, kirpich::render::kPageDownArrowY + 7));
+    EXPECT_EQ(down.flow.gameState, GameState::PALETTE_EDITOR);
+    EXPECT_EQ(down.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// Two slots holding the same colors are two stops, and the selector keeps the one it stands on: from the last ramp
+// the words cycle slot 1, slot 4, slot 7 - a copy of slot 1 - and round to the first ramp.
+TEST(PaletteSettingsScreen, TwoSlotsHoldingTheSameColorsAreTwoStops) {
+    Probe probe;
+    probe.palettes          = threeSlots();
+    probe.palettes.slots[6] = probe.palettes.slots[0];  // slot 7 a copy of slot 1
+    probe.settings.shadeRamp = kLastRamp;
+    const auto  wiring = probe.wiring();
+    const auto  custom = probe.custom();
+    GameContext game   = openPalette(wiring);
+
+    for (const int place : {kLastRamp + 1, kLastRamp + 2, kLastRamp + 3}) {
+        mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+        EXPECT_EQ(game.paletteSettings.place, std::optional<int>{place});
+    }
+    EXPECT_TRUE(probe.settings.customPalette);
+    expectValue(contentOf(kirpich::render::PaletteSettingsScreen(game.paletteSettings, probe.settings,
+                                                                 probe.palettes, true, kAtlas)),
+                "C07", kCustomRamp);
+    mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+    EXPECT_FALSE(probe.settings.customPalette) << "the words, round to the first ramp";
+    EXPECT_EQ(probe.settings.shadeRamp, 0);
 }

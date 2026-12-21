@@ -23,7 +23,8 @@ glyphs, entered one column at a time on a letter wheel.
    selection.
 4. Name entry blinks a cursor over the six name cells. Up and down turn a letter wheel; A settles the
    glyph and steps right; B steps left; Start submits from wherever the cursor is, and so does
-   stepping right off the last column.
+   stepping right off the last column. Left and Right move the cursor too, the keyboard types the
+   name, and the mouse picks a cell and turns its letter.
 5. Submitting restores the menu music, writes the table to disk, and returns to the level picker.
 
 ## Design decisions
@@ -55,6 +56,12 @@ the board keeps whatever the staged row last held for that cell.
 then a space, and wraps. Heart mode swaps the `×` for a `♥`, which extends the ring by one and makes
 a heart typeable in a name. This is the last of heart mode's three effects.
 
+**The keyboard types a name, as it does in every other text field.** The entry stays the cartridge's screen — its six cells, its blinking cursor and its wheel — and takes typed text beside the pad: *"that screen needs the same text entry capabilities as the rest, with its limitation that the fixes menu lifts, of course, so same as now, just more capable, input-wise"*. So the characters it keeps are the wheel's, and nothing more: `a` to `z`, the period, the hyphen, `×`, the heart in heart mode, the space, and the digits only while **Name digits** is on. A capital is its small letter (the font draws one glyph for both), and `×` and `♥` are typed as those characters. A typed character lands in the picked cell and moves the cursor on; on the last cell it replaces that cell and stays; typing never submits, and Enter does. Backspace empties the last thing written: the picked cell if something is in it, otherwise the cell before, moving back to it. A cell typing reaches is left empty rather than started at `a`, so a name typed short is saved short. While the entry is up the keyboard's X and Z type their letters instead of acting as A and B, as on every field. Left and Right move the cursor along the name, as they do in a field.
+
+**The mouse picks a cell and turns its letter.** While the mouse is over the picture an up arrow stands over the picked cell and a down arrow under it — the text field's own, and only then (the owner: *"Yes, but only display when the mouse is hovering"*), so a player without the mouse sees the cartridge's screen. A click on an arrow turns the letter once, as Up or Down does. A click on another cell picks it, past the end of the name the first cell after it, starting an empty cell at `a` as A does; a click on the picked cell is A, so clicking along the name settles each letter and the last click submits. The right button is B. On the middle row the arrows stand over a letter of the names above and below, the rows being a cell apart.
+
+**A `0` in a name is printed.** The cartridge stops a name at the glyph `$00`, which is how a rank nobody has reached shows empty — the table starts zeroed. `$00` is also the digit `0`, which **Name digits** puts on the wheel, so a name such as `ab0cd` showed as `ab`. A rank's name is printed whole when the rank holds a score and not at all when it does not; a score of zero is never recorded, so every name the cartridge can hold looks as it did.
+
 **Scores persist across launches, and are written on submit.** The original has no persistence at all
 — a power cycle clears every score, and only a soft reset preserves them. The port writes the tables
 to a save document, which is an addition rather than a change to how the tables behave in play. The
@@ -69,12 +76,15 @@ Quitting during name entry loses that one score.
 | Routine | What it does |
 |---|---|
 | `clearTopScoreFields` | fills the three display rows with the empty glyph |
-| `updateTypeATopScores` / `updateTypeBTopScores` | pick the slice for the current difficulty, compare, insert, stage, request a redraw |
+| `updateTypeATopScores` / `updateTypeBTopScores` / `updateTypeCTopScores` | pick the slice for the current difficulty, compare, insert, stage, request a redraw |
 | `drawTopScoresToVram` | carries the staged names and scores into the displayed map |
-| `enterTopScore` | the name-entry screen, one frame at a time |
+| `enterTopScore` | the name-entry screen, one frame at a time: typed text, then the mouse, then the buttons |
+| `topScoreNaming` | whether a name is being entered, which is when the host declares text input |
 | `installHighScoreHandlers` | binds the name-entry state and the save seam |
 
-The two refresh routines are bound to the five difficulty-screen handlers that take a refresh seam;
+The arrows are `TopScoreNameArrows` in `src/render/top_score_name_arrows.{h,cpp}`, added to the frame's sprites by the host while a name is entered; `topScoreNameLayout` places the six cells as a one-line text field for the arrows and the clicks alike. Whether the mouse is here is `SelectionScreensState::mouseHere`, the field the difficulty screen underneath set on opening.
+
+The refresh routines are bound to the difficulty-screen handlers that take a refresh seam;
 `drawTopScoresToVram` runs from the frame's last beat, where the original runs it. Saving goes
 through a seam so this layer holds no engine save types.
 

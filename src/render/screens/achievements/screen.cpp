@@ -2,9 +2,11 @@
 
 #include <utility>
 
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
+#include "render/components/page_arrows.h"
 #include "render/components/selection_corners.h"
 #include "render/components/sprite_layer.h"
 #include "render/screens/achievements/badge.h"  // badgeExtent
@@ -46,6 +48,11 @@ Layers AchievementsScreen(const AchievementScreenState& ui, const AchievementSta
                                kAchHeadingY, kAchGlyphPitch, atlas, ramp),
                         ui.open ? BadgePanel(ui.openId, earned, atlas, ramp)
                                 : BadgeGrid(section, earned, atlas, ramp),
+                        // The sections above and below, while the grid is up.
+                        ui.open ? Sprites{}
+                                : PageArrows("ach", ui.section > 0,
+                                             ui.section + 1u < systems::kAchievementSectionCount, atlas, ramp),
+                        BackButton(ui.mouseHere, atlas, ramp),
                     },
                     LayerOptions{.regions = std::move(cursor)}),
     };

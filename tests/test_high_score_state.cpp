@@ -239,11 +239,11 @@ TEST(HighScoreState, ResetRestoresBootState) {
     EXPECT_EQ(boot.nameEntryColumn, 0);
     EXPECT_EQ(boot.typeA[0][0].score, 0u);
     EXPECT_EQ(boot.typeB[0][0][0].score, 0u);
-    EXPECT_EQ(boot.typeA[0][0].name[0], CharTile::DIGIT_0);   // $00 glyph, the name terminator
+    EXPECT_EQ(boot.typeA[0][0].name[0], CharTile::DIGIT_0);   // $00 glyph: the zeroed table's name
 }
 
 // (5) Wire-value pins - the name-entry wheel vocabulary maps to the fixed charmap byte values, the
-// $00 name delimiter aliases the digit-0 glyph, and the rank domain is the inverted {1,2,3}.
+// zeroed table's $00 name byte is the digit-0 glyph, and the rank domain is the inverted {1,2,3}.
 TEST(HighScoreState, WireValuePins) {
     EXPECT_EQ(static_cast<std::uint8_t>(CharTile::LETTER_A), 0x0A);   // wheel seed "a"
     EXPECT_EQ(static_cast<std::uint8_t>(CharTile::ELLIPSIS), 0x60);   // "…" clear glyph
@@ -251,8 +251,9 @@ TEST(HighScoreState, WireValuePins) {
     EXPECT_EQ(static_cast<std::uint8_t>(CharTile::HEART), 0x27);      // "♥", heart-mode wrap partner
     EXPECT_EQ(static_cast<std::uint8_t>(CharTile::SPACE), 0x2F);      // " ", last selectable
 
-    // The short-name delimiter is byte $00, which aliases the digit-0 glyph; unreachable from the
-    // wheel, so no collision in practice.
+    // A rank nobody has reached holds six $00 bytes, the digit-0 glyph. The name-digits setting puts
+    // that glyph on the wheel, so the recording prints a rank's name by whether it holds a score,
+    // never by stopping at $00 (systems/high_scores.cpp).
     EXPECT_EQ(static_cast<std::uint8_t>(CharTile::DIGIT_0), 0x00);
 
     // Rank is the ROM's inverted counter: 3 = 1st place, 2 = 2nd, 1 = 3rd. All three fit the byte.
@@ -322,7 +323,7 @@ TEST(HighScoreState, PersistenceCodecRoundTrip) {
     EXPECT_TRUE(restored.typeA == original.typeA);
     EXPECT_TRUE(restored.typeC == original.typeC);
 
-    // The short-name $00 delimiter survives the round-trip verbatim.
+    // A $00 byte in a name - the digit 0 - survives the round-trip verbatim.
     EXPECT_EQ(restored.typeA[0][0].name[1], CharTile::DIGIT_0);
 
     // BCD edges: 0, the ceiling, and a leading-zero score each survive on their own.

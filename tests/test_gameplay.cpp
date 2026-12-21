@@ -476,6 +476,59 @@ TEST(Gameplay, PauseMultiplayerVectors) {
     }
 }
 
+// Escape on the keyboard (Action::LeaveField) pauses and unpauses as Start does, in one-player play and on
+// either copy of a two-player round; on a copy the other one has paused it does nothing, as Start does not.
+TEST(Gameplay, EscapePausesAsStartDoes) {
+    {
+        GameContext game;
+        press(game, {Action::LeaveField});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
+        EXPECT_TRUE(game.flow.paused);
+        EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::PAUSE);
+        EXPECT_TRUE(game.spriteRenderer.slots[kActive].hidden);
+
+        press(game, {Action::LeaveField});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
+        EXPECT_FALSE(game.flow.paused);
+        EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::UNPAUSE);
+    }
+    for (const SerialRole role : {SerialRole::MASTER, SerialRole::SLAVE}) {
+        GameContext game;
+        game.multiplayer.isMultiplayer = true;
+        game.multiplayer.role          = role;
+
+        press(game, {Action::LeaveField});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
+        EXPECT_TRUE(game.flow.paused);
+        EXPECT_TRUE(game.link.pausedHere);
+        EXPECT_TRUE(game.link.sendPause);
+
+        game.link.sendPause = false;
+        press(game, {Action::LeaveField});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
+        EXPECT_FALSE(game.flow.paused);
+        EXPECT_FALSE(game.link.pausedHere);
+        EXPECT_TRUE(game.link.sendPause);
+
+        game.link.pausedThere = true;
+        kirpich::systems::applyTwoPlayerPause(game);
+        game.link.sendPause = false;
+        press(game, {Action::LeaveField});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
+        EXPECT_TRUE(game.flow.paused);
+        EXPECT_FALSE(game.link.pausedHere) << "only the copy that paused can unpause";
+        EXPECT_FALSE(game.link.sendPause);
+    }
+    // A running demo takes no pause from Escape either.
+    {
+        GameContext game;
+        game.demo.activeDemo = ActiveDemo::TYPE_A;
+        press(game, {Action::LeaveField});
+        EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
+        EXPECT_FALSE(game.flow.paused);
+    }
+}
+
 // ── Test 5: GameOverChainVectors ────────────────────────────────────────────────────────────────────
 // GameState_01 / _0D (tetris.asm:4577-4593, 4917-4942): the curtain and the screen it paints.
 TEST(Gameplay, GameOverChainVectors) {

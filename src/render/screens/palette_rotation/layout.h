@@ -7,7 +7,8 @@
 // own. The held preview is two shared components with their own geometry - PalettePreview's
 // words, pieces and `level` item, and PreviewBackdrop's brick walls, the one part of the screen laid
 // out by cell - and the checks at the bottom keep the heading clear of both. Shared by the screen
-// function, its components and the tests that read it back.
+// function, its components, the screen's handler, which asks it where the mouse is, and the tests that
+// read it back.
 //
 // The screen, top to bottom: the heading; the grid of the ten levels, two rows of five, each cell its
 // level's number above that level's four colors; the item that opens the rotation editor; the rotation
@@ -15,11 +16,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "render/components/palette_preview.h"   // palettePreviewWordsInside
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
+#include "render/components/selector.h"          // SelectorLayout
 #include "render/rotation_presets.h"             // kRotationPresetNameMaxGlyphs
+#include "render/screens/palette_rotation/rotation_screen_state.h"
 #include "state/custom_rotations.h"              // kRotationLevelCount, kRotationNameLength
 #include "systems/settings_screen.h"             // kPageDownArrowRow
 
@@ -82,7 +86,8 @@ inline constexpr int kCursorX = 8;
 inline constexpr std::string_view kEditorItem = "edit rotation";
 inline constexpr int              kEditorY    = 80;
 
-// The rotation selector: its label, then the left arrow, the value and the right arrow.
+// The rotation selector, the shared selector (render/components/selector.h): its label, then the left arrow, the
+// value and the right arrow.
 inline constexpr std::string_view kSelectorLabel          = "rotation";
 inline constexpr int              kSelectorY              = 96;
 inline constexpr int              kSelectorLeftArrowX     = 88;
@@ -101,6 +106,38 @@ static_assert(kSelectorValueMaxGlyphs >= static_cast<int>(kirpich::kRotationName
 // layer stands at the same depth as the menu it replaces.
 inline constexpr std::int32_t kContentZ = 10;
 inline constexpr std::int32_t kArrowZ   = 30;
+
+inline constexpr SelectorLayout kSelectorLayout{.labelX      = kLabelX,
+                                                .leftArrowX  = kSelectorLeftArrowX,
+                                                .valueX      = kSelectorValueX,
+                                                .rightArrowX = kSelectorRightArrowX,
+                                                .y           = kSelectorY,
+                                                .arrowZ      = kArrowZ};
+
+// The top of a menu row's line.
+[[nodiscard]] constexpr int rowY(kirpich::RotationScreenRow row) noexcept {
+    return row == kirpich::RotationScreenRow::EDITOR ? kEditorY : kSelectorY;
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// The menu row under the point (x, y): each the screen's whole width and the pitch between the two rows, centered on
+// its line, so the two touch. Nothing over the grid above them or the page arrow below. The down page arrow is found
+// where every screen's is (systems/page_arrows.h).
+inline constexpr int kRowPitch = kSelectorY - kEditorY;
+
+[[nodiscard]] constexpr std::optional<kirpich::RotationScreenRow> rowAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    for (const auto row : {kirpich::RotationScreenRow::EDITOR, kirpich::RotationScreenRow::SELECTOR}) {
+        const int top = rowY(row) - (kRowPitch - kGlyph) / 2;
+        if (y >= top && y < top + kRowPitch) {
+            return row;
+        }
+    }
+    return std::nullopt;
+}
 
 inline constexpr std::size_t kLastLevel   = kirpich::kRotationLevelCount - 1;
 inline constexpr int         kPageArrowY  = static_cast<int>(systems::kPageDownArrowRow) * kGlyph;
@@ -125,6 +162,15 @@ static_assert(kSelectorValueX + kSelectorValueMaxGlyphs * kGlyph <= kSelectorRig
 static_assert(kSelectorRightArrowX + kGlyph <= kScreenWidth,
               "the selector's right arrow runs off the screen");
 static_assert(kSelectorY + kGlyph <= kPageArrowY, "the selector runs into the page arrow");
+static_assert(gridSwatchY(kLastLevel) + kGridSquare <= kEditorY - (kRowPitch - kGlyph) / 2,
+              "the editor item's band reaches the grid");
+static_assert(rowAt(0, kEditorY) == kirpich::RotationScreenRow::EDITOR &&
+                  rowAt(kScreenWidth - 1, kEditorY + kGlyph + (kRowPitch - kGlyph) / 2 - 1) ==
+                      kirpich::RotationScreenRow::EDITOR &&
+                  rowAt(0, kSelectorY - (kRowPitch - kGlyph) / 2) == kirpich::RotationScreenRow::SELECTOR &&
+                  !rowAt(0, kSelectorY + kGlyph + (kRowPitch - kGlyph) / 2) &&
+                  !rowAt(0, kEditorY - (kRowPitch - kGlyph) / 2 - 1) && !rowAt(kScreenWidth, kSelectorY),
+              "the mouse finds each menu row on its band");
 
 // The held preview.
 static_assert(kHeadingX >= kPreviewWallLeftX + kPreviewBrickSide,

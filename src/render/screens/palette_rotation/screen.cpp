@@ -7,21 +7,22 @@
 #include <string>
 #include <string_view>
 
-#include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
 #include "render/components/page_arrows.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/palettes.h"          // kRotationRamp
 #include "render/rotation_presets.h"  // presetRotationName
 #include "render/screens/palette_rotation/layout.h"
 #include "render/screens/palette_rotation/level_grid_digits.h"
 #include "render/screens/palette_rotation/level_grid_swatches.h"
-#include "render/screens/palette_rotation/rotation_screen.h"  // rotationCanStep
 #include "systems/frame_palette.h"                            // rotationPalettes
+#include "systems/rotation_walk.h"                            // rotationWalkPlace
 
 namespace kirpich::render {
 
@@ -35,31 +36,26 @@ namespace {
 using kirpich::PaletteRotation;
 using kirpich::RotationScreenRow;
 
-[[nodiscard]] int rowY(RotationScreenRow row) noexcept {
-    return row == RotationScreenRow::EDITOR ? kEditorY : kSelectorY;
-}
-
 // The word the selector reads for `off` and for each preset; nothing for CUSTOM, which reads its slot.
 [[nodiscard]] constexpr std::string_view modeName(PaletteRotation mode) noexcept {
     return mode == PaletteRotation::OFF ? std::string_view{"off"} : presetRotationName(mode);
 }
 
-// What the selector reads: the mode's name; for CUSTOM, the name of the slot the working rotation is
-// saved in, or `C` and the slot as two digits where that slot has no name, or `C` alone where it is
-// saved in none.
-std::string rotationValueText(const kirpich::Settings& s, const kirpich::CustomRotations& rotations) {
-    if (s.paletteRotation != PaletteRotation::CUSTOM) {
-        return std::string{modeName(s.paletteRotation)};
-    }
-    const std::optional<std::uint8_t> slot = kirpich::savedSlotOf(rotations);
-    if (!slot) {
+// What the selector reads for the stop it stands on: the mode's name; for a slot, its name, or `C` and its number as
+// two digits where it has no name; `C` alone for a rotation saved in no slot.
+std::string rotationValueText(std::optional<systems::RotationChoice> stop,
+                              const kirpich::CustomRotations&        rotations) {
+    if (!stop) {
         return "C";
     }
-    const std::string name = kirpich::rotationNameText(rotations.slots[*slot - 1].name);
+    if (stop->mode != PaletteRotation::CUSTOM) {
+        return std::string{modeName(stop->mode)};
+    }
+    const std::string name = kirpich::rotationNameText(rotations.slots[stop->slot - 1].name);
     if (!name.empty()) {
         return name;
     }
-    return (*slot < 10 ? "C0" : "C") + std::to_string(*slot);
+    return (stop->slot < 10 ? "C0" : "C") + std::to_string(stop->slot);
 }
 
 // The item that opens the rotation editor.
@@ -86,22 +82,20 @@ LevelColors levelColors(const kirpich::Settings& s, const kirpich::CustomRotatio
 retropp::DrawLayer Menu(const kirpich::RotationScreenState& ui, const kirpich::Settings& s,
                         const kirpich::CustomRotations& rotations, bool blinkOn,
                         const TileAtlas& atlas, std::uint8_t ramp) {
+    // Where the selector stands on the walk - its kept place, or where the settings stand - so the arrows stand
+    // where a step can go, and the value is the stop at that place.
+    const systems::WalkPlace place = systems::rotationWalkPlace(s, &rotations, ui.place);
     return SpriteLayer("rotation-content", kContentZ, {
         Glyphs(kHeading, kHeadingX, kHeadingY, kGlyph, atlas, ramp),
         LevelGridDigits(atlas, ramp),
         EditorItem(atlas, ramp),
-        Glyphs(kSelectorLabel, kLabelX, kSelectorY, kGlyph, atlas, ramp),
-        Glyphs(rotationValueText(s, rotations), kSelectorValueX, kSelectorY, kGlyph, atlas, ramp),
-        systems::rotationCanStep(s, &rotations, -1)
-            ? Arrow("rotation-left", kSelectorLeftArrowX, kSelectorY, ArrowDirection::LEFT, kArrowZ,
-                    atlas, ramp)
-            : Sprites{},
-        systems::rotationCanStep(s, &rotations, +1)
-            ? Arrow("rotation-right", kSelectorRightArrowX, kSelectorY, ArrowDirection::RIGHT,
-                    kArrowZ, atlas, ramp)
-            : Sprites{},
+        Selector(kSelectorLayout, kSelectorLabel,
+                 rotationValueText(systems::rotationChoiceAtPlace(s, &rotations, place.index), rotations),
+                 place.index, place.count,
+                 /*locked=*/false, atlas, ramp),
         blinkOn ? Glyphs("-", kCursorX, rowY(ui.row), kGlyph, atlas, ramp) : Sprites{},
         PageArrows("rotation", /*up=*/false, /*down=*/true, atlas, ramp),
+        BackButton(ui.mouseHere, atlas, ramp),
     }, LayerOptions{.regions = LevelGridSwatches(levelColors(s, rotations, atlas))});
 }
 

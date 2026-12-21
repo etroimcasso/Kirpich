@@ -3,23 +3,22 @@
 #include <array>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
-#include <cstdio>
-
 #include <kirpich/game_state.h>
 
 #include "data/sfx.h"  // SquareSfxId
+#include "render/screens/stats_pages/stats_pages.h"  // statsBranchOf, statsPageWiring
 #include "systems/achievements.h"  // achievementsUnlocked
 #include "systems/carousel_screen.h"
+#include "systems/achievements_screen.h"  // openAchievementsScreen
 #include "systems/game_state_dispatcher.h"
 #include "systems/list_screen.h"
 #include "systems/page_screen.h"
-#include "systems/screen.h"        // writeMapText
 #include "systems/screen_stack.h"  // pushScreen, popScreen
-#include "systems/stats_pages.h"
 
 namespace kirpich::systems {
 namespace {
@@ -78,23 +77,17 @@ ListWiring chooserWiring() {
     return ListWiring{
         .title = [] { return kChooserTitle; },
         .count = [] { return std::size(kChooserRows); },
-        .paintRow =
-            [](const GameContext& game, BackgroundMap& map, std::size_t row, std::size_t line) {
-                writeMapText(map, line, kListTextCol, kChooserRows[row]);
+        .rowText =
+            [](const GameContext& game, std::size_t row) {
+                std::string text{kChooserRows[row]};
 
-                // The achievements row carries how many of them have been earned, so the count is
-                // read where the player decides whether to go and look.
-                if (statsBranchOf(static_cast<std::uint8_t>(row)) != StatsBranch::ACHIEVEMENTS) {
-                    return;
+                // The achievements row carries how many of them have been earned, a space after its
+                // word, so the count is read where the player decides whether to go and look.
+                if (statsBranchOf(static_cast<std::uint8_t>(row)) == StatsBranch::ACHIEVEMENTS) {
+                    text += ' ';
+                    text += std::to_string(achievementsUnlocked(game));
                 }
-                char       count[8] = {};
-                const int  written  = std::snprintf(count, sizeof count, "%u",
-                                                   static_cast<unsigned>(achievementsUnlocked(game)));
-                if (written <= 0) {
-                    return;
-                }
-                writeMapText(map, line, kListTextCol + kChooserRows[row].size() + 1,
-                             std::string_view{count, static_cast<std::size_t>(written)});
+                return text;
             },
         .chose =
             [](GameContext& game, std::size_t row) {
@@ -102,7 +95,7 @@ ListWiring chooserWiring() {
                 ui.statsBranch    = static_cast<std::uint8_t>(row);
 
                 // A branch opens on its own aggregate, at the first of its picker rows. Choosing a
-                // row is what starts a fresh selection; the page screen's own init does not touch the
+                // row is what starts a fresh selection; opening the page screen does not touch the
                 // picker, because turning a page must not reset it.
                 ui.statsLevel     = kStatAxisAll;
                 ui.statsVariant   = kStatAxisAll;
@@ -115,16 +108,16 @@ ListWiring chooserWiring() {
                 // The achievements are a screen of their own - a grid of badges rather than a page of
                 // figures - so that row opens it instead of the paged readout the others share.
                 if (statsBranchOf(static_cast<std::uint8_t>(row)) == StatsBranch::ACHIEVEMENTS) {
-                    pushScreen(game, GameState::INIT_ACHIEVEMENTS);
+                    openAchievementsScreen(game);
                     return;
                 }
-                pushScreen(game, GameState::INIT_STATS_PAGE);
+                openPageScreen(game, GameState::STATS_PAGE);
             },
-        // B leaves the tree altogether, which means putting the title screen's own picture back -
-        // this is the one screen here that borders something it did not paint over itself.
+        // B leaves the tree altogether, back to the title screen, with what the tree borrowed from it
+        // given back.
         .back =
             [](GameContext& game) {
-                restoreCallerScreen(game);
+                leavePortScreen(game);
                 popScreen(game);
             },
     };
@@ -133,21 +126,22 @@ ListWiring chooserWiring() {
 }  // namespace
 
 void openStatsMenu(GameContext& game) {
-    saveCallerScreen(game);
+    enterPortScreen(game);
     game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
-    pushScreen(game, GameState::INIT_STATS_MENU);
+    openListScreen(game, GameState::STATS_MENU);
 }
 
 void installStatsScreens(GameStateDispatcher& dispatcher, Settings& settings,
                          std::function<void()> changed, SettingsWiring settingsWiring) {
     // The toggle's own screen. Its option table is a borrowed span that installCarouselHandlers
-    // copies into both handlers, and it holds a pointer into one particular Settings - so it cannot
-    // be static and has to outlive the dispatcher. It is allocated here and carried in the `changed`
-    // seam every copy of the wiring holds, exactly as the enhancement screens' tables are.
+    // records for the handler and the screen function, and it holds a pointer into one particular
+    // Settings - so it cannot be static and has to outlive the dispatcher. It is allocated here and
+    // carried in the `changed` seam the recorded wiring holds, exactly as the enhancement screens'
+    // tables are.
     auto             options = makeStatsOptions(settings);
     const std::span<const CarouselOption> view{*options};
     installCarouselHandlers(
-        dispatcher, GameState::INIT_STATS_SCREEN, GameState::STATS_SCREEN,
+        dispatcher, GameState::STATS_SCREEN,
         CarouselWiring{.options = view,
                        .changed =
                            [owner = std::move(options), changed = std::move(changed)] {
@@ -163,12 +157,10 @@ void installStatsScreens(GameStateDispatcher& dispatcher, Settings& settings,
         std::move(settingsWiring));
 
     // The statistics screen, and the one paged screen every one of its rows opens. Which row was
-    // taken is on ScreenUiState rather than held here, because the render bridge has to read it too
-    // - it is what says whether the page on display is one that draws the seven shapes.
-    installListHandlers(dispatcher, GameState::INIT_STATS_MENU, GameState::STATS_MENU,
-                        chooserWiring());
-    installPageHandlers(dispatcher, GameState::INIT_STATS_PAGE, GameState::STATS_PAGE,
-                        statsPageWiring());
+    // taken is on ScreenUiState rather than held here, because the pages' screen function reads it
+    // too - it is what says which branch's pages are drawn.
+    installListHandlers(dispatcher, GameState::STATS_MENU, chooserWiring());
+    installPageHandlers(dispatcher, GameState::STATS_PAGE, statsPageWiring());
 }
 
 }  // namespace kirpich::systems

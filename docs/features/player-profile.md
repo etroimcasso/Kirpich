@@ -221,7 +221,7 @@ Mario's shoulders and his raised hand were then redrawn over a run of mock-ups, 
 |---|---|
 | The profile and its document | `src/state/player_profile.{h,cpp}` — `PlayerProfile`, `Username`, `ProfileIcon`; document `"profile"`, version 2, 105 bytes, the controls page's flag among them, and `migrateProfileV1ToV2` from version 1 |
 | The figures | `ProfileFigures` (`src/state/player_profile.h`); `src/systems/profile_figures.{h,cpp}` — `profileFigures`, over `lifetimeTotals`, `twoPlayerTotals` and `achievementsUnlocked` |
-| The pages | `ProfilePage` and `pageCanStep` (`src/render/screens/profile/profile_state.h`); `pageRows` and the selector (`screen.cpp`); `pageArrowAt` (`layout.h`) |
+| The pages | `ProfilePage` and `pageCanStep` (`src/render/screens/profile/profile_state.h`); `pageRows` and the selector (`screen.cpp`); `pageSelectorLayout` and `pageSelectorAt` (`layout.h`); `changePage` (`profile.cpp`), the shared selector's law |
 | Another player's profile | `ProfileSubject`, `ownProfileSubject` and `subjectOf` (`src/render/screens/profile/screen.{h,cpp}`); opened from the Room menu by `openProfileOf`, the seat it shows `ProfileScreenState::viewingSeat` (`src/render/screens/profile/profile.h`, `profile_state.h`) |
 | Hide My 1P Stats | `Settings::hideSinglePlayerStats` (`src/state/settings.h`), settings schema 12; `EditProfileRow::HIDE_STATS` and `ProfileWiring::settings` (`src/render/screens/profile/`); `linkedProfile`'s `showSinglePlayer` and `LinkedProfile::singlePlayerShown` |
 | The menu's `user` group | `ConnectMenuRow::PROFILE`, `connectMenuRowSelectable`, `returnToConnectMenu` (`src/render/screens/connect/`) |

@@ -1,15 +1,18 @@
-// The settings screen and its reset confirm — behavioral tests over src/systems/settings_screen.h.
+// The settings screen and its confirm — behavioral tests over src/systems/settings_screen.h and the
+// screen's picture, src/render/screens/settings/screen.h.
 //
-// Device-free: the four handlers are pure logic over the game-state aggregate and the wiring's
-// seams. These screens are the port's own, so every asserted value comes from the surface's stated
+// Device-free: the two handlers are pure logic over the game-state aggregate and the wiring's seams,
+// and the picture is a pure function from that state to layers, read back with no renderer. These screens are the port's own, so every asserted value comes from the surface's stated
 // contract rather than from tetris.asm — with two exceptions that do come from the cartridge and are
 // asserted as such: the blink interval the selection screens use, and the title screen's own
 // player-count laws, which the third item must leave alone.
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -18,8 +21,13 @@
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "render/components/back_button.h"
 #include "render/components/glyphs.h"
+#include "render/glyph_extras.h"
+#include "render/palettes.h"
+#include "render/screens/settings/layout.h"
 #include "render/screens/settings/reset_confirm.h"
+#include "render/screens/settings/screen.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
 #include "state/demo_state.h"
@@ -29,7 +37,10 @@
 #include "state/settings.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/enhancement_screens.h"
 #include "systems/gameplay.h"
+#include "systems/input.h"
+#include "systems/picture.h"
 #include "systems/settings_screen.h"
 #include "systems/title_screens.h"
 
@@ -37,6 +48,7 @@ namespace {
 
 using kirpich::BackgroundMap;
 using kirpich::CharTile;
+using kirpich::ScreenUiState;
 using kirpich::DisplayedMap;
 using kirpich::GameState;
 using kirpich::HighScoreState;
@@ -45,25 +57,31 @@ using kirpich::Settings;
 using kirpich::SettingsRow;
 using kirpich::systems::GameContext;
 using kirpich::systems::GameStateDispatcher;
+using kirpich::systems::PointerState;
 using kirpich::systems::SettingsWiring;
+using kirpich::render::Sprites;
+using kirpich::render::TileAtlas;
+using kirpich::render::kShadeRampCount;
+namespace layout = kirpich::render::settings_screen;
 
-// The layout the screen draws, pinned here so a move shows up as a test change rather than silently.
-constexpr std::size_t kTitleRow = 2;
-constexpr std::size_t kTitleCol = 5;  // "settings 1" - ten cells, centred in twenty
-constexpr std::size_t kDisplayRow  = 5;
-constexpr std::size_t kPaletteRow  = 8;
-constexpr std::size_t kControlsRow = 11;
-constexpr std::size_t kExitRow     = 14;  // the last row of the first page
-constexpr std::size_t kGhostRow    = 5;   // the second page's first row
-constexpr std::size_t kNewModesRow = 8;   // its second
-constexpr std::size_t kFixesRow    = 11;  // its third
-constexpr std::size_t kStatsRow    = 14;  // and its fourth
-constexpr std::size_t kResetRow    = 5;   // the third page's only row
-constexpr std::size_t kLabelCol = 3;
-constexpr std::size_t kValueStart = kirpich::systems::kOptionValueCol;  // values start here
-constexpr std::size_t kCursorCol = 1;
-constexpr std::size_t kScreenRows = 18;
-constexpr std::size_t kScreenCols = 20;
+// Where the screen draws, in pixels, pinned here so a move shows up as a test change rather than silently.
+constexpr int kTitleY        = 16;  // the heading row, line 2
+constexpr int kSettingsX     = 40;  // "settings 1" - ten cells, centered in twenty
+constexpr int kEnhancementsX = 24;  // "enhancements 1" - fourteen cells
+constexpr int kFirstY        = 40;  // a page's first row, line 5
+constexpr int kSecondY       = 64;  // its second, line 8
+constexpr int kThirdY        = 88;  // its third, line 11
+constexpr int kFourthY       = 112; // its fourth, line 14
+constexpr int kLabelX        = 24;  // column 3
+constexpr int kCursorX       = 8;   // column 1
+constexpr int kValueX        = 120; // column 15, where a value would start
+constexpr int kLeftArrowX    = 104; // column 13
+constexpr int kRightArrowX   = 152; // column 19
+constexpr int kPageArrowX    = 80;  // column 10
+constexpr int kPageUpY       = 8;   // line 1, above the heading
+constexpr int kPageDownY     = 128; // line 16
+constexpr int kScreenRows    = 18;
+constexpr int kScreenCols    = 20;
 
 // The confirm's lines and its answers' columns, in pixels.
 constexpr int kConfirmTitleY  = 16;
@@ -76,8 +94,19 @@ constexpr int kYesX           = 96;
 // The interval the game's own selection screens blink their cursors on (tetris.asm:3597-3608).
 constexpr std::uint8_t kBlinkFrames = 16;
 
-constexpr auto kSpace = static_cast<std::uint8_t>(CharTile::SPACE);
-constexpr auto kCursor = static_cast<std::uint8_t>(CharTile::HYPHEN);
+// The handles the test atlas gives its sheets and palettes: recognizable, so a wrong sheet or palette is
+// loud, and the plain font told apart from the dimmed.
+TileAtlas markedAtlas() {
+    TileAtlas atlas;
+    atlas.copyrightTitle = static_cast<retropp::AtlasId>(22);
+    atlas.glyphExtras    = static_cast<retropp::AtlasId>(55);
+    for (std::size_t ramp = 0; ramp < kShadeRampCount; ++ramp) {
+        atlas.palettes[ramp].sprite0       = static_cast<retropp::PaletteId>(70 + ramp);
+        atlas.palettes[ramp].fontSprite    = static_cast<retropp::PaletteId>(100 + ramp);
+        atlas.palettes[ramp].fontSpriteDim = static_cast<retropp::PaletteId>(300 + ramp);
+    }
+    return atlas;
+}
 
 retropp::ActionSet actionSet(std::initializer_list<Action> as) {
     retropp::ActionSet s;
@@ -91,18 +120,6 @@ retropp::ActionSet actionSet(std::initializer_list<Action> as) {
 void press(GameContext& game, std::initializer_list<Action> as) {
     game.joypad.pressed = actionSet(as);
     game.joypad.held    = actionSet(as);
-}
-
-// Compare a run of map cells against the glyphs they should hold. The expected side names CharTile
-// enumerators rather than running the encoder, so a wrong encoding cannot agree with itself.
-void expectGlyphs(const BackgroundMap& map, std::size_t row, std::size_t col,
-                  std::initializer_list<CharTile> expected) {
-    std::size_t i = 0;
-    for (const CharTile tile : expected) {
-        EXPECT_EQ(map[row][col + i], static_cast<std::uint8_t>(tile))
-            << "row " << row << " col " << (col + i);
-        ++i;
-    }
 }
 
 // The wiring plus the counts its seams record, so a test can ask what fired.
@@ -128,12 +145,80 @@ struct Probe {
     }
 };
 
-// A context sitting on the settings screen, opened from `from`, with the caller's map filled with a
-// recognisable pattern so a restore can be checked cell by cell.
-void openFrom(GameContext& game, const SettingsWiring& wiring, GameState from) {
+// A context sitting on the settings screen, opened from `from`.
+void openFrom(GameContext& game, const SettingsWiring&, GameState from) {
     game.flow.gameState = from;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
+}
+
+// What the settings screen draws for `game`, with `settings` behind it: its content layer's sprites. The cursor
+// blinks as the game's blink phase says, and the ghost row locks as the screen's place over a round says.
+Sprites drawn(const GameContext& game, const Settings& settings, const TileAtlas& atlas = markedAtlas(),
+              std::uint8_t ramp = 0) {
+    const auto layers = kirpich::render::SettingsScreen(game.screens, settings,
+                                                        kirpich::systems::settingsOverTwoPlayerRound(game),
+                                                        game.screens.cursorVisible, atlas, ramp);
+    const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
+    return Sprites(sprites.begin(), sprites.end());
+}
+
+// Whether every one of `wanted` is among `sprites`: the same place, the same art, the same palette.
+bool has(const Sprites& sprites, const Sprites& wanted) {
+    for (const retropp::Sprite& w : wanted) {
+        bool found = false;
+        for (const retropp::Sprite& s : sprites) {
+            found = found || (s.x == w.x && s.y == w.y && s.tile == w.tile && s.atlas == w.atlas &&
+                              s.palette == w.palette && s.rotation == w.rotation);
+        }
+        if (!found) return false;
+    }
+    return !wanted.empty();
+}
+
+// Whether `text` is drawn from (x, y), plain or dimmed.
+bool shows(const Sprites& sprites, std::string_view text, int x, int y) {
+    return has(sprites, kirpich::render::Glyphs(text, x, y, 8, markedAtlas(), 0));
+}
+bool showsDim(const Sprites& sprites, std::string_view text, int x, int y) {
+    return has(sprites, kirpich::render::DimGlyphs(text, x, y, 8, markedAtlas(), 0));
+}
+
+// Whether anything is drawn with its corner at (x, y), and how much is drawn on the line at y.
+bool anyAt(const Sprites& sprites, int x, int y) {
+    for (const retropp::Sprite& s : sprites) {
+        if (s.x == x && s.y == y) return true;
+    }
+    return false;
+}
+std::size_t onLine(const Sprites& sprites, int y) {
+    std::size_t n = 0;
+    for (const retropp::Sprite& s : sprites) {
+        n += s.y == y ? 1 : 0;
+    }
+    return n;
+}
+
+// Whether an arrow - the game's own selector, from the copyright-and-title art - is drawn with its corner at (x, y).
+// A label's glyph may stand where an arrow would: "name digits" reaches the left arrow's column.
+bool arrowAt(const Sprites& sprites, int x, int y) {
+    const auto selector = kirpich::render::resolveSpriteTile(0x58, kirpich::TileSheet::COPYRIGHT_TITLE, false,
+                                                             markedAtlas(), 0);
+    for (const retropp::Sprite& s : sprites) {
+        if (s.x == x && s.y == y && s.tile == selector.cell && s.atlas == selector.atlas) return true;
+    }
+    return false;
+}
+
+// The cursor's hyphen drawn on the line at y.
+bool cursorOn(const Sprites& sprites, int y) { return shows(sprites, "-", kCursorX, y); }
+
+// The mouse over (x, y) this frame: moved there, or clicked there with the left or the right button.
+PointerState mouseAt(int x, int y, bool clicked = false, bool rightClicked = false) {
+    return PointerState{.cursor       = {x, y},
+                        .onScreen     = true,
+                        .moved        = !clicked && !rightClicked,
+                        .clicked      = clicked,
+                        .rightClicked = rightClicked};
 }
 
 // Whether the confirm that is up draws `text` from (x, y).
@@ -155,7 +240,7 @@ bool confirmShows(const GameContext& game, std::string_view text, int x, int y, 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────────
 
 // (1) Opening records whichever state asked for the screen, so the same screen returns to either
-// caller. It does not paint - the init does that on the next tick.
+// caller, and enters the screen at once. It paints nothing.
 TEST(SettingsScreen, OpeningRemembersTheCaller) {
     for (const GameState caller : {GameState::TITLE_SCREEN, GameState::NORMAL_GAMEPLAY}) {
         GameContext game;
@@ -164,17 +249,21 @@ TEST(SettingsScreen, OpeningRemembersTheCaller) {
 
         kirpich::systems::openSettings(game);
 
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
+        EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
         EXPECT_EQ(game.screens.settingsReturn, caller);
+        EXPECT_TRUE(game.screens.settingsOpen);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
         EXPECT_TRUE(game.display.map == before) << "opening must not paint";
     }
 }
 
 // ── The screen itself ─────────────────────────────────────────────────────────────────────────────
 
-// (2) The init saves what it is about to cover, empties the object buffer, paints, and enters the
-// screen's own state with the cursor at the top.
-TEST(SettingsScreen, InitSavesTheCallerScreenAndPaints) {
+// (2) Opening saves the caller's frame timer and enters the screen's own state with the cursor at the
+// top - in one call, on the caller's tick. It writes nothing into the map, the object buffer or the
+// tile sheet: the caller's picture stays as it was, under the screen's layers.
+TEST(SettingsScreen, OpeningSavesTheTimerAndTheDemoGateAndEntersAtOnce) {
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
@@ -185,17 +274,19 @@ TEST(SettingsScreen, InitSavesTheCallerScreenAndPaints) {
     game.engine.oam[0].tile = 0x58;
     game.engine.oam[0].y    = 0x80;
     game.flow.timer1        = 99;
+    game.display.sheet      = kirpich::TileSheet::GAMEPLAY;
+    game.screens.cursorVisible = false;
     const BackgroundMap callerMap = game.display.map;
 
     openFrom(game, wiring, GameState::TITLE_SCREEN);
 
-    EXPECT_TRUE(game.screens.savedMap == callerMap);
-    EXPECT_EQ(game.screens.savedOam[0].tile, 0x58);
     EXPECT_EQ(game.screens.savedTimer1, 99);
 
-    // The buffer is emptied, so the caller's objects do not sit over this screen.
-    EXPECT_EQ(game.engine.oam[0].tile, 0u);
-    EXPECT_EQ(game.engine.oam[0].y, 0u);
+    // The caller's picture is left as it was: its objects, its art and its map.
+    EXPECT_EQ(game.engine.oam[0].tile, 0x58);
+    EXPECT_EQ(game.engine.oam[0].y, 0x80);
+    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY);
+    EXPECT_TRUE(game.display.map == callerMap);
 
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
     EXPECT_TRUE(game.screens.cursorVisible);
@@ -203,64 +294,53 @@ TEST(SettingsScreen, InitSavesTheCallerScreenAndPaints) {
     EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
 }
 
-// (3) The painted screen, cell for cell: the title, the four labels, the cursor on the first row, and
-// empty everywhere else - no row carries a value, since the values live on the screens the rows
-// open. The sweep is what catches a stray write.
-TEST(SettingsScreen, PaintedLayoutIsExact) {
+// (3) The drawn screen, sprite for sprite: the title, the four labels, a right arrow on each row that
+// opens a screen, the cursor on the first row, the two page arrows (up to the About page) - and nothing else. No row carries a
+// value, since the values live on the screens the rows open. The count is what catches a stray.
+TEST(SettingsScreen, DrawnLayoutIsExact) {
     GameContext game;
     Probe       probe;
     probe.settings = Settings{.fullscreen = true, .windowScale = 4};
     const auto wiring = probe.wiring();
 
     openFrom(game, wiring, GameState::TITLE_SCREEN);
-    const BackgroundMap& map = game.display.map;
+    const Sprites    sprites = drawn(game, probe.settings);
+    const TileAtlas  atlas   = markedAtlas();
 
-    using C = CharTile;
     // The header names the page as well as the screen; the font has no slash, so a space stands in.
-    expectGlyphs(map, kTitleRow, kTitleCol,
-                 {C::LETTER_S, C::LETTER_E, C::LETTER_T, C::LETTER_T, C::LETTER_I, C::LETTER_N,
-                  C::LETTER_G, C::LETTER_S, C::SPACE, C::DIGIT_1});
-    expectGlyphs(map, kDisplayRow, kLabelCol,
-                 {C::LETTER_D, C::LETTER_I, C::LETTER_S, C::LETTER_P, C::LETTER_L, C::LETTER_A,
-                  C::LETTER_Y});
-    expectGlyphs(map, kPaletteRow, kLabelCol,
-                 {C::LETTER_P, C::LETTER_A, C::LETTER_L, C::LETTER_E, C::LETTER_T, C::LETTER_T,
-                  C::LETTER_E});
-    expectGlyphs(map, kControlsRow, kLabelCol,
-                 {C::LETTER_C, C::LETTER_O, C::LETTER_N, C::LETTER_T, C::LETTER_R, C::LETTER_O,
-                  C::LETTER_L, C::LETTER_S});
-    expectGlyphs(map, kExitRow, kLabelCol,
-                 {C::LETTER_E, C::LETTER_X, C::LETTER_I, C::LETTER_T, C::SPACE, C::LETTER_G,
-                  C::LETTER_A, C::LETTER_M, C::LETTER_E});
+    EXPECT_TRUE(shows(sprites, "settings 1", kSettingsX, kTitleY));
+    EXPECT_TRUE(shows(sprites, "display", kLabelX, kFirstY));
+    EXPECT_TRUE(shows(sprites, "palette", kLabelX, kSecondY));
+    EXPECT_TRUE(shows(sprites, "controls", kLabelX, kThirdY));
+    EXPECT_TRUE(shows(sprites, "exit game", kLabelX, kFourthY));
 
-    EXPECT_EQ(map[kDisplayRow][kCursorCol], kCursor);
-    EXPECT_EQ(map[kPaletteRow][kCursorCol], kSpace);
-    EXPECT_EQ(map[kControlsRow][kCursorCol], kSpace);
-    EXPECT_EQ(map[kExitRow][kCursorCol], kSpace);
+    EXPECT_TRUE(cursorOn(sprites, kFirstY));
+    EXPECT_FALSE(cursorOn(sprites, kSecondY));
+    EXPECT_FALSE(cursorOn(sprites, kThirdY));
+    EXPECT_FALSE(cursorOn(sprites, kFourthY));
 
-    // Everything the screen did not write is empty - the value fields and the arrow cells included.
-    // The written spans are excluded by extent.
-    const auto written = [](std::size_t row, std::size_t col) {
-        if (row == kTitleRow) return col >= kTitleCol && col < kTitleCol + 10;
-        const auto label = [col](std::size_t length) {
-            return col == kCursorCol || (col >= kLabelCol && col < kLabelCol + length);
-        };
-        if (row == kDisplayRow || row == kPaletteRow) return label(7);
-        if (row == kControlsRow) return label(8);
-        if (row == kExitRow) return label(9);
-        return false;
-    };
-    for (std::size_t row = 0; row < kScreenRows; ++row) {
-        for (std::size_t col = 0; col < kScreenCols; ++col) {
-            if (written(row, col)) continue;
-            EXPECT_EQ(map[row][col], kSpace) << "row " << row << " col " << col;
-        }
+    for (const int y : {kFirstY, kSecondY, kThirdY}) {
+        EXPECT_TRUE(arrowAt(sprites, kRightArrowX, y)) << "an opener's arrow, line at " << y;
     }
+    EXPECT_FALSE(arrowAt(sprites, kRightArrowX, kFourthY)) << "the exit opens no screen";
+    EXPECT_TRUE(anyAt(sprites, kPageArrowX, kPageDownY));
+    EXPECT_TRUE(anyAt(sprites, kPageArrowX, kPageUpY)) << "the About page stands above the first page";
+
+    // Everything drawn is accounted for. A space draws nothing, so "settings 1" is nine glyphs and
+    // "exit game" eight.
+    const auto glyphs = [&atlas](std::string_view text) {
+        return kirpich::render::Glyphs(text, 0, 0, 8, atlas, 0).size();
+    };
+    const std::size_t expected = glyphs("settings 1") + glyphs("display") + glyphs("palette") +
+                                 glyphs("controls") + glyphs("exit game") + 3 /* arrows */ +
+                                 1 /* cursor */ + 2 /* page arrows */;
+    EXPECT_EQ(sprites.size(), expected);
+    EXPECT_FALSE(anyAt(sprites, kValueX, kFirstY)) << "no row carries a value";
 }
 
-// (4) The cursor walks every row and stops at both ends, turning the page when it crosses between
-// them. A move says so; an end stop does not. The page turn is what the labels prove: crossing onto
-// the second page must lay the second page's labels out, not merely move the cursor.
+// (4) The cursor walks every row, stopping at the last and opening the About page from the first, turning the
+// page when it crosses between them. A move says so; an end stop does not. The page turn is what the labels prove: crossing onto
+// the second page must draw the second page's labels, not merely move the cursor.
 TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
     GameContext game;
     Probe       probe;
@@ -271,75 +351,66 @@ TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
         game.audioCues = kirpich::systems::AudioCues{};
         press(game, {action});
         kirpich::systems::settingsScreen(game, wiring);
+        game.screens.cursorVisible = true;  // read the cursor whatever the blink is doing
     };
+    const auto now = [&] { return drawn(game, probe.settings); };
 
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::PALETTE);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    EXPECT_EQ(game.display.map[kPaletteRow][kCursorCol], kCursor);
+    EXPECT_TRUE(cursorOn(now(), kSecondY));
 
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::CONTROLS);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    EXPECT_EQ(game.display.map[kControlsRow][kCursorCol], kCursor);
+    EXPECT_TRUE(cursorOn(now(), kThirdY));
 
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::EXIT_GAME);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    EXPECT_EQ(game.display.map[kExitRow][kCursorCol], kCursor);
+    EXPECT_TRUE(cursorOn(now(), kFourthY));
 
-    // Down again crosses onto the second page: all four of its labels are laid out, the first page's
+    // Down again crosses onto the second page: all four of its labels are drawn, the first page's
     // are gone, and the header counts up. The ghost row is the one the cursor lands on, above the new
     // modes, the fixes and the stats.
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::GHOST_PIECE);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
     {
-        using C = CharTile;
-        const BackgroundMap& map = game.display.map;
-        expectGlyphs(map, kGhostRow, kLabelCol,
-                     {C::LETTER_G, C::LETTER_H, C::LETTER_O, C::LETTER_S, C::LETTER_T});
-        expectGlyphs(map, kNewModesRow, kLabelCol,
-                     {C::LETTER_N, C::LETTER_E, C::LETTER_W, C::SPACE, C::LETTER_M, C::LETTER_O,
-                      C::LETTER_D, C::LETTER_E, C::LETTER_S});
-        expectGlyphs(map, kFixesRow, kLabelCol,
-                     {C::LETTER_F, C::LETTER_I, C::LETTER_X, C::LETTER_E, C::LETTER_S});
-        expectGlyphs(map, kStatsRow, kLabelCol,
-                     {C::LETTER_S, C::LETTER_T, C::LETTER_A, C::LETTER_T, C::LETTER_S});
-        EXPECT_EQ(map[kGhostRow][kCursorCol], kCursor);
-        EXPECT_EQ(map[kNewModesRow][kCursorCol], kSpace);
-        EXPECT_EQ(map[kFixesRow][kCursorCol], kSpace);
-        EXPECT_EQ(map[kStatsRow][kCursorCol], kSpace);
+        const Sprites sprites = now();
+        EXPECT_TRUE(shows(sprites, "ghost", kLabelX, kFirstY));
+        EXPECT_TRUE(shows(sprites, "new modes", kLabelX, kSecondY));
+        EXPECT_TRUE(shows(sprites, "fixes", kLabelX, kThirdY));
+        EXPECT_TRUE(shows(sprites, "stats", kLabelX, kFourthY));
+        EXPECT_FALSE(shows(sprites, "display", kLabelX, kFirstY));
+        EXPECT_FALSE(shows(sprites, "exit game", kLabelX, kFourthY));
+        EXPECT_TRUE(cursorOn(sprites, kFirstY));
+        EXPECT_FALSE(cursorOn(sprites, kSecondY));
+        EXPECT_FALSE(cursorOn(sprites, kThirdY));
+        EXPECT_FALSE(cursorOn(sprites, kFourthY));
         // The second page is named for what it holds, and its own family counts from one.
-        expectGlyphs(map, kTitleRow, 3,
-                     {C::LETTER_E, C::LETTER_N, C::LETTER_H, C::LETTER_A, C::LETTER_N, C::LETTER_C,
-                      C::LETTER_E, C::LETTER_M, C::LETTER_E, C::LETTER_N, C::LETTER_T, C::LETTER_S,
-                      C::SPACE, C::DIGIT_1});
+        EXPECT_TRUE(shows(sprites, "enhancements 1", kEnhancementsX, kTitleY));
         // Every row on this page opens a screen; none carries an inline value - the ghost switch
-        // lives on the ghost row's own screen now, and the stats switch on the stats row's.
-        EXPECT_EQ(map[kGhostRow][kValueStart], kSpace);
-        EXPECT_EQ(map[kNewModesRow][kValueStart], kSpace);
-        EXPECT_EQ(map[kFixesRow][kValueStart], kSpace);
-        EXPECT_EQ(map[kStatsRow][kValueStart], kSpace);
-        // The first page's rows are not on this one. Both pages hold four rows on the same lines, so
-        // nothing can say so by being empty; what proves the first page's labels are gone is the
-        // second page's labels asserted above standing on every one of their lines.
+        // lives on the ghost row's own screen, and the stats switch on the stats row's.
+        for (const int y : {kFirstY, kSecondY, kThirdY, kFourthY}) {
+            EXPECT_FALSE(anyAt(sprites, kValueX, y)) << "line at " << y;
+        }
     }
 
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::NEW_MODES);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    EXPECT_EQ(game.display.map[kNewModesRow][kCursorCol], kCursor);
+    EXPECT_TRUE(cursorOn(now(), kSecondY));
 
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::FIXES);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    EXPECT_EQ(game.display.map[kFixesRow][kCursorCol], kCursor);
+    EXPECT_TRUE(cursorOn(now(), kThirdY));
 
     step(Action::MenuDown);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::STATS);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
-    EXPECT_EQ(game.display.map[kStatsRow][kCursorCol], kCursor);
+    EXPECT_TRUE(cursorOn(now(), kFourthY));
 
     // Down again crosses onto the third page, which holds the name-digits row alone: its label on the
     // first line with the cursor on it, and the other three lines empty - the second page's rows are
@@ -348,21 +419,13 @@ TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::NAME_DIGITS);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
     {
-        using C = CharTile;
-        const BackgroundMap& map = game.display.map;
-        expectGlyphs(map, kGhostRow, kLabelCol,
-                     {C::LETTER_N, C::LETTER_A, C::LETTER_M, C::LETTER_E, C::SPACE, C::LETTER_D,
-                      C::LETTER_I, C::LETTER_G, C::LETTER_I, C::LETTER_T, C::LETTER_S});
-        EXPECT_EQ(map[kGhostRow][kCursorCol], kCursor);
-        for (const std::size_t row : {kNewModesRow, kFixesRow, kStatsRow}) {
-            for (std::size_t col = 0; col < kScreenCols; ++col) {
-                EXPECT_EQ(map[row][col], kSpace) << "line " << row << " col " << col;
-            }
+        const Sprites sprites = now();
+        EXPECT_TRUE(shows(sprites, "name digits", kLabelX, kFirstY));
+        EXPECT_TRUE(cursorOn(sprites, kFirstY));
+        for (const int y : {kSecondY, kThirdY, kFourthY}) {
+            EXPECT_EQ(onLine(sprites, y), 0u) << "line at " << y;
         }
-        expectGlyphs(map, kTitleRow, 3,
-                     {C::LETTER_E, C::LETTER_N, C::LETTER_H, C::LETTER_A, C::LETTER_N, C::LETTER_C,
-                      C::LETTER_E, C::LETTER_M, C::LETTER_E, C::LETTER_N, C::LETTER_T, C::LETTER_S,
-                      C::SPACE, C::DIGIT_2});
+        EXPECT_TRUE(shows(sprites, "enhancements 2", kEnhancementsX, kTitleY));
     }
 
     // Down again crosses onto the last page, which is the four resets. The page is full, so
@@ -372,30 +435,17 @@ TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::RESET_SCORES);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
     {
-        using C = CharTile;
-        const BackgroundMap& map = game.display.map;
-        expectGlyphs(map, kResetRow, kLabelCol,
-                     {C::LETTER_R, C::LETTER_E, C::LETTER_S, C::LETTER_E, C::LETTER_T, C::SPACE,
-                      C::LETTER_S, C::LETTER_C, C::LETTER_O, C::LETTER_R, C::LETTER_E, C::LETTER_S});
-        expectGlyphs(map, kNewModesRow, kLabelCol,
-                     {C::LETTER_R, C::LETTER_E, C::LETTER_S, C::LETTER_E, C::LETTER_T, C::SPACE,
-                      C::LETTER_S, C::LETTER_T, C::LETTER_A, C::LETTER_T, C::LETTER_S});
-        expectGlyphs(map, kFixesRow, kLabelCol,
-                     {C::LETTER_R, C::LETTER_E, C::LETTER_S, C::LETTER_E, C::LETTER_T, C::SPACE,
-                      C::LETTER_A, C::LETTER_C, C::LETTER_H, C::LETTER_V, C::LETTER_M, C::LETTER_N,
-                      C::LETTER_T, C::LETTER_S});
-        expectGlyphs(map, kStatsRow, kLabelCol,
-                     {C::LETTER_R, C::LETTER_E, C::LETTER_S, C::LETTER_E, C::LETTER_T, C::SPACE,
-                      C::LETTER_A, C::LETTER_L, C::LETTER_L});
-        EXPECT_EQ(map[kResetRow][kCursorCol], kCursor);
-        for (const std::size_t row : {kNewModesRow, kFixesRow, kStatsRow}) {
-            EXPECT_EQ(map[row][kCursorCol], kSpace) << "one cursor on the page, row " << row;
+        const Sprites sprites = now();
+        EXPECT_TRUE(shows(sprites, "reset scores", kLabelX, kFirstY));
+        EXPECT_TRUE(shows(sprites, "reset stats", kLabelX, kSecondY));
+        EXPECT_TRUE(shows(sprites, "reset achvmnts", kLabelX, kThirdY));
+        EXPECT_TRUE(shows(sprites, "reset all", kLabelX, kFourthY));
+        EXPECT_TRUE(cursorOn(sprites, kFirstY));
+        for (const int y : {kSecondY, kThirdY, kFourthY}) {
+            EXPECT_FALSE(cursorOn(sprites, y)) << "one cursor on the page, line at " << y;
         }
         // The enhancements family counts up; the settings family is untouched by it.
-        expectGlyphs(map, kTitleRow, 3,
-                     {C::LETTER_E, C::LETTER_N, C::LETTER_H, C::LETTER_A, C::LETTER_N, C::LETTER_C,
-                      C::LETTER_E, C::LETTER_M, C::LETTER_E, C::LETTER_N, C::LETTER_T, C::LETTER_S,
-                      C::SPACE, C::DIGIT_3});
+        EXPECT_TRUE(shows(sprites, "enhancements 3", kEnhancementsX, kTitleY));
     }
 
     // Down through the rest of the reset page to its end stop.
@@ -414,67 +464,66 @@ TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
     for (int i = 0; i < 12; ++i) step(Action::MenuUp);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
     {
-        using C = CharTile;
-        const BackgroundMap& map = game.display.map;
-        expectGlyphs(map, kTitleRow, kTitleCol,
-                     {C::LETTER_S, C::LETTER_E, C::LETTER_T, C::LETTER_T, C::LETTER_I, C::LETTER_N,
-                      C::LETTER_G, C::LETTER_S, C::SPACE, C::DIGIT_1});
-        expectGlyphs(map, kExitRow, kLabelCol,
-                     {C::LETTER_E, C::LETTER_X, C::LETTER_I, C::LETTER_T, C::SPACE, C::LETTER_G,
-                      C::LETTER_A, C::LETTER_M, C::LETTER_E});
+        const Sprites sprites = now();
+        EXPECT_TRUE(shows(sprites, "settings 1", kSettingsX, kTitleY));
+        EXPECT_TRUE(shows(sprites, "exit game", kLabelX, kFourthY));
     }
 
-    step(Action::MenuUp);  // the top end stop
-    EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
-    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    step(Action::MenuUp);  // above the first row, the About page
+    EXPECT_EQ(game.flow.gameState, GameState::ABOUT_SCREEN);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY) << "the row it returns to";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
 }
 
-// (6c) The opener arrow is the game's own selector tile, pointing right, and it is an object - so
-// the screen also selects the tile art that tile belongs to: under the gameplay art the same index is
-// a solid block.
+// (6c) The opener arrow is the game's own selector tile, pointing right, drawn from the
+// copyright-and-title art it belongs to. Opening also selects that art for the object buffer, for the
+// screens the rows open, and leaving puts the caller's back.
 TEST(SettingsScreen, ScrollArrowsAreTheGamesOwnSelector) {
     constexpr std::uint8_t kSelectorTile = 0x58;
 
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
+    const TileAtlas atlas = markedAtlas();
 
-    // Enter from a paused round, which has the gameplay art loaded - the case that would draw a solid
-    // block if the screen did not select the art the arrow lives in.
+    // Enter from a paused round, which has the gameplay art loaded.
     game.display.sheet = kirpich::TileSheet::GAMEPLAY;
     openFrom(game, wiring, GameState::NORMAL_GAMEPLAY);
-    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::COPYRIGHT_TITLE);
-
-    // Two entries per row, in row order - the Display row is the first, so it takes the first pair.
-    constexpr std::size_t kDisplayLeft = 2 * static_cast<std::size_t>(SettingsRow::DISPLAY);
-    const auto arrows = [&] {
-        press(game, {});
-        kirpich::systems::settingsScreen(game, wiring);
-        return std::pair{game.engine.oam[kDisplayLeft], game.engine.oam[kDisplayLeft + 1]};
-    };
+    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY)
+        << "the caller's art stays selected: the arrow names the art it is drawn from";
 
     // The row opens a screen, so it carries the right arrow and nothing to its left.
-    auto [left, right] = arrows();
-    EXPECT_EQ(left, kirpich::OamEntry{}) << "an opener has nothing to its left";
-    EXPECT_EQ(right.tile, kSelectorTile);
-    EXPECT_FALSE(right.xflip) << "the game's arrow already points right";
+    const auto selector = kirpich::render::resolveSpriteTile(kSelectorTile, kirpich::TileSheet::COPYRIGHT_TITLE,
+                                                             false, atlas, 0);
+    Sprites sprites = drawn(game, probe.settings);
+    EXPECT_FALSE(arrowAt(sprites, kLeftArrowX, kFirstY)) << "an opener has nothing to its left";
+    bool right = false;
+    for (const retropp::Sprite& s : sprites) {
+        if (s.x != kRightArrowX || s.y != kFirstY) continue;
+        right = true;
+        EXPECT_EQ(s.tile, selector.cell) << "the game's own selector, not a new tile";
+        EXPECT_EQ(s.atlas, selector.atlas);
+        EXPECT_EQ(s.rotation, retropp::Rotation::None) << "the game's arrow already points right";
+        EXPECT_FALSE(s.flipX);
+    }
+    EXPECT_TRUE(right);
 
-    // The last page has no opener, and leaving puts the caller's art back.
+    // The last page has no opener, and leaving finds the caller's art as it was.
     game.screens.settingsRow = SettingsRow::RESET_SCORES;
-    std::tie(left, right) = arrows();
-    EXPECT_EQ(left, kirpich::OamEntry{});
-    EXPECT_EQ(right, kirpich::OamEntry{});
+    sprites = drawn(game, probe.settings);
+    for (const int y : {kFirstY, kSecondY, kThirdY, kFourthY}) {
+        EXPECT_FALSE(arrowAt(sprites, kLeftArrowX, y));
+        EXPECT_FALSE(arrowAt(sprites, kRightArrowX, y));
+    }
 
     press(game, {Action::Back});
     kirpich::systems::settingsScreen(game, wiring);
-    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY) << "the caller's art comes back";
+    EXPECT_EQ(game.display.sheet, kirpich::TileSheet::GAMEPLAY) << "the caller's art is as it was";
 }
 
 // (6d) A row that opens a screen carries a right arrow, and every other row carries none - no row
 // holds a value of its own, so none carries a left arrow either. Swept over every row on every page.
 TEST(SettingsScreen, OnlyTheRowsThatOpenAScreenCarryAnArrow) {
-    constexpr std::uint8_t kSelectorTile = 0x58;
-
     GameContext game;
     Probe       probe;
     const auto  wiring = probe.wiring();
@@ -499,16 +548,13 @@ TEST(SettingsScreen, OnlyTheRowsThatOpenAScreenCarryAnArrow) {
     for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
         const auto row           = static_cast<SettingsRow>(i);
         game.screens.settingsRow = row;  // puts the row's page up
-        press(game, {});
-        kirpich::systems::settingsScreen(game, wiring);
+        const Sprites sprites    = drawn(game, probe.settings);
+        const int     y          = layout::rowY(row);
 
-        const auto entry = 2 * static_cast<std::size_t>(i);
-        EXPECT_EQ(game.engine.oam[entry], kirpich::OamEntry{}) << "row " << int{i} << " left";
-        if (opens(row)) {
-            EXPECT_EQ(game.engine.oam[entry + 1].tile, kSelectorTile) << "row " << int{i};
-        } else {
-            EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "row " << int{i};
-        }
+        EXPECT_FALSE(arrowAt(sprites, kLeftArrowX, y)) << "row " << int{i} << " left";
+        EXPECT_EQ(arrowAt(sprites, kRightArrowX, y), opens(row)) << "row " << int{i};
+        EXPECT_EQ(kirpich::systems::settingsRowReach(row, probe.settings, false).right, opens(row));
+        EXPECT_FALSE(kirpich::systems::settingsRowReach(row, probe.settings, false).left);
     }
 }
 
@@ -527,7 +573,7 @@ TEST(SettingsScreen, OnlyTheResetRowOpensTheConfirm) {
             game.screens.settingsRow = row;
             press(game, {act});
             kirpich::systems::settingsScreen(game, wiring);
-            EXPECT_NE(game.flow.gameState, GameState::INIT_RESET_CONFIRM)
+            EXPECT_NE(game.flow.gameState, GameState::RESET_CONFIRM)
                 << "row " << int(row) << " opened the confirm";
         }
 
@@ -536,7 +582,7 @@ TEST(SettingsScreen, OnlyTheResetRowOpensTheConfirm) {
         game.audioCues           = kirpich::systems::AudioCues{};
         press(game, {act});
         kirpich::systems::settingsScreen(game, wiring);
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_RESET_CONFIRM);
+        EXPECT_EQ(game.flow.gameState, GameState::RESET_CONFIRM);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
     }
 }
@@ -578,10 +624,9 @@ TEST(SettingsScreen, DisplayAndPaletteRowsOpenTheirScreens) {
 }
 
 // (7a-iii) Over a paused two-player round the ghost row is locked, because the game's own rule decides
-// the shadow there: no label in the map, no arrow, and Right, Confirm and Start on it open nothing and
+// the shadow there: its label dimmed, no arrow, and Right, Confirm and Start on it open nothing and
 // cue nothing. The cursor still walks onto it.
 TEST(SettingsScreen, TheGhostRowIsLockedOverATwoPlayerRound) {
-    const auto entry = 2 * static_cast<std::size_t>(SettingsRow::GHOST_PIECE);
     for (const Action act : {Action::MenuRight, Action::Confirm, Action::Start}) {
         GameContext game;
         Probe       probe;
@@ -591,11 +636,10 @@ TEST(SettingsScreen, TheGhostRowIsLockedOverATwoPlayerRound) {
             press(game, {Action::MenuDown});
             kirpich::systems::settingsScreen(game, wiring);
         }
-        const BackgroundMap& map = game.display.displayedMap();
-        for (std::size_t col = 0; col < 5; ++col) {
-            EXPECT_EQ(map[kGhostRow][kLabelCol + col], kSpace) << "col " << col;
-        }
-        EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "a locked row has no arrow";
+        const Sprites sprites = drawn(game, probe.settings);
+        EXPECT_TRUE(showsDim(sprites, "ghost", kLabelX, kFirstY));
+        EXPECT_FALSE(shows(sprites, "ghost", kLabelX, kFirstY)) << "the label is drawn dimmed, not plain";
+        EXPECT_FALSE(arrowAt(sprites, kRightArrowX, kFirstY)) << "a locked row has no arrow";
 
         game.audioCues = kirpich::systems::AudioCues{};
         press(game, {act});
@@ -618,13 +662,10 @@ TEST(SettingsScreen, OnlyThePaletteAndGhostRowsLock) {
     }
 }
 
-// (7a-ii) While the DMG look draws its tint the palette row is locked: its label is left out of the
-// map (the render layer draws it dimmed), it carries no arrow, and Right, Confirm and Start on it open
-// nothing and cue nothing. The cursor still walks onto it. With the tint not drawn the row is as before.
+// (7a-ii) While the DMG look draws its tint the palette row is locked: its label is drawn dimmed, it
+// carries no arrow, and Right, Confirm and Start on it open nothing and cue nothing. The cursor still
+// walks onto it. With the tint not drawn the row is as before.
 TEST(SettingsScreen, ThePaletteRowIsLockedWhileTheDmgTintIsDrawn) {
-    constexpr std::uint8_t kSelectorTile = 0x58;
-    const std::size_t      line  = kirpich::systems::settingsRowLine(SettingsRow::PALETTE);
-    const auto             entry = 2 * static_cast<std::size_t>(SettingsRow::PALETTE);
 
     for (const Action act : {Action::MenuRight, Action::Confirm, Action::Start}) {
         GameContext game;
@@ -633,18 +674,15 @@ TEST(SettingsScreen, ThePaletteRowIsLockedWhileTheDmgTintIsDrawn) {
         const auto wiring          = probe.wiring();
         openFrom(game, wiring, GameState::TITLE_SCREEN);
 
-        const BackgroundMap& map = game.display.displayedMap();
-        for (std::size_t col = 0; col < 7; ++col) {
-            EXPECT_EQ(map[line][kirpich::systems::kLabelCol + col],
-                      static_cast<std::uint8_t>(CharTile::SPACE))
-                << "the locked label is not in the map, col " << col;
-        }
-        EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "a locked row has no arrow";
+        const Sprites sprites = drawn(game, probe.settings);
+        EXPECT_TRUE(showsDim(sprites, "palette", kLabelX, kSecondY));
+        EXPECT_FALSE(shows(sprites, "palette", kLabelX, kSecondY)) << "the label is drawn dimmed, not plain";
+        EXPECT_FALSE(arrowAt(sprites, kRightArrowX, kSecondY)) << "a locked row has no arrow";
 
         press(game, {Action::MenuDown});
         kirpich::systems::settingsScreen(game, wiring);
         ASSERT_EQ(game.screens.settingsRow, SettingsRow::PALETTE) << "the cursor walks onto it";
-        EXPECT_EQ(game.engine.oam[entry + 1], kirpich::OamEntry{}) << "still no arrow";
+        EXPECT_FALSE(arrowAt(drawn(game, probe.settings), kRightArrowX, kSecondY)) << "still no arrow";
 
         game.audioCues = kirpich::systems::AudioCues{};
         press(game, {act});
@@ -653,16 +691,16 @@ TEST(SettingsScreen, ThePaletteRowIsLockedWhileTheDmgTintIsDrawn) {
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
     }
 
-    // The tint not drawn: the label is written and the arrow stands.
+    // The tint not drawn: the label is drawn plain and the arrow stands.
     GameContext game;
     Probe       probe;
     probe.settings.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM,
                                           .custom  = {.tint = false}};
     const auto wiring  = probe.wiring();
     openFrom(game, wiring, GameState::TITLE_SCREEN);
-    expectGlyphs(game.display.displayedMap(), line, kirpich::systems::kLabelCol,
-                 {CharTile::LETTER_P, CharTile::LETTER_A, CharTile::LETTER_L});
-    EXPECT_EQ(game.engine.oam[entry + 1].tile, kSelectorTile);
+    const Sprites sprites = drawn(game, probe.settings);
+    EXPECT_TRUE(shows(sprites, "palette", kLabelX, kSecondY));
+    EXPECT_TRUE(arrowAt(sprites, kRightArrowX, kSecondY));
 }
 
 // (7b) The controls row is on the page, and pressing anything on it opens nothing and says nothing.
@@ -750,7 +788,7 @@ TEST(SettingsScreen, ThePageBreaksAreDeclared) {
         game.screens.settingsRow = SettingsRow::NAME_DIGITS;
         press(game, {act});
         kirpich::systems::settingsScreen(game, wiring);
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_NAME_DIGITS_SCREEN) << "action " << int(act);
+        EXPECT_EQ(game.flow.gameState, GameState::NAME_DIGITS_SCREEN) << "action " << int(act);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
     }
 }
@@ -765,27 +803,26 @@ TEST(SettingsScreen, CursorBlinksOnTheFrameTimer) {
 
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    dispatcher.tick(game, retropp::ActionSet{});  // the init
     ASSERT_EQ(game.flow.gameState, GameState::SETTINGS);
     ASSERT_TRUE(game.screens.cursorVisible);
 
     // The interval holds the cursor as it is.
-    for (int frame = 0; frame < kBlinkFrames - 1; ++frame) {
+    for (int frame = 0; frame < kBlinkFrames; ++frame) {
         dispatcher.tick(game, retropp::ActionSet{});
         EXPECT_TRUE(game.screens.cursorVisible) << "frame " << frame;
-        EXPECT_EQ(game.display.map[kDisplayRow][kCursorCol], kCursor);
+        EXPECT_TRUE(cursorOn(drawn(game, probe.settings), kFirstY)) << "frame " << frame;
     }
 
-    // The frame the timer reaches zero, it toggles and the cell goes empty.
+    // The frame the timer reaches zero, it toggles and the cursor is not drawn.
     dispatcher.tick(game, retropp::ActionSet{});
     EXPECT_FALSE(game.screens.cursorVisible);
-    EXPECT_EQ(game.display.map[kDisplayRow][kCursorCol], kSpace);
+    EXPECT_FALSE(cursorOn(drawn(game, probe.settings), kFirstY));
 }
 
 // ── The confirm ───────────────────────────────────────────────────────────────────────────────────
 
 // (9) The confirm asks its two-line question, opens on "no", and moves between the two words. It writes nothing into
-// the map, which holds the settings screen under it.
+// the map.
 TEST(SettingsScreen, ConfirmAsksAndOpensOnNo) {
     GameContext game;
     Probe       probe;
@@ -794,7 +831,7 @@ TEST(SettingsScreen, ConfirmAsksAndOpensOnNo) {
 
     const BackgroundMap settings = game.display.map;
     game.screens.confirmRight    = true;  // a previous visit left it on yes
-    kirpich::systems::initResetConfirmScreen(game);
+    kirpich::systems::openResetConfirm(game, kirpich::ConfirmAction::ERASE_SCORES);
 
     EXPECT_FALSE(game.screens.confirmRight) << "the confirm must open on no every time";
     EXPECT_EQ(game.flow.gameState, GameState::RESET_CONFIRM);
@@ -823,7 +860,7 @@ TEST(SettingsScreen, ConfirmAsksAndOpensOnNo) {
 }
 
 // (10) Yes clears both tables and writes them out; no and Back leave every score alone. Every path
-// goes back to the settings screen with the settings screen painted again.
+// goes back to the settings screen, which is drawn again.
 TEST(SettingsScreen, ConfirmActsOnYesAndOnlyOnYes) {
     const auto populated = [] {
         HighScoreState scores;
@@ -841,7 +878,7 @@ TEST(SettingsScreen, ConfirmActsOnYesAndOnlyOnYes) {
         const auto  wiring = probe.wiring();
         openFrom(game, wiring, GameState::TITLE_SCREEN);
         game.highScores = populated();
-        kirpich::systems::initResetConfirmScreen(game);
+        kirpich::systems::openResetConfirm(game, kirpich::ConfirmAction::ERASE_SCORES);
 
         press(game, {Action::MenuRight});
         kirpich::systems::resetConfirmScreen(game, wiring);
@@ -854,10 +891,9 @@ TEST(SettingsScreen, ConfirmActsOnYesAndOnlyOnYes) {
         EXPECT_EQ(probe.savedScores, 1);
         EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
         // The settings screen is back, not the question.
-        expectGlyphs(game.display.map, kPaletteRow, kLabelCol,
-                     {CharTile::LETTER_P, CharTile::LETTER_A, CharTile::LETTER_L,
-                      CharTile::LETTER_E, CharTile::LETTER_T, CharTile::LETTER_T,
-                      CharTile::LETTER_E});
+        EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
+        EXPECT_FALSE(kirpich::render::resetConfirmShown(game.flow.gameState));
+        EXPECT_TRUE(shows(drawn(game, probe.settings), "palette", kLabelX, kSecondY));
     }
 
     // No, and Back: the scores survive and nothing is written.
@@ -867,7 +903,7 @@ TEST(SettingsScreen, ConfirmActsOnYesAndOnlyOnYes) {
         const auto  wiring = probe.wiring();
         openFrom(game, wiring, GameState::TITLE_SCREEN);
         game.highScores = populated();
-        kirpich::systems::initResetConfirmScreen(game);
+        kirpich::systems::openResetConfirm(game, kirpich::ConfirmAction::ERASE_SCORES);
 
         press(game, {act});
         kirpich::systems::resetConfirmScreen(game, wiring);
@@ -911,8 +947,7 @@ TEST(SettingsScreen, EachResetRowClearsItsOwnRecordAndNoOther) {
         game.screens.settingsRow = c.row;
         press(game, {Action::Confirm});
         kirpich::systems::settingsScreen(game, wiring);
-        ASSERT_EQ(game.flow.gameState, GameState::INIT_RESET_CONFIRM) << "row " << int(c.row);
-        kirpich::systems::initResetConfirmScreen(game);
+        ASSERT_EQ(game.flow.gameState, GameState::RESET_CONFIRM) << "row " << int(c.row);
 
         press(game, {Action::MenuRight});
         kirpich::systems::resetConfirmScreen(game, wiring);
@@ -952,7 +987,6 @@ TEST(SettingsScreen, ErasingStatsKeepsTheClocksBankingPoint) {
     game.screens.settingsRow = SettingsRow::RESET_STATS;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
-    kirpich::systems::initResetConfirmScreen(game);
     press(game, {Action::MenuRight});
     kirpich::systems::resetConfirmScreen(game, wiring);
     press(game, {Action::Confirm});
@@ -975,9 +1009,8 @@ TEST(SettingsScreen, ExitAsksWhereToGoOnlyWhenThereIsSomewhereToGo) {
         game.screens.settingsRow = SettingsRow::EXIT_GAME;
         press(game, {Action::Confirm});
         kirpich::systems::settingsScreen(game, wiring);
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_RESET_CONFIRM)
+        EXPECT_EQ(game.flow.gameState, GameState::RESET_CONFIRM)
             << "exit must not act on a single press";
-        kirpich::systems::initResetConfirmScreen(game);
     };
 
     // From a round: two destinations. The pair is centred as a block, so the columns follow the words.
@@ -1156,7 +1189,6 @@ TEST(SettingsScreen, TheConfirmTakesTheMouse) {
         game.screens.settingsRow = SettingsRow::EXIT_GAME;
         press(game, {Action::Confirm});
         kirpich::systems::settingsScreen(game, wired);
-        kirpich::systems::initResetConfirmScreen(game);
 
         press(game, {});
         game.joypad.pointer = over(120, false);
@@ -1176,7 +1208,7 @@ TEST(SettingsScreen, TheConfirmTakesTheMouse) {
     const auto  wiring = probe.wiring();
     openFrom(game, wiring, GameState::TITLE_SCREEN);
     game.highScores.typeA[0][0].score = 4242u;
-    kirpich::systems::initResetConfirmScreen(game);
+    kirpich::systems::openResetConfirm(game, kirpich::ConfirmAction::ERASE_SCORES);
     press(game, {});
     game.joypad.pointer = over(100, true);
     kirpich::systems::resetConfirmScreen(game, wiring);
@@ -1203,11 +1235,11 @@ TEST(SettingsScreen, TheConfirmIsDrawnFromItsFirstFrame) {
 
 // ── Leaving ───────────────────────────────────────────────────────────────────────────────────────
 
-// (11) The headline: leaving puts the caller's screen back exactly. Asserted from both entries and
-// as a whole-machine comparison, so a field the screen forgot to restore fails here rather than
-// being noticed on a running build.
+// (11) The headline: leaving finds the caller's screen exactly as it was, and gives back the timer and
+// the demo gate. Asserted from both entries, so a field the screen forgot to give back or a picture it
+// touched fails here rather than being noticed on a running build.
 TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
-    // From the title screen: the first map is the one shown, and it comes back cell for cell.
+    // From the title screen: the first map is the one shown, and it is there cell for cell.
     {
         GameContext game;
         Probe       probe;
@@ -1224,7 +1256,6 @@ TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
         const GameContext before = game;
 
         kirpich::systems::openSettings(game);
-        kirpich::systems::initSettingsScreen(game, wiring);
         for (int frame = 0; frame < 3; ++frame) {
             press(game, {});
             kirpich::systems::settingsScreen(game, wiring);
@@ -1235,22 +1266,23 @@ TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
         EXPECT_EQ(game.flow.gameState, GameState::TITLE_SCREEN);
         EXPECT_TRUE(game.display.map == before.display.map);
         EXPECT_EQ(game.flow.timer1, before.flow.timer1);
+        EXPECT_EQ(game.demo.activeDemo, before.demo.activeDemo);
+        EXPECT_FALSE(game.screens.settingsOpen);
 
-        // The objects are the exception, and deliberately so. The title screen's are derived from the
-        // settings, and the player may have changed those while this screen was up - so they are laid
-        // down again for the settings as they now stand rather than put back as they were found.
+        // The title screen's objects are derived from the settings, and the player may have changed
+        // those while this screen was up - so they are laid down again for the settings as they now
+        // stand rather than left as they were found.
         //
-        // Asserted as a fixed point: laying them down again changes nothing. The snapshot is not one,
-        // which is what makes this fail if the buffer is ever restored verbatim again.
+        // Asserted as a fixed point: laying them down again changes nothing. The objects as found are
+        // not one, which is what makes this fail if leaving ever stops laying them down.
         GameContext relaid = game;
         kirpich::systems::refreshTitleScreenObjects(relaid, probe.settings.showStats);
         EXPECT_TRUE(game.engine.oam == relaid.engine.oam)
             << "the title's objects are not the row the current settings ask for";
     }
 
-    // From a paused round: the second map is the one shown, so that is the one saved and restored,
-    // the display stays on it, and the first map - which the frame's other beats keep writing - is
-    // never touched at all.
+    // From a paused round: the second map is the one shown, and the display stays on it; neither it
+    // nor the first map - which the frame's other beats keep writing - is touched at all.
     {
         GameContext game;
         Probe       probe;
@@ -1269,11 +1301,10 @@ TEST(SettingsScreen, LeavingRestoresTheCallerExactly) {
         const BackgroundMap pausedBefore = game.display.secondMap;
 
         kirpich::systems::openSettings(game);
-        kirpich::systems::initSettingsScreen(game, wiring);
 
-        // While the screen is up it is the paused screen that carries it, never the live one.
+        // While the screen is up neither map is written: it is drawn as layers over them.
         EXPECT_TRUE(game.display.map == liveBefore) << "the live map must be left alone";
-        EXPECT_FALSE(game.display.secondMap == pausedBefore);
+        EXPECT_TRUE(game.display.secondMap == pausedBefore) << "and so must the paused one";
         EXPECT_EQ(game.display.displayed, DisplayedMap::SECOND);
 
         press(game, {Action::Back});
@@ -1379,7 +1410,7 @@ TEST(SettingsScreen, TitleScreenReachesTheThirdItem) {
     // Start opens the screen from here.
     press(game, {Action::Start});
     kirpich::systems::titleScreen(game);
-    EXPECT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+    EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
     EXPECT_EQ(game.screens.settingsReturn, GameState::TITLE_SCREEN);
 
     // Up returns to the player row and leaves the player count where it was.
@@ -1403,7 +1434,7 @@ TEST(SettingsScreen, PausedRoundOpensWithConfirm) {
         game.flow.paused    = true;
         press(game, {Action::Confirm});
         EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
-        EXPECT_EQ(game.flow.gameState, GameState::INIT_SETTINGS);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
         EXPECT_EQ(game.screens.settingsReturn, GameState::NORMAL_GAMEPLAY);
     }
     {
@@ -1423,6 +1454,550 @@ TEST(SettingsScreen, PausedRoundOpensWithConfirm) {
         press(game, {Action::Confirm});
         EXPECT_TRUE(kirpich::systems::handleStartSelect(game));
         EXPECT_EQ(game.flow.gameState, GameState::NORMAL_GAMEPLAY);
+    }
+}
+
+// ── A visit to a screen a row opens ───────────────────────────────────────────────────────────────
+
+// (11c) The screens the enhancement rows open are drawn as layers, like the settings screen, and write
+// neither the map nor the objects while they are up, so closing the settings screen finds the caller's
+// screen exactly as it was: from a paused round, the paused screen, its objects and the live map. Swept
+// over the ghost screen and the new-modes screen, the two kinds of screen these rows open.
+TEST(SettingsScreen, AVisitToAnEnhancementScreenLeavesTheCallerExactly) {
+    for (const SettingsRow visited : {SettingsRow::GHOST_PIECE, SettingsRow::NEW_MODES}) {
+        GameContext         game;
+        GameStateDispatcher dispatcher;
+        Probe               probe;
+        const auto          wiring = probe.wiring();
+        kirpich::systems::installSettingsHandlers(dispatcher, wiring);
+        kirpich::systems::installEnhancementScreens(dispatcher, probe.settings, {}, wiring);
+
+        game.flow.gameState    = GameState::NORMAL_GAMEPLAY;
+        game.flow.paused       = true;
+        game.display.displayed = DisplayedMap::SECOND;
+        for (int row = 0; row < kScreenRows; ++row) {
+            for (int col = 0; col < kScreenCols; ++col) {
+                game.display.map[row][col]       = 0xA0;
+                game.display.secondMap[row][col] = static_cast<std::uint8_t>(row + col);
+            }
+        }
+        game.engine.oam[7] = kirpich::OamEntry{.y = 0x60, .x = 0x30, .tile = 0x11};
+        const BackgroundMap liveBefore   = game.display.map;
+        const BackgroundMap pausedBefore = game.display.secondMap;
+        const auto          oamBefore    = game.engine.oam;
+
+        kirpich::systems::openSettings(game);
+        game.screens.settingsRow = visited;
+        dispatcher.tick(game, actionSet({Action::Confirm}));  // opens the row's screen
+        dispatcher.tick(game, retropp::ActionSet{});          // a frame of it
+        ASSERT_NE(game.flow.gameState, GameState::SETTINGS) << "row " << int(visited);
+        EXPECT_TRUE(game.display.secondMap == pausedBefore) << "the visited screen writes no map";
+        EXPECT_TRUE(game.display.map == liveBefore) << "row " << int(visited);
+
+        dispatcher.tick(game, actionSet({Action::Back}));  // back to the settings screen
+        ASSERT_EQ(game.flow.gameState, GameState::SETTINGS) << "row " << int(visited);
+        EXPECT_EQ(game.screens.settingsRow, visited) << "the cursor is on the row that opened it";
+        dispatcher.tick(game, retropp::ActionSet{});
+        dispatcher.tick(game, actionSet({Action::Back}));  // and out
+
+        EXPECT_EQ(game.flow.gameState, GameState::NORMAL_GAMEPLAY);
+        EXPECT_TRUE(game.flow.paused);
+        EXPECT_TRUE(game.display.secondMap == pausedBefore) << "row " << int(visited);
+        EXPECT_TRUE(game.display.map == liveBefore) << "row " << int(visited);
+        EXPECT_TRUE(game.engine.oam == oamBefore) << "row " << int(visited);
+        EXPECT_EQ(game.display.displayed, DisplayedMap::SECOND);
+    }
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// (14) The back arrow is drawn while the mouse is over the picture - from the frame it first moves
+// there, or from the opening frame when it is there already - and not once it leaves.
+TEST(SettingsScreen, TheBackArrowIsDrawnOnlyWhileTheMouseIsHere) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    const auto  arrow  = kirpich::render::BackButton(true, markedAtlas(), 0);
+    ASSERT_EQ(arrow.size(), 1u);
+
+    openFrom(game, wiring, GameState::TITLE_SCREEN);
+    EXPECT_FALSE(game.screens.settingsMouseHere);
+    EXPECT_FALSE(has(drawn(game, probe.settings), arrow)) << "no mouse, no arrow";
+
+    press(game, {});
+    game.joypad.pointer = mouseAt(60, 20);
+    kirpich::systems::settingsScreen(game, wiring);
+    EXPECT_TRUE(game.screens.settingsMouseHere);
+    EXPECT_TRUE(has(drawn(game, probe.settings), arrow));
+    EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << "moving is not going back";
+
+    game.joypad.pointer = PointerState{};  // off the picture
+    kirpich::systems::settingsScreen(game, wiring);
+    EXPECT_FALSE(game.screens.settingsMouseHere);
+    EXPECT_FALSE(has(drawn(game, probe.settings), arrow));
+
+    // Already over the picture as the screen opens: the arrow is there from the first frame.
+    GameContext here;
+    here.joypad.pointer = PointerState{.cursor = {60, 20}, .onScreen = true};
+    openFrom(here, wiring, GameState::TITLE_SCREEN);
+    EXPECT_TRUE(here.screens.settingsMouseHere);
+    EXPECT_TRUE(has(drawn(here, probe.settings), arrow));
+}
+
+// (15) The right button anywhere over the picture, and a click on the back arrow, leave as B does: the
+// caller's screen back, the caller's state next, the screen change cued.
+TEST(SettingsScreen, TheRightButtonAndTheBackArrowLeave) {
+    for (const PointerState mouse : {mouseAt(90, 70, false, true), mouseAt(8, 8, true)}) {
+        GameContext game;
+        Probe       probe;
+        const auto  wiring = probe.wiring();
+        game.flow.gameState = GameState::NORMAL_GAMEPLAY;
+        game.flow.timer1    = 42;
+        kirpich::systems::openSettings(game);
+
+        game.audioCues = kirpich::systems::AudioCues{};
+        press(game, {});
+        game.joypad.pointer = mouse;
+        kirpich::systems::settingsScreen(game, wiring);
+
+        EXPECT_EQ(game.flow.gameState, GameState::NORMAL_GAMEPLAY);
+        EXPECT_FALSE(game.screens.settingsOpen);
+        EXPECT_EQ(game.flow.timer1, 42) << "the caller's screen is put back";
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    }
+}
+
+// (16) A click on a page arrow turns to the page it points at, the cursor on that page's first row in
+// either direction, with the menu move; the first page's up arrow opens the About page. A click where no arrow is
+// drawn turns nothing and cues nothing.
+TEST(SettingsScreen, AClickOnAPageArrowTurnsThePage) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    openFrom(game, wiring, GameState::TITLE_SCREEN);
+
+    const auto click = [&](int x, int y) {
+        game.audioCues = kirpich::systems::AudioCues{};
+        press(game, {});
+        game.joypad.pointer = mouseAt(x, y, true);
+        kirpich::systems::settingsScreen(game, wiring);
+    };
+
+    click(kPageArrowX + 3, kPageUpY + 3);  // the first page's up arrow: the About page
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(game.flow.gameState, GameState::ABOUT_SCREEN);
+    game.flow.gameState = GameState::SETTINGS;
+
+    click(kPageArrowX + 3, kPageDownY + 3);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::GHOST_PIECE);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    click(kPageArrowX, kPageDownY);
+    click(kPageArrowX + 7, kPageDownY + 7);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::RESET_SCORES) << "the last page";
+
+    click(kPageArrowX + 3, kPageDownY + 3);  // the last page has no down arrow
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::RESET_SCORES);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    // Up from the last row of the last page lands on the first row of the page before it.
+    game.screens.settingsRow = SettingsRow::RESET_ALL;
+    click(kPageArrowX + 3, kPageUpY + 3);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::NAME_DIGITS);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    // A click beside an arrow is not on it.
+    click(kPageArrowX + 8, kPageUpY + 3);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::NAME_DIGITS);
+}
+
+// (17) Moving onto a row puts the cursor there, shown at once with the blink armed, and cues nothing;
+// a row holds the screen's whole width and the line above and below its own, so the mouse finds a row
+// anywhere between the heading and the down arrow. Swept over every row on every page.
+TEST(SettingsScreen, MovingOntoARowPutsTheCursorThere) {
+    GameContext game;
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    openFrom(game, wiring, GameState::TITLE_SCREEN);
+
+    for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
+        const auto row = static_cast<SettingsRow>(i);
+        for (const int dy : {-8, 0, 15}) {
+            game.screens.settingsRow   = kirpich::kSettingsFirstRowOfPage[kirpich::settingsPageOf(row)];
+            game.screens.cursorVisible = false;
+            game.flow.timer1           = 3;
+            game.audioCues             = kirpich::systems::AudioCues{};
+            press(game, {});
+            game.joypad.pointer = mouseAt(i % 2 == 0 ? 0 : 159, layout::rowY(row) + dy);
+            kirpich::systems::settingsScreen(game, wiring);
+
+            EXPECT_EQ(game.screens.settingsRow, row) << "row " << int{i} << " dy " << dy;
+            EXPECT_TRUE(game.screens.cursorVisible);
+            EXPECT_EQ(game.flow.timer1, kBlinkFrames);
+            EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+            EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << "moving opens nothing";
+        }
+    }
+
+    // Above the first row's band - the heading - the cursor stays where it is.
+    game.screens.settingsRow = SettingsRow::CONTROLS;
+    press(game, {});
+    game.joypad.pointer = mouseAt(60, kTitleY + 4);
+    kirpich::systems::settingsScreen(game, wiring);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::CONTROLS);
+}
+
+// (18) A click on a row does what A does there: a row that opens a screen opens it - its right arrow
+// is part of the row - an action row asks its question, and a locked row does nothing and cues nothing.
+TEST(SettingsScreen, AClickOnARowDoesWhatADoes) {
+    struct Case {
+        SettingsRow row;
+        int         x;
+        GameState   opens;
+    };
+    for (const Case& c : {Case{SettingsRow::DISPLAY, 40, GameState::DISPLAY_SETTINGS},
+                          Case{SettingsRow::CONTROLS, kRightArrowX + 4, GameState::CONTROLS_SETTINGS},
+                          Case{SettingsRow::EXIT_GAME, 60, GameState::RESET_CONFIRM},
+                          Case{SettingsRow::FIXES, 60, GameState::FIXES_SCREEN},
+                          Case{SettingsRow::RESET_ALL, 10, GameState::RESET_CONFIRM}}) {
+        GameContext game;
+        Probe       probe;
+        const auto  wiring = probe.wiring();
+        openFrom(game, wiring, GameState::TITLE_SCREEN);
+        game.screens.settingsRow = kirpich::kSettingsFirstRowOfPage[kirpich::settingsPageOf(c.row)];
+
+        press(game, {});
+        game.joypad.pointer = mouseAt(c.x, layout::rowY(c.row) + 2, true);
+        kirpich::systems::settingsScreen(game, wiring);
+
+        EXPECT_EQ(game.flow.gameState, c.opens) << "row " << int(c.row);
+        EXPECT_EQ(game.screens.settingsRow, c.row) << "the row is kept for the way back";
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+        if (c.row == SettingsRow::EXIT_GAME) {
+            EXPECT_EQ(game.screens.pendingConfirm, kirpich::ConfirmAction::EXIT_GAME);
+        }
+        if (c.row == SettingsRow::RESET_ALL) {
+            EXPECT_EQ(game.screens.pendingConfirm, kirpich::ConfirmAction::ERASE_EVERYTHING);
+            EXPECT_FALSE(game.screens.confirmRight);
+        }
+    }
+
+    // The locked palette row: the click puts the cursor there, and nothing else happens.
+    GameContext game;
+    Probe       probe;
+    probe.settings.dmg.enabled = kirpich::DmgEnabled::ALL;
+    const auto wiring          = probe.wiring();
+    openFrom(game, wiring, GameState::TITLE_SCREEN);
+    game.audioCues = kirpich::systems::AudioCues{};
+    press(game, {});
+    game.joypad.pointer = mouseAt(40, kSecondY, true);
+    kirpich::systems::settingsScreen(game, wiring);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::PALETTE);
+    EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+}
+
+// ── The parts beside the rows ─────────────────────────────────────────────────────────────────────
+
+// The screen with the cursor on `row`, through `ramp`, over a paused two-player round or not.
+Sprites drawnOn(SettingsRow row, const Settings& settings, std::uint8_t ramp = 0, bool overTwoPlayerRound = false) {
+    GameContext game;
+    game.screens.settingsRow = row;
+    if (overTwoPlayerRound) {
+        game.screens.settingsOpen   = true;
+        game.screens.settingsReturn = GameState::TWO_PLAYER_GAME;
+    }
+    return drawn(game, settings, markedAtlas(), ramp);
+}
+
+// The page arrows drawn: every sprite in the arrows' column above the heading or below the body.
+Sprites pageArrows(const Sprites& sprites) {
+    Sprites arrows;
+    for (const retropp::Sprite& s : sprites) {
+        if (s.x == kPageArrowX && (s.y == kPageUpY || s.y == kPageDownY)) arrows.push_back(s);
+    }
+    return arrows;
+}
+
+// Every sprite on the line at y.
+Sprites lineAt(const Sprites& sprites, int y) {
+    Sprites line;
+    for (const retropp::Sprite& s : sprites) {
+        if (s.y == y) line.push_back(s);
+    }
+    return line;
+}
+
+// (19) The page arrow is the game's own selector tile stood on end, and it points at the page that is
+// actually there. It is turned rather than flipped, because no flip stands a sideways triangle upright.
+TEST(SettingsScreen, PageArrowIsTheSelectorTurnedAQuarter) {
+    constexpr std::uint8_t kSelectorTile = 0x58;
+    const TileAtlas        atlas         = markedAtlas();
+    const auto             expected      = kirpich::render::resolveSpriteTile(
+        kSelectorTile, kirpich::TileSheet::COPYRIGHT_TITLE, false, atlas, 0);
+
+    // The first page: two arrows, up to the About page and down to the page below it; the down one turned to
+    // point down.
+    {
+        const auto arrows = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}));
+        ASSERT_EQ(arrows.size(), 2u);
+        const auto& down = arrows[0].y == kPageDownY ? arrows[0] : arrows[1];
+        EXPECT_EQ(down.y, kPageDownY);
+        EXPECT_EQ(down.tile, expected.cell) << "the game's own selector, not a new tile";
+        EXPECT_EQ(down.atlas, expected.atlas);
+        EXPECT_EQ(down.palette, expected.palette);
+        EXPECT_EQ(down.rotation, retropp::Rotation::Rot90);
+        EXPECT_FALSE(down.flipX) << "a flip cannot stand it up; the rotation does";
+    }
+
+    // The last page: one arrow, turned the other way.
+    {
+        const auto arrows = pageArrows(drawnOn(SettingsRow::RESET_SCORES, Settings{}));
+        ASSERT_EQ(arrows.size(), 1u);
+        EXPECT_EQ(arrows[0].tile, expected.cell);
+        EXPECT_EQ(arrows[0].rotation, retropp::Rotation::Rot270)
+            << "the two page arrows are the same tile turned opposite ways";
+    }
+
+    // A page between the first and the last - the name-digits row's, which holds that row alone -
+    // carries both.
+    {
+        const auto arrows = pageArrows(drawnOn(SettingsRow::NAME_DIGITS, Settings{}));
+        ASSERT_EQ(arrows.size(), 2u);
+        EXPECT_NE(arrows[0].rotation, arrows[1].rotation);
+    }
+
+    // Whichever ramp is on, the arrow is colored by that ramp's object palette.
+    for (std::uint8_t ramp = 0; ramp < kShadeRampCount; ++ramp) {
+        const auto arrows = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}, ramp));
+        ASSERT_EQ(arrows.size(), 2u);
+        for (const auto& arrow : arrows) {
+            EXPECT_EQ(arrow.palette, static_cast<retropp::PaletteId>(70 + ramp)) << "ramp " << +ramp;
+        }
+    }
+}
+
+// (19a) Where the page arrows stand, which is what they mean. An arrow drawn over a screen's text says
+// the TEXT moves; an arrow above the heading says the SCREEN does. The up arrow therefore sits above
+// the heading and the down arrow below the body, both taken from one place so the settings screen and
+// the screens it opens cannot disagree about it.
+TEST(SettingsScreen, PageUpArrowStandsAboveTheHeading) {
+    const auto up = pageArrows(drawnOn(SettingsRow::RESET_SCORES, Settings{}));
+    ASSERT_EQ(up.size(), 1u);
+    EXPECT_EQ(up[0].rotation, retropp::Rotation::Rot270);
+    EXPECT_LT(up[0].y, kTitleY)
+        << "the page-up arrow stands above the heading, or it reads as the page's text scrolling";
+
+    const auto first = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}));
+    ASSERT_EQ(first.size(), 2u);
+    const auto& down = first[0].rotation == retropp::Rotation::Rot90 ? first[0] : first[1];
+    EXPECT_EQ(down.rotation, retropp::Rotation::Rot90);
+    EXPECT_GT(down.y, kTitleY);
+
+    // The up arrow's row is derived from the heading's rather than written as a number of its own,
+    // which is what stops a screen placing one under its heading.
+    EXPECT_EQ(kirpich::systems::kPageUpArrowRow + 1, kirpich::systems::kScreenTitleRow);
+}
+
+// (19b) The rotation note: "(rotating)" on the empty line under the palette row, from the label column,
+// dimmed through the ramp in use - drawn exactly while the palette row's page is shown and a round's
+// palette follows its level, every mode but OFF.
+TEST(SettingsScreen, TheRotationNoteStandsUnderThePaletteRow) {
+    constexpr std::string_view kNote  = "(rotating)";
+    constexpr int              kNoteX = 24;  // column 3
+    constexpr int              kNoteY = 72;  // line 9, under the palette row on line 8
+    constexpr std::uint8_t     kRamp  = 5;
+    const TileAtlas            atlas  = markedAtlas();
+
+    for (std::size_t mode = 0; mode < kirpich::kPaletteRotationCount; ++mode) {
+        const Settings s{.paletteRotation = static_cast<kirpich::PaletteRotation>(mode)};
+        const bool     shown = s.paletteRotation != kirpich::PaletteRotation::OFF;
+
+        // The palette row's own page, with the cursor on any of its rows.
+        for (const SettingsRow row : {SettingsRow::DISPLAY, SettingsRow::PALETTE, SettingsRow::CONTROLS}) {
+            const auto note = lineAt(drawnOn(row, s, kRamp), kNoteY);
+            ASSERT_EQ(note.size(), shown ? kNote.size() : 0u) << "mode " << mode;
+            for (std::size_t i = 0; i < note.size(); ++i) {
+                EXPECT_EQ(note[i].x, kNoteX + static_cast<int>(i) * 8) << "glyph " << i;
+                EXPECT_EQ(note[i].palette, static_cast<retropp::PaletteId>(300 + kRamp)) << "glyph " << i;
+            }
+            if (shown) {
+                EXPECT_TRUE(has(note, kirpich::render::DimGlyphs(kNote, kNoteX, kNoteY, 8, atlas, kRamp)));
+                EXPECT_EQ(note.front().atlas, atlas.glyphExtras);
+                EXPECT_EQ(note.front().tile, kirpich::render::kOpenParenCell);
+                EXPECT_EQ(note.back().tile, kirpich::render::kCloseParenCell);
+            }
+        }
+
+        // Any other page draws nothing there, whatever the rotation.
+        for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::NAME_DIGITS, SettingsRow::RESET_SCORES}) {
+            EXPECT_TRUE(lineAt(drawnOn(row, s, kRamp), kNoteY).empty()) << "mode " << mode;
+        }
+    }
+
+    // The line it takes is empty: the palette row is on line 8 and the next row three lines on.
+    EXPECT_EQ(kirpich::systems::settingsRowLine(SettingsRow::PALETTE), 8u);
+    EXPECT_EQ(kirpich::systems::settingsRowLine(SettingsRow::CONTROLS), 11u);
+}
+
+// (19c) The DMG note: "(dmg mode)" on the empty line under the display row, from the label column,
+// dimmed through the ramp in use - drawn exactly while the display row's page is shown and the DMG look
+// is not OFF. It stands on a line of its own beside the rotation note, so both can show at once.
+TEST(SettingsScreen, TheDmgNoteStandsUnderTheDisplayRow) {
+    constexpr std::string_view kNote  = "(dmg mode)";
+    constexpr int              kNoteX = 24;  // column 3
+    constexpr int              kNoteY = 48;  // line 6, under the display row on line 5
+    constexpr std::uint8_t     kRamp  = 5;
+    const TileAtlas            atlas  = markedAtlas();
+
+    // The note is the run drawn dimmed from (24, 48): every glyph it spells, the space drawing nothing.
+    const Sprites expected = kirpich::render::DimGlyphs(kNote, kNoteX, kNoteY, 8, atlas, kRamp);
+    ASSERT_EQ(expected.size(), kNote.size() - 1) << "the space keeps its place and draws nothing";
+
+    for (const bool modeOn : {false, true}) {
+        Settings s;
+        s.dmg.enabled = modeOn ? kirpich::DmgEnabled::CUSTOM : kirpich::DmgEnabled::OFF;
+
+        for (const SettingsRow row : {SettingsRow::DISPLAY, SettingsRow::PALETTE, SettingsRow::CONTROLS}) {
+            const auto note = lineAt(drawnOn(row, s, kRamp), kNoteY);
+            ASSERT_EQ(note.size(), modeOn ? expected.size() : 0u);
+            for (std::size_t i = 0; i < note.size(); ++i) {
+                EXPECT_EQ(note[i].key.value, expected[i].key.value) << "glyph " << i;
+                EXPECT_EQ(note[i].tile, expected[i].tile) << "glyph " << i;
+                EXPECT_EQ(note[i].palette, static_cast<retropp::PaletteId>(300 + kRamp)) << "glyph " << i;
+            }
+            if (modeOn) {
+                EXPECT_EQ(note.front().x, kNoteX);
+                EXPECT_EQ(note.back().x, kNoteX + static_cast<int>(kNote.size() - 1) * 8);
+                EXPECT_EQ(note.front().tile, kirpich::render::kOpenParenCell);
+                EXPECT_EQ(note.back().tile, kirpich::render::kCloseParenCell);
+            }
+        }
+
+        for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::NAME_DIGITS, SettingsRow::RESET_SCORES}) {
+            EXPECT_TRUE(lineAt(drawnOn(row, s, kRamp), kNoteY).empty());
+        }
+    }
+
+    // With the look on, its tint off, and a rotation running, both notes stand, on their two lines.
+    Settings both{.paletteRotation = kirpich::PaletteRotation::HOTTER};
+    both.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM, .custom = {.tint = false}};
+    const Sprites sprites = drawnOn(SettingsRow::PALETTE, both, kRamp);
+    EXPECT_FALSE(lineAt(sprites, kNoteY).empty());
+    EXPECT_FALSE(lineAt(sprites, 72).empty());
+}
+
+// (19d) While the DMG look's tint holds the palette, "(dmg tint)" stands where "(rotating)" would, on
+// the line under the palette row, and the rotation note is not drawn whatever the rotation; the palette
+// row's label is drawn dimmed in its place on the row. Neither is drawn on any other page, nor while
+// the tint is not drawn.
+TEST(SettingsScreen, TheDmgTintNoteTakesTheRotationNotesPlace) {
+    constexpr std::string_view kNote  = "(dmg tint)";
+    constexpr int              kNoteX = 24;  // column 3
+    constexpr int              kNoteY = 72;  // line 9, under the palette row on line 8
+    constexpr int              kRowY  = 64;  // line 8, the palette row
+    constexpr std::uint8_t     kRamp  = 5;
+    const TileAtlas            atlas  = markedAtlas();
+
+    Settings locked{.paletteRotation = kirpich::PaletteRotation::HOTTER};
+    locked.dmg.enabled = kirpich::DmgEnabled::ALL;
+
+    for (const SettingsRow row : {SettingsRow::DISPLAY, SettingsRow::PALETTE, SettingsRow::CONTROLS}) {
+        const Sprites sprites  = drawnOn(row, locked, kRamp);
+        const auto    note     = lineAt(sprites, kNoteY);
+        const Sprites expected = kirpich::render::DimGlyphs(kNote, kNoteX, kNoteY, 8, atlas, kRamp);
+        ASSERT_EQ(note.size(), expected.size()) << "the tint note alone, the rotation note gone";
+        for (std::size_t i = 0; i < note.size(); ++i) {
+            EXPECT_EQ(note[i].key.value, expected[i].key.value) << "glyph " << i;
+            EXPECT_EQ(note[i].tile, expected[i].tile) << "glyph " << i;
+            EXPECT_EQ(note[i].palette, static_cast<retropp::PaletteId>(300 + kRamp));
+        }
+        EXPECT_TRUE(has(sprites, kirpich::render::DimGlyphs("palette", kNoteX, kRowY, 8, atlas, kRamp)))
+            << "the label dimmed";
+    }
+
+    for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::RESET_SCORES}) {
+        EXPECT_TRUE(lineAt(drawnOn(row, locked, kRamp), kNoteY).empty());
+    }
+
+    // The tint not drawn: no tint note, the label plain, and the rotation note is back.
+    Settings open = locked;
+    open.dmg = kirpich::DmgMode{.enabled = kirpich::DmgEnabled::CUSTOM, .custom = {.tint = false}};
+    const Sprites sprites = drawnOn(SettingsRow::PALETTE, open, kRamp);
+    EXPECT_TRUE(has(sprites, kirpich::render::DimGlyphs("(rotating)", kNoteX, kNoteY, 8, atlas, kRamp)));
+    EXPECT_TRUE(has(sprites, kirpich::render::Glyphs("palette", kNoteX, kRowY, 8, atlas, kRamp)));
+    EXPECT_FALSE(has(sprites, kirpich::render::DimGlyphs("palette", kNoteX, kRowY, 8, atlas, kRamp)));
+}
+
+// (19e) Over a two-player round the ghost row's label is drawn dimmed on its own line, on the page that
+// holds it, whatever the palette is doing; under no round it is drawn plain, and no other label dims.
+TEST(SettingsScreen, TheLockedGhostRowsLabelIsDimmed) {
+    constexpr std::uint8_t kRamp = 5;
+    const TileAtlas        atlas = markedAtlas();
+    const Sprites dim   = kirpich::render::DimGlyphs("ghost", 24, 40, 8, atlas, kRamp);  // column 3, line 5
+    const Sprites plain = kirpich::render::Glyphs("ghost", 24, 40, 8, atlas, kRamp);
+
+    for (const SettingsRow row : {SettingsRow::GHOST_PIECE, SettingsRow::NEW_MODES}) {
+        const Sprites over = drawnOn(row, Settings{}, kRamp, true);
+        EXPECT_TRUE(has(over, dim));
+        EXPECT_FALSE(has(over, plain));
+        EXPECT_TRUE(has(over, kirpich::render::Glyphs("new modes", 24, 64, 8, atlas, kRamp)))
+            << "only the locked row dims";
+
+        const Sprites alone = drawnOn(row, Settings{}, kRamp, false);
+        EXPECT_TRUE(has(alone, plain));
+        EXPECT_FALSE(has(alone, dim));
+    }
+    EXPECT_TRUE(has(drawnOn(SettingsRow::PALETTE, Settings{}, kRamp, true),
+                    kirpich::render::Glyphs("palette", 24, 64, 8, atlas, kRamp)));
+}
+
+// (19f) The notes' parentheses: each plane against its art, both in the extras sheet after the asterisk
+// and the colon, and every font form drawing them from there through its own palette.
+TEST(SettingsScreen, TheParenthesesDrawFromTheExtrasSheet) {
+    EXPECT_EQ(kirpich::render::kOpenParenCell, 2);
+    EXPECT_EQ(kirpich::render::kCloseParenCell, 3);
+
+    // Two-pixel strokes over rows 0-6: the opening one bows left, the closing one right.
+    constexpr std::array<int, 7> kOpenLeft{4, 3, 2, 2, 2, 3, 4};
+    constexpr std::array<int, 7> kCloseLeft{2, 3, 4, 4, 4, 3, 2};
+    const auto open  = kirpich::render::openParenIndices();
+    const auto close = kirpich::render::closeParenIndices();
+    const auto sheet = kirpich::render::glyphExtraSheet();
+    for (std::size_t row = 0; row < 8; ++row) {
+        for (std::size_t col = 0; col < 8; ++col) {
+            const auto inks = [&](const std::array<int, 7>& left) {
+                return row < 7 && (static_cast<int>(col) == left[row] ||
+                                   static_cast<int>(col) == left[row] + 1);
+            };
+            EXPECT_EQ(open[row * 8 + col], inks(kOpenLeft) ? 0 : 1) << row << "," << col;
+            EXPECT_EQ(close[row * 8 + col], inks(kCloseLeft) ? 0 : 1) << row << "," << col;
+            EXPECT_EQ(sheet[row * kirpich::render::kGlyphExtraSheetWidth + 16 + col], open[row * 8 + col]) << "cell 2 " << row << "," << col;
+            EXPECT_EQ(sheet[row * kirpich::render::kGlyphExtraSheetWidth + 24 + col], close[row * 8 + col]) << "cell 3 " << row << "," << col;
+        }
+    }
+
+    TileAtlas atlas;
+    atlas.glyphExtras                    = static_cast<retropp::AtlasId>(55);
+    atlas.palettes[0].fontSprite         = static_cast<retropp::PaletteId>(1);
+    atlas.palettes[0].fontSpriteDim      = static_cast<retropp::PaletteId>(2);
+    atlas.palettes[0].fontSpriteSelected = static_cast<retropp::PaletteId>(3);
+    struct Form {
+        Sprites            sprites;
+        retropp::PaletteId palette;
+    };
+    for (const Form& f : {Form{kirpich::render::Glyphs("()", 0, 0, 8, atlas, 0), static_cast<retropp::PaletteId>(1)},
+                          Form{kirpich::render::DimGlyphs("()", 0, 0, 8, atlas, 0), static_cast<retropp::PaletteId>(2)},
+                          Form{kirpich::render::SelectedGlyphs("()", 0, 0, 8, atlas, 0),
+                               static_cast<retropp::PaletteId>(3)}}) {
+        ASSERT_EQ(f.sprites.size(), 2u);
+        EXPECT_EQ(f.sprites[0].atlas, atlas.glyphExtras);
+        EXPECT_EQ(f.sprites[0].tile, kirpich::render::kOpenParenCell);
+        EXPECT_EQ(f.sprites[1].atlas, atlas.glyphExtras);
+        EXPECT_EQ(f.sprites[1].tile, kirpich::render::kCloseParenCell);
+        EXPECT_EQ(f.sprites[0].palette, f.palette);
+        EXPECT_EQ(f.sprites[1].palette, f.palette);
     }
 }
 

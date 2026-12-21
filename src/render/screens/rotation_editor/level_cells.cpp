@@ -1,6 +1,7 @@
 #include "render/screens/rotation_editor/level_cells.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include "render/components/arrow.h"
@@ -48,8 +49,13 @@ Sprites LevelCells(const kirpich::RotationEditorState& ui, const kirpich::Custom
         }
     }
 
-    if (ui.row == kirpich::RotationEditorRow::LEVELS && !ui.entering && blinkOn) {
-        add(Glyphs("-", cellX(ui.level) + kCellCursorDx, cellY(ui.level), kGlyph, atlas, ramp));
+    // The cursor on its cell, or while a number is entered on the cell the mouse points at, where the next click
+    // lands.
+    const std::optional<kirpich::RotationEditorSpot> spot =
+        ui.entering ? ui.pointed
+                    : std::optional{kirpich::RotationEditorSpot{.row = ui.row, .level = ui.level}};
+    if (spot && spot->row == kirpich::RotationEditorRow::LEVELS && blinkOn) {
+        add(Glyphs("-", cellX(spot->level) + kCellCursorDx, cellY(spot->level), kGlyph, atlas, ramp));
     }
     return out;
 }

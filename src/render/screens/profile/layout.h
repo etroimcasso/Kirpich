@@ -20,6 +20,7 @@
 
 #include "render/components/glyphs.h"              // PixelOffset, kUnderlineDrop
 #include "render/components/player_card.h"         // kScoreWord, kWonLostWord
+#include "render/components/selector.h"            // SelectorLayout
 #include "render/components/name_entry.h"          // nameEntryFieldFits
 #include "render/components/text_field.h"          // TextFieldLayout, kTextFieldArrowRise, kTextFieldUnderscore
 #include "render/screens/profile/profile_state.h"  // EditProfileRow
@@ -121,18 +122,23 @@ inline constexpr std::string_view kLostLabel         = "lost";
     return centeredX(pageWord(page)) + static_cast<int>(pageWord(page).size()) * kGlyph + kGlyph;
 }
 
-// Which way the page arrow under a pixel steps the page: -1 on the left one, +1 on the right one, 0 off both or
-// where no arrow is drawn (pageCanStep, `singlePlayerShown`). An arrow is its glyph and a couple of pixels above
-// and below it.
-[[nodiscard]] constexpr int pageArrowAt(kirpich::ProfilePage page, bool singlePlayerShown, int x, int y) noexcept {
+// The page selector for `page`, as the shared selector lays it out (render/components/selector.h): no label, the
+// word centered, an arrow a glyph's space either side. A click on an arrow's column steps the page that way, an end
+// stop where no arrow is drawn, and a click anywhere else on the word's line cycles to the next page
+// (systems/selector.h).
+[[nodiscard]] constexpr SelectorLayout pageSelectorLayout(kirpich::ProfilePage page) noexcept {
+    return SelectorLayout{.labelX      = centeredX(pageWord(page)),
+                          .leftArrowX  = pageLeftArrowX(page),
+                          .valueX      = centeredX(pageWord(page)),
+                          .rightArrowX = pageRightArrowX(page),
+                          .y           = kGroupLineY};
+}
+
+// Whether a pixel of the screen is on the page selector's line: the screen's width, from a couple of pixels above
+// the word to a couple below it.
+[[nodiscard]] constexpr bool pageSelectorAt(int x, int y) noexcept {
     constexpr int kMargin = 2;
-    if (y < kGroupLineY - kMargin || y >= kGroupLineY + kGlyph + kMargin) {
-        return 0;
-    }
-    const auto on = [x](int arrowX) { return x >= arrowX && x < arrowX + kGlyph; };
-    if (on(pageLeftArrowX(page)) && kirpich::pageCanStep(page, singlePlayerShown, -1)) return -1;
-    if (on(pageRightArrowX(page)) && kirpich::pageCanStep(page, singlePlayerShown, +1)) return +1;
-    return 0;
+    return x >= 0 && x < kScreenWidth && y >= kGroupLineY - kMargin && y < kGroupLineY + kGlyph + kMargin;
 }
 
 // Whether a pixel of the screen is `edit profile`'s to click. The row is the screen's whole width and as high as

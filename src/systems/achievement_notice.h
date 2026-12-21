@@ -32,8 +32,9 @@ class GameStateDispatcher;
 
 // ── State handler ─────────────────────────────────────────────────────────────────────────────────
 
-// One frame: a press steps to the next earned badge, and a press past the last one empties the queue
-// and releases the round to the destination it was headed for. Mutates only state.
+// One frame: A, Start, or a left click anywhere over the picture steps to the next earned badge, and
+// one past the last empties the queue and releases the round to the destination it was headed for.
+// Mutates only state.
 void achievementNotice(GameContext& game);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────

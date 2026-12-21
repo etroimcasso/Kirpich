@@ -13,11 +13,14 @@
 
 #include "data/sfx.h"                  // SquareSfxId
 #include "render/rotation_presets.h"   // presetRotation, presetRotationName
-#include "render/screens/rotation_editor/layout.h"  // the grid's shape: gridColumn, gridRow, kGridRows
+#include "render/screens/rotation_editor/layout.h"  // the grid's shape and the mouse's places
 #include "retropp/input.h"             // actionId
+#include "systems/back_button.h"       // mouseGoesBack, mouseHereNow, mouseHereOnOpening
+#include "systems/field_row.h"         // showRowCursor
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"             // keyRepeatFire
 #include "systems/name_entry.h"
+#include "systems/selector.h"          // changeSelector, selectorClick, selectorPress
 #include "systems/text_field.h"
 #include "systems/yes_no_question.h"
 
@@ -68,30 +71,9 @@ void writeDocument(const RotationWiring& wiring) {
     }
 }
 
-// The preset selector's next stop `delta`'s way over the shipped rotations, then slots 1-99, or
-// nothing at an end stop.
-[[nodiscard]] std::optional<RotationChoice> nextPreset(RotationChoice from, int delta) noexcept {
-    if (from.mode != PaletteRotation::CUSTOM) {
-        if (delta < 0) {
-            if (from.mode == kFirstShipped) return std::nullopt;
-            return RotationChoice{
-                .mode = static_cast<PaletteRotation>(static_cast<std::uint8_t>(from.mode) - 1)};
-        }
-        if (from.mode == kLastShipped) {
-            return RotationChoice{.mode = PaletteRotation::CUSTOM, .slot = 1};
-        }
-        return RotationChoice{
-            .mode = static_cast<PaletteRotation>(static_cast<std::uint8_t>(from.mode) + 1)};
-    }
-    if (delta < 0) {
-        if (from.slot <= 1) return RotationChoice{.mode = kLastShipped};
-        return RotationChoice{.mode = PaletteRotation::CUSTOM,
-                              .slot = static_cast<std::uint8_t>(from.slot - 1)};
-    }
-    if (from.slot >= kCustomRotationSlotCount) return std::nullopt;
-    return RotationChoice{.mode = PaletteRotation::CUSTOM,
-                          .slot = static_cast<std::uint8_t>(from.slot + 1)};
-}
+// How many shipped rotations the preset selector offers before the slots.
+constexpr int kShippedCount =
+    static_cast<int>(static_cast<std::uint8_t>(kLastShipped) - static_cast<std::uint8_t>(kFirstShipped)) + 1;
 
 // ── Leaving ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -147,20 +129,22 @@ void crossColumn(GameContext& game, int delta) {
     cue(game, SquareSfxId::TINK);
 }
 
-void stepPreset(GameContext& game, const RotationWiring& wiring, int delta) {
-    RotationEditorState& ui = game.rotationEditor;
-    if (!rotationEditorPresetCanStep(ui.preset, wiring.rotations, delta)) {
-        return;
+// Change the preset selector (systems/selector.h) by what happened to it, over its places
+// (rotationEditorPresetPlace).
+void changePreset(GameContext& game, const RotationWiring& wiring, SelectorInput input) {
+    RotationEditorState& ui    = game.rotationEditor;
+    const WalkPlace      place = rotationEditorPresetPlace(ui.preset, wiring.rotations);
+    int                  index = place.index;
+    if (changeSelector(game, index, place.count, input)) {
+        ui.preset = rotationEditorPresetAtPlace(index);
     }
-    ui.preset = *nextPreset(ui.preset, delta);
-    cue(game, SquareSfxId::TINK);
 }
 
 // Left and Right: the preset on its row, the other column in the grid, nothing on an action row.
 void sideways(GameContext& game, const RotationWiring& wiring, int delta) {
     switch (game.rotationEditor.row) {
         case RotationEditorRow::PRESET:
-            stepPreset(game, wiring, delta);
+            changePreset(game, wiring, selectorPress(delta));
             return;
         case RotationEditorRow::LEVELS:
             crossColumn(game, delta);
@@ -227,6 +211,7 @@ void enterNumber(GameContext& game, const RotationWiring& wiring, const CustomPa
     RotationEditorState&     ui     = game.rotationEditor;
     const render::ShadeRamp& colors = wiring.rotations->working.levels[ui.level];
     ui.entering                     = true;
+    ui.pointed.reset();
     ui.entered                      = paletteChoiceOfColors(colors, palettes);
     ui.colorsOnEntry                = colors;
     game.flow.keyRepeatTimer        = 0;
@@ -273,8 +258,8 @@ void choose(GameContext& game, const RotationWiring& wiring, const CustomPalette
 
 // ── An entered number ─────────────────────────────────────────────────────────────────────────────
 
-// How many stops of the palette walk Up and Down move an entered number.
-constexpr int kNumberTenStep = 10;
+// How many stops of the palette walk Up and Down move an entered number: the up and down arrows' step.
+constexpr int kNumberTenStep = layout::kNumberTenStep;
 
 // `delta` stops along the palette walk (negative is back), from where the entered number stands -
 // never from a stop read back off the level's colors, which would put a slot holding a ramp's colors
@@ -411,6 +396,101 @@ void questionFrame(GameContext& game, const SettingsWiring& settings, const Rota
         }
     }
     closeQuestion(game);
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// Put the cursor on `spot`, shown at once.
+void putCursor(GameContext& game, RotationEditorSpot spot) {
+    RotationEditorState& ui = game.rotationEditor;
+    ui.row                  = spot.row;
+    if (spot.row == RotationEditorRow::LEVELS) {
+        ui.level = spot.level;
+    }
+    showRowCursor(game);
+}
+
+// A click on `spot` with nothing entered: what A does there - the preset row's selector takes the click's own law,
+// an action acts, a cell enters its number.
+void clickSpot(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes,
+               RotationEditorSpot spot) {
+    putCursor(game, spot);
+    if (spot.row == RotationEditorRow::PRESET) {
+        changePreset(game, wiring, selectorClick(layout::kPresetLayout, game.joypad.pointer.cursor.x));
+        return;
+    }
+    choose(game, wiring, palettes);
+}
+
+// The mouse while a number is entered. The right button puts the number back, as B does. A click on one of the
+// entered cell's arrows steps the number that way, and a click on the cell itself stays in it; a click anywhere
+// else keeps the number, as A does, then acts where it landed. Moving leaves the number entered and points the
+// cursor where the next click lands. Answers whether one of its buttons was the frame's.
+bool enteredPointerFrame(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes) {
+    RotationEditorState&                    ui    = game.rotationEditor;
+    const PointerState&                     mouse = game.joypad.pointer;
+    const int                               x     = mouse.cursor.x;
+    const int                               y     = mouse.cursor.y;
+    const std::optional<RotationEditorSpot> over  = layout::spotAt(x, y);
+    const RotationEditorSpot entered{.row = RotationEditorRow::LEVELS, .level = ui.level};
+    if (mouse.rightClicked) {
+        ui.pointed.reset();
+        putBackNumber(game, wiring);
+        return true;
+    }
+    if (mouse.clicked) {
+        ui.pointed.reset();
+        if (const std::optional<int> step = layout::numberArrowAt(ui.level, x, y)) {
+            stepNumber(game, wiring, palettes, *step);
+            return true;
+        }
+        if (over == entered) {
+            return true;
+        }
+        keepNumber(game);
+        if (over) {
+            clickSpot(game, wiring, palettes, *over);
+        }
+        return true;
+    }
+    if (mouse.moved) {
+        const bool onArrow = layout::numberArrowAt(ui.level, x, y).has_value();
+        ui.pointed         = !over || *over == entered || onArrow ? std::nullopt : over;
+        if (ui.pointed) {
+            showRowCursor(game);
+        }
+    }
+    return false;
+}
+
+// The mouse, ahead of the buttons, in the walk and with a number entered: the back arrow leaves, as B does in the
+// walk, and the right button too while nothing is entered; moving onto a row or a cell puts the cursor there; a click
+// does what A does where it landed (clickSpot). Answers whether one of its buttons was the frame's.
+bool pointerFrame(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes) {
+    RotationEditorState& ui    = game.rotationEditor;
+    const PointerState&  mouse = game.joypad.pointer;
+    if (!mouse.onScreen) {
+        ui.pointed.reset();
+        return false;
+    }
+    if (backButtonClicked(mouse) || (!ui.entering && mouseGoesBack(mouse))) {
+        ui.pointed.reset();
+        leave(game);
+        return true;
+    }
+    if (ui.entering) {
+        return enteredPointerFrame(game, wiring, palettes);
+    }
+    const std::optional<RotationEditorSpot> over = layout::spotAt(mouse.cursor.x, mouse.cursor.y);
+    if (!over || !(mouse.clicked || mouse.moved)) {
+        return mouse.clicked;
+    }
+    if (!mouse.clicked) {
+        putCursor(game, *over);
+        return false;
+    }
+    clickSpot(game, wiring, palettes, *over);
+    return true;
 }
 
 // ── The held preview ──────────────────────────────────────────────────────────────────────────────
@@ -553,6 +633,7 @@ void enteringFrame(GameContext& game, const SettingsWiring& settings,
 
 void openRotationEditor(GameContext& game, const CustomRotations* rotations) {
     game.rotationEditor.reset();
+    game.rotationEditor.mouseHere = mouseHereOnOpening(game.joypad.pointer);
     if (rotations != nullptr) {
         game.rotationEditor.preset = RotationChoice{.mode = PaletteRotation::CUSTOM,
                                                     .slot = savedSlotOf(*rotations).value_or(1)};
@@ -562,9 +643,24 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations) {
     game.flow.gameState        = GameState::ROTATION_EDITOR;
 }
 
-bool rotationEditorPresetCanStep(RotationChoice preset, const CustomRotations* rotations,
-                                 int delta) noexcept {
-    return rotations != nullptr && nextPreset(preset, delta).has_value();
+WalkPlace rotationEditorPresetPlace(RotationChoice preset, const CustomRotations* rotations) noexcept {
+    if (rotations == nullptr) {
+        return WalkPlace{.index = 0, .count = 1};
+    }
+    const int count = kShippedCount + static_cast<int>(kCustomRotationSlotCount);
+    if (preset.mode != PaletteRotation::CUSTOM) {
+        return WalkPlace{.index = static_cast<int>(static_cast<std::uint8_t>(preset.mode)) -
+                                  static_cast<int>(static_cast<std::uint8_t>(kFirstShipped)),
+                         .count = count};
+    }
+    return WalkPlace{.index = kShippedCount + static_cast<int>(preset.slot) - 1, .count = count};
+}
+
+RotationChoice rotationEditorPresetAtPlace(int index) noexcept {
+    if (index < kShippedCount) {
+        return RotationChoice{.mode = static_cast<PaletteRotation>(static_cast<std::uint8_t>(kFirstShipped) + index)};
+    }
+    return RotationChoice{.mode = PaletteRotation::CUSTOM, .slot = static_cast<std::uint8_t>(index - kShippedCount + 1)};
 }
 
 bool rotationEditorActionCanAct(RotationEditorRow action, RotationChoice preset,
@@ -630,6 +726,7 @@ void rotationEditor(GameContext& game, const SettingsWiring& settings,
     RotationEditorState& ui = game.rotationEditor;
     blinkScreenCursor(game);
     ui.previewing = held(game, Action::Select);
+    ui.mouseHere  = mouseHereNow(ui.mouseHere, game.joypad.pointer);
     if (ui.previewing) {
         // Only the walk steps the preview's level. Every other mode keeps its place until release.
         if (!ui.entering && !ui.naming && ui.question == RotationEditorQuestion::NONE) {
@@ -641,6 +738,8 @@ void rotationEditor(GameContext& game, const SettingsWiring& settings,
         namingFrame(game, rotations);
     } else if (ui.question != RotationEditorQuestion::NONE) {
         questionFrame(game, settings, rotations);
+    } else if (pointerFrame(game, rotations, palettes)) {
+        return;
     } else if (ui.entering) {
         enteringFrame(game, settings, rotations, palettes);
     } else {

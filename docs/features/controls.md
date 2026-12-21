@@ -24,12 +24,12 @@ Each button has exactly one key and one controller button. The engine's action m
 
 ## The defaults
 
-Arrows, X for A, Z for B, Enter for Start and Backspace for Select on the keyboard; the d-pad, the printed A and B, Start and Select on a controller — the emulator convention. A player who never opens the controls plays with these.
+Arrows, X for A, Z for B, Enter for Start and Backspace for Select on the keyboard; the d-pad, the printed A and B, Start and Select on a controller — the emulator convention. A player who never opens the controls plays with these. While a text field is being written, and on the top-score name entry, the keys that type — X, Z and Backspace by default — type, and the keyboard acts with Enter, Tab, Escape and the arrows.
 
 ## Changing a binding
 
 - **A key or button another Game Boy button holds swaps with it.** Taking Z for A gives B the old X. Every key and every controller button stands for one Game Boy button at most, so one press is never two buttons, and no button is ever left without a binding.
-- **Escape is never bound.** It backs out of choosing a new binding, and out of a text field, and opens the icon editor's menu (`LeaveField`), so it cannot also be one.
+- **Escape is never bound.** It backs out of choosing a new binding, and out of a text field, opens the icon editor's menu and pauses and unpauses a round (`LeaveField`), so it cannot also be one.
 - **Controller buttons are bound by where they sit.** The defaults name the face buttons by their printed letter, and that letter is on the east button of a Nintendo pad and the south button of an Xbox pad. The first time a player binds a controller button, every lettered binding becomes the position it has on the pad they are holding, so from then on each binding means the same physical button on every pad.
 
 ## The save document
@@ -54,6 +54,7 @@ The eight buttons stand in rows, one per line, with a **key** column and a **pad
 - **A press of the other kind is ignored** — a controller button while a key cell waits, a key while a pad cell waits, or a mouse button — and the cell keeps waiting.
 - **The key just bound does nothing more until it is let go.** It may mean something new the moment it is bound — the key bound to A is now A — so it would otherwise act on the screen as if it had been pressed again: start another wait, or, taken from B, leave the screen. The screen waits until nothing is held before it reads input again. Restoring the defaults waits the same way, since the key that answered may mean something else under the defaults.
 - **Any controller button can be bound,** shoulders, triggers and stick directions included. The shoulders undo and redo in the icon editor until one is bound to a button, which it then is and nothing else. The player's own pad decides only what the names say.
+- **The mouse works the same cells.** Moving it onto a cell puts the cursor there, and onto a button's name keeps the column; a click on a cell waits for a press for it, and a click on **restore defaults** asks. The back arrow at the top left, drawn while the mouse is over the screen and nothing is awaited, and the right button go back to the settings page. A click never binds and never ends a wait.
 - **Restore defaults puts every binding back** to the controls the game ships with, keys and controller buttons alike — after asking. A or Start on it asks `restore every key and button`, the way the settings page's reset rows ask, opening on `no`; `yes` restores and saves at once, and `no` or B leaves everything as it was. When the bindings already are the defaults there is nothing to restore: the row is dimmed, the way a locked achievement is, and pressing it does nothing.
 
 ### How the cells read

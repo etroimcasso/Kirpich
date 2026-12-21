@@ -8,9 +8,9 @@
 // flipped but never turned. The tile belongs to the copyright-and-title art, and the sprite names that
 // sheet, so it draws correctly over a screen in either regime.
 //
-// Every arrow the render layer draws comes from here: the scroller arrows either side of an option's
-// value, the page arrows above a heading and below a body, and the arrows of a selector a screen lays
-// out for itself.
+// Every arrow the render layer draws comes from here: the arrows either side of a selector's option
+// (render/components/selector.h), the page arrows above a heading and below a body, and the arrows of any
+// other control a screen lays out for itself.
 
 #include <cstdint>
 #include <string>

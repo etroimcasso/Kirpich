@@ -10,16 +10,17 @@ The Game Boy has no settings screen, so nothing about this comes from the cartri
 
 ## Reaching it
 
-Two ways in, and it returns to whichever one it came from:
+Three ways in, and it returns to whichever one it came from:
 
 - **The title screen**, as a third item under `1 PLAYER` and `2 PLAYER`.
 - **A paused round**, by pressing A. The paused screen says so, in the field area it leaves blank.
+- **A room's match being watched**, by pressing Start ([`rooms.md`](rooms.md)).
 
 Leaving a paused round's settings screen puts the round back exactly as it was — the paused screen, the hidden piece sprites, the suspended music. Nothing about the round is disturbed by having looked at the settings.
 
 ## The screen
 
-Four pages, each named for what it holds: the screens for the window, the palette and the controls are settings, and the screens, switches and resets the cartridge never had are enhancements. Down from the last row of a page turns to the next, up from the first turns back, and an arrow at the edge of a page says another one is there. Each family's header counts from one: `settings 1`, `enhancements 1`, `enhancements 2`, `enhancements 3`.
+Four pages, each named for what it holds: the screens for the window, the palette and the controls are settings, and the screens, switches and resets the cartridge never had are enhancements. Down from the last row of a page turns to the next, up from the first turns back, and an arrow at the edge of a page says another one is there. Above the first page is the About page. Each family's header counts from one: `settings 1`, `enhancements 1`, `enhancements 2`, `enhancements 3`.
 
 | Page | Row | Values |
 |---|---|---|
@@ -28,7 +29,7 @@ Four pages, each named for what it holds: the screens for the window, the palett
 | settings 1 | `controls` | opens the controls screen: a key and a controller button for each of the Game Boy's eight buttons ([`controls.md`](controls.md)) |
 | settings 1 | `exit game` | asks first |
 | enhancements 1 | `ghost` | `►`, opens the ghost piece's own screen ([`ghost-piece.md`](ghost-piece.md)); dimmed and locked over a two-player round, where the host's rule decides |
-| enhancements 1 | `new modes` | `►`, opens a screen of its own |
+| enhancements 1 | `new modes` | `►`, opens a screen of its own ([`type-c-rising-floor.md`](type-c-rising-floor.md#how-it-is-reached)) |
 | enhancements 1 | `fixes` | `►`, opens the fixes carousel |
 | enhancements 1 | `stats` | `►`, opens the statistics switch's own screen |
 | enhancements 2 | `name digits` | `►`, opens the name-digits screen ([`name-entry-digits.md`](name-entry-digits.md)) |
@@ -57,6 +58,14 @@ The enhancement openers each lead to a screen with the room to say what the swit
 
 Every row that ends something goes through the same confirm, which opens on `no` every time — a player who arrives at one by accident leaves it by pressing whatever brought them.
 
+The screen takes the mouse. Moving onto a row puts the cursor there, and a click on a row does what A does on it: it opens the row's screen, or asks the row's question; a click on a dimmed row does nothing. A click on a page's up or down arrow turns to that page, the cursor on its first row. While the mouse is over the picture a back arrow stands at the top left, and a click on it leaves the screen, as B and the right button do. The confirm takes the mouse as every question does.
+
+Every screen the settings screen opens takes the mouse the same way. On the Display and Palette screens moving onto a row puts the cursor there; a click on one of a row's arrows steps its value that way, and a click anywhere else on the row moves it to its next value, from the last back to the first; a click on a page arrow opens the screen that way - the DMG screen below Display, the rotation screen above Palette and the palette editor below it. The rotation screen's `edit rotation` opens the editor on a click, and its rotation row takes clicks as Palette's does. In the rotation editor the preset row takes clicks the same way, a click on an action does it, and a click on a level opens its number, whose four arrows then step it; a click elsewhere keeps the number and acts where it landed, and the right button puts it back. On the Controls screen a click on a cell waits for a key or a button for it, and a click on `restore defaults` asks. Each of these screens draws the back arrow while the mouse is over it, and the back arrow and the right button go back as B does. The DMG screen has none: its up arrow and the right button go back.
+
+### The About page
+
+The owner, 2026-12-20: *"Up arrow on the settings screen -> About page. "About" is the header, then "Kirpich" new line then "Version ___" then under that is the license info, so it says what year it is, etc."* Up on `display`, or a click on the up arrow over `settings 1`, opens it. It reads **About**, then **Kirpich** and **Version** with the build's version, then **(c) 2026** over **etroimcasso**, the owner's GitHub handle (*"wouldn't my github developer handle go there"*), then **Licensed Under The** over **AGPL-3.0**. The mock-up was approved as drawn; it is laid out as the ghost screen is without its switch (*"just look at the ghost enhancement toggle screen. It's got a header, you can drop the toggle, and then it's got two paragraphs"*). Down, B, the down arrow at its foot and the right button go back to the settings screen with the cursor on `display`. It has no back arrow: *"keeping it means two directions for back, and that isn't consistent with the UI"* - the down arrow is its way back, as the DMG screen's up arrow is.
+
 ### The four resets have a page to themselves
 
 There are three kinds of saved record — the high-score tables, the statistics, and the achievements — and each is kept in its own document. So each gets its own row, because wanting one gone is rarely wanting all three: a player clearing the leaderboard before handing the game to someone else is not asking to lose what they have earned. The fourth row is the other three at once, so wanting all of it is one answer rather than three.
@@ -71,7 +80,7 @@ The row for the achievements reads `reset achvmnts` because a label starts at co
 
 ## Design decisions
 
-**The font is the layout constraint.** The game's font is one case of 26 letters, ten digits, and about ten punctuation glyphs — no colon, no slash, no question mark, no arrows. So a row reads `fullscreen   on` rather than `Fullscreen: On`, the confirm asks its question without a question mark, and the page header reads `settings 1` rather than `settings/1`. Every string on the screen goes through the same character map the cartridge's own text does, which refuses anything it cannot spell.
+**The font is the layout constraint.** The game's font is one case of 26 letters, ten digits, and about ten punctuation glyphs — no colon, no slash, no question mark, no arrows. So a row reads `fullscreen   on` rather than `Fullscreen: On`, the confirm asks its question without a question mark, and the page header reads `settings 1` rather than `settings/1`. Every string on the screen is spelled from the game's font, and a character it cannot spell is left out.
 
 **Arrows are the game's own; color is a shape.** Every arrow on these screens is the selector arrow the title screen points at the player count with - flipped for a left arrow, turned a quarter for a page arrow - so the screens draw in the game's own hand. The palette swatch is the one thing the art has nothing to draw with, so its four squares are filled regions. A region is placed per pixel rather than per cell, which is what lets the squares touch each other and read as one palette instead of four blocks.
 
@@ -81,7 +90,9 @@ The row for the achievements reads `reset achvmnts` because a label starts at co
 
 **During a round, the palette can follow the level.** With a palette rotation on, the round's own states — play, the game-over screens, the Type B ending and the two launch scenes — draw through the palette for the level the round shows, modulo ten, and every menu and settings screen draws through the palette chosen here. Opening the settings from a paused round therefore shows the chosen palette, and returning shows the level's again ([`palette-rotation.md`](palette-rotation.md)).
 
-**The screen borrows the caller's screen rather than rebuilding it.** Opening the settings screen copies the background map the display is reading and the object buffer, and leaving puts both back. That is what makes returning to a paused round exact: nothing has to know how to reconstruct a paused screen, because the paused screen was never lost. It paints on whichever map is being displayed, which is also the one nothing else is writing — during a round the game keeps drawing into the other.
+**The screen is drawn over the caller's screen, never into it.** The settings screen and every screen it opens are drawn as layers and write neither the background map nor the objects, so the caller's screen is untouched the whole time they are up. That is what makes returning to a paused round exact: nothing has to know how to reconstruct a paused screen, because the paused screen was never lost. Each screen is up from the frame it opens on. What the settings screen does borrow is the frame timer its cursor blinks on and the sound driver's demo gate, which it lifts so its sounds play after an attract demo; both are given back as it closes. The owner's ruling, when the screens its rows open still painted the map: *"The PROPER SOLUTION IS TO ACTUALLY MAKE THEM DECLARATIVE"* — so they were, and the copy of the caller's screen went with them.
+
+**The mouse does what the pad does, on the same rows.** A row is found anywhere between the lines above and below it, so the rows touch and the mouse is never between two of them, and a click on a row is A on that row, a dimmed row included. Gameplay never takes the mouse; the screens around it do.
 
 **A row that cannot mean anything is dimmed and locked.** On the Display screen the window's size is locked while fullscreen is on, the scaling in a window, and the aspect fullscreen at `integer` and over a two-player round, whose picture has one shape. On the settings pages the `palette` row is locked while the DMG look draws its tint, and the `ghost` row over a two-player round, where the host's rule decides the shadow for both players ([`multiplayer.md`](multiplayer.md#the-hosts-rules-level-the-field)). A locked row stays in the cursor's walk, is drawn faded with no arrows, does not respond, and keeps its value, so it unlocks at what it held: leaving fullscreen brings the window back at its size. Leaving such a row editable was tried first and left settings on screen that disagreed with what was drawn ([`fullscreen-scaling.md`](fullscreen-scaling.md)).
 

@@ -1,7 +1,7 @@
 #pragma once
 
 // What the achievements screen is currently showing: which section page, where the cursor sits on it,
-// and which badge (if any) has its description open.
+// which badge (if any) has its description open, and whether the mouse is over the picture.
 //
 // This is the screen's own state, not the game's - what a player is looking at has no bearing on what
 // the game IS, so none of it belongs on GameFlowState. It is a GameContext member of its own rather
@@ -31,6 +31,9 @@ struct AchievementScreenState {
     // is set; nothing reads it otherwise, which is why the closed state needs no sentinel id.
     bool          open = false;
     AchievementId openId{};
+
+    // Whether the mouse is over the picture, which is when the back arrow is drawn (systems/back_button.h).
+    bool mouseHere = false;
 
     void reset() { *this = AchievementScreenState{}; }
 

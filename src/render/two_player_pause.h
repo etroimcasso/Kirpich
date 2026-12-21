@@ -35,13 +35,16 @@ inline constexpr std::int32_t kTwoPlayerPauseZ = kSpriteLayerZ + 1;
 // The paused field, ten cells across and eighteen down, as the one-player paused screen has it. The
 // message that Start continues the game is there only with `canContinue`: in a two-player round that is
 // the copy that paused (LinkState::pausedHere), and Start does nothing on the other. The settings hint
-// is there on both. The room hint, "hit select" over "room" under it, is there only with `roomHint`: on a room
-// host's copy (systems::hostsRoomRound), whichever copy paused, since Select opens the Room menu there.
-[[nodiscard]] Cells PausedField(bool canContinue, bool roomHint, const TileAtlas& atlas, std::uint8_t ramp);
+// is there on both. While `mouseHere` (ScreenUiState::pauseMouseHere) the message and the hint say to click, and
+// otherwise they name Start and A. The
+// room hint, "hit select" over "room" under it, is there only with `roomHint`: on a room host's copy
+// (systems::hostsRoomRound), whichever copy paused, since Select opens the Room menu there.
+[[nodiscard]] Cells PausedField(bool canContinue, bool roomHint, bool mouseHere, const TileAtlas& atlas,
+                                std::uint8_t ramp);
 
 // The pause screen's two layers, each placed where it goes on the Game Boy's screen: the paused field
 // (`pause-field`) and the emptied next-piece box (`pause-preview`).
-[[nodiscard]] Layers TwoPlayerPauseScreen(bool canContinue, bool roomHint, const TileAtlas& atlas,
+[[nodiscard]] Layers TwoPlayerPauseScreen(bool canContinue, bool roomHint, bool mouseHere, const TileAtlas& atlas,
                                           std::uint8_t ramp);
 
 }  // namespace kirpich::render

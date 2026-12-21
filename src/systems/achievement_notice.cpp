@@ -8,6 +8,7 @@
 #include "data/sfx.h"       // SquareSfxId
 #include "retropp/input.h"  // actionId
 #include "systems/game_state_dispatcher.h"
+#include "systems/input.h"  // PointerState
 
 namespace kirpich::systems {
 
@@ -81,7 +82,15 @@ AchievementId achievementOnNotice(const GameContext& game) noexcept {
     return notice.pending.empty() ? AchievementId{} : notice.pending[notice.shown];
 }
 
-void achievementNotice(GameContext& game) { dispatch(game, kNoticeBinds); }
+void achievementNotice(GameContext& game) {
+    // A left click anywhere over the picture steps on, as the two presses do.
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouse.onScreen && mouse.clicked) {
+        advance(game);
+        return;
+    }
+    dispatch(game, kNoticeBinds);
+}
 
 void installAchievementNotice(GameStateDispatcher& dispatcher) {
     dispatcher.setHandler(GameState::ACHIEVEMENT_NOTICE,

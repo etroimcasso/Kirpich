@@ -31,16 +31,16 @@ bool twoPlayerPauseShown(const systems::GameContext& game) noexcept {
     return game.flow.paused && systems::twoPlayerRoundOnScreen(game);
 }
 
-Cells PausedField(bool canContinue, bool roomHint, const TileAtlas& atlas, std::uint8_t ramp) {
+Cells PausedField(bool canContinue, bool roomHint, bool mouseHere, const TileAtlas& atlas, std::uint8_t ramp) {
     // Stamped into a blank map by the calls that write the one-player paused screen, and read back.
     BackgroundMap map{};
     for (auto& row : map) {
         row.fill(kBlank);
     }
     if (canContinue) {
-        systems::stampPauseMessage(map);
+        systems::stampPauseMessage(map, mouseHere);
     }
-    systems::stampSettingsHint(map);
+    systems::stampSettingsHint(map, mouseHere);
     if (roomHint) {
         systems::stampRoomHint(map);
     }
@@ -55,9 +55,10 @@ Cells PausedField(bool canContinue, bool roomHint, const TileAtlas& atlas, std::
     return cells;
 }
 
-Layers TwoPlayerPauseScreen(bool canContinue, bool roomHint, const TileAtlas& atlas, std::uint8_t ramp) {
+Layers TwoPlayerPauseScreen(bool canContinue, bool roomHint, bool mouseHere, const TileAtlas& atlas,
+                            std::uint8_t ramp) {
     return {
-        TileLayer("pause-field", kTwoPlayerPauseZ, PausedField(canContinue, roomHint, atlas, ramp),
+        TileLayer("pause-field", kTwoPlayerPauseZ, PausedField(canContinue, roomHint, mouseHere, atlas, ramp),
                   kPlayingFieldCols, kPlayingFieldRows,
                   {.scroll = at(static_cast<int>(kPlayingFieldOriginCol), 0)}),
         TileLayer("pause-preview", kTwoPlayerPauseZ,

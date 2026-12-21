@@ -1,16 +1,18 @@
 #include "render/screens/rotation_editor/screen.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
-#include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
 #include "render/components/name_entry.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/components/yes_no_question.h"
@@ -29,20 +31,6 @@ namespace {
 using kirpich::RotationEditorQuestion;
 using kirpich::RotationEditorRow;
 using kirpich::systems::RotationChoice;
-
-[[nodiscard]] int rowY(RotationEditorRow row) noexcept {
-    switch (row) {
-        case RotationEditorRow::LOAD:
-            return kLoadY;
-        case RotationEditorRow::SAVE:
-            return kSaveY;
-        case RotationEditorRow::CLEAR:
-            return kClearY;
-        default:
-            break;
-    }
-    return kPresetY;
-}
 
 // What each question says. The second line names the preset as two digits where it is about a slot.
 std::string_view questionTitle(RotationEditorQuestion q) noexcept {
@@ -87,16 +75,16 @@ Sprites Heading(const kirpich::CustomRotations& rotations, const TileAtlas& atla
     return out;
 }
 
-// What the preset selector reads, dimmed while it names an empty slot, so an unused slot reads as one
-// without consulting the actions below it.
-Sprites PresetValue(RotationChoice preset, const kirpich::CustomRotations& rotations,
-                    const TileAtlas& atlas, std::uint8_t ramp) {
-    const std::string text  = systems::rotationPresetText(preset, rotations);
-    const bool        empty = preset.mode == kirpich::PaletteRotation::CUSTOM &&
+// The preset selector, its value dimmed while it names an empty slot, so an unused slot reads as one without
+// consulting the actions below it.
+Sprites PresetSelector(RotationChoice preset, const kirpich::CustomRotations& rotations, const TileAtlas& atlas,
+                       std::uint8_t ramp) {
+    const bool empty = preset.mode == kirpich::PaletteRotation::CUSTOM &&
                        (preset.slot < 1 || preset.slot > kirpich::kCustomRotationSlotCount ||
                         !rotations.slots[preset.slot - 1].present);
-    return empty ? DimGlyphs(text, kPresetValueX, kPresetY, kGlyph, atlas, ramp)
-                 : Glyphs(text, kPresetValueX, kPresetY, kGlyph, atlas, ramp);
+    const systems::WalkPlace place = systems::rotationEditorPresetPlace(preset, &rotations);
+    return Selector(kPresetLayout, "preset", systems::rotationPresetText(preset, rotations), place.index,
+                    place.count, /*locked=*/false, atlas, ramp, /*optionDimmed=*/empty);
 }
 
 // One action's label, dimmed while the action can do nothing.
@@ -109,13 +97,16 @@ Sprites ActionLabel(std::string_view label, RotationEditorRow action, RotationCh
                : DimGlyphs(label, kLabelX, y, kGlyph, atlas, ramp);
 }
 
-// The row cursor on the four rows above the grid. The grid's own cursor is LevelCells'.
+// The row cursor on the four rows above the grid: on the cursor's row, or while a number is entered on the row the
+// mouse points at, where the next click lands. The grid's own cursor is LevelCells'.
 Sprites RowCursor(const kirpich::RotationEditorState& ui, bool blinkOn, const TileAtlas& atlas,
                   std::uint8_t ramp) {
-    if (!blinkOn || ui.entering || ui.row == RotationEditorRow::LEVELS) {
+    const std::optional<RotationEditorRow> row =
+        ui.entering ? (ui.pointed ? std::optional{ui.pointed->row} : std::nullopt) : std::optional{ui.row};
+    if (!blinkOn || !row || *row == RotationEditorRow::LEVELS) {
         return {};
     }
-    return Glyphs("-", kCursorX, rowY(ui.row), kGlyph, atlas, ramp);
+    return Glyphs("-", kCursorX, rowY(*row), kGlyph, atlas, ramp);
 }
 
 // The held preview: the heading, then the words, the seven pieces and the `level` item for the
@@ -134,21 +125,13 @@ retropp::DrawLayer Editor(const kirpich::RotationEditorState& ui,
                           const TileAtlas& atlas, std::uint8_t ramp) {
     return SpriteLayer("rotation-editor-content", kContentZ, {
         Heading(rotations, atlas, ramp),
-        Glyphs("preset", kLabelX, kPresetY, kGlyph, atlas, ramp),
-        PresetValue(ui.preset, rotations, atlas, ramp),
-        systems::rotationEditorPresetCanStep(ui.preset, &rotations, -1)
-            ? Arrow("rotation-editor-preset-left", kPresetLeftArrowX, kPresetY,
-                    ArrowDirection::LEFT, kArrowZ, atlas, ramp)
-            : Sprites{},
-        systems::rotationEditorPresetCanStep(ui.preset, &rotations, +1)
-            ? Arrow("rotation-editor-preset-right", kPresetRightArrowX, kPresetY,
-                    ArrowDirection::RIGHT, kArrowZ, atlas, ramp)
-            : Sprites{},
+        PresetSelector(ui.preset, rotations, atlas, ramp),
         ActionLabel("load preset", RotationEditorRow::LOAD, ui.preset, rotations, atlas, ramp),
         ActionLabel("save preset", RotationEditorRow::SAVE, ui.preset, rotations, atlas, ramp),
         ActionLabel("clear preset", RotationEditorRow::CLEAR, ui.preset, rotations, atlas, ramp),
         RowCursor(ui, blinkOn, atlas, ramp),
         LevelCells(ui, rotations, palettes, blinkOn, atlas, ramp),
+        BackButton(ui.mouseHere, atlas, ramp),
     }, LayerOptions{.regions = LevelCellSwatches(rotations.working)});
 }
 

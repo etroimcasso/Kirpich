@@ -26,6 +26,7 @@
 #include "render/screens/icon_library/icon_library_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
+#include "render/screens/palette_settings/palette_settings_state.h"
 #include "render/screens/profile/profile_state.h"
 #include "render/screens/room/room_screen_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
@@ -44,6 +45,7 @@
 #include "state/playing_field_state.h"
 #include "state/room_state.h"
 #include "state/screen_ui_state.h"
+#include "state/selection_screens_state.h"
 #include "state/sprite_renderer_state.h"
 #include "state/stats_state.h"
 #include "systems/audio_cues.h"
@@ -71,6 +73,10 @@ struct GameContext {
     // whole state space in one place (see state/achievements_screen_state.h).
     AchievementScreenState achievementScreen;
 
+    // The one-player selection screens' own state - whether the mouse is here, for their two arrows. The choices
+    // themselves are the cartridge's, on `flow` (see state/selection_screens_state.h).
+    SelectionScreensState selectionScreens;
+
     // The Display settings screen's own state - which of its rows the cursor is on. The settings it
     // edits are the player's and live outside the game state (see state/display_settings_state.h).
     DisplaySettingsState displaySettings;
@@ -84,6 +90,10 @@ struct GameContext {
     // for a press. The bindings it edits are the player's and live outside the game state (see
     // state/controls_screen_state.h).
     ControlsScreenState controlsScreen;
+
+    // The Palette settings screen's own state - whether the mouse is over the picture. The palette it chooses is the
+    // player's and lives outside the game state (see render/screens/palette_settings/palette_settings_state.h).
+    PaletteSettingsState paletteSettings;
 
     // The palette editor's own state - which row and channel the cursor is on, which preset the
     // actions name, whether a value is being entered, which question is up and whether the held

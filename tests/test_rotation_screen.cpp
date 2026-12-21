@@ -28,6 +28,7 @@
 #include "render/components/color_swatch.h"
 #include "render/components/glyphs.h"
 #include "render/components/level_selector.h"
+#include "render/components/page_arrows.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
 #include "render/palettes.h"
@@ -46,6 +47,13 @@
 #include "systems/settings_screen.h"
 
 namespace {
+
+// Whether the rotation walk can step `delta` from where the settings stand: its own answer, which the selector's
+// arrows must agree with.
+bool walkCanStep(const kirpich::Settings& s, const kirpich::CustomRotations* rotations, int delta) {
+    return kirpich::systems::nextRotationChoice(kirpich::systems::rotationChoiceOf(s, rotations), rotations, delta)
+        .has_value();
+}
 
 namespace layout = kirpich::render::palette_rotation;
 
@@ -184,7 +192,6 @@ GameContext openScreen(const SettingsWiring& wiring) {
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::PALETTE;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
@@ -509,13 +516,13 @@ TEST(RotationScreen, TheValueReadsTheModesNameOrTheSlot) {
     }
 }
 
-// (8) The selector's arrows agree with the walk at every stop: each stands exactly where a press would
-// move. With no rotations behind the screen the walk is the presets alone.
+// (8) The selector's arrows agree with the walk at every stop: each stands exactly where the walk's own step
+// (nextRotationChoice) would move. With no rotations behind the screen the walk is the presets alone.
 TEST(RotationScreen, TheArrowsAgreeWithTheWalkAtEveryStop) {
     for (const Stop& stop : everyStop()) {
         const auto content = spritesOf(draw(RotationScreenState{}, stop.settings, stop.rotations));
-        const bool left  = kirpich::systems::rotationCanStep(stop.settings, &stop.rotations, -1);
-        const bool right = kirpich::systems::rotationCanStep(stop.settings, &stop.rotations, +1);
+        const bool left    = walkCanStep(stop.settings, &stop.rotations, -1);
+        const bool right   = walkCanStep(stop.settings, &stop.rotations, +1);
         EXPECT_EQ(named(content, "rotation-left").has_value(), left) << stop.value;
         EXPECT_EQ(named(content, "rotation-right").has_value(), right) << stop.value;
         if (left) {
@@ -535,16 +542,37 @@ TEST(RotationScreen, TheArrowsAgreeWithTheWalkAtEveryStop) {
                           stop.value);
         }
     }
-    EXPECT_FALSE(kirpich::systems::rotationCanStep(
-        Settings{.paletteRotation = PaletteRotation::OFF}, nullptr, -1));
-    EXPECT_FALSE(kirpich::systems::rotationCanStep(
-        Settings{.paletteRotation = PaletteRotation::RAINBOW}, nullptr, +1));
-    EXPECT_TRUE(kirpich::systems::rotationCanStep(
-        Settings{.paletteRotation = PaletteRotation::RAINBOW}, nullptr, -1));
-    EXPECT_TRUE(kirpich::systems::rotationCanStep(
-        Settings{.paletteRotation = PaletteRotation::CUSTOM}, nullptr, -1));
-    EXPECT_FALSE(kirpich::systems::rotationCanStep(
-        Settings{.paletteRotation = PaletteRotation::CUSTOM}, nullptr, +1));
+}
+
+// The walk's place agrees with its own step at every stop: the left arrow's place has one before it exactly when the
+// walk can step left, the right's one after it exactly when it can step right, and the stop at each neighboring place
+// is the one the walk's step lands on. With no rotations behind it the walk is `off` and the presets, and `C` alone
+// takes the place between the last preset and the first slot.
+TEST(RotationScreen, TheWalksPlaceIsWhereItsStepGoes) {
+    for (const Stop& stop : everyStop()) {
+        const kirpich::systems::WalkPlace place = kirpich::systems::rotationWalkPlace(stop.settings, &stop.rotations);
+        EXPECT_EQ(place.index > 0, walkCanStep(stop.settings, &stop.rotations, -1)) << stop.value;
+        EXPECT_EQ(place.index + 1 < place.count, walkCanStep(stop.settings, &stop.rotations, +1)) << stop.value;
+        for (const int delta : {-1, +1}) {
+            const auto stepped = kirpich::systems::nextRotationChoice(
+                kirpich::systems::rotationChoiceOf(stop.settings, &stop.rotations), &stop.rotations, delta);
+            if (stepped) {
+                EXPECT_EQ(kirpich::systems::rotationChoiceAtPlace(stop.settings, &stop.rotations, place.index + delta),
+                          stepped)
+                    << stop.value << " " << delta;
+            }
+        }
+    }
+    EXPECT_EQ(kirpich::systems::rotationWalkPlace(Settings{.paletteRotation = PaletteRotation::OFF}, nullptr),
+              (kirpich::systems::WalkPlace{.index = 0, .count = 4}));
+    EXPECT_EQ(kirpich::systems::rotationWalkPlace(Settings{.paletteRotation = PaletteRotation::RAINBOW}, nullptr),
+              (kirpich::systems::WalkPlace{.index = 3, .count = 4}));
+    EXPECT_EQ(kirpich::systems::rotationWalkPlace(Settings{.paletteRotation = PaletteRotation::CUSTOM}, nullptr),
+              (kirpich::systems::WalkPlace{.index = 4, .count = 5}))
+        << "C alone stands after the last preset";
+    EXPECT_FALSE(kirpich::systems::rotationChoiceAtPlace(Settings{.paletteRotation = PaletteRotation::CUSTOM}, nullptr,
+                                                         4))
+        << "the off-walk place is no stop";
 }
 
 // (9) With no rotations behind the wiring the selector walks the presets alone: rainbow Right is an
@@ -976,4 +1004,195 @@ TEST(RotationScreen, TheColorSwatchAndTheLevelSelector) {
     EXPECT_EQ(kirpich::render::kLevelSelectorWidth, (x + kirpich::render::kLevelSelectorNumberDx + 8 +
                                                      8) -
                                                         x);
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+kirpich::systems::PointerState moveTo(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true};
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+// One frame with the mouse doing `mouse` and nothing pressed, or `held` held.
+void mouseFrame(Session& s, kirpich::systems::PointerState mouse, std::initializer_list<Action> held = {}) {
+    hold(s.game, held);
+    s.game.joypad.pointer = mouse;
+    kirpich::systems::rotationScreen(s.game, s.wiring, s.rotations);
+}
+
+}  // namespace
+
+// The menu draws the back arrow while the mouse is over the picture and not otherwise; the held preview never does.
+// The screen finds the mouse as it opens, and from its first move after.
+TEST(RotationScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const Settings s{.shadeRamp = kPlayerRamp};
+    EXPECT_FALSE(named(spritesOf(draw(RotationScreenState{}, s, threeSlots())), "back-button"));
+    EXPECT_TRUE(named(spritesOf(draw(RotationScreenState{.mouseHere = true}, s, threeSlots())), "back-button"));
+    EXPECT_FALSE(
+        named(spritesOf(draw(RotationScreenState{.previewing = true, .mouseHere = true}, s, threeSlots())),
+              "back-button"))
+        << "the held preview takes the screen";
+
+    GameContext game;
+    game.joypad.pointer = {.cursor = {60, 100}, .onScreen = true};
+    kirpich::systems::openRotationScreen(game);
+    EXPECT_TRUE(game.rotationScreen.mouseHere) << "a mouse already over the picture";
+
+    Probe   probe;
+    Session session{probe};
+    ASSERT_FALSE(session.ui().mouseHere) << "a mouse that has never moved";
+    mouseFrame(session, moveTo(60, 120));
+    EXPECT_TRUE(session.ui().mouseHere) << "its first move";
+}
+
+// The back arrow, the right button and a click on the down arrow each return to the Palette screen, as B does.
+TEST(RotationScreen, TheMouseLeavesByTheBackArrowTheRightButtonOrTheDownArrow) {
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 40}, .onScreen = true, .rightClicked = true},
+          clickAt(kirpich::render::kPageArrowX + 3, kirpich::render::kPageDownArrowY + 3)}) {
+        Probe   probe;
+        Session session{probe};
+        mouseFrame(session, mouse);
+        EXPECT_EQ(session.game.flow.gameState, GameState::PALETTE_SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(session.sound(), SquareSfxId::CHANGE_SCREEN);
+        EXPECT_EQ(probe.settingsSaves, 0);
+    }
+}
+
+// Moving onto a menu row puts the cursor there and changes nothing; the two rows' bands touch, and nothing over the
+// grid takes the cursor.
+TEST(RotationScreen, TheMouseMovesTheCursorOntoARow) {
+    Probe   probe;
+    Session session{probe};
+    ASSERT_EQ(session.ui().row, RotationScreenRow::SELECTOR);
+    mouseFrame(session, moveTo(150, layout::kEditorY + 11));
+    EXPECT_EQ(session.ui().row, RotationScreenRow::EDITOR);
+    mouseFrame(session, moveTo(0, layout::kEditorY + 12));
+    EXPECT_EQ(session.ui().row, RotationScreenRow::SELECTOR) << "the bands touch";
+    mouseFrame(session, moveTo(40, layout::gridSwatchY(5)));
+    EXPECT_EQ(session.ui().row, RotationScreenRow::SELECTOR) << "the grid is no row";
+    EXPECT_EQ(probe.settingsSaves, 0);
+    EXPECT_EQ(session.mode(), PaletteRotation::OFF);
+}
+
+// A click on the editor item opens the rotation editor, as A does.
+TEST(RotationScreen, AClickOnTheEditorItemOpensTheEditor) {
+    Probe   probe;
+    Session session{probe};
+    mouseFrame(session, clickAt(layout::kLabelX, layout::kEditorY));
+    EXPECT_EQ(session.game.flow.gameState, GameState::ROTATION_EDITOR);
+    EXPECT_EQ(session.sound(), SquareSfxId::CHANGE_SCREEN);
+}
+
+// A click on the selector's words moves to the next stop of the walk, from the last back to the first; a click on
+// one of its arrows steps that way, and on the arrow's column at the end of the walk does nothing. Stepping onto a
+// slot copies it and saves, as the pad's step does.
+TEST(RotationScreen, AClickOnTheWordsCyclesTheRotationAndAnArrowStepsIt) {
+    Probe   probe;
+    Session session{probe};
+    const int y = layout::kSelectorY;
+
+    mouseFrame(session, clickAt(layout::kSelectorLeftArrowX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "the left arrow at off is its end stop";
+    EXPECT_EQ(session.sound(), SquareSfxId::NONE);
+
+    mouseFrame(session, clickAt(layout::kSelectorRightArrowX + 7, y + 7));
+    EXPECT_EQ(session.mode(), PaletteRotation::HOTTER) << "the right arrow steps on";
+    EXPECT_EQ(session.sound(), SquareSfxId::TINK);
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::COLDER) << "the words, to the next";
+    mouseFrame(session, clickAt(layout::kLabelX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::RAINBOW) << "the label is the row's";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::CUSTOM);
+    EXPECT_EQ(probe.rotations.working, probe.rotations.slots[0].progression) << "onto the first slot";
+    EXPECT_EQ(probe.rotationSaves, 1);
+    mouseFrame(session, clickAt(layout::kSelectorLeftArrowX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::RAINBOW) << "the left arrow steps back";
+
+    probe.settings.paletteRotation = PaletteRotation::CUSTOM;
+    probe.rotations.working        = probe.rotations.slots[6].progression;  // the last slot
+    session.game                   = openScreen(session.wiring);            // the screen opened again on it
+    mouseFrame(session, clickAt(layout::kSelectorRightArrowX, y));
+    EXPECT_EQ(probe.rotations.working, probe.rotations.slots[6].progression)
+        << "the right arrow at the last is its end stop";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "the words, round to the first";
+}
+
+// While the held preview is up the mouse does nothing: no click leaves, opens or steps.
+TEST(RotationScreen, TheMouseDoesNothingWhileThePreviewIsHeld) {
+    Probe   probe;
+    Session session{probe};
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), clickAt(layout::kLabelX, layout::kEditorY),
+          clickAt(layout::kSelectorRightArrowX, layout::kSelectorY),
+          kirpich::systems::PointerState{.cursor = {100, 40}, .onScreen = true, .rightClicked = true}}) {
+        mouseFrame(session, mouse, {Action::Select});
+        EXPECT_EQ(session.game.flow.gameState, GameState::PALETTE_ROTATION) << mouse.cursor.x;
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF);
+        EXPECT_EQ(session.ui().row, RotationScreenRow::SELECTOR);
+    }
+}
+
+// The words cycle round from the walk's last place to off, whatever stands last: a preset with no saved slot, a
+// saved slot, or an unsaved working rotation read as C.
+TEST(RotationScreen, AClickOnTheWordsCyclesRoundToOff) {
+    {
+        Probe probe;
+        probe.rotations = CustomRotations{};
+        probe.settings.paletteRotation = PaletteRotation::RAINBOW;
+        Session session{probe};
+        mouseFrame(session, clickAt(layout::kSelectorValueX, layout::kSelectorY));
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "rainbow, with no slot after it";
+    }
+    {
+        Probe probe;
+        probe.rotations = CustomRotations{};
+        probe.rotations.working        = distinct(5);
+        probe.settings.paletteRotation = PaletteRotation::CUSTOM;
+        Session session{probe};
+        mouseFrame(session, clickAt(layout::kSelectorValueX, layout::kSelectorY));
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "an unsaved rotation, with no slot after it";
+    }
+    {
+        Probe probe;
+        probe.settings.paletteRotation = PaletteRotation::CUSTOM;
+        probe.rotations.working        = probe.rotations.slots[6].progression;
+        Session session{probe};
+        mouseFrame(session, clickAt(layout::kSelectorValueX, layout::kSelectorY));
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "the last slot";
+    }
+}
+
+// Two slots holding the same rotation are two stops, and the selector keeps the one it stands on: the words cycle
+// slot 1, slot 4, slot 7 - a copy of slot 1 - and round to off, and the value reads the slot stood on.
+TEST(RotationScreen, TwoSlotsHoldingTheSameRotationAreTwoStops) {
+    Probe probe;
+    probe.rotations.slots[6].progression = probe.rotations.slots[0].progression;  // slot 7 a copy of slot 1
+    probe.settings.paletteRotation       = PaletteRotation::RAINBOW;
+    Session   session{probe};
+    const int y = layout::kSelectorY;
+
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{4}) << "slot 1";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{5}) << "slot 4";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{6}) << "slot 7, the copy";
+    EXPECT_EQ(probe.rotations.working, probe.rotations.slots[6].progression);
+    expectSprites(spritesOf(draw(session.ui(), probe.settings, probe.rotations)),
+                  kirpich::render::Glyphs("C07", layout::kSelectorValueX, layout::kSelectorY, 8, kAtlas,
+                                          kPlayerRamp),
+                  "the copy reads as itself");
+    mouseFrame(session, clickAt(layout::kSelectorRightArrowX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{6}) << "the right arrow at the last slot is its end stop";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "the words, round to off";
+    EXPECT_EQ(session.ui().place, std::optional<int>{0});
 }

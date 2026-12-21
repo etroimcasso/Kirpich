@@ -1,7 +1,8 @@
 #pragma once
 
 // What the rotation screen is currently showing: which of its two rows the cursor is on, whether the
-// held preview has taken the screen, and which level the preview shows.
+// held preview has taken the screen, which level the preview shows, and whether the mouse is over the
+// picture.
 //
 // This is the screen's own state, not the player's. The rotation it chooses is a setting
 // (Settings::paletteRotation) and the rotations it chooses among live in state/custom_rotations.h;
@@ -13,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace kirpich {
 
@@ -38,6 +40,14 @@ struct RotationScreenState {
     // The level the held preview shows, 0-9. It keeps its value from one hold to the next while the
     // screen is open.
     std::uint8_t previewLevel = 0;
+
+    // Whether the mouse is over the picture, which is when the menu draws the back arrow (systems/back_button.h).
+    bool mouseHere = false;
+
+    // The selector's place on the rotation walk since it last moved: the stop it landed on, a slot by its number,
+    // so of two slots holding the same rotation it is the one stepped onto. Nothing until it moves; the place is
+    // then read from the settings (systems::rotationWalkPlace).
+    std::optional<int> place;
 
     void reset() { *this = RotationScreenState{}; }
 

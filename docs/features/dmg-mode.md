@@ -135,7 +135,7 @@ The renderer's grid setting reaches it when the settings change — at launch, a
 | The screen | `src/render/screens/dmg_screen/` — its state (`DmgScreenState`: the row and the sliding piece's offset and direction), its logic (`openDmgScreen`, `dmgScreen`, `installDmgScreen`), its layout, its rows' options (`row_options.h`) and `DmgScreen`, each row the shared selector (`render/components/selector.h`, `systems/selector.h`); `GameState::DMG_SCREEN` (`0x61`) |
 | The sliding piece | `src/render/components/sliding_piece.h` / `.cpp` — `SlidingPiece`, one piece at an offset along a track |
 | The Display screen's Down and arrow | `src/systems/display_settings_screen.cpp` (Down from `aspect` opens the DMG screen; `openDisplaySettings` takes the row to open on) and `src/render/screens/display_settings/screen.cpp` |
-| The notes | `src/render/components/dmg_note.h` and `dmg_tint_note.h`, placed by `settingsDmgNote`, `settingsDmgTintNote` and `settingsLockedPaletteLabel` in `src/render/settings_overlay.h` |
+| The notes | `src/render/components/dmg_note.h` and `dmg_tint_note.h`, placed by `SettingsScreen` in `src/render/screens/settings/screen.cpp`, which also draws the locked palette row's label dimmed |
 | The build | `src/CMakeLists.txt` — `retropp_autocompile_shaders(kirpich-lib)`, which compiles the stage into the binary |
 
 The look grew the settings document from twelve bytes to nineteen, over two schema versions: **version 10**, with a registered `9 → 10` migration that appends the look **OFF**, its tint, ghost and grid on and the contrast at 5; and **version 11**, with a registered `10 → 11` migration that appends the shadow and the texture on. An older document migrates on the way in rather than being read short.

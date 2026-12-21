@@ -17,13 +17,12 @@
 //     each game type's, two-player play's, and the achievements. It is opened from the title
 //     screen's stats item once the toggle is on, and it is where statistics and achievements meet.
 //   - the branch each row but the achievements opens, a paged screen (systems/page_screen.h) whose
-//     pages are the content in systems/stats_pages.h. One instance serves all five: which row was
+//     pages are the content in render/screens/stats_pages/stats_pages.h. One instance serves all five: which row was
 //     taken is recorded on ScreenUiState, and the pages fork on it. The achievements row opens the
 //     achievements screen (systems/achievements_screen.h) instead.
 //
-// The option count is published for the render layer, whose arrow rule needs to know how many options
-// the shown carousel holds (render/settings_overlay.h, carouselArrows). It is static-asserted against
-// the table in the .cpp, so the two cannot drift.
+// The option count is published so the number of options the toggle's carousel holds can be read without
+// its table. It is static-asserted against the table in the .cpp, so the two cannot drift.
 
 #include <cstddef>
 #include <functional>
@@ -39,19 +38,19 @@ class GameStateDispatcher;
 // How many options the statistics toggle's screen offers. One by nature, as the ghost screen's is.
 inline constexpr std::size_t kStatsOptionCount = 1;
 
-// Enter the chooser from the title screen: take the title screen's picture so it can be put back
-// untouched, and record it as the screen to come back to.
+// Enter the chooser from the title screen: borrow the title screen's frame timer and demo gate
+// (enterPortScreen, systems/settings_screen.h), cue the screen change, and open the list on STATS_MENU,
+// recording the title screen as the screen to come back to. The title screen's own picture is never
+// touched, so B out of the chooser returns to it as it was, with what was borrowed given back.
 //
-// The title screen's own init would rebuild the picture, but it also clears the round just played,
-// re-cues the music and re-arms the attract countdown - so coming back through it would be a reset
-// rather than a return.
+// The return is to TITLE_SCREEN, not to the title screen's init: that would clear the round just played,
+// re-cue the music and re-arm the attract countdown - a reset rather than a return.
 void openStatsMenu(GameContext& game);
 
-// Install the statistics screens - the toggle's carousel on INIT_STATS_SCREEN/STATS_SCREEN, the
-// statistics screen on INIT_STATS_MENU/STATS_MENU, and the branch on INIT_STATS_PAGE/STATS_PAGE -
-// with the toggle bound to `settings`' flag.
-// `changed` fires on every toggle, which is where the host applies and saves; the settings wiring is
-// what leaving the toggle's screen repaints.
+// Install the statistics screens - the toggle's carousel on STATS_SCREEN, the statistics screen on
+// STATS_MENU, and the branch on STATS_PAGE - with the toggle bound to `settings`' flag. `changed` fires
+// on every toggle, which is where the host applies and saves; leaving the toggle's screen returns to the
+// settings screen through the settings wiring.
 //
 // `settings` is held by reference in the installed handlers, so it must outlive the dispatcher - the
 // same lifetime the settings wiring's own pointer already demands.

@@ -127,6 +127,8 @@ mode and carries the switch itself; with it on, the config screen's game-type bo
 of choices to two — A and B on top, C below, and a fourth cell left empty for whatever comes next.
 With it off the config screen is the cartridge's, cell for cell, and Type C cannot be reached at all.
 
+The screen takes the mouse: moving onto the switch's row shows the cursor, a click on its words turns the modes on or off and a click on its arrow turns them the way it points, and the right button or a click on the back arrow at the top left returns to the settings screen.
+
 Its scores are kept in a table of its own, in the same document as the other two.
 
 ## Open questions / future work

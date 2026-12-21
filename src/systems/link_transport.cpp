@@ -289,6 +289,7 @@ void LinkTransport::reopen() {
     members_.clear();
     profiles_.clear();
     relay_.reset();
+    finishedOpponent_ = -1;
     matchPeers_.reset();
     lastWatchedScreen_.reset();
     lastWatchedField_.reset();
@@ -516,6 +517,12 @@ void LinkTransport::drain(GameContext& game) {
 
     if (accepted_) {
         applyArrivals(game);
+    } else if (finishedOpponent_ >= 0) {
+        applyWaiting(game, finishedOpponent_);
+        if (std::none_of(waiting_.begin(), waiting_.end(),
+                         [this](const Waiting& w) { return w.peer == finishedOpponent_; })) {
+            finishedOpponent_ = -1;
+        }
     }
 
     // An accepted peer that was there at the last drain and is gone now has left - the other copy
@@ -534,7 +541,13 @@ void LinkTransport::drain(GameContext& game) {
 }
 
 void LinkTransport::applyArrivals(GameContext& game) {
-    net::Peer from = link_->peer(peer_);
+    readArrivals(peer_);
+    applyWaiting(game, peer_);
+}
+
+// Everything `peer` has sent since the last read, queued behind what still waits, in the order it was sent.
+void LinkTransport::readArrivals(int peer) {
+    net::Peer from = link_->peer(peer);
 
     // Each message is read on its own, so the reads are merged back into the order the peer sent them:
     // the interrupt has to see a clock and a reply in the order they crossed, a block, a list or the rules
@@ -601,9 +614,8 @@ void LinkTransport::applyArrivals(GameContext& game) {
     std::sort(arrivals_.begin(), arrivals_.end(),
               [](const Arrival& a, const Arrival& b) { return a.sequence < b.sequence; });
 
-    // Everything read is queued behind what still waits, in the order it was sent.
-    const auto queue = [this](PeerMessage message) {
-        waiting_.push_back(Waiting{.peer = peer_, .message = std::move(message)});
+    const auto queue = [this, peer](PeerMessage message) {
+        waiting_.push_back(Waiting{.peer = peer, .message = std::move(message)});
     };
     for (const Arrival& arrival : arrivals_) {
         switch (arrival.message) {
@@ -633,13 +645,15 @@ void LinkTransport::applyArrivals(GameContext& game) {
                 break;  // the pairing's, read before anything the accepted peer sends; a RESULT is the room host's
         }
     }
+}
 
-    // Then applied, in that order, one CLOCK or SHIFT at most: the second, and all behind it, wait for the next
-    // drain, so the protocol reads each transfer before another arrives. What waits from a peer this copy no
-    // longer talks to is dropped; applying a LEFT or an OPPONENT_LEFT can end the conversation.
+// What waits from `peer` is applied in the order it was sent, one CLOCK or SHIFT at most: the second, and all
+// behind it, wait for the next drain, so the protocol reads each transfer before another arrives. What waits from
+// any other peer is dropped; applying a LEFT or an OPPONENT_LEFT can end the conversation.
+void LinkTransport::applyWaiting(GameContext& game, int peer) {
     bool transferApplied = false;
     while (!waiting_.empty()) {
-        if (waiting_.front().peer != peer_) {
+        if (waiting_.front().peer != peer) {
             waiting_.pop_front();
             continue;
         }
@@ -895,21 +909,31 @@ void LinkTransport::serveAsRoom(GameContext& game) {
         departRoom(game, peer);
     }
 
+    // The relay runs before the reports are read: a player sends its report a frame after its last barrier code,
+    // and the other player still waits on that code when the report ends the match.
+    if (relay_) {
+        relayFrom(game, relay_->first, relay_->second);
+        relayFrom(game, relay_->second, relay_->first);
+    }
+
     // The first report of the match ends it; the second finds no match; a report owed for a match before this
-    // one is dropped.
+    // one is dropped. When the host's opponent reports while the host's own copy is still in the match, what the
+    // opponent sent before its report is still applied to the host's copy (finishedOpponent_).
     for (const net::Arrived<ResultFrame>& result : link_->arrived<ResultFrame>(LinkMessage::RESULT)) {
         if (!takeReport(result.peer)) {
             continue;
         }
         const std::optional<int> seated = room_->seatOf(result.peer);
         if (room_->match() && seated && *seated <= 1) {
+            const bool hostStillPlaying =
+                accepted_ && result.peer == peer_ &&
+                std::find(owedReports_.begin(), owedReports_.end(), kHostSeat) != owedReports_.end();
+            if (hostStillPlaying) {
+                readArrivals(peer_);
+                finishedOpponent_ = peer_;
+            }
             finishMatch(game, result.value.won ? *seated : 1 - *seated);
         }
-    }
-
-    if (relay_) {
-        relayFrom(game, relay_->first, relay_->second);
-        relayFrom(game, relay_->second, relay_->first);
     }
     feedWatchers(game);
 
@@ -1106,6 +1130,7 @@ bool LinkTransport::startRoomMatch(GameContext& game) {
     // Reports still owed for the last match are late from here on; the new match is owed its two players'.
     lateReports_.insert(lateReports_.end(), owedReports_.begin(), owedReports_.end());
     owedReports_ = {master.peer, slave.peer};
+    finishedOpponent_ = -1;
 
     // Every watcher starts the match with nothing of it, as each member's copy does on its MATCH_START, so the
     // feed sends only what has changed from there.

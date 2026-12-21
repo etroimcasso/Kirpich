@@ -8,7 +8,7 @@
 namespace kirpich::render {
 
 bool resetConfirmShown(kirpich::GameState state) noexcept {
-    return state == kirpich::GameState::INIT_RESET_CONFIRM || state == kirpich::GameState::RESET_CONFIRM;
+    return state == kirpich::GameState::RESET_CONFIRM;
 }
 
 Layers ResetConfirm(const kirpich::ScreenUiState& ui, bool blinkOn, const TileAtlas& atlas,

@@ -2,7 +2,7 @@
 
 // The words that say a round's palette follows its level: "(rotating)", through the ramp's dim font
 // palette. Drawn while Settings::paletteRotation is not OFF; the settings screen places it under its
-// palette row (render/settings_overlay.h).
+// palette row (SettingsScreen, render/screens/settings/screen.h).
 
 #include <cstdint>
 #include <string_view>

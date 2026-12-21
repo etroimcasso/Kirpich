@@ -1,7 +1,7 @@
 #pragma once
 
-// What the Controls screen is currently showing: which cell the cursor is on, and whether the screen is
-// waiting for a press.
+// What the Controls screen is currently showing: which cell the cursor is on, whether the screen is
+// waiting for a press, and whether the mouse is over the picture.
 //
 // This is the screen's own state, not the game's or the player's. What the player has bound lives in
 // state/controls.h and outlives a reset; where the cursor sits and whether the screen is listening do
@@ -84,6 +84,9 @@ struct ControlsScreenState {
     // holding can mean a different action on the next frame than on this one - and the game reads a
     // held action it did not have last frame as a fresh press.
     bool awaitingRelease = false;
+
+    // Whether the mouse is over the picture, which is when the bindings draw the back arrow (systems/back_button.h).
+    bool mouseHere = false;
 
     void reset() { *this = ControlsScreenState{}; }
 

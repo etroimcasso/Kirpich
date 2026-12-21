@@ -11,8 +11,9 @@
 //     if (mouseGoesBack(game.joypad.pointer)) leave(game);
 //
 // It draws nothing and names no drawing type; its picture is the BackButton component
-// (render/components/back_button.h), handed the same field. The connect screens, the profile, the edit profile menu,
-// the username's name screen, the icon library, the icon editor's Start menu and the palette editor each have one.
+// (render/components/back_button.h), handed the same field. The port's screens outside play that take the mouse and
+// have a way back draw one, and so does the cartridge's one-player config screen; the DMG screen, whose way back is
+// its up arrow, does not. Its mirror for going on is the forward arrow (systems/forward_button.h).
 
 #include <retropp/geometry.h>  // Vec2i
 

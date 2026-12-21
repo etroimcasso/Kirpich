@@ -106,6 +106,12 @@ section above, and clamping when that row is shorter. A vertical step therefore 
 at a page boundary as it does inside a page — which is the whole point of making the set one walk.
 Dropping the column at the boundary undoes it: the player is walking a grid, and then suddenly is not.
 
+### The mouse reaches every section
+
+The screen takes the mouse as every screen outside play does. Moving onto a badge puts the cursor on it and a click opens it; with a badge open, a click anywhere, or the right button, closes it. The back arrow at the top left, drawn while the mouse is over the picture, and the right button leave the screen.
+
+A mouse alone could not leave the first section, because the walk turns sections only at the grid's edges, which a mouse never crosses. So the grid carries the shared page arrows, one above the heading while a section precedes and one below the grid while one follows, and a click on one turns the section exactly as Up on the top row and Down on the bottom row do. The owner, asked whether the screen gains them or the pad alone reaches other sections: *"yes"* (2026-12-19).
+
 ### The cursor is its own object
 
 The selected badge is marked by four corner brackets drawn around it, not by recolouring or
@@ -151,6 +157,8 @@ Neither handler knows a notice exists, and the name-entry fork downstream is unt
 Several achievements can land in one round, and they are shown one after another rather than stacked:
 a badge, its title, its criterion, and a press for the next. No heading: a badge and its name say what
 has happened.
+
+A left click anywhere over the picture is the press, here and on the game-over screen before it: *"the game over screen / game end screen should be clickable with the mouse too, left click should move it forward, as it should on the achievement unlocked notifications that appear after a game"*.
 
 Each banner arrives on the level-up cue — the game's own reward sound, and an achievement is the same
 kind of event. Only an arriving banner cues; the press that ends the notice does not, because nothing

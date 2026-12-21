@@ -3,7 +3,7 @@
 #include <cstddef>
 
 #include "render/components/glyphs.h"
-#include "render/components/option_row.h"  // optionPixels, optionHeadingX, kOptionHeadingY, kOptionCell
+#include "render/components/cell_grid.h"  // optionPixels, optionHeadingX, kOptionHeadingY, kOptionCell
 #include "render/components/sprite_layer.h"
 #include "systems/settings_screen.h"       // the confirm's rows and columns
 

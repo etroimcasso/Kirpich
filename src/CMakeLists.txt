@@ -38,7 +38,6 @@ add_library(kirpich-lib STATIC
     systems/page_screen.cpp
     systems/enhancement_screens.cpp
     systems/stats_screens.cpp
-    systems/stats_pages.cpp
     systems/title_screens.cpp
     systems/serial_link.cpp
     systems/link_notice.cpp
@@ -94,9 +93,7 @@ add_library(kirpich-lib STATIC
     render/components/tile_layer.cpp
     render/components/selection_corners.cpp
     render/components/glyphs.cpp
-    render/components/option_row.cpp
     render/components/page_arrows.cpp
-    render/components/scroller_arrows.cpp
     render/components/piece_shape.cpp
     render/components/piece_preview.cpp
     render/components/palette_preview.cpp
@@ -105,6 +102,10 @@ add_library(kirpich-lib STATIC
     render/components/level_selector.cpp
     render/components/yes_no_question.cpp
     render/components/back_button.cpp
+    render/components/forward_button.cpp
+    render/mouse_pause_field.cpp
+    render/components/body_lines.cpp
+    render/components/heart_glyph.cpp
     render/components/text_field.cpp
     render/components/number_entry.cpp
     render/components/selector.cpp
@@ -175,12 +176,22 @@ add_library(kirpich-lib STATIC
     render/screens/palette_settings/ramp_swatch.cpp
     render/screens/palette_settings/screen.cpp
     render/screens/settings/reset_confirm.cpp
-    render/settings_overlay.cpp
-    render/stats_pages.cpp
+    render/screens/settings/screen.cpp
+    render/screens/carousel/screen.cpp
+    render/screens/mode_screen/screen.cpp
+    render/screens/list/screen.cpp
+    render/screens/page/page_frame.cpp
+    render/screens/stats_pages/pieces_grid.cpp
+    render/screens/stats_pages/screen.cpp
+    render/screens/stats_pages/stat_line.cpp
+    render/screens/stats_pages/stats_pages.cpp
+    render/screens/about/about.cpp
+    render/screens/about/screen.cpp
     render/config_section.cpp
     render/dmg_mode.cpp
     render/ghost_piece.cpp
     render/heart_indicator.cpp
+    render/top_score_name_arrows.cpp
     render/type_c_difficulty.cpp
     vm/piece_random.cpp
     vm/garbage_fill.cpp

@@ -66,12 +66,16 @@
 #include "assets/first_start.h"
 #include "assets/winner_pictures.h"
 #include "render/background.h"
+#include "render/components/back_button.h"
+#include "render/components/forward_button.h"
 #include "render/components/tile_layer.h"
+#include "render/mouse_pause_field.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
 #include "render/face_pixels.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/top_score_name_arrows.h"
 #include "render/icon_library.h"
 #include "render/icon_sheet.h"
 #include "render/opponent_field.h"
@@ -83,6 +87,8 @@
 #include "render/screens/connect/screen.h"
 #include "render/screens/controls/screen.h"
 #include "render/screens/display_settings/screen.h"
+#include "render/screens/about/about.h"
+#include "render/screens/about/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "render/screens/dmg_screen/screen.h"
 #include "render/screens/first_launch/first_launch.h"
@@ -105,10 +111,13 @@
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "render/screens/rotation_editor/screen.h"
 #include "render/screens/palette_settings/screen.h"
+#include "render/screens/carousel/screen.h"
+#include "render/screens/list/screen.h"
+#include "render/screens/mode_screen/screen.h"
 #include "render/screens/settings/reset_confirm.h"
-#include "render/settings_overlay.h"
+#include "render/screens/settings/screen.h"
+#include "render/screens/stats_pages/screen.h"
 #include "render/sprites.h"
-#include "render/stats_pages.h"
 #include "render/tile_atlas.h"
 #include "render/two_player_names.h"
 #include "render/two_player_pause.h"
@@ -640,6 +649,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // DMG screen, opened by the Display screen's Down, switches the look through the same wiring.
     kirpich::systems::installDisplaySettingsScreen(dispatcher, settingsWiring);
     kirpich::systems::installDmgScreen(dispatcher, settingsWiring);
+    kirpich::systems::installAboutScreen(dispatcher, settingsWiring);
     const kirpich::systems::CustomPaletteWiring paletteWiring{
         .palettes = &palettes,
         .apply =
@@ -688,8 +698,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             },
         });
 
-    // The screens a settings row opens: the ghost piece's, the fixes carousel, and the new-modes
-    // screen. What each one says and which flag it binds belong to the unit
+    // The screens a settings row opens: the ghost piece's, the fixes carousel, the name digits' and the
+    // new-modes screen. What each one says and which flag it binds belong to the unit
     // (systems/enhancement_screens.h); what arrives from here is the settings they edit and the
     // seam a change fires, which is the same one every settings row already uses.
     const auto settingChanged = [&] {
@@ -1273,11 +1283,65 @@ int main(int /*argc*/, char* /*argv*/[]) {
             return;
         }
 
+        // The settings screen, over whatever it was opened from.
+        if (kirpich::render::settingsScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::SettingsScreen(
+                game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
+                game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
         // The question the settings screen asks before a row erases something or ends the game.
         if (kirpich::render::resetConfirmShown(game.flow.gameState)) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ResetConfirm(game.screens, game.screens.cursorVisible, tiles,
                                                           paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The About page above the settings screen's first page, with the build's version.
+        if (game.flow.gameState == kirpich::GameState::ABOUT_SCREEN) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::AboutScreen(KIRPICH_VERSION, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The screens the settings screen's enhancement rows open: the carousels, each showing what its instance
+        // was installed with, and the new-modes screen.
+        if (kirpich::render::carouselScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::CarouselScreen(
+                game.screens, kirpich::systems::carouselWiringFor(game.flow.gameState),
+                game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::modeScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ModeScreen(game.screens, kirpich::systems::modeScreenWiring(),
+                                                        game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The statistics screen, showing what its instance was installed with, and the pages its rows open.
+        if (kirpich::render::listScreenShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::ListScreen(game.screens, game,
+                                                        kirpich::systems::listWiringFor(game.flow.gameState),
+                                                        game.screens.cursorVisible, tiles, paletteIndex);
+            submit(screen);
+            return;
+        }
+        if (kirpich::render::statsPagesShown(game.flow.gameState)) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::StatsPagesScreen(
+                game.screens, game.stats, kirpich::systems::achievementsUnlocked(game),
+                kirpich::systems::achievementsTotal(), game.screens.cursorVisible, tiles, paletteIndex);
             submit(screen);
             return;
         }
@@ -1305,7 +1369,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             case kirpich::GameState::PALETTE_SETTINGS: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::PaletteSettingsScreen(
-                    settings, palettes, game.screens.cursorVisible, tiles);
+                    game.paletteSettings, settings, palettes, game.screens.cursorVisible, tiles);
                 submit(screen);
                 return;
             }
@@ -1357,32 +1421,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
         kirpich::render::composeSprites(game.engine, game.oamSources, game.display.sheet, simTicks,
                                         tiles, sprites, paletteIndex, hiddenObjects);
 
-        // The settings screen's page arrow is the game's selector tile stood on end, which an object
-        // cannot express — the hardware has two flips and no quarter turn — so it joins the object
-        // buffer's sprites here rather than going through it. The DMG note under the display row, the
-        // rotation note or the DMG tint note under the palette row, and the palette row's dimmed label
-        // while the DMG tint holds the palette join them the same way, gated rather than written into
-        // the map.
         retropp::FrameDrawState frame;
-
-        if (game.flow.gameState == kirpich::GameState::SETTINGS) {
-            const auto arrows =
-                kirpich::render::settingsPageArrows(game.screens, paletteIndex, tiles);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-            const auto dmgNote =
-                kirpich::render::settingsDmgNote(game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), dmgNote.begin(), dmgNote.end());
-            const auto note =
-                kirpich::render::settingsRotationNote(game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), note.begin(), note.end());
-            const auto tintNote =
-                kirpich::render::settingsDmgTintNote(game.screens, settings, paletteIndex, tiles);
-            sprites.insert(sprites.end(), tintNote.begin(), tintNote.end());
-            const auto lockedLabels = kirpich::render::settingsLockedLabels(
-                game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
-                paletteIndex, tiles);
-            sprites.insert(sprites.end(), lockedLabels.begin(), lockedLabels.end());
-        }
 
         // The heart-mode indicator, beside a difficulty screen's heading. Gated rather than written
         // into the map, so leaving the screen takes it off the display with nothing to undo.
@@ -1408,47 +1447,24 @@ int main(int /*argc*/, char* /*argv*/[]) {
             sprites.insert(sprites.end(), values.begin(), values.end());
         }
 
-        // A carousel's option arrows are the same stood-up selector, drawn under the same rule:
-        // only where there is an option in that direction. Each instance reports its own count.
-        if (game.flow.gameState == kirpich::GameState::FIXES_SCREEN ||
-            game.flow.gameState == kirpich::GameState::GHOST_SCREEN ||
-            game.flow.gameState == kirpich::GameState::NAME_DIGITS_SCREEN ||
-            game.flow.gameState == kirpich::GameState::STATS_SCREEN) {
-            std::size_t count = kirpich::systems::kGhostOptionCount;
-            if (game.flow.gameState == kirpich::GameState::FIXES_SCREEN) {
-                count = kirpich::systems::kFixesOptionCount;
-            } else if (game.flow.gameState == kirpich::GameState::NAME_DIGITS_SCREEN) {
-                count = kirpich::systems::kNameDigitsOptionCount;
-            } else if (game.flow.gameState == kirpich::GameState::STATS_SCREEN) {
-                count = kirpich::systems::kStatsOptionCount;
+        // The top-score name entry's up and down arrows over the picked cell, while the mouse is over the
+        // picture (render/top_score_name_arrows.h).
+        if (kirpich::systems::topScoreNaming(game)) {
+            const kirpich::render::Sprites arrows = kirpich::render::TopScoreNameArrows(
+                game.selectionScreens.mouseHere, game.highScores.newScoreRank,
+                game.highScores.nameEntryColumn, tiles, paletteIndex);
+            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
+        }
+
+        // The one-player selection screens' back and forward arrows, while the mouse is over the picture; the
+        // forward arrow grows and shrinks with the simulation's ticks (systems/menu_screens.h § The arrows).
+        if (kirpich::systems::selectionArrowsShown(game)) {
+            const bool mouseHere = game.selectionScreens.mouseHere;
+            for (const kirpich::render::Sprites& arrow :
+                 {kirpich::render::BackButton(mouseHere, tiles, paletteIndex),
+                  kirpich::render::ForwardButton(mouseHere, simTicks, tiles, paletteIndex)}) {
+                sprites.insert(sprites.end(), arrow.begin(), arrow.end());
             }
-            const auto arrows = kirpich::render::carouselArrows(game.screens, paletteIndex,
-                                                                tiles, count);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-        }
-
-        // A list screen's two end indicators, under the same rule: only where there is more list
-        // that way. How long the list is was recorded by the screen as it painted.
-        if (game.flow.gameState == kirpich::GameState::STATS_MENU) {
-            const auto arrows =
-                kirpich::render::listArrows(game.screens, paletteIndex, tiles);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-        }
-
-        // A paged screen's two arrows, under the same rule again: only where there is another page.
-        if (game.flow.gameState == kirpich::GameState::STATS_PAGE) {
-            const auto arrows =
-                kirpich::render::statsPageArrows(game.screens, paletteIndex, tiles);
-            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
-        }
-
-        // The seven shapes on a statistics pieces page. They are the game's own piece art, several
-        // tiles wide and see-through at their lightest shade, so they are placed by pixel beside the
-        // counts the page writes into the map rather than written into cells themselves.
-        if (kirpich::render::statsPieceShapesShown(game.flow.gameState, game.screens)) {
-            const auto shapes =
-                kirpich::render::statsPieceShapeSprites(game.screens, tiles, paletteIndex);
-            sprites.insert(sprites.end(), shapes.begin(), shapes.end());
         }
 
         // The two players on the cartridge's two-player screens: an icon where a player's face would be, the
@@ -1520,9 +1536,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::render::twoPlayerPauseShown(game)) {
             for (retropp::DrawLayer& layer : kirpich::render::TwoPlayerPauseScreen(
                      /*canContinue=*/game.link.pausedHere, /*roomHint=*/kirpich::systems::hostsRoomRound(game),
-                     tiles, paletteIndex)) {
+                     /*mouseHere=*/game.screens.pauseMouseHere, tiles, paletteIndex)) {
                 frame.layers.push_back(std::move(layer));
             }
+        }
+        // A one-player pause is its own map; while the mouse is over the picture its words say to click, the paused
+        // field drawn over the map's with them.
+        if (kirpich::render::mousePauseFieldShown(game)) {
+            frame.layers.push_back(kirpich::render::MousePauseField(tiles, paletteIndex));
         }
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);

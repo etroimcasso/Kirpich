@@ -1,9 +1,11 @@
-// The statistics pages — behavioral tests over src/systems/stats_pages.h and the shapes the render
-// bridge draws beside their counts (src/render/stats_pages.h).
+// The statistics pages — behavioral tests over their content and law
+// (src/render/screens/stats_pages/stats_pages.h) and their picture (StatsPagesScreen, screen.h beside it), the
+// pieces grid among it (pieces_grid.h).
 //
-// Device-free: the pages are pure logic over the game-state aggregate, and the sprites are asked for
-// as the frame would ask. The screens are the port's own, so every asserted value comes from the
-// surface's stated contract rather than from tetris.asm.
+// Device-free: the pages are pure logic over the game-state aggregate, and the picture is read back from the
+// layers the screen function returns - its text and hearts into the cell grid (layer_test::cellsOf), so a figure
+// is asserted at the cell it stands on. The screens are the port's own, so every asserted value comes from the
+// surface's stated contract.
 
 #include <gtest/gtest.h>
 
@@ -21,7 +23,11 @@
 #include <kirpich/piece_kind.h>
 
 #include "data/charmap.h"
-#include "render/stats_pages.h"
+#include "layer_test_support.h"
+#include "render/screens/stats_pages/pieces_grid.h"
+#include "render/screens/stats_pages/screen.h"
+#include "render/screens/stats_pages/stat_line.h"
+#include "render/screens/stats_pages/stats_pages.h"
 #include "retropp/input.h"
 #include "state/display_state.h"
 #include "state/screen_ui_state.h"
@@ -29,10 +35,9 @@
 #include "systems/game_context.h"
 #include "systems/page_screen.h"
 #include "systems/rising_floor.h"
-#include "systems/screen_stack.h"
 #include "systems/settings_screen.h"
 #include "systems/stats.h"
-#include "systems/stats_pages.h"
+#include "systems/achievements.h"
 
 namespace {
 
@@ -121,7 +126,7 @@ struct Screen {
         game.screens.statsVariant   = kStatAxisAll;
         game.screens.statsPickerRow = 0;
         game.screens.statsFilter    = kirpich::StatFilter{};
-        kirpich::systems::initPageScreen(game, wiring, GameState::STATS_PAGE);
+        kirpich::systems::openPageScreen(game, GameState::STATS_PAGE);
     }
 
     void step(std::initializer_list<Action> as) {
@@ -131,7 +136,13 @@ struct Screen {
         kirpich::systems::pageScreen(game, wiring);
     }
 
-    [[nodiscard]] const BackgroundMap& map() const { return game.display.map; }
+    // What the screen draws, and its text and hearts read back into the cell grid.
+    [[nodiscard]] layer_test::Sprites sprites() const {
+        return layer_test::contentOf(kirpich::render::StatsPagesScreen(
+            game.screens, game.stats, kirpich::systems::achievementsUnlocked(game),
+            kirpich::systems::achievementsTotal(), game.screens.cursorVisible, layer_test::markedAtlas(), 0));
+    }
+    [[nodiscard]] BackgroundMap map() const { return layer_test::cellsOf(sprites()); }
 };
 
 // A slice whose every field is distinct and derived from its position, so a figure printed under the
@@ -253,12 +264,15 @@ TEST(StatsPages, EveryFigureLandsUnderItsOwnLabel) {
 // (3) A figure's value ends at the shared column whatever width it was asked for, so the numbers line
 // up down the page and the label has whatever is left.
 TEST(StatsPages, AFiguresValueEndsAtTheSharedColumn) {
-    BackgroundMap map{};
-    for (auto& row : map) row.fill(kSpace);
-
-    kirpich::systems::statLine(map, 5, "one", 7, 1);
-    kirpich::systems::statLine(map, 6, "three", 123456, 3);
-    kirpich::systems::statLine(map, 7, "five", 1234567890, 5);
+    using kirpich::render::StatLine;
+    const auto atlas = layer_test::markedAtlas();
+    layer_test::Sprites lines;
+    for (const layer_test::Sprites& line :
+         {StatLine("one", 7, 1, 5, atlas, 0), StatLine("three", 123456, 3, 6, atlas, 0),
+          StatLine("five", 1234567890, 5, 7, atlas, 0), StatLine("narrow", 123456, 2, 8, atlas, 0)}) {
+        lines.insert(lines.end(), line.begin(), line.end());
+    }
+    const BackgroundMap map = layer_test::cellsOf(lines);
 
     EXPECT_EQ(digitsAt(map, 5, kStatsValueEndCol - 1, 2), " 7");
     EXPECT_EQ(digitsAt(map, 6, kStatsValueEndCol - 5, 6), "123456");
@@ -270,7 +284,6 @@ TEST(StatsPages, AFiguresValueEndsAtTheSharedColumn) {
 
     // A value wider than its field draws what the printer draws - the low digits - rather than
     // running into the label.
-    kirpich::systems::statLine(map, 8, "narrow", 123456, 2);
     EXPECT_EQ(digitsAt(map, 8, kStatsValueEndCol - 3, 4), "3456");
     EXPECT_EQ(map[8][kStatsValueEndCol - 4], kSpace);
 }
@@ -369,8 +382,7 @@ TEST(StatsPages, TheFiguresFollowThePicker) {
 TEST(StatsPages, TheWalkAndThePageTurnAreOneMotion) {
     Screen typeB;
     typeB.game.flow.gameState = GameState::STATS_MENU;
-    ASSERT_TRUE(kirpich::systems::pushScreen(typeB.game, GameState::INIT_STATS_PAGE));
-    typeB.open(StatsBranch::MODE_B);
+    typeB.open(StatsBranch::MODE_B);  // pushed from the statistics screen
 
     typeB.step({Action::MenuDown});
     EXPECT_EQ(typeB.game.screens.statsPickerRow, 1u);
@@ -400,14 +412,14 @@ TEST(StatsPages, TheWalkAndThePageTurnAreOneMotion) {
     EXPECT_EQ(typeB.game.screens.screenStackDepth, 1u);
     EXPECT_EQ(typeB.game.audioCues.square, kirpich::SquareSfxId::NONE);
 
-    // B is what leaves it, and the objects the picker placed go with it - the screen underneath is
-    // returned to at its loop slot, so nothing there would clear them.
-    typeB.game.engine.oam[0].x = 0x40;  // an arrow the picker left standing
+    // B is what leaves it. The picker's arrows are the screen's own sprites and go with it; the object
+    // buffer is the screen underneath's and is left exactly as it was.
+    typeB.game.engine.oam[0].x = 0x40;  // an object of the screen underneath
+    const auto oamBefore       = typeB.game.engine.oam;
     typeB.step({Action::Back});
     EXPECT_EQ(typeB.game.flow.gameState, GameState::STATS_MENU);
     EXPECT_EQ(typeB.game.screens.screenStackDepth, 0u);
-    EXPECT_EQ(typeB.game.engine.oam, kirpich::EngineState{}.oam)
-        << "the picker's arrows are still on the screen underneath";
+    EXPECT_EQ(typeB.game.engine.oam, oamBefore) << "the pages touched the object buffer";
 
     // Type A is picked by level alone, so its one row is also its last.
     Screen typeA;
@@ -524,24 +536,21 @@ TEST(StatsPages, NothingPlayedSaysSo) {
     EXPECT_TRUE(holdsValue(screen.map(), kStatsModeFirstLine + 2, "7"));
 }
 
-// (10) The shapes are drawn on a pieces page and nowhere else, swept over every state the byte can
-// hold and over every branch and page.
+// (10) The shapes are drawn on a pieces page and nowhere else, swept over every branch and page.
 TEST(StatsPages, TheShapesAreDrawnOnAPiecesPageAndNowhereElse) {
-    kirpich::ScreenUiState ui;
+    for (std::uint8_t branch = 0; branch < kirpich::systems::kStatsBranchCount; ++branch) {
+        const auto        which = kirpich::systems::statsBranchOf(branch);
+        const std::size_t pages = kirpich::systems::statsPageCount(which);
+        for (std::size_t page = 0; page < pages; ++page) {
+            Screen screen;
+            screen.open(which);
+            screen.game.screens.statsPage = static_cast<std::uint8_t>(page);
 
-    for (unsigned raw = 0; raw <= 0xFF; ++raw) {
-        const auto state = static_cast<GameState>(raw);
-        for (std::uint8_t branch = 0; branch < kirpich::systems::kStatsBranchCount; ++branch) {
-            const auto        which = kirpich::systems::statsBranchOf(branch);
-            const std::size_t pages = kirpich::systems::statsPageCount(which);
-            for (std::size_t page = 0; page < pages; ++page) {
-                ui.statsBranch = branch;
-                ui.statsPage   = static_cast<std::uint8_t>(page);
-
-                const bool isPiecesPage = kirpich::systems::statsPageIsPieces(which, page);
-                const bool expected = state == GameState::STATS_PAGE && isPiecesPage;
-                EXPECT_EQ(kirpich::render::statsPieceShapesShown(state, ui), expected)
-                    << "state " << raw << " branch " << int{branch} << " page " << page;
+            const bool isPiecesPage = kirpich::systems::statsPageIsPieces(which, page);
+            const auto sprites      = screen.sprites();
+            for (std::size_t kind = 0; kind < kirpich::kPieceKindCount; ++kind) {
+                EXPECT_EQ(layer_test::keyed(sprites, "stats-piece-" + std::to_string(kind) + "-0"), isPiecesPage)
+                    << "branch " << int{branch} << " page " << page << " shape " << kind;
             }
         }
     }
@@ -632,6 +641,96 @@ TEST(StatsPages, TheShapesAreSpacedThreeToARowAndClearTheArrowRow) {
         EXPECT_GE(kStatsPieceCols[column + 1], kStatsPieceCols[column] + 6) << "column " << column;
     }
     EXPECT_LT(kStatsPieceCols[kStatsPieceGridCols - 1] + 6, kScreenCols);
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// (12b) Moving onto a picker row puts the picker's cursor there, shown at once. A click there puts it there and is
+// the row's selector's click: on the words it changes the value to its next place - from `all`, the row's first
+// place, to the first level, and from the last level back round to `all` - and on an arrow it steps that way, the
+// arrow's column at an end doing nothing; each change with the menu cue. A row the branch does not have is not
+// found.
+TEST(StatsPages, TheMouseMovesThePickersCursorAndAClickChangesItsValue) {
+    Screen screen;
+    screen.open(StatsBranch::MODE_B);
+    const int secondRowY = static_cast<int>(kStatsPickerFirstRow + kStatsPickerStride) * 8;
+    const int firstRowY  = static_cast<int>(kStatsPickerFirstRow) * 8;
+
+    screen.game.screens.cursorVisible = false;
+    screen.game.joypad.pointer        = layer_test::mouseAt(40, secondRowY + 3);
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsPickerRow, 1u);
+    EXPECT_TRUE(screen.game.screens.cursorVisible);
+    EXPECT_TRUE(holdsText(screen.map(), kStatsPickerFirstRow + kStatsPickerStride, 1, "-"));
+    EXPECT_EQ(screen.game.screens.statsLevel, kStatAxisAll) << "moving onto a row changes nothing";
+
+    screen.game.joypad.pointer = layer_test::mouseAt(40, firstRowY, true);
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsPickerRow, 0u);
+    EXPECT_EQ(screen.game.screens.statsLevel, 0u) << "a click on `all` goes to the first level";
+    EXPECT_EQ(screen.game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    screen.game.screens.statsLevel = static_cast<std::uint8_t>(kirpich::kStatLevels - 1);  // no heart: the last
+    screen.game.joypad.pointer     = layer_test::mouseAt(40, firstRowY, true);
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsLevel, kStatAxisAll) << "a click on the last level wraps to `all`";
+    EXPECT_EQ(screen.game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    // The row's arrows step it: the right arrow on from `all`, the left arrow back, the left arrow's column at
+    // `all` an end stop.
+    const int rightArrowX = static_cast<int>(kirpich::systems::kOptionRightArrowCol) * 8;
+    const int leftArrowX  = static_cast<int>(kirpich::systems::kOptionLeftArrowCol) * 8;
+    screen.game.joypad.pointer = layer_test::mouseAt(rightArrowX + 3, firstRowY, true);
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsLevel, 0u) << "the right arrow steps on";
+    screen.game.joypad.pointer = layer_test::mouseAt(leftArrowX + 3, firstRowY, true);
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsLevel, kStatAxisAll) << "the left arrow steps back";
+    screen.game.audioCues      = {};
+    screen.game.joypad.pointer = layer_test::mouseAt(leftArrowX + 3, firstRowY, true);
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsLevel, kStatAxisAll) << "the left arrow's column at `all` does not wrap";
+    EXPECT_NE(screen.game.audioCues.square, kirpich::SquareSfxId::TINK);
+
+    Screen typeA;  // one picker row
+    typeA.open(StatsBranch::MODE_A);
+    typeA.game.joypad.pointer = layer_test::mouseAt(40, secondRowY, true);
+    typeA.step({});
+    EXPECT_EQ(typeA.game.screens.statsPickerRow, 0u) << "Type A has no second row to find";
+}
+
+// (12c) A click on a page arrow turns the page and leaves the picker's row where it is; the right button and the
+// back arrow leave the branch as B does; the back arrow is drawn only while the mouse is over the picture.
+TEST(StatsPages, TheArrowsTurnThePagesAndTheMouseLeaves) {
+    Screen screen;
+    screen.game.flow.gameState = GameState::STATS_MENU;
+    screen.open(StatsBranch::MODE_B);
+    screen.game.screens.statsPickerRow = 1;
+    EXPECT_FALSE(layer_test::keyed(screen.sprites(), "back-button"));
+
+    screen.game.joypad.pointer = layer_test::mouseAt(100, 100);  // the mouse arrives
+    screen.step({});
+    EXPECT_TRUE(layer_test::keyed(screen.sprites(), "back-button"));
+
+    screen.game.joypad.pointer = layer_test::mouseAt(83, 131, true);  // the down arrow
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsPage, 1u);
+    EXPECT_EQ(screen.game.screens.statsPickerRow, 1u) << "the arrow turns the page, not the picker";
+
+    screen.game.joypad.pointer = layer_test::mouseAt(83, 11, true);  // the up arrow
+    screen.step({});
+    EXPECT_EQ(screen.game.screens.statsPage, 0u);
+
+    screen.game.joypad.pointer = layer_test::mouseAt(100, 100, false, true);
+    screen.step({});
+    EXPECT_EQ(screen.game.flow.gameState, GameState::STATS_MENU) << "the right button goes back";
+
+    Screen other;
+    other.game.flow.gameState = GameState::STATS_MENU;
+    other.open(StatsBranch::ALL_TIME);
+    other.game.joypad.pointer = layer_test::mouseAt(5, 5, true);
+    other.step({});
+    EXPECT_EQ(other.game.flow.gameState, GameState::STATS_MENU) << "the back arrow goes back";
 }
 
 // ── Heart on the stats pages ──────────────────────────────────────────────────────────────────────

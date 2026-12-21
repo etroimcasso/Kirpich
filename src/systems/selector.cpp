@@ -4,22 +4,22 @@
 
 namespace kirpich::systems {
 
-bool stepSelector(GameContext& game, int& index, int count, int delta) {
-    const int next = index + delta;
-    if (next < 0 || next >= count) {
-        return false;
+bool changeSelector(GameContext& game, int& index, int count, SelectorInput input) {
+    int next = 0;
+    if (input.step != 0) {
+        next = index + input.step;
+        if (next < 0 || next >= count) {
+            return false;
+        }
+    } else {
+        if (count < 2) {
+            return false;
+        }
+        next = (index + 1) % count;
     }
     index                 = next;
     game.audioCues.square = SquareSfxId::TINK;
     return true;
-}
-
-void cycleSelector(GameContext& game, int& index, int count) {
-    if (count < 2) {
-        return;
-    }
-    index                 = (index + 1) % count;
-    game.audioCues.square = SquareSfxId::TINK;
 }
 
 }  // namespace kirpich::systems

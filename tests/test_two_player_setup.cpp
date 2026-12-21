@@ -829,3 +829,93 @@ TEST(TwoPlayerSetup, TheHandlersTouchNoOtherState) {
     EXPECT_EQ(actual.multiplayer.ourWins, 3);
     EXPECT_EQ(actual.flow.lines, 12);
 }
+
+// ── The mouse (systems/menu_screens.h § The mouse) ────────────────────────────────────────────────
+
+namespace {
+
+// A left click on the cell a cursor stands on at `at`: an object stored at (x, y) draws its top-left
+// corner at (x - 8, y - 16).
+void clickOn(GameContext& game, kirpich::SpriteCoordinate at) {
+    game.joypad.pointer = {.cursor = {at.x - 8 + 2, at.y - 16 + 2}, .onScreen = true, .moved = true,
+                           .clicked = true};
+}
+
+}  // namespace
+
+// The music screen is the master's: a click on another choice moves its cursor there and switches the
+// music; a click on the choice the cursor is on confirms it, as A and Start do. The slave takes no click,
+// and the right button does nothing on either.
+TEST(TwoPlayerSetup, TheMastersMusicTakesTheMouse) {
+    Pair p = linkedPair();
+    sys::initTwoPlayerMusicSelection(p.master);
+    sys::initTwoPlayerMusicSelection(p.slave);
+    p.master.flow.musicType = MusicType::MUSIC_A;
+    p.master.audioCues      = {};
+
+    clickOn(p.master, kirpich::kMusicTypeSpriteCoordinates[1]);
+    sys::selectTwoPlayerMusic(p.master);
+    EXPECT_EQ(p.master.flow.musicType, MusicType::MUSIC_B);
+    EXPECT_EQ(p.master.audioCues.music, kirpich::MusicId::TYPE_B);
+    EXPECT_NE(p.master.multiplayer.tx, kirpich::kSerialMusicChosen);
+
+    clickOn(p.master, kirpich::kMusicTypeSpriteCoordinates[1]);
+    sys::selectTwoPlayerMusic(p.master);
+    EXPECT_EQ(p.master.multiplayer.tx, kirpich::kSerialMusicChosen);
+
+    p.slave.flow.musicType = MusicType::MUSIC_A;
+    clickOn(p.slave, kirpich::kMusicTypeSpriteCoordinates[3]);
+    sys::selectTwoPlayerMusic(p.slave);
+    EXPECT_EQ(p.slave.flow.musicType, MusicType::MUSIC_A);
+
+    for (GameContext* g : {&p.master, &p.slave}) {
+        const GameState before = g->flow.gameState;
+        g->joypad.pointer = {.cursor = {80, 72}, .onScreen = true, .rightClicked = true};
+        sys::selectTwoPlayerMusic(*g);
+        EXPECT_EQ(g->flow.gameState, before);
+    }
+}
+
+// On the height screen each copy clicks its own cursor's heights: the master's moves Mario's cursor and,
+// on the height it is on, sends the start code as Start does; the slave's moves Luigi's and starts
+// nothing. The other side's heights are not a copy's to click.
+TEST(TwoPlayerSetup, EachSideClicksItsOwnHeight) {
+    Pair p = linkedPair();
+    sys::initTwoPlayerDifficulty(p.master, wiring());
+    sys::initTwoPlayerDifficulty(p.slave, wiring());
+    for (GameContext* g : {&p.master, &p.slave}) g->flow.timer1 = 5;
+    p.master.multiplayer.marioStartHeight = 0;
+    p.slave.multiplayer.luigiStartHeight  = 0;
+    p.master.audioCues = {};
+
+    clickOn(p.master, kirpich::kMarioStartHeightCursorCoordinates[4]);
+    sys::selectTwoPlayerHeight(p.master, wiring());
+    EXPECT_EQ(p.master.multiplayer.marioStartHeight, 4);
+    EXPECT_EQ(p.master.audioCues.square, SquareSfxId::TINK);
+    EXPECT_EQ(p.master.spriteRenderer.slots[0].x, kirpich::kMarioStartHeightCursorCoordinates[4].x);
+    EXPECT_NE(p.master.multiplayer.tx, kirpich::kSerialStartGame);
+
+    clickOn(p.master, kirpich::kLuigiStartHeightCursorCoordinates[2]);
+    sys::selectTwoPlayerHeight(p.master, wiring());
+    EXPECT_EQ(p.master.multiplayer.marioStartHeight, 4);
+    EXPECT_EQ(p.master.multiplayer.luigiStartHeight, 0);
+
+    clickOn(p.master, kirpich::kMarioStartHeightCursorCoordinates[4]);
+    sys::selectTwoPlayerHeight(p.master, wiring());
+    EXPECT_EQ(p.master.multiplayer.tx, kirpich::kSerialStartGame);
+
+    clickOn(p.slave, kirpich::kLuigiStartHeightCursorCoordinates[5]);
+    sys::selectTwoPlayerHeight(p.slave, wiring());
+    EXPECT_EQ(p.slave.multiplayer.luigiStartHeight, 5);
+    EXPECT_EQ(p.slave.spriteRenderer.slots[1].x, kirpich::kLuigiStartHeightCursorCoordinates[5].x);
+
+    const std::uint8_t sent = p.slave.multiplayer.tx;
+    clickOn(p.slave, kirpich::kLuigiStartHeightCursorCoordinates[5]);
+    sys::selectTwoPlayerHeight(p.slave, wiring());
+    EXPECT_EQ(p.slave.multiplayer.tx, sent);
+    EXPECT_EQ(p.slave.flow.gameState, GameState::SELECT_2P_HEIGHT);
+
+    clickOn(p.slave, kirpich::kMarioStartHeightCursorCoordinates[1]);
+    sys::selectTwoPlayerHeight(p.slave, wiring());
+    EXPECT_EQ(p.slave.multiplayer.marioStartHeight, 0);
+}

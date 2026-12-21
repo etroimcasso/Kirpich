@@ -116,3 +116,4 @@ changing what a cleared row is worth cannot disturb it.
 | When the counter is armed | the Type C branch at the end of `initGame` in `gameplay.cpp` |
 | Which rise a round is played at | `selectTypeCRise` in `menu_screens.cpp`, which writes `GameFlowState::typeCRise` |
 | How the six values look on the picker | `kRiseDigitPitch` / `kRiseTensOffset` in `render/type_c_difficulty.h` |
+| Where a click finds a rise | `riseChoiceAt`, `kRiseChoiceLeftOfCell` and `kRiseChoiceWidth` in `systems/menu_screens.h`; a value drawn wider than its compartment fails to build ([menu-screens.md](menu-screens.md#the-mouse)) |

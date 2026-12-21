@@ -16,6 +16,7 @@
 #include "retropp/input.h"                      // actionId
 #include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/selector.h"                   // changeSelector, selectorPress, selectorClick
 #include "systems/settings_screen.h"            // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/name_entry.h"
 #include "systems/text_field.h"
@@ -97,15 +98,24 @@ bool singlePlayerShown(const GameContext& game) {
     return *seat < game.room.roster.size() && game.room.roster[*seat].singlePlayerShown;
 }
 
-// Left and Right step the page, with TINK, stopping at the first and the last.
-void stepPage(GameContext& game, int delta) {
-    ProfilePage& page = game.profileScreen.page;
-    if (!pageCanStep(page, singlePlayerShown(game), delta)) {
-        return;
-    }
-    page = static_cast<ProfilePage>(static_cast<int>(page) + delta);
-    cue(game, SquareSfxId::TINK);
+// The page the screen shows: Single Player is never shown for a subject that hides it, and All-Time stands in.
+ProfilePage shownPage(const GameContext& game) {
+    const ProfilePage page = game.profileScreen.page;
+    return page == ProfilePage::SINGLE_PLAYER && !singlePlayerShown(game) ? ProfilePage::ALL_TIME : page;
 }
+
+// The page selector changed by `input`, the shared selector (systems/selector.h): its index is the shown page's
+// among the pages there are - Single Player only while it is shown - and its count is how many there are. Left
+// and Right step with an end stop at each end; a click on an arrow steps, and a click on the word cycles round.
+void changePage(GameContext& game, SelectorInput input) {
+    const int first = singlePlayerShown(game) ? 0 : static_cast<int>(ProfilePage::ALL_TIME);
+    int       index = static_cast<int>(shownPage(game)) - first;
+    if (changeSelector(game, index, kProfilePageCount - first, input)) {
+        game.profileScreen.page = static_cast<ProfilePage>(index + first);
+    }
+}
+
+void stepPage(GameContext& game, int delta) { changePage(game, selectorPress(delta)); }
 
 // The mouse on the profile. Returns whether one of its buttons was the frame's: the left one on `edit profile` or
 // on the back arrow, or the right one anywhere.
@@ -118,10 +128,8 @@ bool profilePointerFrame(GameContext& game, const ProfileWiring& wiring) {
         openEditMenu(game, wiring);
         return true;
     }
-    if (const int delta = render::profile::pageArrowAt(game.profileScreen.page, singlePlayerShown(game),
-                                                         mouse.cursor.x, mouse.cursor.y);
-        mouse.clicked && delta != 0) {
-        stepPage(game, delta);
+    if (mouse.clicked && render::profile::pageSelectorAt(mouse.cursor.x, mouse.cursor.y)) {
+        changePage(game, selectorClick(render::profile::pageSelectorLayout(shownPage(game)), mouse.cursor.x));
         return true;
     }
     if (mouseGoesBack(mouse)) {

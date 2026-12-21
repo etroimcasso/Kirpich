@@ -24,6 +24,7 @@
 #include "render/components/number_entry.h"      // NumberEntryLayout, kNumberEntryArrowRise
 #include "render/components/palette_preview.h"   // kPalettePreviewWordFirstY, palettePreviewWordsInside
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
+#include "render/components/selector.h"          // SelectorLayout
 #include "render/screens/palette_editor/palette_editor_state.h"  // PaletteEditorRow
 #include "state/custom_palettes.h"               // ColorChannel, kShadeCount
 #include "systems/back_button.h"                 // kBackButtonHeight
@@ -171,19 +172,14 @@ inline constexpr int kShadeRowRise = (kEntryPitch - kGlyph) / 2;
     return std::nullopt;
 }
 
-// Which way the preset's arrow under a pixel steps it: -1 on the left one, +1 on the right one, 0 off both.
-[[nodiscard]] constexpr int presetArrowAt(int x, int y) noexcept {
-    if (y < kPresetY || y >= kPresetY + kGlyph) {
-        return 0;
-    }
-    if (x >= kPresetLeftArrowX && x < kPresetLeftArrowX + kGlyph) {
-        return -1;
-    }
-    if (x >= kPresetRightArrowX && x < kPresetRightArrowX + kGlyph) {
-        return +1;
-    }
-    return 0;
-}
+// The preset selector, the shared selector (render/components/selector.h): a click on one of its arrows steps
+// the preset that way, and a click anywhere else on its row cycles it to the next slot, 99 round to 1.
+inline constexpr SelectorLayout kPresetLayout{.labelX      = kLabelX,
+                                              .leftArrowX  = kPresetLeftArrowX,
+                                              .valueX      = kPresetValueX,
+                                              .rightArrowX = kPresetRightArrowX,
+                                              .y           = kPresetY,
+                                              .arrowZ      = kArrowZ};
 
 static_assert(kPresetY >= systems::kBackButtonHeight, "the preset row reaches the back arrow's corner");
 static_assert(kLoadY == kPresetY + kGlyph && kSaveY == kLoadY + kGlyph && kClearY == kSaveY + kGlyph,

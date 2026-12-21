@@ -79,28 +79,28 @@ enum class GameState : uint8_t {
     // Screens the cartridge never had. The byte holds 0..255 and the cartridge names 54 of them, so
     // the rest are free; these start at $40 rather than at the first unused value so that "from $40
     // up" is all anyone has to remember about where the port's own range begins.
-    INIT_SETTINGS         = 0x40,  // Lay out the settings screen
+    // 0x40 is unassigned.
     SETTINGS              = 0x41,  // Settings screen
-    INIT_RESET_CONFIRM    = 0x42,  // Lay out the erase-scores confirm
-    RESET_CONFIRM         = 0x43,  // Erase-scores confirm
-    INIT_MODE_SCREEN      = 0x44,  // Lay out a mode's own settings screen
+    // 0x42 is unassigned.
+    RESET_CONFIRM         = 0x43,  // The confirm before a reset or leaving the game
+    // 0x44 is unassigned.
     MODE_SCREEN           = 0x45,  // A mode's own settings screen
     SELECT_MODE_OPTION    = 0x46,  // The config screen's third section
     INIT_TYPE_C_DIFFICULTY = 0x47,  // Lay out the Type C level selection
     TYPE_C_LEVEL_SELECTION = 0x48,  // Type C level selection
-    INIT_FIXES_SCREEN      = 0x49,  // Lay out the fixes carousel
+    // 0x49 is unassigned.
     FIXES_SCREEN           = 0x4A,  // The fixes carousel
-    INIT_GHOST_SCREEN      = 0x4B,  // Lay out the ghost piece's own screen
+    // 0x4B is unassigned.
     GHOST_SCREEN           = 0x4C,  // The ghost piece's own screen
     TYPE_C_RISE_SELECTION  = 0x4D,  // Type C rise selection
-    INIT_STATS_SCREEN      = 0x4E,  // Lay out the statistics toggle's own screen
+    // 0x4E is unassigned.
     STATS_SCREEN           = 0x4F,  // The statistics toggle's own screen
-    INIT_STATS_MENU        = 0x50,  // Lay out the statistics and achievements chooser
+    // 0x50 is unassigned.
     STATS_MENU             = 0x51,  // The statistics and achievements chooser
-    INIT_STATS_PAGE        = 0x52,  // Lay out a page of statistics
+    // 0x52 is unassigned.
     STATS_PAGE             = 0x53,  // A page of statistics
-    // 0x54 and 0x55 are unassigned.
-    INIT_ACHIEVEMENTS      = 0x56,  // Open the achievements screen
+    ABOUT_SCREEN           = 0x54,  // The About page above the settings screen's first: the game, its version and its license
+    // 0x55 and 0x56 are unassigned.
     ACHIEVEMENTS           = 0x57,  // The achievements screen
     ACHIEVEMENT_NOTICE     = 0x58,  // What a finished round just earned, one badge at a time
     DISPLAY_SETTINGS       = 0x59,  // The window's settings: fullscreen and size
@@ -109,7 +109,7 @@ enum class GameState : uint8_t {
     PALETTE_EDITOR         = 0x5C,  // The player's own palette: its four shades and its presets
     PALETTE_ROTATION       = 0x5D,  // The rotation a round's palette follows, and the ten levels it gives
     ROTATION_EDITOR        = 0x5E,  // The player's own rotation: a palette for each of its ten levels, and its presets
-    INIT_NAME_DIGITS_SCREEN = 0x5F,  // Lay out the name-digits screen
+    // 0x5F is unassigned.
     NAME_DIGITS_SCREEN      = 0x60,  // The name-digits screen
     DMG_SCREEN              = 0x61,  // The DMG mode's screen: its selection, its five parts, its contrast, and a preview that carries the look
     LINK_DROPPED            = 0x62,  // The other copy has left the link; a notice says so until a press

@@ -831,9 +831,10 @@ TEST(DmgScreen, TheMouseMovesTheCursorOntoARow) {
     EXPECT_EQ(probe.applied, 0);
 }
 
-// A click on a row cycles it to its next option, from the last back to the first: the selection through off, all
-// and - while it is offered - custom; a part off and on; the contrast up to 10 and round to 0.
-TEST(DmgScreen, AClickCyclesTheRow) {
+// A click on a row's words cycles it to its next option, from the last back to the first: the selection through
+// off, all and - while it is offered - custom; a part off and on; the contrast round to 0. A click on an arrow
+// steps that way, and on the arrow's column at the end of the range does nothing.
+TEST(DmgScreen, AClickOnTheWordsCyclesTheRowAndAnArrowStepsIt) {
     Probe       probe;
     const auto  w    = probe.wiring();
     GameContext game = openScreen();
@@ -859,9 +860,13 @@ TEST(DmgScreen, AClickCyclesTheRow) {
     probe.settings.dmg.contrast = kirpich::kDmgContrastMax;
     mouseFrame(game, w, clickAt(150, rowY(DmgScreenRow::CONTRAST) + 7));
     EXPECT_EQ(game.dmgScreen.row, DmgScreenRow::CONTRAST);
-    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin) << "round to the first";
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMax) << "the right arrow at the last is its end stop";
+    mouseFrame(game, w, clickAt(100, rowY(DmgScreenRow::CONTRAST)));
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin) << "the words, round to the first";
     mouseFrame(game, w, clickAt(150, rowY(DmgScreenRow::CONTRAST)));
-    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin + 1);
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin + 1) << "the right arrow steps on";
+    mouseFrame(game, w, clickAt(90, rowY(DmgScreenRow::CONTRAST)));
+    EXPECT_EQ(probe.settings.dmg.contrast, kirpich::kDmgContrastMin) << "the left arrow steps back";
 }
 
 // A click on a locked row puts the cursor there and changes nothing.

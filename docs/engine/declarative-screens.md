@@ -2,7 +2,7 @@
 
 How a screen the port writes itself puts a picture together: as components, each a function that returns what it is, assembled into layers the engine reconciles. This page covers the return types, the three layer aggregates and the options they forward, the lifetime rule that makes a span safe, the components any screen can use, and how a screen reaches the frame.
 
-Screens carried over from the cartridge work the other way — they write into a background map and an object buffer, and [rendering.md](rendering.md) covers that path. The two are separate: a screen is built one way or the other, never half of each.
+Screens carried over from the cartridge work the other way — they write into a background map and an object buffer, and [rendering.md](rendering.md) covers that path. Every one of the port's own screens is built from components. The two are separate: a screen is built one way or the other, never half of each.
 
 ## The shape
 
@@ -161,7 +161,7 @@ Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5
 
 `YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`. `TwoChoiceQuestion` is the same with answers of the caller's own, `onRight` saying which the cursor is on; the second line of either may be empty. What their buttons and the mouse do is shared too ([A question](#a-question)).
 
-`BackButton` is the arrow a mouse clicks to go back: one sprite, `back-button`, at the top left of the screen, and nothing while `mouseHere` is false. Its place, when it is there and what a click on it is are shared too ([A back arrow](#a-back-arrow)).
+`BackButton` is the arrow a mouse clicks to go back: one sprite, `back-button`, at the top left of the screen, and nothing while `mouseHere` is false. Its place, when it is there and what a click on it is are shared too ([A back arrow](#a-back-arrow)). `ForwardButton` is its mirror for going on: one sprite, `forward-button`, the back arrow's glyph flipped at the bottom right, growing and shrinking about its middle with the simulation's tick, and nothing while `mouseHere` is false ([A forward arrow](#a-forward-arrow)).
 
 `TextField` is the picture of a text field, `systems::TextField` ([input.md](input.md#a-text-field)), whichever screen holds it: its places a glyph apart from the layout's (x, y), `placesPerLine` to a line, each line `lineGap` below the last. A place nothing is written in draws `emptyPlace`, or nothing where the layout leaves it out.
 
@@ -204,16 +204,21 @@ struct SelectorLayout {
     std::int32_t arrowZ = 30;
 };
 
-bool stepSelector(GameContext&, int& index, int count, int delta);   // src/systems/selector.h: true when it moved
-void cycleSelector(GameContext&, int& index, int count);
+constexpr int selectorClickStep(const SelectorLayout&, int x) noexcept;   // -1, +1 on an arrow's column, 0 elsewhere
+
+// src/systems/selector.h
+struct SelectorInput { int step = 0; };                                    // a step of -1 or +1, or a cycle (0)
+constexpr SelectorInput selectorPress(int direction) noexcept;
+constexpr SelectorInput selectorClick(const SelectorLayout&, int x) noexcept;
+bool changeSelector(GameContext&, int& index, int count, SelectorInput);    // true when it changed
 ```
 
-Its input is beside it (`src/systems/selector.h`), and every selector takes the same: Left and Right step through the options in their order with an end stop at each end that does nothing and says nothing, and a left click on the selector's row cycles to the next option, from the last back to the first, so a click on a selector of two gives it its other option. Each change cues TINK. The screen holds the index - or a value it maps to one - and calls the two from its own presses and clicks. The connect screens' mode, the Game Rules page's ghost piece and room mode, and every row of the DMG screen are selectors:
+Its input is beside it (`src/systems/selector.h`), one function every selector changes through: `changeSelector`, handed a press or a click. Left and Right (`selectorPress`) step through the options in their order with an end stop at each end that does nothing and says nothing. A left click (`selectorClick`, at the layout the row is drawn with) on one of its arrows' columns steps that way, and does nothing at the end that arrow names; a left click anywhere else on the row - the label, the option - cycles to the next option, from the last back to the first, so a click on the words of a selector of two gives it its other option. Each change cues TINK. The screen holds the index - or a value it maps to one - finds which row a press or a click is for, hands it to `changeSelector`, and writes back the option it lands on. Every option row in the game is one: the connect screens' mode, the Game Rules page's ghost piece and room mode, every row of the settings, Display, Palette and DMG screens, the enable row of the carousels and the new-modes screen, and the statistics pages' picker rows. A row with nothing to read is a selector with an empty option: a settings row that opens a screen is one at the first of two places, so it carries a right arrow alone. The settings family lays its selectors on the cell grid through `optionRowLayout(line)` and `wideOptionRowLayout(line)` (`src/render/components/cell_grid.h`):
 
 ```cpp
 int index = ui.rules.ghost ? 1 : 0;
-if (stepSelector(game, index, 2, +1)) ui.rules.ghost = index == 1;            // Right
-cycleSelector(game, index, 2);                                                 // a click on the row
+if (changeSelector(game, index, 2, selectorPress(+1))) ui.rules.ghost = index == 1;                        // Right
+if (changeSelector(game, index, 2, selectorClick(selectorAt(y), mouse.cursor.x))) ui.rules.ghost = index == 1;  // a click
 
 Selector(selectorAt(y), "ghost", ui.rules.ghost ? "on" : "off", ui.rules.ghost ? 1 : 0, 2,
          /*locked=*/false, atlas, ramp)
@@ -330,7 +335,26 @@ if (mouseGoesBack(game.joypad.pointer)) leave(game);
 BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
 ```
 
-A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library, the icon editor's Start menu and the palette editor have one.
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. Every port screen outside play that takes the mouse and has a way back draws one, the DMG screen excepted, and so do the cartridge's one-player selection screens, from the game type to the level, height and rise ([menu-screens.md](menu-screens.md#the-mouse)).
+
+### A forward arrow
+
+A screen can give the mouse what Start does: the back arrow's mirror at the bottom right, drawn while the mouse is over the picture and kept in the same `mouseHere` field, and always there to click. It grows and shrinks in place so the player sees it: one swell every `kForwardButtonPulseTicks` (64) ticks, from three quarters of its size to a quarter over, about its middle (`forwardButtonScale`). The period divides a 16-bit tick count's range, so a wrap of the count is no jump; the engine eases the scale between ticks. The picture is `ForwardButton`, and the input is beside it (`src/systems/forward_button.h`).
+
+```cpp
+inline constexpr int kForwardButtonX = 148, kForwardButtonY = 132;          // four pixels in from the bottom right
+constexpr bool forwardButtonAt(int x, int y) noexcept;                      // the corner it has: 20 x 16 pixels
+constexpr bool forwardButtonClicked(const PointerState&) noexcept;          // the left button, on the arrow
+float forwardButtonScale(std::uint32_t tick) noexcept;                      // its size at a tick, 0.75 to 1.25
+
+if (forwardButtonClicked(game.joypad.pointer)) {
+    start(game);
+    return;
+}
+ForwardButton(ui.mouseHere, tick, atlas, ramp)                              // in the screen's sprite layer
+```
+
+Keep the bottom right 20 × 16 pixels clear of anything else the mouse can press. The cartridge's one-player selection screens have one ([menu-screens.md](menu-screens.md#the-mouse)).
 
 ### A field among rows
 
@@ -425,13 +449,13 @@ if (kirpich::render::achievementScreenShown(game.flow.gameState)) {
 }
 ```
 
-`submit` is the host's one path to the renderer. It places the screen in the picture that is up and adds the DMG look when it is on, so both reach a declarative screen as they reach every other ([rendering.md](rendering.md#the-host--srcmaincpp), [dmg-mode.md](dmg-mode.md)). The background compose and the sprite compose below it do not run, and the screen writes neither the background map nor the object buffer. Its init empties the object buffer, because whichever screen was up before left its own entries there.
+`submit` is the host's one path to the renderer. It places the screen in the picture that is up and adds the DMG look when it is on, so both reach a declarative screen as they reach every other ([rendering.md](rendering.md#the-host--srcmaincpp), [dmg-mode.md](dmg-mode.md)). The background compose and the sprite compose below it do not run, and the screen writes neither the background map nor the object buffer. Whatever the screen it was opened over left in them is not drawn while it is up, and is still there, untouched, when that screen comes back.
 
 ## A screen with one state
 
-A screen needs an init only when something has to be set up before its first frame — the achievements screen seeds its section and cursor there, and empties the object buffer the previous screen left. A screen whose state is already set when it is reached needs neither, and has one state rather than two.
+A screen needs an init state only when something has to be set up before its first frame and nothing calls a function to do it. Every port screen is opened by a function call (`openSettings`, `openCarouselScreen`, `openListScreen`, `openAchievementsScreen` and the rest) that does that setup in the call — pushing the screen onto the navigation stack where it has one — so each has one state and is drawn from the frame it opens on. So does a screen whose state is already set when it is reached.
 
-The end-of-round notice is the port's example (`src/systems/achievement_notice.h`). It is not opened from a menu: a finished round is routed to it by a seam that has already filled its queue, so an init would be a handler with nothing to do. It does not empty the object buffer either — its frame is its own layers, so whatever the screen before it left there is simply not drawn.
+The end-of-round notice is the port's example (`src/systems/achievement_notice.h`). It is not opened from a menu: a finished round is routed to it by a seam that has already filled its queue, so an init would be a handler with nothing to do. Its frame is its own layers, so whatever the screen before it left in the object buffer is simply not drawn.
 
 ```cpp
 GameState achievementNoticeExit(GameContext& game, GameState destination);
@@ -443,11 +467,11 @@ The dropped-link notice (`src/systems/link_notice.h`, `src/render/screens/link_n
 
 ## Adding a screen
 
-The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The ten connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu and status-line components. The profile screens do the same in `src/render/screens/profile/`: three states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function, and the icon library has `src/render/screens/icon_library/`, whose grid is its screen function's own. The first-launch question has `src/render/screens/first_launch/`: its state, its logic, its layout and its screen function ([settings.md](settings.md#the-first-launch-preset)). A room's seven screens share `src/render/screens/room/`: one state struct (`room_screen_state.h`), one logic module with a handler per state (`room_screens.{h,cpp}`), one layout, one screen function for all but the watched match and one for it (`spectate_screen.{h,cpp}`), and the roster, the tied players' rows and the Room menu's cards (`card_list.{h,cpp}`) as components beside them ([rooms.md](rooms.md#the-screens)); the watched match draws the master's relayed screen through `src/render/watched.{h,cpp}`. The countdown before a two-player round has `src/render/screens/get_ready/`: its state, its logic, its layout and its screen function ([two-player.md](two-player.md#the-countdown)). The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the lines the connect screens' notices and the profile screens' are written in, the player card on the connect screens' notices and a room's end-of-match screen, and the picture a player stands for themselves by (`PlayerPicture`), which the card and a room's roster draw, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
+The settings screen keeps its picture in `src/render/screens/settings/` — its layout, with the mouse's hit tests, and its screen function — beside its confirm, while its logic stays in `src/systems/settings_screen.{h,cpp}` with the cell grid the screens it opens share ([settings.md](settings.md#the-drawn-parts)). The four machines the settings and statistics screens are built on do the same: the carousel's and the mode screen's pictures are `src/render/screens/carousel/` and `src/render/screens/mode_screen/`, the list's `src/render/screens/list/`, and the paged readout's frame `src/render/screens/page/`, each with its logic in `src/systems/` ([settings.md](settings.md#the-screens-the-opener-rows-lead-to), [statistics.md](statistics.md#the-screens)). The statistics pages keep their content, its law and its components together in `src/render/screens/stats_pages/`, as the rotation editor keeps its logic beside its picture. The palette editor keeps every file it has in its own folder, `src/render/screens/palette_editor/`: its state (`palette_editor_state.h`), its logic (`palette_editor.{h,cpp}`), its layout and its screen function. The rotation screen does the same in `src/render/screens/palette_rotation/`, with its two grid components beside them, and the rotation editor in `src/render/screens/rotation_editor/`, with its two grid components; the DMG screen does the same in `src/render/screens/dmg_screen/`, with its row component. The About page has `src/render/screens/about/`: its logic and its screen function ([settings.md](settings.md#the-about-page)). The ten connect screens share one folder, `src/render/screens/connect/`: one state struct (`connect_state.h`), one logic module with a handler per state (`connect.{h,cpp}`), one layout, one screen function that picks the picture by state, and their menu and status-line components. The profile screens do the same in `src/render/screens/profile/`: three states, one state struct, one logic module, one layout and one screen function. The icon editor they open has `src/render/screens/icon_editor/`, with its canvas, its sidebar, the sidebar's icons and its controls page as components beside its state, logic, layout and screen function, and the icon library has `src/render/screens/icon_library/`, whose grid is its screen function's own. The first-launch question has `src/render/screens/first_launch/`: its state, its logic, its layout and its screen function ([settings.md](settings.md#the-first-launch-preset)). A room's seven screens share `src/render/screens/room/`: one state struct (`room_screen_state.h`), one logic module with a handler per state (`room_screens.{h,cpp}`), one layout, one screen function for all but the watched match and one for it (`spectate_screen.{h,cpp}`), and the roster, the tied players' rows and the Room menu's cards (`card_list.{h,cpp}`) as components beside them ([rooms.md](rooms.md#the-screens)); the watched match draws the master's relayed screen through `src/render/watched.{h,cpp}`. The countdown before a two-player round has `src/render/screens/get_ready/`: its state, its logic, its layout and its screen function ([two-player.md](two-player.md#the-countdown)). The held preview all three palette screens draw, the text field the connect screens, the rotation editor and the profile screens share, the lines the connect screens' notices and the profile screens' are written in, the player card on the connect screens' notices and a room's end-of-match screen, and the picture a player stands for themselves by (`PlayerPicture`), which the card and a room's roster draw, the piece the DMG screen slides and the notes the DMG look places on the settings screen are in `src/render/components/`.
 
-1. Mint the game states — an init and a loop, or a loop alone (see above) — and raise `kGameStateCount`.
+1. Mint the game state — and an init state only if nothing calls a function to open the screen (see above) — and raise `kGameStateCount`.
 2. Add the screen's state as a `GameContext` member, with `reset()` and a defaulted `operator==`.
-3. Write the logic module: the cursor law, the input tables, the two handlers, the installer. No drawing type appears in it.
+3. Write the logic module: the opening, the cursor law, the input tables, the handler, the installer. No drawing type appears in it.
 4. Write `layout.h` — every position the screen uses, in pixels of the Game Boy's 160 × 144 screen, shared by the components that draw them and the tests that read them back. Nothing a new screen draws is placed on the background's cell grid.
 5. Write the components, one to a file. Anything a second screen could use goes in `src/render/components/` instead of under this screen's folder.
 6. Write the screen function returning its layers, and a predicate naming the state it is shown in.

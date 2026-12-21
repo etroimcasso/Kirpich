@@ -1,15 +1,19 @@
 #include "systems/controls_screen.h"
 
 #include <array>
+#include <optional>
 #include <span>
 
 #include <kirpich/action.h>
 #include <kirpich/game_state.h>
 
 #include "data/sfx.h"       // SquareSfxId
-#include "retropp/input.h"  // actionId
+#include "render/screens/controls/layout.h"  // spotAt
+#include "retropp/input.h"                  // actionId
 #include "state/controls_screen_state.h"
-#include "systems/controls.h"  // assignKey, assignPad
+#include "systems/back_button.h"  // mouseGoesBack, mouseHereNow, mouseHereOnOpening
+#include "systems/controls.h"     // assignKey, assignPad
+#include "systems/field_row.h"    // showRowCursor
 #include "systems/game_state_dispatcher.h"
 #include "systems/yes_no_question.h"
 
@@ -154,6 +158,37 @@ void readCapture(GameContext& game, const ControlsWiring& wiring) {
     commit(game, wiring);
 }
 
+// The mouse, ahead of the buttons: the back arrow and the right button go back to the settings screen, as B does;
+// moving onto a row puts the cursor on it, and onto a cell on that cell - over a button's label the column is
+// kept; a click does what A does there, so a click on a cell waits for a press for it and a click on the restore
+// row asks. Answers whether one of its buttons was the frame's.
+bool pointerFrame(GameContext& game, const SettingsWiring& settings, const ControlsWiring& controls) {
+    ControlsScreenState& ui    = game.controlsScreen;
+    const PointerState&  mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
+        returnToSettings(game, settings);
+        return true;
+    }
+    if (!mouse.onScreen || !(mouse.moved || mouse.clicked)) {
+        return false;
+    }
+    const std::optional<render::controls::ControlsSpot> spot =
+        render::controls::spotAt(mouse.cursor.x, mouse.cursor.y);
+    if (!spot) {
+        return mouse.clicked;
+    }
+    ui.row = spot->row;
+    if (spot->column) {
+        ui.column = *spot->column;
+    }
+    showRowCursor(game);
+    if (!mouse.clicked) {
+        return false;
+    }
+    choose(game, controls);
+    return true;
+}
+
 using Effect = void (*)(GameContext&, const SettingsWiring&, const ControlsWiring&);
 
 struct Bind {
@@ -194,7 +229,8 @@ void dispatch(GameContext& game, const SettingsWiring& settings, const ControlsW
 
 void openControlsSettings(GameContext& game) {
     game.controlsScreen.reset();
-    game.screens.cursorVisible = true;
+    game.controlsScreen.mouseHere = mouseHereOnOpening(game.joypad.pointer);
+    game.screens.cursorVisible    = true;
     game.flow.timer1           = kScreenBlinkFrames;
     game.flow.gameState        = GameState::CONTROLS_SETTINGS;
 }
@@ -212,9 +248,10 @@ void controlsScreen(GameContext& game, const SettingsWiring& settings,
         return;
     }
     blinkScreenCursor(game);
+    game.controlsScreen.mouseHere = mouseHereNow(game.controlsScreen.mouseHere, game.joypad.pointer);
     if (game.controlsScreen.confirmingRestore) {
         confirmFrame(game, controls);
-    } else {
+    } else if (!pointerFrame(game, settings, controls)) {
         dispatch(game, settings, controls, kBinds);
     }
 }

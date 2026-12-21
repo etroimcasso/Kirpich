@@ -1199,8 +1199,10 @@ TEST(ProfileScreens, TheProfileStepsItsPages) {
     EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME) << "opening the profile again starts on All-Time";
 }
 
-// A click on a page's arrow steps the page as Left and Right do; where no arrow is drawn a click does nothing.
-TEST(ProfileScreens, ThePageArrowsTakeAClick) {
+// The page selector is the shared selector: a click on a page's arrow steps the page as Left and Right do, where
+// no arrow is drawn a click does nothing, and a click on the word - anywhere on its line - cycles to the next page,
+// round from the last to the first.
+TEST(ProfileScreens, ThePageSelectorTakesAClick) {
     const auto click = [](int x) {
         return sys::PointerState{.cursor = {x, 70}, .onScreen = true, .clicked = true};
     };
@@ -1215,7 +1217,12 @@ TEST(ProfileScreens, ThePageArrowsTakeAClick) {
     EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
     frame(game, {}, {}, {}, click(121));  // All-Time's right arrow, at 120
     EXPECT_EQ(game.profileScreen.page, ProfilePage::MULTIPLAYER);
-    frame(game, {}, {}, {}, click(80));  // the word itself
+    frame(game, {}, {}, {}, click(80));  // the word itself, at the last page: round to the first
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::SINGLE_PLAYER);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, {}, {}, {}, click(80));  // the word cycles on
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
+    frame(game, {}, {}, {}, click(4));  // anywhere on the word's line is the selector's
     EXPECT_EQ(game.profileScreen.page, ProfilePage::MULTIPLAYER);
     EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
 }
@@ -1553,3 +1560,17 @@ TEST(ProfileScreens, AnotherPlayersProfileGivesWayToTheRoom) {
     EXPECT_EQ(watching.flow.gameState, GameState::PROFILE);
 }
 
+
+// Another player's profile without its Single Player page: the selector counts two pages, so a click on the word
+// cycles All-Time to Multiplayer and round to All-Time, never onto a page that is not shown.
+TEST(ProfileScreens, AHiddenSinglePlayerPageIsNotInTheCycle) {
+    GameContext game = viewingSecondSeat(/*singlePlayerShown=*/false);
+    ASSERT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME);
+    const sys::PointerState onTheWord{.cursor = {80, 70}, .onScreen = true, .clicked = true};
+    frame(game, {}, {}, {}, onTheWord);
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::MULTIPLAYER);
+    frame(game, {}, {}, {}, onTheWord);
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME) << "round past the hidden page";
+    frame(game, {}, {Action::MenuLeft});
+    EXPECT_EQ(game.profileScreen.page, ProfilePage::ALL_TIME) << "Left at the first shown page is its end stop";
+}

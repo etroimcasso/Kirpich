@@ -149,7 +149,7 @@ Every one of the ten screens takes the mouse:
 | Mouse | Does |
 |---|---|
 | moving onto a row | puts the cursor there, cueing nothing. The menu's dimmed rows and headings are passed over |
-| left button on a row | what A does there: opens the menu row's screen, dials on `connect`, opens the Game Rules page on `set game rules`, starts hosting on `start hosting`; leaves a field or a number that was entered. On a selector - the setup screens' `mode`, the Game Rules page's `ghost` and the room's `mode` - its next option, from the last back to the first (`cycleSelector`) |
+| left button on a row | what A does there: opens the menu row's screen, dials on `connect`, opens the Game Rules page on `set game rules`, starts hosting on `start hosting`; leaves a field or a number that was entered. On a selector - the setup screens' `mode`, the Game Rules page's `ghost` and the room's `mode` - the selector's click (`selectorClick` at `selectorAt`): on one of its arrows a step that way, nothing at the end it names, and on its words the next option, from the last back to the first |
 | left button in a text field | puts the cursor on the field's row, enters the field, and puts the pick on the place under it, or on the first place after the text |
 | left button on an arrow of the picked place | turns that place's wheel a step, with TINK |
 | left button on a number's row | enters it, the pick on the digit under the click, or on its first digit |
@@ -496,13 +496,15 @@ An unset `now` records every round at a length of zero; an unset `currentMusic` 
 | State | Handler | What the player sees, and what it leaves |
 |---|---|---|
 | `INIT_2P_MUSIC_SELECTION` | `initTwoPlayerMusicSelection` | The config screen's music box, the game-type cursor hidden. Protocol at `ACKNOWLEDGE`, register and transmit byte zeroed, the received-garbage pipeline and the wipe cleared, the sound driver reinitialized. |
-| `SELECT_2P_MUSIC` | `selectTwoPlayerMusic` | The master moves the music cursor; the slave's follows. The master sends its music byte on each completed transfer, then `kSerialMusicChosen` once A or Start is pressed. The slave answers `kSerialMusicAck` every time. Both leave for the height screen on the confirm. |
+| `SELECT_2P_MUSIC` | `selectTwoPlayerMusic` | The master moves the music cursor; the slave's follows. The master sends its music byte on each completed transfer, then `kSerialMusicChosen` once A or Start is pressed, or the music its cursor is on is clicked. The slave answers `kSerialMusicAck` every time. Both leave for the height screen on the confirm. |
 | `INIT_2P_DIFFICULTY` | `initTwoPlayerDifficulty` | The master draws three pieces it throws away and the round's 256. Both show the difficulty backdrop, empty the field, request a send and build the attack row of ten bricks. A first round goes on to the two players' [names](#the-names-and-the-icons) on the plates and in the title, the music, a face for each side with no icon of its own, both height cursors and a cleared tally. |
-| `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's A or Start sends `kSerialStartGame`, and the transfer that carries it is the round start on both: the master lays its starting garbage, and the round's init follows. |
+| `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's A or Start, or its click on the height its cursor is on, sends `kSerialStartGame`, and the transfer that carries it is the round start on both: the master lays its starting garbage, and the round's init follows. |
 | `INIT_2P_GAME` | `initTwoPlayerRound` | The round's screen in both maps, the PAUSE label in the second, thirty lines, level 1, this side's face unless the player has an icon of their own, its starting height, Type B. The master sets the round's heart rule and asks for the round's rules to be sent; both take the gravity from the heart rule. Protocol at `RECEIVE`, and the countdown from 3. |
 | `GET_READY` | `getReadyFrame` | The countdown over the round's screen: `get ready` over 3, 2 and 1, half a second each, inside both fields ([The countdown](#the-countdown)). When 1 has stood its half second, the bulk transfer follows. |
 | `INIT_2P_GAME_2` | `twoPlayerBulkTransfer` | The bulk transfer, below. The screen does not change. |
 | `PREPARE_GARBAGE` | `prepareTwoPlayerRound` | The field is revealed row by row. At the reveal's fifth step: the height gauge's eighteen objects, parked off screen, and the attack row's hole. When the reveal ends: the round-start barrier, then the protocol at `EXCHANGE`, the piece sprites, the music, and `TWO_PLAYER_GAME`. |
+
+**The mouse on the setup screens.** The music screen is the master's: a click on another choice moves its cursor there as the pad does, and a click on the choice its cursor is on confirms it. On the height screen each copy clicks its own cursor's heights (`kMarioStartHeightCursorCoordinates` for the master, `kLuigiStartHeightCursorCoordinates` for the slave): a click on another height moves the cursor there with TINK, and the master's click on the height its cursor is on sends the start code. The other side's heights are not a copy's to click, the slave's click on its own height starts nothing, and the right button does nothing on either screen, as B does nothing. A choice is found where its cursor is drawn ([menu-screens.md](menu-screens.md#the-mouse)).
 
 **The music screen's first exchange.** The slave's first completed transfer is the handshake's, which carried no music. The slave reads whatever its receive byte held, so its music byte is outside the four choices for one exchange. `positionMusicTypeSprite` and `switchMusic` do nothing with such a byte, and the master's next byte corrects it.
 
@@ -647,7 +649,7 @@ The rows that leave the top are gone. Row 0 is never copied from, so its own blo
 
 ### The pause
 
-Either copy can pause the round, and only the copy that paused can let it go. That is the port's own law: on the cartridge the pause is the master's alone.
+Either copy can pause the round, with Start or with Escape, and only the copy that paused can let it go. That is the port's own law: on the cartridge the pause is the master's alone.
 
 Each copy tells the other when it starts holding the pause and when it stops, in a PAUSE message beside the protocol, and the round is paused while either of them holds it:
 
@@ -670,7 +672,7 @@ The host calls `twoPlayerPauseBeat` every tick between `drain` and the dispatch.
 
 **The exchange stands still.** A paused frame reads nothing and sends nothing, so a status byte that has already arrived waits, an attack in it included, and is read when the round resumes. The same holds for a round that ends on one copy just as the other pauses: the copy that paused learns how it ended when it lets go.
 
-**The pause screen.** On both copies the field gives way to what a one-player pause shows: a blank field, the message that Start continues the game, `hit a` over `settings` under it at rows 14 and 15, and neither piece on screen. The message is there only on the copy that paused, because Start does nothing on the other. On a room host's copy (`hostsRoomRound`, `src/systems/picture.h`) `hit select` over `room` stands under the settings hint, at rows 16 and 17, each line centered across the field, whichever copy paused. The face, the gauge, the panel and the opponent's field stay as they are.
+**The pause screen.** On both copies the field gives way to what a one-player pause shows: a blank field, the message that Start continues the game, `hit a` over `settings` under it at rows 14 and 15, and neither piece on screen. While the mouse is over the picture they say to click: `click here to continue game`, a click on it continuing as Start does on the copy that paused, and `click here` over `settings`, a click on it opening the settings screen as A does. The message is there only on the copy that paused, because Start does nothing on the other. On a room host's copy (`hostsRoomRound`, `src/systems/picture.h`) `hit select` over `room` stands under the settings hint, at rows 16 and 17, each line centered across the field, whichever copy paused. The face, the gauge, the panel and the opponent's field stay as they are.
 
 ```cpp
 // src/render/two_player_pause.h
@@ -683,7 +685,7 @@ The host calls `twoPlayerPauseBeat` every tick between `drain` and the dispatch.
 void stampRoomHint(BackgroundMap& map);   // "hit select" at kRoomHintRow (16), "room" under it
 ```
 
-`TwoPlayerPauseScreen` is two layers over the sprites: `pause-field`, the field's ten columns, stamped by the same calls that write the one-player paused screen (`stampPauseMessage`, `stampSettingsHint`) and, with `roomHint`, by `stampRoomHint`, and `pause-preview`, the next-piece box's inside, blank. The program passes `game.link.pausedHere` and `hostsRoomRound(game)`. It is drawn and never written into the map, because the map is what the other copy is sent of this field: the opponent goes on seeing the field, not the pause.
+`TwoPlayerPauseScreen` is two layers over the sprites: `pause-field`, the field's ten columns, stamped by the same calls that write the one-player paused screen (`stampPauseMessage`, `stampSettingsHint`) and, with `roomHint`, by `stampRoomHint`, and `pause-preview`, the next-piece box's inside, blank. The program passes `game.link.pausedHere`, `hostsRoomRound(game)` and `game.screens.pauseMouseHere`, which picks the mouse's words for the message and the hint. It is drawn and never written into the map, because the map is what the other copy is sent of this field: the opponent goes on seeing the field, not the pause.
 
 A opens the settings screen from a two-player pause as it does from a one-player one, on either copy. On a room host's copy Select opens the room's Room menu over the paused round ([rooms.md](rooms.md#over-the-hosts-round)), which B leaves for the round, still paused; everywhere else Select toggles the next-piece preview, paused or not.
 
@@ -910,6 +912,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | Which copy wins a simultaneous Start | the yield at the top of `onClockArrived` in `src/systems/serial_link.cpp` |
 | How long each number of the countdown stands | `kGetReadyCountTicks` in `src/render/screens/get_ready/get_ready.h` |
 | The countdown's words, their places in a field, and the two fields it is drawn in | `src/render/screens/get_ready/layout.h`; what it draws, `FieldCountdown` in `screen.cpp` beside it; where it is added, the round's sprites in `src/main.cpp` |
+| What a click does on the music or height screen | `selectTwoPlayerMusic`, `clickedHeight` and `walkHeightCursor` in `src/systems/two_player_setup.cpp`; where a choice is found, the cursor tables in `src/data/misc.h` through `cursorChoiceAt` and `musicTypeAt` ([menu-screens.md](menu-screens.md#the-mouse)) |
 | Which rows the starting garbage comes from, or where it lands | `kBlockTopRow` and `placeRoundStartGarbage` in `src/systems/two_player_setup.cpp` |
 | The attack row's hole | `attackRowHoleColumn` in the same file |
 | A two-player round's lines, level, or panel cells | the constants at the top of the same file |

@@ -83,7 +83,7 @@ The choice reaches the renderer and the window when it changes, through the same
 | The fill and the window's picture | `src/render/display_fill.h` — `DisplayFill`, `kWidePixelAspect` (8:5), `drawsWide`, `displayFillFor`, `windowPictureFor`, each taking the picture that is up |
 | The two pictures | `src/systems/picture.{h,cpp}` — which is up; `src/render/picture.{h,cpp}` — their sizes, and where a screen sits in the wider one |
 | The rows | `src/state/display_settings_state.h` — `DisplaySettingsRow::SCALING`, `ASPECT`; `src/systems/display_settings_screen.cpp` — what Left and Right do on them, and the locks |
-| The wide and dimmed rows | `src/systems/settings_screen.h` — `kWideOptionLeftArrowCol`, `kWideOptionValueCol`, `kWideOptionValueWidth`, `kWideOptionLabelWidth`; `src/render/components/option_row.h` — `WideOptionRow`, `DimOptionRow`, `DimWideOptionRow` |
+| The wide and dimmed rows | `src/systems/settings_screen.h` — `kWideOptionLeftArrowCol`, `kWideOptionValueCol`, `kWideOptionValueWidth`, `kWideOptionLabelWidth`; `src/render/components/cell_grid.h` — `wideOptionRowLayout`, the layout the shared `Selector` (`src/render/components/selector.h`) draws a wide row with, locked rows dimmed |
 | The screen | `src/render/screens/display_settings/` — the four rows, their lines, their words and their dimmed forms |
 | The host | `src/main.cpp` — the fill in the startup configuration, `applySettings` at launch, on every change, and in the adoption of a fullscreen change made outside the game; `applyWindow` and then `applyFill` when the picture changes |
 

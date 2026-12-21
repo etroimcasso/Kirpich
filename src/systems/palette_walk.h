@@ -16,6 +16,7 @@
 #include "render/palettes.h"         // ShadeRamp
 #include "state/custom_palettes.h"   // CustomPalettes
 #include "state/settings.h"          // Settings
+#include "systems/walk_place.h"      // WalkPlace
 
 namespace kirpich::systems {
 
@@ -55,6 +56,30 @@ struct PaletteChoice {
 // ramp is, and a slot's from `palettes`. A slot number outside 1-99 reads the fresh custom palette.
 [[nodiscard]] render::ShadeRamp colorsOf(PaletteChoice choice,
                                          const CustomPalettes& palettes) noexcept;
+
+// Where the settings stand on the walk as a selector reads it (render/components/selector.h): `index` of
+// `count` places, a ramp at its own index and each present slot after the ramps, in slot order. Colors on no
+// stop - the `C` alone - take a place of their own between the last ramp and the first slot, because Left
+// from there goes to the last ramp and Right to the first slot. So the selector's arrows stand exactly where
+// nextPaletteChoice can step.
+// The place is a WalkPlace (systems/walk_place.h), the layout every walk's selector shares.
+using PaletteWalkPlace = WalkPlace;
+//
+// `kept` is the index the selector keeps (PaletteSettingsState::place): while it is one of the `count` places it is
+// the place, so of two slots holding the same colors the selector stands on the one it stepped onto. With nothing
+// kept, the place is read from the settings - the first slot holding the palette in use.
+[[nodiscard]] PaletteWalkPlace paletteWalkPlace(const Settings& settings, const CustomPalettes* palettes,
+                                                std::optional<int> kept = std::nullopt) noexcept;
+
+// The stop at place `index` of the walk as paletteWalkPlace lays it out for `settings`: a ramp, a present slot,
+// or nothing - for the off-walk place, or an index past the last place. The Palette screen steps its selector's
+// index and lands on the stop this gives.
+[[nodiscard]] std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings& settings, const CustomPalettes* palettes,
+                                                                int index) noexcept;
+
+// The place of `stop` on the walk once the settings hold it: every stop its own place, a slot by its number, so
+// two slots holding the same colors are two places. What a selector keeps after landing on `stop`.
+[[nodiscard]] int palettePlaceOf(const PaletteChoice& stop, const CustomPalettes* palettes) noexcept;
 
 // How a stop reads on a screen: a ramp as its number counted from one (`1` to `80`), a slot as `C`
 // and its number as two digits (`C01` to `C99`), and nothing as `C` alone - colors that are on no

@@ -23,6 +23,7 @@
 #include "state/playing_field_state.h"
 #include "state/sprite_renderer_state.h"
 #include "render/screens/room/room_screens.h"  // openRoomMenu
+#include "systems/back_button.h"   // mouseHereNow, mouseHereOnOpening
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/line_clear.h"    // checkForCompletedRows, moveBlocksDownAfterLineClear, clearLineClearsList
@@ -117,9 +118,7 @@ void printWindowBlockToMap(BackgroundMap& map, std::size_t row, std::size_t col,
     }
 }
 
-// Where the pause message sits in the second map ($9C63).
-constexpr std::size_t kPauseMessageRow = 3;
-constexpr std::size_t kPauseMessageCol = 3;
+static_assert(kPauseMessageTilemap.size() == kPauseMessageRows, "the message's rows are the stored block's");
 
 // Where a two-player pause prints its word in the map in play ($98EE).
 constexpr std::size_t kTwoPlayerPauseRow = 7;
@@ -136,13 +135,35 @@ void clearBelowFieldRows(PlayingFieldState& field) {
     }
 }
 
-void stampPauseMessage(BackgroundMap& map) {
+void stampPauseMessage(BackgroundMap& map, bool mouseHere) {
     printWindowBlockToMap(map, kPauseMessageRow, kPauseMessageCol, kPauseMessageTilemap);
+    if (!mouseHere) {
+        return;
+    }
+    // The block's first two words, each on its row over its rule, give way to the mouse's: the rows emptied with
+    // the block's own blank, each word centered in the block's columns, and a rule of the block's own dots under
+    // it as long as it is.
+    const std::uint8_t blank = kPauseMessageTilemap[0][0];
+    const std::uint8_t dot   = kPauseMessageTilemap[1][2];
+    const auto         word  = [&](std::size_t row, std::string_view text) {
+        for (std::size_t c = 0; c < kTilemapWindowCols; ++c) {
+            map[row][kPauseMessageCol + c]     = blank;
+            map[row + 1][kPauseMessageCol + c] = blank;
+        }
+        const std::size_t col = kPauseMessageCol + (kTilemapWindowCols - text.size()) / 2;
+        writeMapText(map, row, col, text);
+        for (std::size_t c = 0; c < text.size(); ++c) {
+            map[row + 1][col + c] = dot;
+        }
+    };
+    word(kPauseMessageRow, kPauseMessageMouseFirstWord);
+    word(kPauseMessageRow + 2, kPauseMessageMouseSecondWord);
 }
 
-void stampSettingsHint(BackgroundMap& map) {
-    writeMapText(map, kSettingsHintRow, kSettingsHintCol + 1, "hit a");
-    writeMapText(map, kSettingsHintRow + 1, kSettingsHintCol, "settings");
+void stampSettingsHint(BackgroundMap& map, bool mouseHere) {
+    const std::string_view first = mouseHere ? kSettingsHintMouseWords : kSettingsHintButtonWords;
+    writeMapText(map, kSettingsHintRow, centeredInField(first), first);
+    writeMapText(map, kSettingsHintRow + 1, kSettingsHintCol, kSettingsHintSettingsWords);
 }
 
 void stampRoomHint(BackgroundMap& map) {
@@ -369,6 +390,16 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
     // has no counterpart for. The button is free here because rotation does not run while paused.
     // The frame continues: the pause check below this routine ends it anyway, and the screen's own
     // init runs on the next tick.
+    // The mouse while paused: whether it is over the picture, which the hint's words follow, and a left click on
+    // the hint, which opens the settings screen as A does.
+    if (game.flow.paused) {
+        const PointerState& mouse    = game.joypad.pointer;
+        game.screens.pauseMouseHere = mouseHereNow(game.screens.pauseMouseHere, mouse) || mouseHereOnOpening(mouse);
+        if (mouse.onScreen && mouse.clicked && settingsHintAt(mouse.cursor.x, mouse.cursor.y)) {
+            openSettings(game);
+            return true;
+        }
+    }
     if (game.flow.paused && pressed(game, Action::Confirm)) {
         openSettings(game);
         return true;
@@ -380,7 +411,12 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
         return true;
     }
 
-    if (!pressed(game, Action::Start)) {
+    // Start pauses and unpauses, and so does Escape on the keyboard (Action::LeaveField), which nothing else in
+    // play reads; while paused, so does a left click on the PAUSE message.
+    const PointerState& mouse        = game.joypad.pointer;
+    const bool          messageClick = game.flow.paused && mouse.onScreen && mouse.clicked &&
+                              pauseMessageAt(mouse.cursor.x, mouse.cursor.y);
+    if (!pressed(game, Action::Start) && !pressed(game, Action::LeaveField) && !messageClick) {
         handleSelect(game);
         return true;
     }
@@ -496,7 +532,10 @@ void gameOverCurtain(GameContext& game) {
 }
 
 void gameOverScreen(GameContext& game, const RoundExit& roundExit) {
-    if (!pressed(game, Action::RotateClockwise) && !pressed(game, Action::Start)) {
+    // A, Start, or a left click anywhere over the picture goes on.
+    const PointerState& mouse = game.joypad.pointer;
+    if (!pressed(game, Action::RotateClockwise) && !pressed(game, Action::Start) &&
+        !(mouse.onScreen && mouse.clicked)) {
         return;
     }
     game.flow.wipeCounter = 0;

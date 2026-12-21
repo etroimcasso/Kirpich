@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include <kirpich/action.h>
@@ -26,6 +27,7 @@
 #include "state/playing_field_state.h"
 #include "state/sprite_renderer_state.h"
 #include "systems/game_state_dispatcher.h"
+#include "systems/input.h"     // PointerState
 #include "systems/gameplay.h"  // fillPlayingFieldAndWipe, clearBelowFieldRows, stampPauseMessage, loadSpriteTemplate
 #include "systems/line_clear.h"       // clearLineClearsList
 #include "systems/menu_screens.h"     // loadConfigScreenBody, selectMusicType, the cursor helpers
@@ -136,11 +138,27 @@ void clearGarbagePipeline(MultiplayerState& multiplayer) {
     multiplayer.linesGoalReached    = false;
 }
 
+// The height under a left click over the picture this frame, among `own` - the heights a copy's own
+// cursor stands on - or nothing.
+std::optional<std::uint8_t> clickedHeight(const GameContext& game,
+                                          std::span<const SpriteCoordinate> own) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen || !mouse.clicked) {
+        return std::nullopt;
+    }
+    return cursorChoiceAt(own, SpriteId::DIGIT_0, mouse.cursor.x, mouse.cursor.y);
+}
+
 // The height cursor walk (tetris.asm:1158-1196): right and left step one height within 0-5, up and down
 // move between the two rows of three, and a move cues the menu sound. Every path redraws both cursors.
-void walkHeightCursor(GameContext& game, std::uint8_t& height) {
+// A left click on one of the copy's own heights (`own`) moves its cursor there the same way; the other
+// side's heights are not its to click.
+void walkHeightCursor(GameContext& game, std::uint8_t& height,
+                      std::span<const SpriteCoordinate> own) {
     std::uint8_t next = height;
-    if (pressed(game, Action::MenuRight)) {
+    if (const std::optional<std::uint8_t> clicked = clickedHeight(game, own)) {
+        next = *clicked;
+    } else if (pressed(game, Action::MenuRight)) {
         if (next != kStartHeightMax) ++next;
     } else if (pressed(game, Action::MenuLeft)) {
         if (next != 0) --next;
@@ -276,10 +294,18 @@ void initTwoPlayerMusicSelection(GameContext& game) {
 
 void selectTwoPlayerMusic(GameContext& game) {
     MultiplayerState& multiplayer = game.multiplayer;
-    const bool        confirm     = pressed(game, Action::Confirm) || pressed(game, Action::Start);
 
-    // The cursor half: the master walks it (GameState_0F, whose Back is inert in two-player); the slave
-    // redraws it when the master's choice has changed its own, without the menu sound.
+    // A left click on the choice the cursor is on confirms it, as A and Start do.
+    const PointerState& mouse = game.joypad.pointer;
+    const bool clickedOnCursor =
+        mouse.onScreen && mouse.clicked &&
+        musicTypeAt(mouse.cursor.x, mouse.cursor.y) == game.flow.musicType;
+    const bool confirm =
+        pressed(game, Action::Confirm) || pressed(game, Action::Start) || clickedOnCursor;
+
+    // The cursor half: the master walks it (GameState_0F, whose Back is inert in two-player, and whose
+    // mouse moves it onto another choice); the slave redraws it when the master's choice has changed its
+    // own, without the menu sound, and takes neither the buttons nor the mouse.
     if (isMaster(game)) {
         if (!confirm) {
             selectMusicType(game);
@@ -399,8 +425,12 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
     MultiplayerState& multiplayer = game.multiplayer;
 
     if (isMaster(game)) {
-        // A sends the start code as Start does, as it confirms the music on the screen before.
-        if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
+        // A sends the start code as Start does, as it confirms the music on the screen before, and so
+        // does a left click on the height the master's cursor is on.
+        const bool start = pressed(game, Action::Confirm) || pressed(game, Action::Start) ||
+                           clickedHeight(game, kMarioStartHeightCursorCoordinates) ==
+                               multiplayer.marioStartHeight;
+        if (start) {
             multiplayer.tx                = kSerialStartGame;
             multiplayer.transferCompleted = 0;
             multiplayer.sendPending       = kSendRequestOne;
@@ -418,7 +448,7 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
             multiplayer.sendPending       = kSendRequestOne;
         }
         blinkCursor(game, kMarioCursorSlot);
-        walkHeightCursor(game, multiplayer.marioStartHeight);
+        walkHeightCursor(game, multiplayer.marioStartHeight, kMarioStartHeightCursorCoordinates);
         return;
     }
 
@@ -435,7 +465,7 @@ void selectTwoPlayerHeight(GameContext& game, const TwoPlayerWiring& wiring) {
         multiplayer.transferCompleted = 0;
     }
     blinkCursor(game, kLuigiCursorSlot);
-    walkHeightCursor(game, multiplayer.luigiStartHeight);
+    walkHeightCursor(game, multiplayer.luigiStartHeight, kLuigiStartHeightCursorCoordinates);
 }
 
 void initTwoPlayerRound(GameContext& game, const PlayerProfile* profile) {

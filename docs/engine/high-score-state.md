@@ -144,9 +144,10 @@ different identity is a different directory, and existing players' saves stay un
   member for it.
 - **Scores are decimal; the wire is packed-decimal.** `score` is a plain `uint32_t` with a 999999
   ceiling. The three-byte packed-decimal form only exists inside the codec; you never handle it.
-- **Names hold raw glyphs.** `name` is six `CharTile` values; a short name is padded with the
-  character map's `$00` glyph. The name-entry wheel's letters, `"×"`, and the heart glyph are all in
-  the `CharTile` enum ([`charmap.md`](charmap.md)).
+- **Names hold raw glyphs.** `name` is six `CharTile` values. A name entered on the screen pads its
+  unused cells with the empty-cell glyph (`CharTile::ELLIPSIS`); a rank nobody has reached holds the
+  zeroed table's six `$00` bytes, which are the digit `0` glyph. The name-entry wheel's letters, `"×"`,
+  the heart glyph and the digits are all in the `CharTile` enum ([`charmap.md`](charmap.md)).
 - **This is the state block, not the score logic.** Nothing here compares a score, shifts the table,
   runs the name-entry wheel, or draws anything — those are the menu and game-over systems' job, and
   they take a reference to a `HighScoreState`.
@@ -182,15 +183,20 @@ version bump plus a migration step registered on the store.
 
 `src/systems/high_scores.{h,cpp}` is what reads and writes the tables in play.
 
-`updateTypeATopScores` and `updateTypeBTopScores` each take the whole game context, pick the slice for
-the current difficulty, and do the comparison, the insert, and the staging in one pass. They match the
-refresh-seam signature the difficulty screens take, so they bind straight into
-`installMenuScreenHandlers` — Type A to the Type A init and level picker, Type B to the Type B init,
-level picker and height picker:
+`updateTypeATopScores`, `updateTypeBTopScores` and `updateTypeCTopScores` each take the whole game
+context, pick the slice for the current difficulty, and do the comparison, the insert, and the staging
+in one pass. They match the refresh-seam signature the difficulty screens take, so they bind straight
+into `installMenuScreenHandlers` — Type A to the Type A init and level picker, Type B to the Type B
+init, level picker and height picker, Type C to the Type C init, level picker and rise picker:
 
 ```cpp
-installMenuScreenHandlers(dispatcher, updateTypeATopScores, updateTypeBTopScores);
+installMenuScreenHandlers(dispatcher, updateTypeATopScores, updateTypeBTopScores,
+                          /*showSection=*/{}, showGrid, updateTypeCTopScores);
 ```
+
+Staging prints a rank's name only when the rank holds a score, and then all six cells. A rank nobody
+has reached holds a zero score and the zeroed table's name, so its row shows the empty-cell glyph; a
+name with the digit `0` in it is printed whole.
 
 `drawTopScoresToVram` carries the staged rows into the displayed map. It gates itself on the redraw
 request, so call it every frame from the frame's last beat alongside the other vertical-blank work.
@@ -221,12 +227,43 @@ of the space: Up from the last symbol is `0`, Up from `9` is the space, Down fro
 and Down from `0` is the last symbol. `a` still follows the space. Nothing else about name entry
 changes.
 
+A cell nothing has been entered into holds the empty-cell glyph. A moves the cursor on and starts such a cell at `a`; Up and Down turn one as they turn the space.
+
+### Typing and the mouse
+
+The entry takes the keyboard and the mouse beside the cartridge's buttons, the way the game's text fields do ([input.md](input.md#typed-text)). While a name is entered, `topScoreNaming` answers true, so the host declares text input for the tick and the keys that type — X, Z and Backspace with the default controls — type rather than act as A, B and Select; Enter submits.
+
+| Input | Does |
+|---|---|
+| a character on the wheel | lands in the picked cell and moves the cursor on, settling the cell it leaves; on the last cell it replaces that cell and the cursor stays. A capital is its small letter; `×`, and `♥` in heart mode, are typed as those characters. Typing cues nothing and never submits |
+| a character off the wheel | dropped, a multi-byte one whole; the digits are off the wheel unless `nameDigits` is on |
+| Backspace | empties the picked cell when something is in it, and otherwise the cell before, moving back to it; on an empty first cell, nothing |
+| Left, Right | move the cursor a cell, on the key repeat, settling the one they leave and stopping at the first and the last cell; no cue |
+| a click on the up or down arrow | turns the picked cell once, as Up or Down does, with TINK |
+| a click on the picked cell | A |
+| a click on another cell | settles the picked cell and picks it — past the end of the name, the first cell after it — starting it at `a` if nothing is in it |
+| the right button | B |
+
+What is typed is written first, then the mouse is read, then the buttons; a click that acts is the frame's input, as a held direction is. The arrows stand a cell over and under the picked cell and are drawn only while the mouse is over the picture, which the entry keeps in `SelectionScreensState::mouseHere` with `mouseHereNow` — the field the difficulty screen it is shown over set on opening. The frame adds them as sprites (`TopScoreNameArrows`, `src/render/top_score_name_arrows.h`), so a player without the mouse sees the cartridge's screen. `topScoreNameLayout(rank)` places the six cells as a one-line text field, and the clicks are tested against it with the text field's own `textFieldArrowAt` and `textFieldPlaceAt`.
+
+```cpp
+if (kirpich::systems::topScoreNaming(game)) {
+    const auto arrows = kirpich::render::TopScoreNameArrows(
+        game.selectionScreens.mouseHere, game.highScores.newScoreRank,
+        game.highScores.nameEntryColumn, tiles, ramp);
+    sprites.insert(sprites.end(), arrows.begin(), arrows.end());
+}
+```
+
+The three name rows are a cell apart, so on the middle row the arrows stand over a letter of the names above and below while the mouse is here.
+
 ### Changing the layout
 
 The three display rows are described by the constants at the top of `systems/high_scores.h`:
 `kTopScoreTopRow` (13), `kTopScoreNameCol` (4), `kTopScoreScoreCol` (12), `kTopScoreNameLength` and
 `kTopScoreDigits` (6 each). Moving the block is a matter of changing those; the clear, the staging,
-and the flush all derive from them. `kNameEntryBlinkInterval` is the cursor's blink period in frames.
+the flush, the entry's row (`topScoreNameRow(rank)`), its arrows and its hit tests all derive from them.
+`kNameEntryBlinkInterval` is the cursor's blink period in frames.
 
 The letter wheel's order is the charmap's own: the glyphs between `LETTER_A` and the skip glyph are
 walked by value, so adding a glyph to that run in `char_tile.h` adds it to the wheel. The digits are a
@@ -237,15 +274,18 @@ between the skip glyph and the space.
 
 `tests/test_high_scores.cpp` covers the recording flow: the slice walk over every level and height,
 the insert vectors including the tie that does not displace, the digit printer's skipped leading
-zeros, the staged layout and its name delimiter, the flush geometry and the gap it steps over, the
-letter wheel swept over its whole domain in both directions, both modes and with the digits on and
-off, the cursor moves, the
-blink and key-repeat timelines, and the submit fork with its save call.
+zeros, the staged layout with a name printed whole for a rank with a score and not at all for one
+without, the flush geometry and the gap it steps over, the letter wheel swept over its whole domain in
+both directions, both modes and with the digits on and off, the cursor moves, the blink and key-repeat
+timelines, and the submit fork with its save call. `HighScoresTyped` covers typing, Backspace, Left
+and Right and an empty cell's turn; `HighScoresMouse` covers the clicks, the right button, whether the
+mouse is here, and the arrows' places against the hit tests. `tests/test_text_input.cpp` pins that the
+entry is the one state that declares text input on its own.
 
 `tests/test_high_score_state.cpp` pins the three tables and the four owned bytes against the layout
 fixtures, resolves every owned byte to exactly one field (with a negative guard on the derivable
 name-cursor pointer bytes), checks `reset()` returns a fully-mutated instance to boot, pins the wire
-values (the name-entry glyphs, the `$00` delimiter, the rank domain), and round-trips the persistence
+values (the name-entry glyphs, the zeroed table's `$00`, the rank domain), and round-trips the persistence
 codec and the save store — including the wrong-length refusal, an absent document, and a corrupt
 document surfacing as an error while the file is left in place. The store round-trip uses a temporary
 directory and removes it afterward. The fixture parsers have their own tests

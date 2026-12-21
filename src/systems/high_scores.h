@@ -10,8 +10,9 @@
 // all three rows, and ask for a redraw. An insert also seeds a blank name and sets the new-top-score
 // flag, which routes the difficulty screen into name entry instead of level selection. enterTopScore
 // runs that screen: a blinking cursor over the six name cells, a letter wheel on up and down, A and B
-// to move across the columns, and Start to submit. Submitting hands the finished table to the save
-// seam and returns to the level picker.
+// to move across the columns, and Start to submit; the keyboard types into it and the mouse picks a
+// cell and turns its letter. Submitting hands the finished table to the save seam and returns to the
+// level picker.
 //
 // Two grids, written differently. The three staged rows live in the board (PlayingFieldState), which
 // is the game's own copy of the background; drawTopScoresToVram copies them into the displayed map on
@@ -50,6 +51,12 @@ inline constexpr std::size_t kTopScoreNameLength = 6;   // six name glyphs
 inline constexpr std::size_t kTopScoreScoreCol   = 12;  // $C9AC / $99AC - after a two-cell gap
 inline constexpr std::size_t kTopScoreDigits     = 6;   // three packed-decimal pairs
 inline constexpr std::size_t kTopScoreFieldWidth = 14;  // name + gap + score
+
+// The map row a name is entered on, for the rank it was inserted at (HighScoreState::newScoreRank,
+// the inverted counter): rank 3, the best entry, is the top of the three rows.
+[[nodiscard]] constexpr std::size_t topScoreNameRow(std::uint8_t rank) noexcept {
+    return kTopScoreTopRow + (kTopScoreRowCount - rank);
+}
 
 // The frame interval the name-entry cursor blinks on, and the reload the wheel's key repeat shares
 // with the piece shift (systems/input.h owns the repeat constants themselves).
@@ -94,8 +101,35 @@ void drawTopScoresToVram(GameContext& game);
 // Settings::nameDigits on, the digits `0` to `9` follow those symbols, ahead of the space, so up from
 // the last symbol is `0`, up from `9` is the space, and `a` still follows the space. A null `settings`
 // reads as off.
+//
+// A cell nothing has been entered into holds the empty-cell glyph (CharTile::ELLIPSIS). A moves the
+// cursor on and starts such a cell at `a`; Up and Down turn one as they turn the space.
+//
+// Beside the cartridge's buttons, each frame takes, in this order:
+//
+//   - Typed text (JoypadState::typed), as a text field takes it (systems/text_field.h). A character on
+//     the wheel - a capital written as its small letter, `×` and in heart mode `♥` as those glyphs -
+//     lands in the picked cell and moves the cursor on, settling the cell it leaves; on the last cell it
+//     replaces that cell and the cursor stays. A character off the wheel is dropped. A Backspace empties
+//     the picked cell when something is in it, and otherwise empties the cell before and moves back to
+//     it; on an empty first cell it does nothing. Typing cues nothing, and never submits.
+//   - The mouse (JoypadState::pointer). The up and down arrows over and under the picked cell are there
+//     while the mouse is over the picture (SelectionScreensState::mouseHere, kept with mouseHereNow); a
+//     click on one turns the cell once as Up or Down does, with TINK. A click on the picked cell is A. A
+//     click on another cell settles the picked one and picks it - past the end of the name, the first
+//     cell after it - starting it at `a` if nothing is in it. The right button is B.
+//   - Left and Right, on the key repeat: they move the cursor a cell, settling the one it leaves, and
+//     stop at the first and the last cell. They cue nothing and change no cell.
+//
+// The mouse's clicks and the presses are each the whole frame's input once one acts, as the
+// cartridge's directions are; typed text is written before either is read.
 void enterTopScore(GameContext& game, const TopScoreSaved& saved = {},
                    const Settings* settings = nullptr);
+
+// Whether a name is being entered, and so whether the host declares text input for the tick
+// (textFieldFocused, systems/text_input.h): while it is, the keys that type - X, Z and Backspace with
+// the default controls - type rather than act as A, B and Select.
+[[nodiscard]] bool topScoreNaming(const GameContext& game) noexcept;
 
 // Install the name-entry handler into its dispatch slot, binding the save seam and the settings the
 // wheel reads its digits flag from. `settings` must outlive the dispatcher; null reads as off.

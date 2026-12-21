@@ -47,7 +47,7 @@ There is no garbage option either, because the cartridge's own attack is one: cl
 
 ### Either player can pause, and only that player can unpause
 
-*"anyone should be able to pause, but only who paused should be able to unpause"*. On the cartridge the pause belongs to Mario, who holds Luigi paused by sending a pause byte every frame; Luigi has no way to ask for one. Here each copy tells the other when it starts and stops holding the pause, in a message of its own, and the round is paused while either of them does. If both press Start at once, the host's pause is the one that counts.
+*"anyone should be able to pause, but only who paused should be able to unpause"*. On the cartridge the pause belongs to Mario, who holds Luigi paused by sending a pause byte every frame; Luigi has no way to ask for one. Here each copy tells the other when it starts and stops holding the pause, in a message of its own, and the round is paused while either of them does. If both press Start at once, the host's pause is the one that counts. Escape is the pause's press as Start is, on either copy ([`gameplay.md`](gameplay.md)).
 
 The round's exchange stands still while it is paused, so an attack already on its way lands when play resumes rather than being lost. Keeping the cartridge's byte and sending it both ways was the alternative: the exchange only moves when the host moves it, and a pause byte overwrites whatever was about to be read.
 
@@ -134,7 +134,7 @@ See [`serial-protocol.md`](serial-protocol.md) § The other copy leaving shows a
 | The heart rule | `GameFlowState::twoPlayerHeart` (`src/state/game_flow_state.h`), `initTwoPlayerRound` and `onRulesArrived` (`src/systems/two_player_setup.{h,cpp}`) |
 | The host's rules | `GameRules` (`src/state/game_rules.h`), `GameFlowState::twoPlayerRules`; `WelcomeFrame` and `RulesFrame` (`src/systems/link_transport.{h,cpp}`), `onRulesArrived`; kept through a reset by `softReset` (`src/systems/boot.cpp`) |
 | The shadow in a round | `ghostPieceOn`, `ghostVisible` (`src/render/ghost_piece.{h,cpp}`) |
-| The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), `settingsLockedLabels` (`src/render/settings_overlay.{h,cpp}`) |
+| The locked `ghost` row | `settingsRowLocked` (`src/systems/settings_screen.{h,cpp}`), drawn dimmed by `SettingsScreen` (`src/render/screens/settings/screen.{h,cpp}`) |
 | The recording | `src/systems/stats.{h,cpp}`; the table by rules and start height, `StatsState::twoPlayer` (`src/state/stats_state.h`); `src/state/stats_persistence.{h,cpp}` |
 | The other copy leaving, and the notice | `src/systems/link_notice.{h,cpp}`, `src/render/screens/link_notice/` |
 | Connecting two copies | [`connecting.md`](connecting.md) |

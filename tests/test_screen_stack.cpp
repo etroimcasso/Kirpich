@@ -29,16 +29,16 @@ TEST(ScreenStack, PushAndPopReturnToWhereTheyCameFrom) {
     game.flow.gameState = GameState::TITLE_SCREEN;
 
     constexpr std::array<GameState, 4> descent{
-        GameState::INIT_STATS_MENU,
-        GameState::INIT_STATS_PAGE,
+        GameState::STATS_MENU,
+        GameState::STATS_PAGE,
         GameState::INIT_TYPE_C_DIFFICULTY,
-        GameState::INIT_GHOST_SCREEN,
+        GameState::GHOST_SCREEN,
     };
     // Where each push is made FROM, which is what that level's pop has to come back to.
     constexpr std::array<GameState, 4> from{
         GameState::TITLE_SCREEN,
-        GameState::INIT_STATS_MENU,
-        GameState::INIT_STATS_PAGE,
+        GameState::STATS_MENU,
+        GameState::STATS_PAGE,
         GameState::INIT_TYPE_C_DIFFICULTY,
     };
 
@@ -74,7 +74,7 @@ TEST(ScreenStack, PushAtTheCeilingIsRefusedAndKeepsTheWayHome) {
     const auto      fullStack = game.screens.screenStack;
     const GameState standing  = game.flow.gameState;
 
-    EXPECT_FALSE(pushScreen(game, GameState::INIT_SETTINGS));
+    EXPECT_FALSE(pushScreen(game, GameState::SETTINGS));
     EXPECT_EQ(game.screens.screenStackDepth, kirpich::kScreenStackDepth);
     EXPECT_EQ(game.screens.screenStack, fullStack) << "a refused push writes nothing";
     EXPECT_EQ(game.flow.gameState, standing) << "and leaves the player where they were";

@@ -7,6 +7,7 @@
 // that read them back, so the numbers live in one place.
 
 #include <cstddef>
+#include <optional>
 
 #include "render/background.h"            // kVisibleRows
 #include "systems/achievements_screen.h"  // kAchievementGridCols
@@ -68,6 +69,29 @@ inline constexpr int kAchTextZ  = 20;
 [[nodiscard]] constexpr int achGridY(std::size_t slot) noexcept {
     return kAchGridY + static_cast<int>(slot / systems::kAchievementGridCols) * kAchGridStepY;
 }
+
+// Where the mouse finds a badge: its slot's whole grid step, from kAchSlotInset above and to the left of the badge,
+// so the slots touch and every badge's art, the tallest included, lies inside its own. Nothing past the section's
+// `count` badges. The page arrows are found where every screen's are (systems/page_arrows.h).
+inline constexpr int kAchSlotInset = kAchCell;
+
+[[nodiscard]] constexpr std::optional<std::size_t> achBadgeAt(std::size_t count, int x, int y) noexcept {
+    for (std::size_t slot = 0; slot < count; ++slot) {
+        const int left = achGridX(slot) - kAchSlotInset;
+        const int top  = achGridY(slot) - kAchSlotInset;
+        if (x >= left && x < left + kAchGridStepX && y >= top && y < top + kAchGridStepY) {
+            return slot;
+        }
+    }
+    return std::nullopt;
+}
+
+static_assert(kAchGridY - kAchSlotInset >= kAchHeadingY + kAchCell, "a badge's slot reaches the heading");
+static_assert(kAchSlotInset + kAchPanelBadgeSpan <= kAchGridStepY, "the tallest badge runs out of its slot");
+static_assert(achBadgeAt(6, kAchGridX, kAchGridY) == 0 && achBadgeAt(6, achGridX(5) + 39, achGridY(5) + 31) == 5 &&
+                  achBadgeAt(6, achGridX(1) - kAchSlotInset, achGridY(1)) == 1 && !achBadgeAt(4, achGridX(5), achGridY(5)) &&
+                  !achBadgeAt(6, kAchGridX, kAchHeadingY),
+              "the mouse finds each badge on its slot, and only the section's");
 
 // The box the cursor brackets: the badge's own art with a little air around it, so the corners sit
 // outside it rather than on it. The emblems are different shapes - a square of four, a bar of four

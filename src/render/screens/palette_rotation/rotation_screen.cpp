@@ -1,6 +1,7 @@
 #include "render/screens/palette_rotation/rotation_screen.h"
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <utility>
@@ -10,10 +11,15 @@
 
 #include "data/sfx.h"       // SquareSfxId
 #include "retropp/input.h"  // actionId
+#include "render/screens/palette_rotation/layout.h"      // kSelectorLayout, rowAt
 #include "render/screens/rotation_editor/rotation_editor.h"  // openRotationEditor
+#include "systems/back_button.h"              // mouseGoesBack, mouseHereNow, mouseHereOnOpening
+#include "systems/field_row.h"                // pointAtRow
 #include "systems/game_state_dispatcher.h"
+#include "systems/page_arrows.h"              // pageDownArrowAt
 #include "systems/palette_settings_screen.h"  // openPaletteSettings
-#include "systems/rotation_walk.h"            // RotationChoice, rotationChoiceOf, nextRotationChoice
+#include "systems/rotation_walk.h"            // RotationChoice, rotationWalkPlace, rotationChoiceAtPlace
+#include "systems/selector.h"                 // changeSelector, selectorClick, selectorPress
 
 namespace kirpich::systems {
 
@@ -52,15 +58,23 @@ void moveRow(GameContext& game, int delta) {
     cue(game, SquareSfxId::TINK);
 }
 
-// The selector steps the settings along the rotation walk (src/systems/rotation_walk.h), from where
-// the settings stand on it.
-void stepRotation(GameContext& game, const SettingsWiring& wiring, const RotationWiring& custom,
-                  int delta) {
-    const std::optional<RotationChoice> target = nextRotationChoice(
-        rotationChoiceOf(wiring.current(), custom.rotations), custom.rotations, delta);
-    if (!target) {
+// Change the rotation selector (systems/selector.h) by what happened to it: the selector's index is where the
+// settings stand on the rotation walk (rotationWalkPlace, src/systems/rotation_walk.h), and the stop it lands on is
+// applied.
+void changeRotation(GameContext& game, const SettingsWiring& wiring, const RotationWiring& custom,
+                    SelectorInput input) {
+    RotationScreenState& ui    = game.rotationScreen;
+    const WalkPlace      place = rotationWalkPlace(wiring.current(), custom.rotations, ui.place);
+    int                  index = place.index;
+    if (!changeSelector(game, index, place.count, input)) {
         return;  // an end stop moves nothing and says nothing
     }
+    const std::optional<RotationChoice> target = rotationChoiceAtPlace(wiring.current(), custom.rotations, index);
+    if (!target) {
+        return;
+    }
+    // The selector keeps the stop it landed on, a slot by its number, whatever else holds the same rotation.
+    ui.place = rotationPlaceOf(*target, custom.rotations);
 
     Settings next = wiring.current();
     if (target->mode == PaletteRotation::CUSTOM) {
@@ -73,9 +87,7 @@ void stepRotation(GameContext& game, const SettingsWiring& wiring, const Rotatio
     }
     next.paletteRotation = target->mode;
 
-    // A move between two slots changes no setting, so the cue is the step's own rather than
-    // changeSettings', which cues only what it stores.
-    cue(game, SquareSfxId::TINK);
+    // A move between two slots changes no setting; the selector has cued it.
     changeSettings(game, wiring, next);
 }
 
@@ -83,7 +95,7 @@ void stepRotation(GameContext& game, const SettingsWiring& wiring, const Rotatio
 void sideways(GameContext& game, const SettingsWiring& wiring, const RotationWiring& custom,
               int delta) {
     if (game.rotationScreen.row == RotationScreenRow::SELECTOR) {
-        stepRotation(game, wiring, custom, delta);
+        changeRotation(game, wiring, custom, selectorPress(delta));
     }
 }
 
@@ -95,6 +107,33 @@ void choose(GameContext& game, const RotationWiring& custom) {
     }
     cue(game, SquareSfxId::CHANGE_SCREEN);
     openRotationEditor(game, custom.rotations);
+}
+
+// The mouse, ahead of the buttons: the back arrow and the right button leave, as B does; a click on the down arrow
+// leaves as Down on the last row does; moving onto a row puts the cursor there; a click on the editor item opens
+// the rotation editor, as A does, and a click on the selector is its selector's click - an arrow steps that way,
+// the words cycle to the next stop of the walk. Answers whether one of its buttons was the frame's.
+bool pointerFrame(GameContext& game, const SettingsWiring& wiring, const RotationWiring& custom) {
+    namespace layout          = render::palette_rotation;
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
+        leave(game);
+        return true;
+    }
+    if (mouse.onScreen && mouse.clicked && pageDownArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+        leave(game);
+        return true;
+    }
+    std::optional<std::uint8_t> pointed;  // nothing on this screen is entered
+    if (!pointAtRow(game, game.rotationScreen.row, pointed, layout::rowAt(mouse.cursor.x, mouse.cursor.y), false)) {
+        return false;
+    }
+    if (game.rotationScreen.row == RotationScreenRow::EDITOR) {
+        choose(game, custom);
+    } else {
+        changeRotation(game, wiring, custom, selectorClick(layout::kSelectorLayout, mouse.cursor.x));
+    }
+    return true;
 }
 
 // ── The held preview ──────────────────────────────────────────────────────────────────────────────
@@ -165,26 +204,26 @@ void dispatch(GameContext& game, const SettingsWiring& settings, const RotationW
 
 void openRotationScreen(GameContext& game, RotationScreenRow row) {
     game.rotationScreen.reset();
-    game.rotationScreen.row    = row;
-    game.screens.cursorVisible = true;
+    game.rotationScreen.row       = row;
+    game.rotationScreen.mouseHere = mouseHereOnOpening(game.joypad.pointer);
+    game.screens.cursorVisible    = true;
     game.flow.timer1           = kScreenBlinkFrames;
     game.flow.gameState        = GameState::PALETTE_ROTATION;
-}
-
-bool rotationCanStep(const Settings& settings, const CustomRotations* rotations,
-                     int delta) noexcept {
-    return nextRotationChoice(rotationChoiceOf(settings, rotations), rotations, delta).has_value();
 }
 
 void rotationScreen(GameContext& game, const SettingsWiring& settings,
                     const RotationWiring& rotations) {
     blinkScreenCursor(game);
     game.rotationScreen.previewing = held(game, Action::Select);
+    game.rotationScreen.mouseHere  = mouseHereNow(game.rotationScreen.mouseHere, game.joypad.pointer);
     if (game.rotationScreen.previewing) {
         dispatch(game, settings, rotations, kPreviewBinds);
-    } else {
-        dispatch(game, settings, rotations, kWalkBinds);
+        return;
     }
+    if (pointerFrame(game, settings, rotations)) {
+        return;
+    }
+    dispatch(game, settings, rotations, kWalkBinds);
 }
 
 void installRotationScreen(GameStateDispatcher& dispatcher, SettingsWiring settings,

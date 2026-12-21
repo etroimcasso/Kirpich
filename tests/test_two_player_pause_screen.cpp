@@ -72,7 +72,8 @@ TEST(TwoPlayerPauseScreen, ThePausersFieldIsTheOnePlayerPausedScreens) {
     onePlayer.flow.gameState = GameState::INIT_GAME;
     kirpich::systems::initGame(onePlayer, [] { return std::uint8_t{0}; });
 
-    const render::Cells cells = render::PausedField(/*canContinue=*/true, /*roomHint=*/false, kAtlas, 0);
+    const render::Cells cells = render::PausedField(/*canContinue=*/true, /*roomHint=*/false,
+                                                     /*mouseHere=*/false, kAtlas, 0);
     ASSERT_EQ(cells.size(), 180u);
     for (std::size_t i = 0; i < cells.size(); ++i) {
         expectTile(cells[i], onePlayer.display.secondMap[i / 10][2 + i % 10], i);
@@ -81,8 +82,10 @@ TEST(TwoPlayerPauseScreen, ThePausersFieldIsTheOnePlayerPausedScreens) {
 
 // Start does nothing on the copy that did not pause, so its field is blank but for the settings hint.
 TEST(TwoPlayerPauseScreen, TheOtherCopysFieldHoldsOnlyTheSettingsHint) {
-    const render::Cells pauser = render::PausedField(/*canContinue=*/true, /*roomHint=*/false, kAtlas, 0);
-    const render::Cells other  = render::PausedField(/*canContinue=*/false, /*roomHint=*/false, kAtlas, 0);
+    const render::Cells pauser = render::PausedField(/*canContinue=*/true, /*roomHint=*/false,
+                                                     /*mouseHere=*/false, kAtlas, 0);
+    const render::Cells other  = render::PausedField(/*canContinue=*/false, /*roomHint=*/false,
+                                                     /*mouseHere=*/false, kAtlas, 0);
     ASSERT_EQ(other.size(), 180u);
     for (std::size_t i = 0; i < other.size(); ++i) {
         const std::size_t row = i / 10;
@@ -97,7 +100,8 @@ TEST(TwoPlayerPauseScreen, TheOtherCopysFieldHoldsOnlyTheSettingsHint) {
 // Two layers over both pieces: the field's ten columns from column 2, and the next-piece box's inside,
 // emptied. Nothing covers the gauge at column 1 or the rest of the panel.
 TEST(TwoPlayerPauseScreen, ItCoversTheFieldAndTheNextPieceAndNothingElse) {
-    const render::Layers layers = render::TwoPlayerPauseScreen(/*canContinue=*/true, /*roomHint=*/false, kAtlas, 0);
+    const render::Layers layers = render::TwoPlayerPauseScreen(/*canContinue=*/true, /*roomHint=*/false,
+                                                               /*mouseHere=*/false, kAtlas, 0);
     ASSERT_EQ(layers.size(), 2u);
     for (const retropp::DrawLayer& layer : layers) {
         EXPECT_GT(layer.z, render::kSpriteLayerZ);
@@ -180,8 +184,8 @@ void press(GameContext& game, kirpich::Action action) {
 // centered at row 17 from column 5. Every other cell is the field without it.
 TEST(TwoPlayerPauseScreen, TheRoomHintStandsUnderTheSettingsHint) {
     for (const bool canContinue : {true, false}) {
-        const render::Cells with    = render::PausedField(canContinue, /*roomHint=*/true, kAtlas, 0);
-        const render::Cells without = render::PausedField(canContinue, /*roomHint=*/false, kAtlas, 0);
+        const render::Cells with    = render::PausedField(canContinue, /*roomHint=*/true, /*mouseHere=*/false, kAtlas, 0);
+        const render::Cells without = render::PausedField(canContinue, /*roomHint=*/false, /*mouseHere=*/false, kAtlas, 0);
         ASSERT_EQ(with.size(), 180u);
 
         kirpich::BackgroundMap expected{};

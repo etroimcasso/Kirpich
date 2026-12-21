@@ -114,8 +114,6 @@ bool twoPlayerRoundOnScreen(const GameContext& game) noexcept {
         // A watcher's picture is laid out as the master's screen it shows is.
         case GameState::SPECTATING:
             return game.room.watched.screen.roundOnScreen;
-        case GameState::INIT_SETTINGS:
-            return settingsOverTwoPlayerRound(game);
         default:
             return false;
     }

@@ -19,11 +19,11 @@
 
 #include <kirpich/piece_kind.h>
 
+#include "render/components/page_arrows.h"       // kPageUpArrowY, kPageArrowCell
 #include "render/components/piece_preview.h"     // kPiecePreviewFirstRowY, kPiecePreviewSecondRowY
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
 #include "render/components/selector.h"         // SelectorLayout
 #include "render/screens/dmg_screen/dmg_screen_state.h"
-#include "systems/settings_screen.h"  // kPageArrowCol, kPageUpArrowRow
 
 namespace kirpich::render::dmg_screen {
 
@@ -98,12 +98,7 @@ inline constexpr std::int32_t kArrowZ   = 30;
     return static_cast<kirpich::DmgScreenRow>(line);
 }
 
-// The up page arrow (render/components/page_arrows.h), for the mouse: its glyph above the heading.
-inline constexpr int kUpArrowX = static_cast<int>(kirpich::systems::kPageArrowCol) * kGlyph;
-inline constexpr int kUpArrowY = static_cast<int>(kirpich::systems::kPageUpArrowRow) * kGlyph;
-[[nodiscard]] constexpr bool upArrowAt(int x, int y) noexcept {
-    return x >= kUpArrowX && x < kUpArrowX + kGlyph && y >= kUpArrowY && y < kUpArrowY + kGlyph;
-}
+// The up page arrow is found where every screen's is (systems/page_arrows.h).
 
 // A row's selector (render/components/selector.h), in the columns every row shares.
 [[nodiscard]] constexpr SelectorLayout selectorLayout(kirpich::DmgScreenRow row) noexcept {
@@ -137,7 +132,7 @@ static_assert(kPiecePreviewSecondRowY + kPiecePreviewShapeSpan <= kSlidingPieceY
 static_assert(kSlidingPieceMaxX + kSlidingPieceSide <= kBandRight,
               "the sliding piece runs into the right wall");
 static_assert(kBandBottom <= kScreenHeight, "the band runs off the bottom of the screen");
-static_assert(kUpArrowY + kGlyph <= kHeadingY, "the up arrow runs into the heading");
+static_assert(kPageUpArrowY + kPageArrowCell <= kHeadingY, "the up arrow runs into the heading");
 static_assert(rowAt(kLabelX, rowY(kirpich::DmgScreenRow::ENABLED)) == kirpich::DmgScreenRow::ENABLED &&
                   rowAt(kRightArrowX, rowY(kirpich::DmgScreenRow::CONTRAST) + kGlyph - 1) ==
                       kirpich::DmgScreenRow::CONTRAST &&

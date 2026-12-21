@@ -7,10 +7,11 @@
 // fixtures in tests/fixtures/ tile the original's memory byte for byte, so a synthetic field with no
 // address cannot go on GameFlowState or EngineState - the same reason DisplayState is its own struct.
 //
-// Most of it is small. The two large members are a copy of the background map the settings screen
-// paints over and a copy of the object buffer it empties, both taken on the way in and put back on
-// the way out. That is what lets the screen be opened from a paused round and leave it exactly as it
-// was - the paused screen, the hidden piece objects, all of it - without rebuilding any of it.
+// All of it is small. The port's screens are drawn as layers and write neither the background map nor
+// the object buffer, so the screen they are opened over is never touched: the settings screen opened
+// from a paused round leaves it exactly as it was - the paused screen, the hidden piece objects, all of
+// it - with nothing to save or put back. What they do borrow from it is the frame timer and the demo
+// gate (enterPortScreen, systems/settings_screen.h), held below.
 //
 // It is ordinary port state: a cold boot returns it to the values below, and so does the reset
 // chord. The player's actual settings do NOT live here - they outlive a reset and are saved to disk,
@@ -23,8 +24,6 @@
 #include <kirpich/game_state.h>
 
 #include "state/demo_state.h"     // ActiveDemo
-#include "state/display_state.h"  // BackgroundMap
-#include "state/engine_state.h"   // EngineState::oam
 #include "state/stats_state.h"    // StatFilter, StatGhost
 
 namespace kirpich {
@@ -158,8 +157,14 @@ struct ScreenUiState {
 
     // Which option a carousel screen is showing (systems/carousel_screen.h). One field serves every
     // carousel instance for the same reason one blink flag serves every screen: only one is ever on
-    // screen, and each instance's init starts it back at the first option.
+    // screen, and each instance's opening starts it back at the first option.
     std::uint8_t carouselOption = 0;
+
+    // Whether a carousel shows its back arrow, and whether the mode screen does: while the mouse is over
+    // the picture (systems/back_button.h). One field serves every carousel instance, as carouselOption
+    // does.
+    bool carouselMouseHere   = false;
+    bool modeScreenMouseHere = false;
 
     // The confirm's choice, and which of the two actions it is currently guarding. It opens on "no"
     // every time, so a player who reaches it by accident leaves it by pressing anything that acts.
@@ -169,31 +174,24 @@ struct ScreenUiState {
     bool          confirmRight   = false;
     ConfirmAction pendingConfirm = ConfirmAction::ERASE_SCORES;
 
-    // Which row a list screen's cursor is on, the first row its window shows, and how many rows the
-    // list held when it was last painted (systems/list_screen.h). Three fields serve every list
-    // instance for the same reason one serves every carousel: only one list is ever on screen, and
-    // each instance's init starts them at zero.
-    //
-    // The count is here because the two end indicators are drawn by the render bridge, which has no
-    // way to ask an instance how long its list is; the screen records what it drew.
-    std::uint8_t listRow   = 0;
-    std::uint8_t listTop   = 0;
-    std::uint8_t listCount = 0;
+    // Which row a list screen's cursor is on, the first row its window shows, and whether it shows its
+    // back arrow (systems/list_screen.h, systems/back_button.h). They serve every list instance for the
+    // same reason one field serves every carousel: only one list is ever on screen, and each opening
+    // starts the first two at zero.
+    std::uint8_t listRow       = 0;
+    std::uint8_t listTop       = 0;
+    bool         listMouseHere = false;
 
-    // Which of the statistics screen's six rows the player took, which page of that branch is up,
-    // and how many pages it holds (systems/page_screen.h, systems/stats_pages.h).
+    // Which of the statistics screen's six rows the player took, which page of that branch is up, and
+    // whether the paged readout shows its back arrow (systems/page_screen.h, render/screens/stats_pages/stats_pages.h).
     //
-    // They are NOT the list's three fields above. The statistics screen sits under the page screen on
-    // the navigation stack and is returned to without being re-initialised, so its row has to survive
-    // the visit; sharing the fields would put the player back on its first row every time they came
-    // out of a branch.
-    //
-    // The count is here for the same reason the list's is: the two page arrows are drawn by the
-    // render bridge, which has no way to ask the branch how many pages it has, so the screen records
-    // what it drew.
-    std::uint8_t statsBranch    = 0;
-    std::uint8_t statsPage      = 0;
-    std::uint8_t statsPageCount = 0;
+    // They are NOT the list's fields above. The statistics screen sits under the page screen on the
+    // navigation stack and is returned to without being opened again, so its row has to survive the
+    // visit; sharing the fields would put the player back on its first row every time they came out of
+    // a branch.
+    std::uint8_t statsBranch   = 0;
+    std::uint8_t statsPage     = 0;
+    bool         pageMouseHere = false;
 
     // The picker a branch's pages share, so the figures and the piece counts on them are read for one
     // selection and change together as it moves. Both axes open on kStatAxisAll - the branch's own
@@ -209,7 +207,7 @@ struct ScreenUiState {
     std::uint8_t statsPickerRow = 0;
 
     // The All Time branch's two picker rows - players and heart - read by the all-time pages and
-    // their folds (systems/stats_pages.h). Both open on ALL, the whole game, and the chooser resets
+    // their folds (render/screens/stats_pages/stats_pages.h). Both open on ALL, the whole game, and the chooser resets
     // them whenever a branch is chosen. The 2p branch and the game types' branches carry heart on
     // their own picker axis instead (statsVariant and statsLevel above), so they never read this.
     StatFilter statsFilter{};
@@ -237,23 +235,20 @@ struct ScreenUiState {
 
     // Whether the settings screen is up, or any screen it opens: set by openSettings and cleared by
     // closeSettings (systems/settings_screen.h). What a two-player round reads to know it is covered.
+    // Whether the mouse is over the picture while a round is paused, one-player or two-player: the pause's settings
+    // hint then says to click it rather than naming A (systems/gameplay.h, kSettingsHintMouseWords).
+    bool pauseMouseHere = false;
+
     bool settingsOpen = false;
 
-    // What the caller's frame timer held. The settings cursor blinks on that timer, so it is put
-    // back rather than left wherever the blink happened to stop.
+    // Whether the settings screen shows its back arrow: while the mouse is over the picture
+    // (systems/back_button.h).
+    bool settingsMouseHere = false;
+
+    // What the caller's frame timer held, taken as the settings screen or the statistics screen opens
+    // and put back as it closes (enterPortScreen, systems/settings_screen.h). A port screen's cursor
+    // blinks on that timer, so it is put back rather than left wherever the blink happened to stop.
     std::uint8_t savedTimer1 = 0;
-
-    // The caller's screen, taken on the way in and put back on the way out. The map is whichever one
-    // the display was reading - the first at the title screen, the second in a paused round - so the
-    // screen never paints over a map something else is still writing.
-    BackgroundMap              savedMap{};
-    decltype(EngineState::oam) savedOam{};
-
-    // The tile art the caller was drawing through. The settings screen selects the copyright-and-title
-    // set while it is up, because that is the set the game's own selector arrow lives in — the same
-    // index is a solid block under the gameplay art. Its text is unaffected either way: the font and
-    // the empty cell mean the same picture under both sets.
-    TileSheet savedSheet = TileSheet::COPYRIGHT_TITLE;
 
     // Which demo the caller had running, taken on the way in and put back on the way out.
     //

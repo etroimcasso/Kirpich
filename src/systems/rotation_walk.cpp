@@ -22,6 +22,10 @@ constexpr PaletteRotation kLastPreset = PaletteRotation::RAINBOW;
     return RotationChoice{.mode = PaletteRotation::CUSTOM, .slot = slot};
 }
 
+[[nodiscard]] bool isSlot(const RotationChoice& stop) noexcept {
+    return stop.mode == PaletteRotation::CUSTOM;
+}
+
 }  // namespace
 
 std::optional<RotationChoice> rotationChoiceOf(const Settings&        settings,
@@ -76,6 +80,29 @@ std::optional<RotationChoice> nextRotationChoice(std::optional<RotationChoice> f
         }
     }
     return modeChoice(kLastPreset);
+}
+
+WalkPlace rotationWalkPlace(const Settings& settings, const CustomRotations* rotations,
+                            std::optional<int> kept) noexcept {
+    const auto next = [rotations](const RotationChoice& at) { return nextRotationChoice(at, rotations, +1); };
+    WalkPlace  place =
+        walkPlace(rotationChoiceOf(settings, rotations), modeChoice(PaletteRotation::OFF), next, isSlot);
+    if (kept && *kept >= 0 && *kept < place.count) {
+        place.index = *kept;
+    }
+    return place;
+}
+
+int rotationPlaceOf(const RotationChoice& stop, const CustomRotations* rotations) noexcept {
+    const auto next = [rotations](const RotationChoice& at) { return nextRotationChoice(at, rotations, +1); };
+    return walkPlace(std::optional<RotationChoice>{stop}, modeChoice(PaletteRotation::OFF), next, isSlot).index;
+}
+
+std::optional<RotationChoice> rotationChoiceAtPlace(const Settings& settings, const CustomRotations* rotations,
+                                                    int index) noexcept {
+    const auto next = [rotations](const RotationChoice& at) { return nextRotationChoice(at, rotations, +1); };
+    return choiceAtPlace(!rotationChoiceOf(settings, rotations).has_value(), modeChoice(PaletteRotation::OFF), next,
+                         isSlot, index);
 }
 
 }  // namespace kirpich::systems

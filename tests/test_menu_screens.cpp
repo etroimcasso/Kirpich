@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <utility>
 
 #include <kirpich/action.h>
@@ -20,6 +21,7 @@
 
 #include "data/misc.h"  // musicTypeSpriteCoordinate, cursor coordinate tables
 #include "data/sfx.h"   // SquareSfxId
+#include "render/config_section.h"  // configSectionChoiceAt
 #include "retropp/input.h"
 #include "state/engine_state.h"
 #include "systems/game_context.h"
@@ -632,5 +634,537 @@ TEST(MenuScreens, BlinkAndActionRows) {
         EXPECT_EQ(kirpich::systems::heldActions(state),
                   actionSet({Action::MenuUp, Action::MenuDown, Action::MenuLeft, Action::MenuRight,
                              Action::Confirm, Action::Back}));
+    }
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+//
+// systems/menu_screens.h § The mouse: a left click on a choice is that choice's move, on the cursor's own
+// choice Start, on the other section's choice a step into that section with the move made there; the right
+// button is Back wherever B is. The pixels below are in the Game Boy's screen: an object stored at (x, y)
+// draws its top-left corner at (x - 8, y - 16).
+
+namespace {
+
+using kirpich::kMusicTypeSpriteCoordinates;
+using kirpich::systems::cursorArea;
+using kirpich::systems::cursorChoiceAt;
+using kirpich::systems::riseChoiceAt;
+
+// A left click at the pixel (x, y).
+void clickAt(GameContext& game, int x, int y) {
+    game.joypad.pointer = {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+// The right button, pressed over the middle of the picture.
+void rightClickOnScreen(GameContext& game) {
+    game.joypad.pointer = {.cursor = {80, 72}, .onScreen = true, .rightClicked = true};
+}
+
+// The pixel at the top-left corner of a digit cursor standing on `at`.
+retropp::Vec2i digitCorner(kirpich::SpriteCoordinate at) {
+    return {at.x - 8, at.y - 16};
+}
+
+}  // namespace
+
+// A digit cursor covers its one cell; a label cursor its six-letter word, which the label sprites draw
+// from 24 pixels left of their position (data/sprites.h) - and one pixel further right, for the carry the
+// position law leaks from the negative offset (systems/sprite_renderer.cpp).
+TEST(MenuScreensMouse, ACursorCoversWhatItDraws) {
+    EXPECT_EQ(cursorArea({.y = 64, .x = 48}, SpriteId::DIGIT_0),
+              (retropp::IntRect{.x = 40, .y = 48, .width = 8, .height = 8}));
+    EXPECT_EQ(cursorArea({.y = 0x38, .x = 0x37}, SpriteId::A_TYPE),
+              (retropp::IntRect{.x = 24, .y = 40, .width = 48, .height = 8}));
+    EXPECT_EQ(cursorArea(kMusicTypeSpriteCoordinates[3], SpriteId::OFF),
+              (retropp::IntRect{.x = 88, .y = 112, .width = 48, .height = 8}));
+}
+
+// Each level's cell, corner to corner, and nothing in the gaps between them.
+TEST(MenuScreensMouse, EveryLevelIsFoundOnItsOwnCell) {
+    for (std::uint8_t level = 0; level < kTypeALevelCursorCoordinates.size(); ++level) {
+        const retropp::Vec2i corner = digitCorner(kTypeALevelCursorCoordinates[level]);
+        EXPECT_EQ(cursorChoiceAt(kTypeALevelCursorCoordinates, SpriteId::DIGIT_0, corner.x, corner.y),
+                  level);
+        EXPECT_EQ(cursorChoiceAt(kTypeALevelCursorCoordinates, SpriteId::DIGIT_0, corner.x + 7,
+                                 corner.y + 7),
+                  level);
+        EXPECT_EQ(cursorChoiceAt(kTypeALevelCursorCoordinates, SpriteId::DIGIT_0, corner.x + 8,
+                                 corner.y),
+                  std::nullopt)
+            << "the gap right of level " << int(level);
+        EXPECT_EQ(cursorChoiceAt(kTypeALevelCursorCoordinates, SpriteId::DIGIT_0, corner.x,
+                                 corner.y + 8),
+                  std::nullopt)
+            << "the gap below level " << int(level);
+    }
+}
+
+// Each rise compartment is the sixteen pixels its cell is centered in, on its value's row.
+TEST(MenuScreensMouse, EveryRiseIsFoundInItsCompartment) {
+    struct Probe { int x; int y; std::optional<std::uint8_t> rise; };
+    for (const Probe p : std::array<Probe, 10>{{
+             {100, 48, 0}, {115, 55, 0}, {116, 48, 1}, {131, 48, 1}, {132, 48, 2}, {147, 71, 5},
+             {99, 48, std::nullopt}, {148, 64, std::nullopt}, {100, 56, std::nullopt},
+             {100, 47, std::nullopt}}}) {
+        EXPECT_EQ(riseChoiceAt(p.x, p.y), p.rise) << p.x << "," << p.y;
+    }
+}
+
+// The game-type screen: a click on the other type moves the cursor there; on the cursor's own, nothing (the
+// forward arrow is the way on); on a music choice, the music screen with that choice made; the right button,
+// the title screen.
+TEST(MenuScreensMouse, TheGameTypeScreenTakesTheMouse) {
+    {
+        GameContext game = menuContext();
+        game.flow.gameType  = GameType::TYPE_A;
+        game.flow.gameState = GameState::SELECT_GAME_TYPE;
+        clickAt(game, 0x77 - 8, 0x38 - 16);  // inside the B label
+        kirpich::systems::selectGameType(game);
+        EXPECT_EQ(game.flow.gameType, GameType::TYPE_B);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+        EXPECT_EQ(game.spriteRenderer.slots[1].spriteId, SpriteId::B_TYPE);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_GAME_TYPE);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.gameState = GameState::SELECT_GAME_TYPE;
+        game.flow.gameType  = GameType::TYPE_B;
+        clickAt(game, 0x77 - 8, 0x38 - 16);
+        kirpich::systems::selectGameType(game);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_GAME_TYPE);
+        EXPECT_EQ(game.flow.gameType, GameType::TYPE_B);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.musicType = MusicType::MUSIC_A;
+        const retropp::IntRect off = cursorArea(kMusicTypeSpriteCoordinates[3], SpriteId::OFF);
+        clickAt(game, off.x + 20, off.y + 4);
+        kirpich::systems::selectGameType(game);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_MUSIC_TYPE);
+        EXPECT_EQ(game.flow.musicType, MusicType::OFF);
+        EXPECT_EQ(game.audioCues.music, MusicId::STOP);
+        EXPECT_EQ(game.spriteRenderer.slots[0].x, kMusicTypeSpriteCoordinates[3].x);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.gameState = GameState::SELECT_GAME_TYPE;
+        rightClickOnScreen(game);
+        kirpich::systems::selectGameType(game);
+        EXPECT_EQ(game.flow.gameState, GameState::INIT_TITLE_SCREEN);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.gameState = GameState::SELECT_GAME_TYPE;
+        game.multiplayer.isMultiplayer = true;
+        rightClickOnScreen(game);
+        kirpich::systems::selectGameType(game);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_GAME_TYPE);
+    }
+}
+
+// The music screen: a click on another choice moves there and switches the music; on the cursor's own,
+// nothing (the forward arrow is the way on); on a game type, back up to that screen with the type chosen; the right button, the game type. In
+// two player the game type is not the music screen's to reach and the right button does nothing.
+TEST(MenuScreensMouse, TheMusicScreenTakesTheMouse) {
+    const auto clickMusic = [](GameContext& game, std::size_t index) {
+        const kirpich::SpriteCoordinate at = kMusicTypeSpriteCoordinates[index];
+        clickAt(game, at.x - 8, at.y - 16);
+    };
+    {
+        GameContext game = menuContext();
+        game.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+        game.flow.musicType = MusicType::MUSIC_A;
+        clickMusic(game, 2);
+        kirpich::systems::selectMusicType(game);
+        EXPECT_EQ(game.flow.musicType, MusicType::MUSIC_C);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+        EXPECT_EQ(game.audioCues.music, MusicId::TYPE_C);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_MUSIC_TYPE);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+        game.flow.gameType  = GameType::TYPE_A;
+        game.flow.musicType = MusicType::MUSIC_C;
+        clickMusic(game, 2);
+        kirpich::systems::selectMusicType(game);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_MUSIC_TYPE);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+        EXPECT_EQ(game.audioCues.music, MusicId{});
+    }
+    for (const bool twoPlayer : {false, true}) {
+        GameContext game = menuContext();
+        game.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+        game.flow.gameType  = GameType::TYPE_A;
+        game.multiplayer.isMultiplayer = twoPlayer;
+        clickAt(game, 0x77 - 8, 0x38 - 16);
+        kirpich::systems::selectMusicType(game);
+        EXPECT_EQ(game.flow.gameState,
+                  twoPlayer ? GameState::SELECT_MUSIC_TYPE : GameState::SELECT_GAME_TYPE);
+        EXPECT_EQ(game.flow.gameType, twoPlayer ? GameType::TYPE_A : GameType::TYPE_B);
+
+        GameContext right = menuContext();
+        right.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+        right.multiplayer.isMultiplayer = twoPlayer;
+        rightClickOnScreen(right);
+        kirpich::systems::selectMusicType(right);
+        EXPECT_EQ(right.flow.gameState,
+                  twoPlayer ? GameState::SELECT_MUSIC_TYPE : GameState::SELECT_GAME_TYPE);
+    }
+}
+
+// The Type A level screen: a click on another level moves there and refreshes the top scores; on the
+// cursor's own, nothing (the forward arrow is the way on); the right button, the config screen.
+TEST(MenuScreensMouse, TheTypeALevelScreenTakesTheMouse) {
+    int refreshes = 0;
+    const kirpich::systems::TopScoresRefresh refresh = [&refreshes](GameContext&) { ++refreshes; };
+
+    GameContext game = menuContext();
+    game.flow.gameState  = GameState::TYPE_A_LEVEL_SELECTION;
+    game.flow.typeALevel = 2;
+    const retropp::Vec2i seven = digitCorner(kTypeALevelCursorCoordinates[7]);
+    clickAt(game, seven.x + 3, seven.y + 3);
+    kirpich::systems::selectTypeALevel(game, refresh);
+    EXPECT_EQ(game.flow.typeALevel, 7);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_EQ(refreshes, 1);
+    EXPECT_EQ(game.spriteRenderer.slots[0].x, kTypeALevelCursorCoordinates[7].x);
+    EXPECT_EQ(game.spriteRenderer.slots[0].spriteId, static_cast<SpriteId>(kDigitSpriteBase + 7));
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_A_LEVEL_SELECTION);
+
+    game.audioCues = {};
+    clickAt(game, seven.x, seven.y);
+    kirpich::systems::selectTypeALevel(game, refresh);
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_A_LEVEL_SELECTION);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_EQ(refreshes, 1);
+
+    GameContext right = menuContext();
+    right.flow.gameState = GameState::TYPE_A_LEVEL_SELECTION;
+    rightClickOnScreen(right);
+    kirpich::systems::selectTypeALevel(right);
+    EXPECT_EQ(right.flow.gameState, GameState::INIT_TYPE_SELECTION);
+}
+
+// The Type B screen's two boxes: a click on the height box from the level goes on to the height with
+// that height chosen, and a click on the level box from the height goes back with that level chosen; a
+// click on either cursor's own choice does nothing; the right button steps back.
+TEST(MenuScreensMouse, TheTypeBScreenTakesTheMouseInBothBoxes) {
+    const auto click = [](GameContext& game, kirpich::SpriteCoordinate at) {
+        const retropp::Vec2i corner = digitCorner(at);
+        clickAt(game, corner.x + 4, corner.y + 4);
+    };
+    {
+        GameContext game = menuContext();
+        game.flow.typeBLevel = 1;
+        click(game, kTypeBLevelCursorCoordinates[9]);
+        kirpich::systems::selectTypeBLevel(game);
+        EXPECT_EQ(game.flow.typeBLevel, 9);
+        EXPECT_EQ(game.spriteRenderer.slots[0].x, kTypeBLevelCursorCoordinates[9].x);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.gameState        = GameState::TYPE_B_LEVEL_SELECTION;
+        game.flow.typeBStartHeight = 0;
+        game.spriteRenderer.slots[0].hidden = true;
+        click(game, kTypeBStartHeightCursorCoordinates[4]);
+        kirpich::systems::selectTypeBLevel(game);
+        EXPECT_EQ(game.flow.gameState, GameState::TYPE_B_HEIGHT_SELECTION);
+        EXPECT_EQ(game.flow.typeBStartHeight, 4);
+        EXPECT_EQ(game.spriteRenderer.slots[1].x, kTypeBStartHeightCursorCoordinates[4].x);
+        EXPECT_FALSE(game.spriteRenderer.slots[0].hidden);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.gameState  = GameState::TYPE_B_HEIGHT_SELECTION;
+        game.flow.typeBLevel = 0;
+        game.spriteRenderer.slots[1].hidden = true;
+        click(game, kTypeBLevelCursorCoordinates[6]);
+        kirpich::systems::selectTypeBHeight(game);
+        EXPECT_EQ(game.flow.gameState, GameState::TYPE_B_LEVEL_SELECTION);
+        EXPECT_EQ(game.flow.typeBLevel, 6);
+        EXPECT_FALSE(game.spriteRenderer.slots[1].hidden);
+    }
+    {
+        GameContext game = menuContext();
+        game.flow.typeBStartHeight = 2;
+        click(game, kTypeBStartHeightCursorCoordinates[5]);
+        kirpich::systems::selectTypeBHeight(game);
+        EXPECT_EQ(game.flow.typeBStartHeight, 5);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    }
+    {
+        GameContext level = menuContext();
+        level.flow.gameState  = GameState::TYPE_B_LEVEL_SELECTION;
+        level.flow.typeBLevel = 3;
+        click(level, kTypeBLevelCursorCoordinates[3]);
+        kirpich::systems::selectTypeBLevel(level);
+        EXPECT_EQ(level.flow.gameState, GameState::TYPE_B_LEVEL_SELECTION);
+        EXPECT_EQ(level.audioCues.square, SquareSfxId::NONE);
+
+        GameContext height = menuContext();
+        height.flow.gameState        = GameState::TYPE_B_HEIGHT_SELECTION;
+        height.flow.typeBStartHeight = 3;
+        click(height, kTypeBStartHeightCursorCoordinates[3]);
+        kirpich::systems::selectTypeBHeight(height);
+        EXPECT_EQ(height.flow.gameState, GameState::TYPE_B_HEIGHT_SELECTION);
+        EXPECT_EQ(height.audioCues.square, SquareSfxId::NONE);
+    }
+    {
+        GameContext level = menuContext();
+        level.flow.gameState = GameState::TYPE_B_LEVEL_SELECTION;
+        rightClickOnScreen(level);
+        kirpich::systems::selectTypeBLevel(level);
+        EXPECT_EQ(level.flow.gameState, GameState::INIT_TYPE_SELECTION);
+
+        GameContext height = menuContext();
+        height.flow.gameState = GameState::TYPE_B_HEIGHT_SELECTION;
+        rightClickOnScreen(height);
+        kirpich::systems::selectTypeBHeight(height);
+        EXPECT_EQ(height.flow.gameState, GameState::TYPE_B_LEVEL_SELECTION);
+    }
+}
+
+// Moving the mouse over a choice without clicking does nothing, and a click off every choice leaves the
+// frame to the buttons.
+TEST(MenuScreensMouse, OnlyAClickOnAChoiceActs) {
+    GameContext game = menuContext();
+    game.flow.gameState  = GameState::TYPE_A_LEVEL_SELECTION;
+    game.flow.typeALevel = 0;
+    const retropp::Vec2i five = digitCorner(kTypeALevelCursorCoordinates[5]);
+    game.joypad.pointer = {.cursor = five, .onScreen = true, .moved = true};
+    kirpich::systems::selectTypeALevel(game);
+    EXPECT_EQ(game.flow.typeALevel, 0);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+
+    clickAt(game, 80, 30);  // between the heading and the level box: no choice, no arrow
+    press(game, {Action::MenuRight});
+    kirpich::systems::selectTypeALevel(game);
+    EXPECT_EQ(game.flow.typeALevel, 1);
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_A_LEVEL_SELECTION);
+
+    GameContext off = menuContext();
+    off.flow.gameState  = GameState::TYPE_A_LEVEL_SELECTION;
+    off.flow.typeALevel = 0;
+    off.joypad.pointer = {.cursor = five, .onScreen = false, .clicked = true};
+    kirpich::systems::selectTypeALevel(off);
+    EXPECT_EQ(off.flow.typeALevel, 0);
+}
+
+// The third section: a click on the other label chooses it, on the chosen one Start; the right button,
+// the game type. Its labels are the halves of its choice row inside the walls and either side of the
+// divider.
+TEST(MenuScreensMouse, TheThirdSectionTakesTheMouse) {
+    using kirpich::render::configSectionChoiceAt;
+    const int row = kirpich::systems::kConfigSectionTop + 3 * 8;
+    EXPECT_EQ(configSectionChoiceAt(24, row), false);
+    EXPECT_EQ(configSectionChoiceAt(79, row + 7), false);
+    EXPECT_EQ(configSectionChoiceAt(80, row), std::nullopt);   // the divider
+    EXPECT_EQ(configSectionChoiceAt(88, row), true);
+    EXPECT_EQ(configSectionChoiceAt(135, row), true);
+    EXPECT_EQ(configSectionChoiceAt(136, row), std::nullopt);  // the right wall
+    EXPECT_EQ(configSectionChoiceAt(23, row), std::nullopt);   // the left wall
+    EXPECT_EQ(configSectionChoiceAt(24, row - 1), std::nullopt);
+    EXPECT_EQ(configSectionChoiceAt(24, row + 8), std::nullopt);
+
+    GameContext game = menuContext();
+    game.flow.gameState          = GameState::SELECT_MODE_OPTION;
+    game.flow.gameType           = GameType::TYPE_A;
+    game.screens.modeOptionRight = false;
+    clickAt(game, 100, row + 2);
+    kirpich::systems::selectModeOption(game);
+    EXPECT_TRUE(game.screens.modeOptionRight);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_EQ(game.flow.gameState, GameState::SELECT_MODE_OPTION);
+
+    game.audioCues = {};
+    clickAt(game, 100, row + 2);
+    kirpich::systems::selectModeOption(game);
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_TYPE_A_DIFFICULTY);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+
+    GameContext right = menuContext();
+    right.flow.gameState = GameState::SELECT_MODE_OPTION;
+    rightClickOnScreen(right);
+    kirpich::systems::selectModeOption(right);
+    EXPECT_EQ(right.flow.gameState, GameState::SELECT_GAME_TYPE);
+}
+
+// With the third section shown the game-type box is a row higher and the music box a row lower, and a
+// click finds each choice where its cursor is drawn.
+TEST(MenuScreensMouse, TheThirdSectionMovesTheChoicesWithTheirBoxes) {
+    constexpr int kShift = kirpich::systems::kConfigSectionShiftPixels;
+    const retropp::IntRect a = cursorArea({.y = 0x38, .x = 0x37}, SpriteId::A_TYPE);
+    const retropp::IntRect off = cursorArea(kMusicTypeSpriteCoordinates[3], SpriteId::OFF);
+
+    GameContext lifted = menuContext();
+    lifted.flow.gameType = GameType::TYPE_B;
+    clickAt(lifted, a.x + 2, a.y - kShift + 1);
+    kirpich::systems::selectGameType(lifted, /*showSection=*/true);
+    EXPECT_EQ(lifted.flow.gameType, GameType::TYPE_A);
+
+    GameContext unshifted = menuContext();
+    unshifted.flow.gameType = GameType::TYPE_B;
+    clickAt(unshifted, a.x + 2, a.y - kShift + 1);
+    kirpich::systems::selectGameType(unshifted, /*showSection=*/false);
+    EXPECT_EQ(unshifted.flow.gameType, GameType::TYPE_B);
+
+    GameContext dropped = menuContext();
+    dropped.flow.musicType = MusicType::MUSIC_A;
+    clickAt(dropped, off.x + 2, off.y + off.height + 1);
+    kirpich::systems::selectGameType(dropped, /*showSection=*/true);
+    EXPECT_EQ(dropped.flow.gameState, GameState::SELECT_MUSIC_TYPE);
+    EXPECT_EQ(dropped.flow.musicType, MusicType::OFF);
+    EXPECT_EQ(dropped.spriteRenderer.slots[0].y, kMusicTypeSpriteCoordinates[3].y + kShift);
+}
+
+// The one-player selection screens' arrows (systems/menu_screens.h § The arrows): up on the game-type, music,
+// level, height and rise boxes in one-player play, and nowhere else.
+TEST(MenuScreensMouse, TheSelectionScreensHaveArrowsInOnePlayerOnly) {
+    using kirpich::systems::selectionArrowsShown;
+    for (const GameState state :
+         {GameState::SELECT_GAME_TYPE, GameState::SELECT_MUSIC_TYPE, GameState::TYPE_A_LEVEL_SELECTION,
+          GameState::TYPE_B_LEVEL_SELECTION, GameState::TYPE_B_HEIGHT_SELECTION,
+          GameState::TYPE_C_LEVEL_SELECTION, GameState::TYPE_C_RISE_SELECTION}) {
+        GameContext game = menuContext();
+        game.flow.gameState = state;
+        EXPECT_TRUE(selectionArrowsShown(game)) << static_cast<int>(state);
+        game.multiplayer.isMultiplayer = true;
+        EXPECT_FALSE(selectionArrowsShown(game)) << static_cast<int>(state);
+    }
+    for (const GameState state : {GameState::SELECT_MODE_OPTION, GameState::TITLE_SCREEN,
+                                  GameState::ENTER_TOP_SCORE, GameState::SELECT_2P_HEIGHT}) {
+        GameContext game = menuContext();
+        game.flow.gameState = state;
+        EXPECT_FALSE(selectionArrowsShown(game)) << static_cast<int>(state);
+    }
+}
+
+// The forward arrow on the difficulty screens is the round, from any box; the back arrow is what B does there.
+TEST(MenuScreensMouse, TheDifficultyScreensArrowsStartAndGoBack) {
+    const auto forward = [](GameContext& game) { clickAt(game, 150, 135); };
+    const auto back    = [](GameContext& game) { clickAt(game, 6, 6); };
+    struct Case {
+        GameState state;
+        void (*handler)(GameContext&, const kirpich::systems::TopScoresRefresh&);
+        GameState backTo;
+    };
+    for (const Case c : std::array<Case, 5>{{
+             {GameState::TYPE_A_LEVEL_SELECTION, kirpich::systems::selectTypeALevel,
+              GameState::INIT_TYPE_SELECTION},
+             {GameState::TYPE_B_LEVEL_SELECTION, kirpich::systems::selectTypeBLevel,
+              GameState::INIT_TYPE_SELECTION},
+             {GameState::TYPE_B_HEIGHT_SELECTION, kirpich::systems::selectTypeBHeight,
+              GameState::TYPE_B_LEVEL_SELECTION},
+             {GameState::TYPE_C_LEVEL_SELECTION, kirpich::systems::selectTypeCLevel,
+              GameState::INIT_TYPE_SELECTION},
+             {GameState::TYPE_C_RISE_SELECTION, kirpich::systems::selectTypeCRise,
+              GameState::TYPE_C_LEVEL_SELECTION}}}) {
+        GameContext on = menuContext();
+        on.flow.gameState = c.state;
+        forward(on);
+        c.handler(on, {});
+        EXPECT_EQ(on.flow.gameState, GameState::INIT_GAME) << static_cast<int>(c.state);
+
+        GameContext off = menuContext();
+        off.flow.gameState = c.state;
+        back(off);
+        c.handler(off, {});
+        EXPECT_EQ(off.flow.gameState, c.backTo) << static_cast<int>(c.state);
+    }
+}
+
+// Each difficulty screen finds the mouse where it is as it opens, as the config screen does.
+TEST(MenuScreensMouse, TheDifficultyScreensFindTheMouseAsTheyOpen) {
+    for (void (*init)(GameContext&, const kirpich::systems::TopScoresRefresh&) :
+         {kirpich::systems::initTypeADifficultyScreen, kirpich::systems::initTypeBDifficultyScreen,
+          kirpich::systems::initTypeCDifficultyScreen}) {
+        GameContext here;
+        here.joypad.pointer = {.cursor = {60, 60}, .onScreen = true};
+        init(here, {});
+        EXPECT_TRUE(here.selectionScreens.mouseHere);
+
+        GameContext away;
+        away.selectionScreens.mouseHere = true;
+        init(away, {});
+        EXPECT_FALSE(away.selectionScreens.mouseHere);
+    }
+}
+
+// Opening the config screen finds the mouse where it is: here if it is over the picture anywhere but the corner a
+// mouse that has never moved is reported at.
+TEST(MenuScreensMouse, OpeningTheConfigScreenFindsTheMouse) {
+    GameContext game;
+    game.flow.gameType  = GameType::TYPE_A;
+    game.flow.musicType = MusicType::MUSIC_A;
+    game.joypad.pointer = {.cursor = {60, 60}, .onScreen = true};
+    kirpich::systems::initConfigScreen(game);
+    EXPECT_TRUE(game.selectionScreens.mouseHere);
+
+    game.joypad.pointer = {};
+    kirpich::systems::initConfigScreen(game);
+    EXPECT_FALSE(game.selectionScreens.mouseHere);
+}
+
+// The forward arrow is Start from either box, with whatever the cursors are on - nothing has to be chosen first.
+TEST(MenuScreensMouse, TheForwardArrowGoesOnWithWhatIsChosen) {
+    const auto clickForward = [](GameContext& game) { clickAt(game, 150, 135); };
+
+    GameContext type = menuContext();
+    type.flow.gameState = GameState::SELECT_GAME_TYPE;
+    type.flow.gameType  = GameType::TYPE_A;
+    type.spriteRenderer.slots[1].hidden = true;
+    clickForward(type);
+    kirpich::systems::selectGameType(type);
+    EXPECT_EQ(type.flow.gameState, GameState::INIT_TYPE_A_DIFFICULTY);
+    EXPECT_EQ(type.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_FALSE(type.spriteRenderer.slots[1].hidden);
+
+    GameContext music = menuContext();
+    music.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+    music.flow.gameType  = GameType::TYPE_B;
+    clickForward(music);
+    kirpich::systems::selectMusicType(music);
+    EXPECT_EQ(music.flow.gameState, GameState::INIT_TYPE_B_DIFFICULTY);
+    EXPECT_EQ(music.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+// The back arrow does what B does: the title screen from the game type, the game type from the music.
+TEST(MenuScreensMouse, TheBackArrowGoesBackASection) {
+    GameContext type = menuContext();
+    type.flow.gameState = GameState::SELECT_GAME_TYPE;
+    clickAt(type, 6, 6);
+    kirpich::systems::selectGameType(type);
+    EXPECT_EQ(type.flow.gameState, GameState::INIT_TITLE_SCREEN);
+
+    GameContext music = menuContext();
+    music.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+    clickAt(music, 6, 6);
+    kirpich::systems::selectMusicType(music);
+    EXPECT_EQ(music.flow.gameState, GameState::SELECT_GAME_TYPE);
+
+    // The mouse is here from its first move over the picture until it leaves, which is when the arrows are drawn.
+    GameContext here = menuContext();
+    here.flow.gameState = GameState::SELECT_GAME_TYPE;
+    here.joypad.pointer = {.cursor = {80, 72}, .onScreen = true, .moved = true};
+    kirpich::systems::selectGameType(here);
+    EXPECT_TRUE(here.selectionScreens.mouseHere);
+    here.joypad.pointer = {};
+    kirpich::systems::selectGameType(here);
+    EXPECT_FALSE(here.selectionScreens.mouseHere);
+}
+
+// In two-player play the music screen has no arrows: a click in either corner does nothing.
+TEST(MenuScreensMouse, TheTwoPlayerMusicScreenHasNoArrows) {
+    for (const retropp::Vec2i corner : {retropp::Vec2i{6, 6}, {150, 135}}) {
+        GameContext game = menuContext();
+        game.flow.gameState            = GameState::SELECT_MUSIC_TYPE;
+        game.multiplayer.isMultiplayer = true;
+        clickAt(game, corner.x, corner.y);
+        kirpich::systems::selectMusicType(game);
+        EXPECT_EQ(game.flow.gameState, GameState::SELECT_MUSIC_TYPE) << corner.x;
     }
 }

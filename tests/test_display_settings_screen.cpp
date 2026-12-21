@@ -1,6 +1,6 @@
 // The Display settings screen — behavioral tests over its logic (src/systems/display_settings_screen.h)
-// and its components (src/render/screens/display_settings/, src/render/components/option_row.h,
-// src/render/components/scroller_arrows.h).
+// and its components (src/render/screens/display_settings/, src/render/components/cell_grid.h,
+// src/render/components/selector.h).
 //
 // Device-free. The logic is pure state over the game aggregate and the wiring's seams, and the
 // components are pure functions returning primitives, so the atlas here is a plain value with
@@ -23,9 +23,10 @@
 #include <kirpich/char_tile.h>
 #include <kirpich/game_state.h>
 
+#include "render/screens/settings/screen.h"
+#include "render/components/arrow.h"  // kSelectorTile
 #include "render/components/glyphs.h"
 #include "render/components/page_arrows.h"
-#include "render/components/scroller_arrows.h"
 #include "render/palettes.h"
 #include "render/screens/display_settings/layout.h"
 #include "render/screens/display_settings/screen.h"
@@ -140,7 +141,6 @@ GameContext openDisplay(const SettingsWiring& wiring) {
     GameContext game;
     game.flow.gameState = GameState::TITLE_SCREEN;
     kirpich::systems::openSettings(game);
-    kirpich::systems::initSettingsScreen(game, wiring);
     game.screens.settingsRow = SettingsRow::DISPLAY;
     press(game, {Action::Confirm});
     kirpich::systems::settingsScreen(game, wiring);
@@ -471,8 +471,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                     << text << " is drawn faded";
             }
         }
-        EXPECT_FALSE(named(locked, "scroller-14-left")) << "a locked row has no arrows";
-        EXPECT_FALSE(named(locked, "scroller-14-right")) << "a locked row has no arrows";
+        EXPECT_FALSE(named(locked, "aspect-left")) << "a locked row has no arrows";
+        EXPECT_FALSE(named(locked, "aspect-right")) << "a locked row has no arrows";
 
         const auto open = contentOf(draw(Settings{.fullscreen = true,
                                                   .shadeRamp  = kPlayerRamp,
@@ -482,8 +482,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                                            std::to_string(kFourthLineY));
         ASSERT_TRUE(label.has_value());
         EXPECT_EQ(label->palette, kAtlas.palettes[kPlayerRamp].fontSprite) << "fit draws it bright";
-        EXPECT_TRUE(named(open, aspect == FullscreenAspect::SQUARE ? "scroller-14-right"
-                                                                   : "scroller-14-left"));
+        EXPECT_TRUE(named(open, aspect == FullscreenAspect::SQUARE ? "aspect-right"
+                                                                   : "aspect-left"));
     }
 
     // In a window: the scaling row dimmed and arrowless whatever it holds, the aspect row bright with
@@ -504,15 +504,15 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                     << text << " is drawn faded in a window";
             }
         }
-        EXPECT_FALSE(named(windowed, "scroller-11-left"));
-        EXPECT_FALSE(named(windowed, "scroller-11-right"));
+        EXPECT_FALSE(named(windowed, "scaling-left"));
+        EXPECT_FALSE(named(windowed, "scaling-right"));
 
         const auto aspectLabel = named(windowed, "glyph-" + std::to_string(kLabelX) + "-" +
                                                      std::to_string(kFourthLineY));
         ASSERT_TRUE(aspectLabel.has_value());
         EXPECT_EQ(aspectLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite)
             << "a window's aspect is open at " << word;
-        EXPECT_TRUE(named(windowed, "scroller-14-right"));
+        EXPECT_TRUE(named(windowed, "aspect-right"));
     }
 
     // Fullscreen: the size row dimmed and arrowless; in a window it is bright with its arrows.
@@ -531,8 +531,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                 << text << " is drawn faded fullscreen";
         }
     }
-    EXPECT_FALSE(named(fullscreen, "scroller-8-left"));
-    EXPECT_FALSE(named(fullscreen, "scroller-8-right"));
+    EXPECT_FALSE(named(fullscreen, "wndw size-left"));
+    EXPECT_FALSE(named(fullscreen, "wndw size-right"));
 
     Settings windowedSize = sized;
     windowedSize.fullscreen = false;
@@ -541,8 +541,8 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
                                                       std::to_string(kSecondLineY));
     ASSERT_TRUE(sizeLabel.has_value());
     EXPECT_EQ(sizeLabel->palette, kAtlas.palettes[kPlayerRamp].fontSprite);
-    EXPECT_TRUE(named(windowedContent, "scroller-8-left"));
-    EXPECT_TRUE(named(windowedContent, "scroller-8-right"));
+    EXPECT_TRUE(named(windowedContent, "wndw size-left"));
+    EXPECT_TRUE(named(windowedContent, "wndw size-right"));
 }
 
 // In the two-player picture the aspect has nothing to choose: over a two-player pause its row takes no
@@ -577,8 +577,8 @@ TEST(DisplaySettingsScreen, TheAspectIsLockedInTheTwoPlayerPicture) {
             ASSERT_TRUE(got.has_value());
             EXPECT_EQ(got->palette, kAtlas.palettes[kPlayerRamp].fontSpriteDim);
         }
-        EXPECT_FALSE(named(content, "scroller-14-left"));
-        EXPECT_FALSE(named(content, "scroller-14-right"));
+        EXPECT_FALSE(named(content, "aspect-left"));
+        EXPECT_FALSE(named(content, "aspect-right"));
     }
 }
 
@@ -597,11 +597,9 @@ TEST(DisplaySettingsScreen, BackReturnsToTheSettingsScreenOnItsRow) {
     EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
-    const std::size_t line = kirpich::systems::settingsRowLine(SettingsRow::DISPLAY);
-    EXPECT_EQ(game.display.map[line][kirpich::systems::kCursorCol],
-              static_cast<std::uint8_t>(kirpich::CharTile::HYPHEN));
-    EXPECT_EQ(game.display.map[line][kirpich::systems::kLabelCol],
-              static_cast<std::uint8_t>(kirpich::CharTile::LETTER_D));
+    // The settings screen is the one drawn, with its cursor shown on that row.
+    EXPECT_TRUE(kirpich::render::settingsScreenShown(game.flow.gameState));
+    EXPECT_TRUE(game.screens.cursorVisible);
 }
 
 // Down on the last row opens the DMG screen below, with the screen-change cue and no setting changed;
@@ -694,13 +692,13 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
         kirpich::render::kSelectorTile, kirpich::TileSheet::COPYRIGHT_TITLE, false, kAtlas,
         kPlayerRamp);
 
-    const auto arrows = [](const Settings& s, int line) {
+    const auto arrows = [](const Settings& s, std::string_view label) {
         const auto content = contentOf(draw(s));
-        return std::pair{named(content, "scroller-" + std::to_string(line) + "-left"),
-                         named(content, "scroller-" + std::to_string(line) + "-right")};
+        return std::pair{named(content, std::string{label} + "-left"),
+                         named(content, std::string{label} + "-right")};
     };
 
-    auto [left, right] = arrows(Settings{.fullscreen = false, .shadeRamp = kPlayerRamp}, 5);
+    auto [left, right] = arrows(Settings{.fullscreen = false, .shadeRamp = kPlayerRamp}, "fullscreen");
     EXPECT_FALSE(left) << "off cannot go further off";
     ASSERT_TRUE(right);
     EXPECT_EQ(right->tile, selector.cell);
@@ -708,7 +706,7 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     EXPECT_EQ(right->y, kFirstLineY);
     EXPECT_FALSE(right->flipX);
 
-    std::tie(left, right) = arrows(Settings{.fullscreen = true, .shadeRamp = kPlayerRamp}, 5);
+    std::tie(left, right) = arrows(Settings{.fullscreen = true, .shadeRamp = kPlayerRamp}, "fullscreen");
     ASSERT_TRUE(left);
     EXPECT_FALSE(right) << "on cannot go further on";
     EXPECT_EQ(left->tile, selector.cell);
@@ -716,17 +714,17 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     EXPECT_TRUE(left->flipX) << "the left arrow is the selector flipped, not a second tile";
 
     std::tie(left, right) =
-        arrows(Settings{.windowScale = kirpich::kMinWindowScale, .shadeRamp = kPlayerRamp}, 8);
+        arrows(Settings{.windowScale = kirpich::kMinWindowScale, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_FALSE(left);
     EXPECT_TRUE(right);
 
     std::tie(left, right) =
-        arrows(Settings{.windowScale = kirpich::kMaxWindowScale, .shadeRamp = kPlayerRamp}, 8);
+        arrows(Settings{.windowScale = kirpich::kMaxWindowScale, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_TRUE(left);
     EXPECT_FALSE(right);
 
     std::tie(left, right) = arrows(
-        Settings{.windowScale = kirpich::kMinWindowScale + 1, .shadeRamp = kPlayerRamp}, 8);
+        Settings{.windowScale = kirpich::kMinWindowScale + 1, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_TRUE(left);
     EXPECT_TRUE(right);
 
@@ -734,8 +732,8 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     // row's.
     using kirpich::FullscreenAspect;
     using kirpich::FullscreenScaling;
-    for (const auto& [line, y] : {std::pair{11, kThirdLineY}, std::pair{14, kFourthLineY}}) {
-        const bool scalingRow = line == 11;
+    for (const auto& [label, y] : {std::pair{std::string_view{"scaling"}, kThirdLineY}, std::pair{std::string_view{"aspect"}, kFourthLineY}}) {
+        const bool scalingRow = label == "scaling";
         // Fullscreen, where the scaling row is open.
         const Settings first =
             scalingRow ? Settings{.fullscreen = true,
@@ -748,19 +746,19 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
                                   .scaling    = FullscreenScaling::INTEGER}
                        : Settings{.shadeRamp = kPlayerRamp, .aspect = FullscreenAspect::WIDE};
 
-        std::tie(left, right) = arrows(first, line);
-        EXPECT_FALSE(left) << "line " << line << ": the first value cannot go further left";
-        ASSERT_TRUE(right) << "line " << line;
+        std::tie(left, right) = arrows(first, label);
+        EXPECT_FALSE(left) << label << ": the first value cannot go further left";
+        ASSERT_TRUE(right) << label;
         EXPECT_EQ(right->tile, selector.cell);
-        EXPECT_EQ(right->x, kRightArrowX) << "line " << line;
+        EXPECT_EQ(right->x, kRightArrowX) << label;
         EXPECT_EQ(right->y, y);
         EXPECT_FALSE(right->flipX);
 
-        std::tie(left, right) = arrows(second, line);
-        ASSERT_TRUE(left) << "line " << line;
-        EXPECT_FALSE(right) << "line " << line << ": the second value cannot go further right";
+        std::tie(left, right) = arrows(second, label);
+        ASSERT_TRUE(left) << label;
+        EXPECT_FALSE(right) << label << ": the second value cannot go further right";
         EXPECT_EQ(left->tile, selector.cell);
-        EXPECT_EQ(left->x, kWideLeftArrowX) << "line " << line;
+        EXPECT_EQ(left->x, kWideLeftArrowX) << label;
         EXPECT_EQ(left->y, y);
         EXPECT_TRUE(left->flipX);
     }
@@ -873,4 +871,157 @@ TEST(DisplaySettingsScreen, NoTwoObjectsInAFrameShareAName) {
             }
         }
     }
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, const SettingsWiring& wiring, kirpich::systems::PointerState mouse) {
+    press(game, {});
+    game.joypad.pointer = mouse;
+    kirpich::systems::displaySettingsScreen(game, wiring);
+}
+
+kirpich::systems::PointerState moveTo(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true};
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+}  // namespace
+
+// The back arrow is drawn while the mouse is over the picture and not otherwise; the screen finds the mouse as it
+// opens, unless it is at the corner a mouse that has never moved reports, and from its first move after.
+TEST(DisplaySettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const Settings s{.shadeRamp = kPlayerRamp};
+    EXPECT_FALSE(named(contentOf(kirpich::render::DisplaySettingsScreen({}, s, false, true, kAtlas)), "back-button"));
+    EXPECT_TRUE(named(contentOf(kirpich::render::DisplaySettingsScreen({.mouseHere = true}, s, false, true, kAtlas)),
+                      "back-button"));
+
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    EXPECT_FALSE(game.displaySettings.mouseHere) << "a mouse that has never moved";
+
+    game.joypad.pointer = moveTo(60, 100);
+    kirpich::systems::openDisplaySettings(game);
+    EXPECT_TRUE(game.displaySettings.mouseHere) << "a mouse already over the picture";
+
+    game.joypad.pointer = {};
+    kirpich::systems::openDisplaySettings(game);
+    ASSERT_FALSE(game.displaySettings.mouseHere);
+    mouseFrame(game, wiring, moveTo(60, 20));
+    EXPECT_TRUE(game.displaySettings.mouseHere) << "its first move";
+    mouseFrame(game, wiring, {.cursor = {60, 20}, .onScreen = false});
+    EXPECT_FALSE(game.displaySettings.mouseHere) << "off the picture";
+}
+
+// The back arrow and the right button each go back to the settings screen on its Display row, as B does.
+TEST(DisplaySettingsScreen, TheMouseGoesBackByTheBackArrowOrTheRightButton) {
+    Probe      probe;
+    const auto wiring = probe.wiring();
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        GameContext game = openDisplay(wiring);
+        walkTo(game, wiring, DisplaySettingsRow::SCALING);
+        mouseFrame(game, wiring, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// Moving the mouse onto a row puts the cursor there, shown, and changes nothing. A row holds its whole pitch, the line
+// above its own to the line below, so the rows touch; nothing above the first's or below the last's.
+TEST(DisplaySettingsScreen, TheMouseMovesTheCursorOntoARow) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    mouseFrame(game, wiring, moveTo(30, kThirdLineY - 8));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::SCALING);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    mouseFrame(game, wiring, moveTo(150, kSecondLineY + 15));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+    mouseFrame(game, wiring, moveTo(0, kFourthLineY + 15));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT);
+    mouseFrame(game, wiring, moveTo(30, kFirstLineY - 9));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT) << "above the first row's band";
+    mouseFrame(game, wiring, moveTo(30, kFourthLineY + 16));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT) << "below the last row's band";
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on a row's words cycles it to its next option, from the last back to the first; a click on one of its
+// arrows steps it that way, and on the arrow's column at the end of the range does nothing.
+TEST(DisplaySettingsScreen, AClickOnTheWordsCyclesTheRowAndAnArrowStepsIt) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+
+    mouseFrame(game, wiring, clickAt(kLabelX, kFirstLineY));
+    EXPECT_TRUE(probe.settings.fullscreen);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    mouseFrame(game, wiring, clickAt(kValueX, kFirstLineY + 7));
+    EXPECT_FALSE(probe.settings.fullscreen) << "from on, the last, back to off";
+    EXPECT_EQ(probe.applied, 2);
+
+    mouseFrame(game, wiring, clickAt(kRightArrowX, kSecondLineY));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale + 1) << "the right arrow steps up";
+    mouseFrame(game, wiring, clickAt(kLeftArrowX, kSecondLineY));
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale) << "the left arrow steps down";
+
+    probe.settings.windowScale = kirpich::kMaxWindowScale;
+    const int applied          = probe.applied;
+    mouseFrame(game, wiring, clickAt(kRightArrowX + 4, kSecondLineY));
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kMaxWindowScale) << "the right arrow at the last is its end stop";
+    EXPECT_EQ(probe.applied, applied);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    mouseFrame(game, wiring, clickAt(kValueX, kSecondLineY));
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kMinWindowScale) << "the words, round to the first";
+
+    probe.settings.fullscreen = true;  // the scaling opens fullscreen
+    mouseFrame(game, wiring, clickAt(kWideValueX, kThirdLineY));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::SCALING);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::INTEGER);
+    mouseFrame(game, wiring, clickAt(kWideLeftArrowX, kThirdLineY));
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT) << "the wide row's left arrow";
+}
+
+// A click on a locked row puts the cursor there and changes nothing, cueing nothing.
+TEST(DisplaySettingsScreen, AClickOnALockedRowChangesNothing) {
+    Probe probe;
+    probe.settings.fullscreen = true;  // the size is locked
+    const auto  wiring        = probe.wiring();
+    GameContext game          = openDisplay(wiring);
+    for (const int x : {kLabelX, kValueX, kLeftArrowX, kRightArrowX}) {
+        mouseFrame(game, wiring, clickAt(x, kSecondLineY));
+        EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+        EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale) << x;
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << x;
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on the down arrow opens the DMG screen, as Down on the last row does; a click where an up arrow would stand
+// does nothing, since the screen draws none.
+TEST(DisplaySettingsScreen, AClickOnTheDownArrowOpensTheDmgScreen) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+
+    mouseFrame(game, wiring, clickAt(kirpich::render::kPageArrowX + 2, kirpich::render::kPageUpArrowY + 2));
+    EXPECT_EQ(game.flow.gameState, GameState::DISPLAY_SETTINGS);
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::FULLSCREEN);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    mouseFrame(game, wiring, clickAt(kirpich::render::kPageArrowX + 2, kirpich::render::kPageDownArrowY + 2));
+    EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.applied, 0);
 }
