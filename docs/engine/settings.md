@@ -633,7 +633,7 @@ The first page's `display` and `palette` rows each open a screen of their own. B
 
 ### Opening and leaving
 
-`openDisplaySettings(GameContext&, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN)` puts the Display screen's cursor on `row`, shows the cursor, arms the shared blink and enters `GameState::DISPLAY_SETTINGS`. `openPaletteSettings` does the same for `GameState::PALETTE_SETTINGS`, which has one row and so no cursor position to reset. The settings screen calls them from its rows, on Right, Confirm or Start, with the screen-change cue, and opens the Display screen on its first row. The DMG screen returns to it on `ASPECT`, the row that opened it.
+`openDisplaySettings(GameContext&, DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN)` puts the Display screen's cursor on `row`, shows the cursor, arms the shared blink, records whether the mouse is already over the picture (`mouseHereOnOpening`, `src/systems/back_button.h`) and enters `GameState::DISPLAY_SETTINGS`. `openPaletteSettings` does the same for `GameState::PALETTE_SETTINGS`, which has one row and so no cursor position to reset. The settings screen calls them from its rows, on Right, Confirm or Start, with the screen-change cue, and opens the Display screen on its first row. The DMG screen returns to it on `ASPECT`, the row that opened it.
 
 Neither screen writes the background map or touches the object buffer, and neither borrows anything of its own: the settings screen borrowed the caller's timer and demo gate when it opened. B on either screen calls `returnToSettings`, which returns to the settings screen with its cursor on the row that opened the screen.
 
@@ -648,13 +648,22 @@ Each screen's logic is a dispatch table mapping an action to what it does, run a
 | Display | move between the four rows, with an end stop at the top; Down on the last row opens the DMG screen with the screen-change cue | a press of the row's selector (`changeSelector`, `src/systems/selector.h`) | return |
 | Palette | Up opens the rotation screen and Down the palette editor, each with the screen-change cue | a press of the palette row's selector, stepping the walk: the ramps, then the saved custom slots, repeating while held | return |
 
-The Palette screen reads Left and Right held, ahead of its table, through `keyRepeatFire` on `GameFlowState::keyRepeatTimer` (`src/systems/input.h`): a press steps at once, a hold steps again 23 frames later and every 9 after that, Left read ahead of Right, and a held direction is the whole frame's input. `openPaletteSettings` zeroes the timer, so a direction still held from the screen before waits out the whole repeat rather than stepping at once.
+Ahead of the table each screen reads the mouse, which does what the pad does from the picture:
+
+| Screen | Moving onto a row | A click on a row | A click on a page arrow | The back arrow, the right button |
+|---|---|---|---|---|
+| Display | puts the cursor there, shown at once | the row's selector's click: on one of its arrows a step that way, anywhere else on the row its next option, from the last back to the first; nothing on a locked row | the down arrow opens the DMG screen, as Down on the last row does | return |
+| Palette | shows the cursor at once | the palette row's selector's click over the walk; the swatch under the row is the row's | the up arrow opens the rotation screen and the down arrow the palette editor | return |
+
+A row's mouse band is the screen's whole width and the row's whole pitch, the line above its own to the line below (`optionRowAt`, `render/components/cell_grid.h`), so the rows touch. Each screen's `layout.h` holds its hit tests (`display_settings::rowAt` and `selectorLayout`, `palette_settings::paletteRowAt` and `kPaletteRowLayout`), and the page arrows are found by `pageUpArrowAt` / `pageDownArrowAt` (`src/systems/page_arrows.h`). A click goes through `changeSelector(game, index, count, selectorClick(layout, x))`, the same law as every option row's ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). The back arrow is drawn at the top left while the mouse is over the picture, and each screen brings its `mouseHere` up to date every frame (`mouseHereNow`).
+
+The Palette screen reads Left and Right held, after the mouse and ahead of its table, through `keyRepeatFire` on `GameFlowState::keyRepeatTimer` (`src/systems/input.h`): a press steps at once, a hold steps again 23 frames later and every 9 after that, Left read ahead of Right, and a held direction is the whole frame's input. `openPaletteSettings` zeroes the timer, so a direction still held from the screen before waits out the whole repeat rather than stepping at once.
 
 A move cues TINK; an end stop moves nothing and makes no sound. Each row is a selector, and its options and lock come from one place both the picture and the logic read: `displayRowOptions(s, row, twoPlayerPicture)` gives the row's index, count and lock, and `withDisplayRowOption(s, row, index)` the settings reading another option (`src/render/screens/display_settings/row_options.h`). A value change goes through `changeSettings(game, wiring, next)` (`src/systems/settings_screen.h`), which stores the settings, cues TINK and fires `apply` then `save`. A change that lands on the value already held is an end stop: nothing is written, nothing is cued, and neither seam fires. Right turns fullscreen on, steps the size up, sets the scaling to `INTEGER` and sets the aspect to `WIDE`; Left does the opposite. The size runs from `kMinWindowScale` to `kMaxWindowScale`.
 
 Every Display row stays in the walk. A locked row — the size fullscreen, the scaling in a window, the aspect fullscreen at `INTEGER` and over a two-player pause (`windowScaleLocked`, `scalingLocked`, `aspectLocked`) — takes no change: Left and Right on it change nothing, cue nothing and fire neither seam. It unlocks the moment the row that locks it changes, at the value it held.
 
-The Display screen's cursor position is `DisplaySettingsState` (`src/state/display_settings_state.h`), a `GameContext` member of its own: it is the screen's state, not the player's and not the game's. The Palette screen has one row and keeps no state.
+The Display screen's cursor position and whether the mouse is over it are `DisplaySettingsState` (`src/state/display_settings_state.h`), a `GameContext` member of its own: it is the screen's state, not the player's and not the game's. The Palette screen has one row, so its state is whether the mouse is over it alone: `PaletteSettingsState` (`src/render/screens/palette_settings/palette_settings_state.h`), `GameContext::paletteSettings`.
 
 ### The Palette screen's walk
 
@@ -668,12 +677,15 @@ The selector is one sequence: the eighty ramps in order, then every **present** 
 The row is a selector whose places are the walk's stops, read from where the settings stand:
 
 ```cpp
-struct PaletteWalkPlace { int index = 0; int count = 1; };   // src/systems/palette_walk.h
+struct WalkPlace { int index = 0; int count = 1; };          // src/systems/walk_place.h
+using PaletteWalkPlace = WalkPlace;                           // src/systems/palette_walk.h
 PaletteWalkPlace paletteWalkPlace(const Settings&, const CustomPalettes* palettes) noexcept;
 std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings&, const CustomPalettes* palettes, int index) noexcept;
 ```
 
 `paletteWalkPlace` gives each ramp its own place, then each present slot a place after the ramps in slot order; colors on no stop, the `C` alone, take a place of their own between the last ramp and the first slot. A press steps the selector's index (`changeSelector`), and `paletteChoiceAtPlace` names the stop at the place it lands on, which the screen applies as described above; it answers nothing for the off-walk place and for a place past the last. The picture draws the row's arrows from the same place, so an arrow stands exactly where a press would move. With `palettes` null the walk is the ramps alone, which is also what a null `CustomPaletteWiring::palettes` gives the screen.
+
+The rotation walk lays out its places the same way (`rotationWalkPlace`, [below](#the-rotation-walk)). Both are `walkPlace` and `choiceAtPlace` in `src/systems/walk_place.h`, handed the walk's first stop, its step on and which stops are the player's slots: the off-walk position takes the place before the first slot, or after the last built-in stop when there is none.
 
 The walk itself lives in `src/systems/palette_walk.h`, so anything else that picks one of the game's palettes steps the same sequence with the same end stops:
 
@@ -696,17 +708,17 @@ std::string paletteChoiceText(std::optional<PaletteChoice>);
 ```cpp
 Layers DisplaySettingsScreen(const DisplaySettingsState& ui, const Settings& s, bool twoPlayerPicture,
                              bool blinkOn, const TileAtlas& atlas);
-Layers PaletteSettingsScreen(const Settings& s, const CustomPalettes& palettes, bool blinkOn,
-                             const TileAtlas& atlas);
+Layers PaletteSettingsScreen(const PaletteSettingsState& ui, const Settings& s, const CustomPalettes& palettes,
+                             bool blinkOn, const TileAtlas& atlas);
 ```
 
-`twoPlayerPicture` is whether the two-player picture is up, which locks the aspect row. Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling` and `aspect` rows on map rows 5, 8, 11 and 14, the cursor, and the down page arrow — `PageArrows` named `display`, always shown, saying the DMG screen is below. Each row is the shared `Selector` over its options in the order Left and Right step them: `fullscreen` reads `off` then `on`, `wndw size` the sizes from `kMinWindowScale` to `kMaxWindowScale`, `scaling` `fit` then `integer`, and `aspect` `square` then `wide`. The first two are laid out by `optionRowLayout`; the scaling and aspect rows by `wideOptionRowLayout`, because `integer` and `square` are longer than the standard value field. A locked row is its selector locked. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece preview and both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the rotation screen is above and the down arrow that the palette editor is below — and carries the swatch as its `regions`.
+`twoPlayerPicture` is whether the two-player picture is up, which locks the aspect row. Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling` and `aspect` rows on map rows 5, 8, 11 and 14, the cursor, the down page arrow — `PageArrows` named `display`, always shown, saying the DMG screen is below — and the back arrow while the mouse is over the picture (`BackButton`, `render/components/back_button.h`). Each row is the shared `Selector` over its options in the order Left and Right step them: `fullscreen` reads `off` then `on`, `wndw size` the sizes from `kMinWindowScale` to `kMaxWindowScale`, `scaling` `fit` then `integer`, and `aspect` `square` then `wide`. The first two are laid out by `optionRowLayout`; the scaling and aspect rows by `wideOptionRowLayout`, because `integer` and `square` are longer than the standard value field. A locked row is its selector locked. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece preview, both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the rotation screen is above and the down arrow that the palette editor is below — and the back arrow while the mouse is over the picture, and carries the swatch as its `regions`.
 
 They are built from shared components, each returning the primitives it is:
 
 | Component | Returns |
 |---|---|
-| `Selector(layout, label, option, index, count, locked, atlas, ramp)` (`render/components/selector.h`) | the label and the option where `layout` puts them, the left arrow `<label>-left` while `index` is past the first of `count` and the right arrow `<label>-right` while it is before the last; locked, the label and option through `DimGlyphs` (the ramp's dim object palette) and no arrows, the glyphs named as the bright row's, so a row that locks keeps its identity ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)) |
+| `Selector(layout, label, option, index, count, locked, atlas, ramp, optionDimmed = false)` (`render/components/selector.h`) | the label and the option where `layout` puts them, the left arrow `<label>-left` while `index` is past the first of `count` and the right arrow `<label>-right` while it is before the last; locked, the label and option through `DimGlyphs` (the ramp's dim object palette) and no arrows, the glyphs named as the bright row's, so a row that locks keeps its identity; with `optionDimmed`, the option alone dimmed and the arrows kept ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)) |
 | `optionRowLayout(line)`, `wideOptionRowLayout(line)` (`render/components/cell_grid.h`) | a selector's `SelectorLayout` on map row `line`: the label at `kLabelCol`, the option at `kOptionValueCol` and the arrows on `kOptionLeftArrowCol` and `kOptionRightArrowCol`; the wide form puts the option at `kWideOptionValueCol` and the left arrow on `kWideOptionLeftArrowCol`. The arrows stand at depth 0 |
 | `PieceShape(kind, x, y, z, keyStem, atlas, ramp)` (`render/components/piece_shape.h`) | one piece at its spawn orientation, its top-left pixel at (x, y), each part named `keyStem` plus `-` and its index |
 | `RampSwatch(atlas, ramp)` (`render/screens/palette_settings/ramp_swatch.h`) | `ColorSwatch("palette-swatch", shadesOf(atlas, ramp), …)`: four opaque squares, darkest to lightest, abutting, centered on the line under the palette row, in the colors `shadesOf` gives the index |
@@ -726,7 +738,7 @@ A wide row is the rotation editor's selector shape on the settings grid (`system
 
 The right arrow stays on `kOptionRightArrowCol` (19), so it lines up with every other row's. The Display screen's `layout.h` names each wide row's words (`kScalingLabel`, `kFitValue`, `kIntegerValue`, `kAspectLabel`, `kSquareValue`, `kWideValue`) and checks each against these widths with a `static_assert`, so a word that does not fit fails the build. The palette number is counted from one and starts on the value column, one or two digits; a saved custom palette reads `C` and its slot as two digits (`C01`, `C47`), and a custom palette saved in no slot reads `C` — three cells at most, which is the value field's width. Every part of the Palette screen draws through `paletteIndexOf(s)`, the custom set included. While the DMG look holds the palette (`paletteLocked`) the row reads `dmg` (`kLockedValue`), its selector locked, and Left and Right change nothing and cue nothing; the settings screen's palette row does not open the screen then, so this is the screen's own guard rather than a state a player reaches.
 
-`cell_grid.h` converts the shared cell grid to pixels — `optionPixels`, `optionHeadingX`, `kOptionHeadingY`, `kOptionCursorX` and the two selector layouts — and each screen's `layout.h` names its own positions from those, so both screens sit on exactly the cells the settings screen writes into. `PieceShape` is what the statistics pages draw their shapes with too.
+`cell_grid.h` converts the shared cell grid to pixels — `optionPixels`, `optionHeadingX`, `kOptionHeadingY`, `kOptionCursorX`, the two selector layouts and a row's mouse band, `optionRowAt` — and each screen's `layout.h` names its own positions from those, so both screens sit on exactly the cells the settings screen writes into. `PieceShape` is what the statistics pages draw their shapes with too.
 
 The swatch is a set of regions rather than cells or sprites because the art has no solid-color tile, and because a region is placed per pixel, which lets the four squares abut and read as one band.
 
@@ -746,7 +758,8 @@ switch (game.flow.gameState) {
         return;
     }
     case kirpich::GameState::PALETTE_SETTINGS: {
-        // PaletteSettingsScreen(settings, palettes, game.screens.cursorVisible, tiles), the same way
+        // PaletteSettingsScreen(game.paletteSettings, settings, palettes, game.screens.cursorVisible, tiles),
+        // the same way
     }
     default:
         break;
@@ -757,7 +770,7 @@ switch (game.flow.gameState) {
 
 The palette each screen draws through is `paletteIndexOf(settings)`, read once per frame, so the whole Palette screen recolors the frame the palette steps — onto a saved custom palette as much as onto a ramp.
 
-**To add a screen like these:** mint its game state, write its logic as an `openX` function, a frame handler with a dispatch table, and an installer; write its screen function from the shared components with a `layout.h` derived from the shared grid; and add a case to the render callback's switch.
+**To add a screen like these:** mint its game state, write its logic as an `openX` function, a frame handler with a mouse step ahead of a dispatch table, and an installer; write its screen function from the shared components with a `layout.h` derived from the shared grid; and add a case to the render callback's switch.
 
 ## The DMG screen
 
@@ -930,6 +943,7 @@ Ahead of the buttons, while no question is up and Select is not held:
 |---|---|
 | moves onto a row (`paletteEditorRowAt`) | puts the cursor there, shown at once; on a shade row over a value's column (`channelAt`: its three digits and the gap before them) the channel too. With a value entered, the value stays entered and the pad and the keyboard go on writing in it: the cursor is drawn before the row and channel under the mouse (`PaletteEditorState::pointedRow`, `pointedChannel`), where the next click lands — nowhere while the mouse is on the value itself, its digits and its arrows, which can stand on the line of the row beside it |
 | left button on the back arrow | leaves, as B does |
+| left button on the up page arrow | leaves, as Up on the first row does; with a value entered, keeps it first with TINK, as any click off it does |
 | right button | with a value entered, puts it back and closes it, as B does; with none, leaves |
 | left button on a row | moves the cursor there, then: on the preset's arrows (`presetArrowAt`) steps the preset; on an action row acts as A does; on a shade's value enters it |
 | left button on an entered value | `clickNumberEntry` at `valueLayout(shade, channel)`: an up or down arrow steps it, a left or right arrow moves the place, a digit picks it; beside its digits in its own column, nothing |
@@ -997,13 +1011,13 @@ Up on the Palette screen opens the screen that chooses which rotation a round's 
 
 | File | Holds |
 |---|---|
-| `rotation_screen_state.h` | `RotationScreenState` — the cursor's row, the held preview's flag and its level — and `RotationScreenRow` |
-| `rotation_screen.h` / `.cpp` | the logic: `RotationWiring`, opening, `rotationCanStep`, the two input tables and the installer |
-| `layout.h` | every position, in viewport pixels, the grid's place functions, and the fit checks |
+| `rotation_screen_state.h` | `RotationScreenState` — the cursor's row, the held preview's flag and its level, and whether the mouse is over the picture — and `RotationScreenRow` |
+| `rotation_screen.h` / `.cpp` | the logic: `RotationWiring`, opening, the mouse, the two input tables and the installer |
+| `layout.h` | every position, in viewport pixels, the grid's place functions, the selector's layout (`kSelectorLayout`), the menu rows' mouse bands (`rowAt`), and the fit checks |
 | `level_grid_digits.h` / `.cpp` | `LevelGridDigits`, the grid's ten level numbers |
 | `level_grid_swatches.h` / `.cpp` | `LevelGridSwatches` and `LevelColors`, the grid's ten swatches |
 | `screen.h` / `.cpp` | `PaletteRotationScreen`, the layers |
-| `src/systems/rotation_walk.h` / `.cpp` | `RotationChoice`, `rotationChoiceOf`, `nextRotationChoice` — the walk |
+| `src/systems/rotation_walk.h` / `.cpp` | `RotationChoice`, `rotationChoiceOf`, `nextRotationChoice`, `rotationWalkPlace`, `rotationChoiceAtPlace` — the walk |
 
 ### The rows
 
@@ -1029,7 +1043,7 @@ void openRotationScreen(GameContext&, RotationScreenRow row = RotationScreenRow:
 void installRotationScreen(GameStateDispatcher&, SettingsWiring, RotationWiring);
 ```
 
-`openRotationScreen` resets `GameContext::rotationScreen` — the preview down, its level 0 — puts the cursor on `row`, shows the cursor, arms the shared blink and enters `GameState::PALETTE_ROTATION`. The Palette screen calls it on Up with the screen-change cue; the rotation editor calls it with `EDITOR` when it is left. Down on the selector and B on either row return to the Palette screen through `openPaletteSettings`, with the screen-change cue. A or Start on the editor item opens the rotation editor with the screen-change cue ([below](#the-rotation-editor)). The screen writes no background map and no object buffer, and saves no caller.
+`openRotationScreen` resets `GameContext::rotationScreen` — the preview down, its level 0 — puts the cursor on `row`, shows the cursor, arms the shared blink, records whether the mouse is already over the picture (`mouseHereOnOpening`) and enters `GameState::PALETTE_ROTATION`. The Palette screen calls it on Up with the screen-change cue; the rotation editor calls it with `EDITOR` when it is left. Down on the selector and B on either row return to the Palette screen through `openPaletteSettings`, with the screen-change cue. A or Start on the editor item opens the rotation editor with the screen-change cue ([below](#the-rotation-editor)). The screen writes no background map and no object buffer, and saves no caller.
 
 `RotationWiring::rotations` is the host's live rotations; `save` writes their document. With `rotations` null the selector offers the presets alone and the editor item opens nothing. The rotation editor takes the same wiring. The host builds it beside the palette wiring:
 
@@ -1045,12 +1059,22 @@ kirpich::systems::installRotationScreen(dispatcher, settingsWiring, rotationWiri
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationScreenState::previewing` is set to whether Select is held this frame. While it is set the held preview's table runs and nothing else; otherwise the menu's.
+Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationScreenState::previewing` is set to whether Select is held this frame, and brings `mouseHere` up to date. While Select is held the held preview's table runs and nothing else, the mouse included; otherwise the mouse, then, when no mouse button was the frame's, the menu's table.
 
 | Mode | Up | Down | Left / Right | A / Start | B |
 |---|---|---|---|---|---|
 | Menu | move to the editor item; an end stop there | move to the selector; on the selector, leave | step the rotation on the selector; nothing on the editor item | open the rotation editor on the editor item, with rotations behind the wiring; nothing on the selector | leave |
 | Held preview | the next level | the previous level | Left the previous level, Right the next | nothing | nothing |
+
+The mouse on the menu:
+
+| The mouse | Does |
+|---|---|
+| moves onto a row (`rowAt`: the screen's width, and the pitch between the two rows centered on each, so they touch) | puts the cursor there, shown at once |
+| left button on the editor item | opens the rotation editor, as A does |
+| left button on the selector's row | the selector's click (`changeSelector` with `selectorClick(kSelectorLayout, x)`): on an arrow's column a step that way, an end stop at the end it names; anywhere else the next stop of the walk, from the last back to `off` |
+| left button on the down page arrow | leaves, as Down on the selector does |
+| left button on the back arrow, or the right button | leaves, as B does |
 
 The preview's level runs 0-9 and stops at both ends. It keeps its value from one hold to the next until the screen is left. A move or a step cues TINK, an end stop cues nothing, and Select itself cues nothing.
 
@@ -1062,17 +1086,18 @@ struct RotationChoice { PaletteRotation mode = PaletteRotation::OFF; std::uint8_
 std::optional<RotationChoice> rotationChoiceOf(const Settings&, const CustomRotations*) noexcept;
 std::optional<RotationChoice> nextRotationChoice(std::optional<RotationChoice> from,
                                                  const CustomRotations*, int delta) noexcept;
-bool rotationCanStep(const Settings&, const CustomRotations*, int delta) noexcept;
+WalkPlace rotationWalkPlace(const Settings&, const CustomRotations*) noexcept;
+std::optional<RotationChoice> rotationChoiceAtPlace(const Settings&, const CustomRotations*, int index) noexcept;
 ```
 
 The selector is one sequence: `off`, the three presets in `PaletteRotation`'s order, then every **present** slot of the custom rotations in slot order. With slots 1, 4 and 7 saved it runs `off, hotter, colder, rainbow, C01, C04, C07`.
 
 - From `off` or a preset, Right steps to the next of those, and from `rainbow` to the first present slot; Left steps to the previous, and from `off` it is an end stop.
-- **Landing on a slot** copies the slot's rotation into the working rotation, fires the wiring's `save`, and sets `paletteRotation` to `CUSTOM` through `changeSettings`. A step from one slot to another changes no setting, so the step cues TINK itself.
+- **Landing on a slot** copies the slot's rotation into the working rotation, fires the wiring's `save`, and sets `paletteRotation` to `CUSTOM` through `changeSettings`. A step from one slot to another changes no setting; the selector's own TINK is its cue.
 - From a slot, Right steps to the next present slot, an end stop after the last; Left steps to the previous present slot, and from the first lands on `rainbow`, the working rotation left alone.
 - A working rotation saved in no slot is **off the walk**: the value reads `C`, Left lands on `rainbow`, Right on the first present slot.
 
-`rotationChoiceOf` is where the settings stand: `off` and the presets are themselves, `CUSTOM` is the slot the working rotation is saved in, and nothing while it is saved in no slot or there are no rotations. The step and the selector's arrows both ask `rotationCanStep`, so an arrow stands exactly where a press would move. The walk follows the enum's declared order; a `static_assert` in `rotation_walk.cpp` holds the order, so reordering `PaletteRotation` fails to build rather than reordering the walk.
+`rotationChoiceOf` is where the settings stand: `off` and the presets are themselves, `CUSTOM` is the slot the working rotation is saved in, and nothing while it is saved in no slot or there are no rotations. The row is the shared selector, and its places are the walk's stops: `rotationWalkPlace` gives `off` and each preset a place, then each present slot one after them, the `C` alone taking a place of its own between `rainbow` and the first slot (`walkPlace`, `src/systems/walk_place.h`, as the palette walk's). A press or a click steps the selector's index (`changeSelector`), and `rotationChoiceAtPlace` names the stop it lands on, which the screen applies as above; it answers nothing for the off-walk place. The picture draws the arrows from the same place, so an arrow stands exactly where a press would move. The walk follows the enum's declared order; a `static_assert` in `rotation_walk.cpp` holds the order, so reordering `PaletteRotation` fails to build rather than reordering the walk.
 
 ### The picture
 
@@ -1088,7 +1113,7 @@ Regions LevelGridSwatches(const LevelColors& levels);
 
 Two layers: the backdrop (`rotation-backdrop`, depth 0), and either `rotation-preview` while the held preview is up or `rotation-content`.
 
-`rotation-content` holds the heading, the grid's digits, the editor item, the selector — its label, its value and `rotation-left` / `rotation-right` where `rotationCanStep` allows — the blinking cursor before the row it is on, and the down page arrow (`PageArrows` named `rotation`). The value reads `off` or the preset's name (`presetRotationName`); for `CUSTOM`, the name of the slot the working rotation is saved in, `C` and that slot as two digits (`C01`) where the slot has no name, or `C` alone where it is saved in none. `layout.h` asserts that `kSelectorValueMaxGlyphs` (7) has room for a preset's name and a saved rotation's. The layer's `regions` are the grid's swatches.
+`rotation-content` holds the heading, the grid's digits, the editor item, the selector — `Selector(kSelectorLayout, "rotation", value, …)` over `rotationWalkPlace`, so its arrows are `rotation-left` / `rotation-right` where the walk can step — the blinking cursor before the row it is on, the down page arrow (`PageArrows` named `rotation`), and the back arrow while the mouse is over the picture. The value reads `off` or the preset's name (`presetRotationName`); for `CUSTOM`, the name of the slot the working rotation is saved in, `C` and that slot as two digits (`C01`) where the slot has no name, or `C` alone where it is saved in none. `layout.h` asserts that `kSelectorValueMaxGlyphs` (7) has room for a preset's name and a saved rotation's. The layer's `regions` are the grid's swatches.
 
 The grid is two rows of five: level `i` in column `i % 5` of row `i / 5`, its digit at `gridDigitX(i)`, `gridDigitY(i)` over its swatch at `gridSwatchX(i)`, `gridSwatchY(i)`. Each swatch is a `ColorSwatch` of `kGridSquare`-pixel squares named `rotation-level-<i>`, so a square is `rotation-level-<i>-<shade>`. The colors are the selected mode's ten (`rotationPalettes`), so the grid changes as the selector steps; on `off` every cell is the player's own palette (`shadesOf` at `paletteIndexOf(s)`), which is what every level of a round looks like then. The menu draws through `paletteIndexOf(s)`.
 
@@ -1126,9 +1151,9 @@ case kirpich::GameState::PALETTE_ROTATION: {
 
 | File | Holds |
 |---|---|
-| `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name's field, the question and the held preview's flag — and `RotationEditorRow`, `RotationEditorQuestion` |
-| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the four input tables and the name screen's frame, `rotationEditorNaming`, the installer, and the answers the picture asks for |
-| `layout.h` | every position, in viewport pixels, the grid's cell functions, the name screen's title (`kNameTitle`), and the fit checks |
+| `rotation_editor_state.h` | `RotationEditorState` — the row and the level cell, the preset, the entered number, the name's field, the question, the held preview's flag, whether the mouse is over the picture and where it points while a number is entered — and `RotationEditorRow`, `RotationEditorQuestion`, `RotationEditorSpot` |
+| `rotation_editor.h` / `.cpp` | the logic: opening, the Select level, the mouse, the four input tables and the name screen's frame, `rotationEditorNaming`, the installer, and the answers the picture asks for |
+| `layout.h` | every position, in viewport pixels, the grid's cell functions, the rows' lines (`rowY`), the preset selector's layout (`kPresetLayout`), the mouse's places (`spotAt`, `numberArrowAt`), the name screen's title (`kNameTitle`), and the fit checks |
 | `level_cells.h` / `.cpp` | `LevelCells`, the grid's text: each level's digit, colon and number, the entered number's arrows and the grid's cursor |
 | `level_cell_swatches.h` / `.cpp` | `LevelCellSwatches`, each level's four colors under its text |
 | `screen.h` / `.cpp` | `RotationEditorScreen`, the layers |
@@ -1157,7 +1182,7 @@ void installRotationEditor(GameStateDispatcher&, SettingsWiring, RotationWiring,
                            const CustomPalettes* palettes);
 ```
 
-`openRotationEditor` resets `GameContext::rotationEditor`, puts the preset on the slot `savedSlotOf(*rotations)` names, or on slot 1 when the working rotation is saved in no slot or `rotations` is null, shows the cursor, arms the shared blink and enters `GameState::ROTATION_EDITOR`. The rotation screen calls it from its editor item with the screen-change cue. The editor takes the rotation screen's `RotationWiring` and the `SettingsWiring`, for the one change it makes to the settings, and reads the custom palettes for the walk its numbers step along; it never writes them:
+`openRotationEditor` resets `GameContext::rotationEditor`, puts the preset on the slot `savedSlotOf(*rotations)` names, or on slot 1 when the working rotation is saved in no slot or `rotations` is null, shows the cursor, arms the shared blink, records whether the mouse is already over the picture (`mouseHereOnOpening`) and enters `GameState::ROTATION_EDITOR`. The rotation screen calls it from its editor item with the screen-change cue. The editor takes the rotation screen's `RotationWiring` and the `SettingsWiring`, for the one change it makes to the settings, and reads the custom palettes for the walk its numbers step along; it never writes them:
 
 ```cpp
 kirpich::systems::installRotationEditor(dispatcher, settingsWiring, rotationWiring, &palettes);
@@ -1167,7 +1192,7 @@ B returns to the rotation screen with the cursor on its editor item, through `op
 
 ### Input
 
-Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, a question while one is up ([declarative-screens.md](declarative-screens.md#a-question)), or one table runs: an entered number's while a number is entered, and the walk's otherwise.
+Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEditorState::previewing` is set to whether Select is held this frame, and brings `mouseHere` up to date. While it is set, the held preview's table runs in the walk, and in every other mode no table runs, so an entered number, the name screen and a question keep their place until Select is released, and nothing typed meanwhile is written. Otherwise the name screen's field takes the frame while it is up, a question while one is up ([declarative-screens.md](declarative-screens.md#a-question)), or the mouse reads the frame and, when no mouse button was the frame's, one table runs: an entered number's while a number is entered, and the walk's otherwise.
 
 | Mode | Up / Down | Left / Right | A / Start | B |
 |---|---|---|---|---|
@@ -1177,18 +1202,35 @@ Each frame runs `blinkScreenCursor`, then reads Select as a level: `RotationEdit
 | Question | — | pick `no` or `yes` | answer | `no` |
 | Held preview (in the walk) | Up the next level, Down the previous | Right the next level, Left the previous | nothing | nothing |
 
+The mouse, in the walk and on an entered number:
+
+| The mouse | Does |
+|---|---|
+| moves onto a row or a cell (`spotAt`: a row above the grid is the screen's width and its own line; a cell is its column's width and the row's pitch from `kCellBandRise` above its text, holding its colors) | in the walk, puts the cursor there, shown at once. With a number entered, leaves it entered and draws the cursor on that row or cell, where the next click lands (`RotationEditorState::pointed`) — nowhere while the mouse is on the entered cell or its arrows |
+| left button on the preset row | the preset selector's click (`selectorClick(kPresetLayout, x)`): on an arrow's column a step that way, an end stop at the end it names; anywhere else the next stop, from slot 99 back to `hotter` |
+| left button on an action | what A does there: the action, its question, or nothing where it cannot act |
+| left button on a cell | enters its number, as A does |
+| left button on one of the entered number's arrows (`numberArrowAt`) | steps it as that direction does: left and right one stop, up and down ten |
+| left button on the entered cell | nothing; the number stays entered |
+| left button anywhere else, with a number entered | keeps the number with TINK, then acts where it landed as above |
+| left button on the back arrow | leaves, as B does in the walk, a number entered or not |
+| right button | with a number entered, puts it back, as B does; with none, leaves |
+
+The name screen takes the mouse as every name screen does, and a question as every question does; nothing in the held preview takes it.
+
 Up on `preset` and Down on a column's bottom cell are end stops, and so are Left in the left column and Right in the right one. A move, a step and a turn cue TINK; an end stop cues nothing, and so does Select itself. The preview's level is the cursor's own cell, so it opens on the selected cell and, released in the grid, leaves the cursor on the level last shown.
 
 ### The preset selector
 
 ```cpp
-bool rotationEditorPresetCanStep(RotationChoice preset, const CustomRotations*, int delta) noexcept;
+WalkPlace rotationEditorPresetPlace(RotationChoice preset, const CustomRotations*) noexcept;
+RotationChoice rotationEditorPresetAtPlace(int index) noexcept;
 std::string rotationPresetText(RotationChoice preset, const CustomRotations&);
 ```
 
-The preset is a `RotationChoice` (`src/systems/rotation_walk.h`): a shipped rotation with slot 0, or `CUSTOM` with a slot 1-99. Its stops are `hotter`, `colder` and `rainbow` in `PaletteRotation`'s order, then every slot, present or empty. Left from `hotter` and Right from slot 99 are end stops; Right from `rainbow` is slot 1 and Left from slot 1 is `rainbow`. The step and the two arrows (`rotation-editor-preset-left` / `-right`) both ask `rotationEditorPresetCanStep`, which is false with no rotations.
+The preset is a `RotationChoice` (`src/systems/rotation_walk.h`): a shipped rotation with slot 0, or `CUSTOM` with a slot 1-99. The row is the shared selector, and its places are the preset's stops: `hotter`, `colder` and `rainbow` in `PaletteRotation`'s order, then every slot, present or empty, one place each (`rotationEditorPresetPlace`). Left from `hotter` and Right from slot 99 are end stops; Right from `rainbow` is slot 1 and Left from slot 1 is `rainbow`. A press or a click steps the selector's index (`changeSelector`) and `rotationEditorPresetAtPlace` names the preset it lands on. With no rotations the selector has the one place it stands on, and so steps nowhere and draws no arrows. The arrows are the selector's, `preset-left` and `preset-right`.
 
-`rotationPresetText` is what the selector reads: a shipped rotation's name, a slot's name where it has one, and the slot's number — `1` to `99`, no leading zero — where it has none. An empty slot's value is drawn through `DimGlyphs`. The selector's value has room for seven characters.
+`rotationPresetText` is what the selector reads: a shipped rotation's name, a slot's name where it has one, and the slot's number — `1` to `99`, no leading zero — where it has none. An empty slot's value is drawn dimmed, the selector's `optionDimmed`, while its label and arrows are drawn as they are. The selector's value has room for seven characters.
 
 ### The actions and their questions
 
@@ -1235,7 +1277,7 @@ std::optional<PaletteChoice> levelPaletteChoice(const RotationEditorState&, cons
 bool enteredNumberCanStep(const RotationEditorState&, const CustomPalettes*, int delta) noexcept;
 ```
 
-A level stores colors; its number is a derived identity. `levelPaletteChoice` is the stop a cell reads: `entered` for the cell being entered, and for every other cell `paletteChoiceOfColors` of the level's colors — a ramp's number, `C` and a saved palette's slot, or `C` alone for colors on no stop. A or Start on a cell enters it: `entering` set, `entered` the cell's stop, `colorsOnEntry` its colors, the key repeat zeroed, no cue.
+A level stores colors; its number is a derived identity. `levelPaletteChoice` is the stop a cell reads: `entered` for the cell being entered, and for every other cell `paletteChoiceOfColors` of the level's colors — a ramp's number, `C` and a saved palette's slot, or `C` alone for colors on no stop. A or Start on a cell, or a click on it, enters it: `entering` set, `entered` the cell's stop, `colorsOnEntry` its colors, the key repeat zeroed, no cue.
 
 Left and Right step `entered` one stop along the Palette screen's walk ([above](#the-palette-screens-walk)) — the eighty ramps, then the present saved palettes — and Up and Down ten stops, forward and back. All four are read on the key repeat, in that order, a held direction being the whole frame's input: a press steps at once, a hold steps again 23 frames later and every 9 after that. A ten-step clamps: it runs as far as the walk goes and stops at its end, so Up from ramp 76 with slots 1, 4 and 7 saved lands on `C07`, and Down from ramp 4 on ramp 1. Each step copies the stop's colors into the level (`colorsOf`), writes the rotations document through `save`, and cues TINK; a step that cannot move at all is an end stop and writes and cues nothing. **The step moves from `entered`, never from a stop read back off the level's colors**: a saved palette holding a ramp's colors reads as that ramp, and a walk that re-derived its place each step would fall back onto the ramp and never reach the slots after it. With no palettes the walk is the ramps alone. The step and the number's arrows both ask `enteredNumberCanStep`: `rotation-editor-number-left` and `-down` stand where a step back exists, `-right` and `-up` where a step forward does. Because a ten-step clamps, it can move exactly where a single step can, so Up shows with Right and Down with Left. A keeps the number with a TINK; B puts `colorsOnEntry` back, writing the document only when the colors changed, with no cue.
 
@@ -1256,7 +1298,7 @@ Regions LevelCellSwatches(const RotationProgression&);
 
 Two layers: the backdrop (`rotation-editor-backdrop`, depth 0), and one of `rotation-editor-preview` while the held preview is up, `rotation-editor-name` while the name screen is up — the title `save preset` and the name as a focused `TextField`, both centered — `rotation-editor-question` while a question is up, or `rotation-editor-content`.
 
-`rotation-editor-content` holds the heading and its asterisk (`hasUnsavedChanges`), the preset row with its arrows, the three action labels, the row cursor before a label on the four upper rows, and `LevelCells`. The layer's `regions` are `LevelCellSwatches(rotations.working)`. Level `i` stands in column `i / 5` of row `i % 5`; from its cell's left edge (`cellX(i)`, `cellY(i)`) come the cursor (`kCellCursorDx`), the level's digit (`kCellLevelDx`), the colon (`kCellColonDx`), the entered number's left arrow (`kCellLeftArrowDx`), the number (`kCellNumberDx`, at most three characters, `C04`) and its right arrow (`kCellRightArrowDx`). The entered number's up and down arrows stand centered on the number's field (`kCellVerticalArrowDx`), the up arrow at `kCellUpArrowDy` and the down arrow at `kCellDownArrowDy`. Those offsets are set by where each arrow inks (`kUpArrowInkTop`, `kDownArrowInkBottom`) rather than by a whole glyph, so each stands one pixel off the number. The swatch stands under the digit at `cellSwatchX(i)`, `cellSwatchY(i)`, four squares of `kCellSquare` pixels named `rotation-editor-level-<i>`, so a step recolors its cell on the same frame. The entered number draws through `SelectedGlyphs` and no cursor is drawn while a number is entered. The menu, the name screen and the questions draw through `paletteIndexOf(s)`.
+`rotation-editor-content` holds the heading and its asterisk (`hasUnsavedChanges`), the preset row — `Selector(kPresetLayout, "preset", …)` — the three action labels, the row cursor before a label on the four upper rows, `LevelCells`, and the back arrow while the mouse is over the picture. The layer's `regions` are `LevelCellSwatches(rotations.working)`. Level `i` stands in column `i / 5` of row `i % 5`; from its cell's left edge (`cellX(i)`, `cellY(i)`) come the cursor (`kCellCursorDx`), the level's digit (`kCellLevelDx`), the colon (`kCellColonDx`), the entered number's left arrow (`kCellLeftArrowDx`), the number (`kCellNumberDx`, at most three characters, `C04`) and its right arrow (`kCellRightArrowDx`). The entered number's up and down arrows stand centered on the number's field (`kCellVerticalArrowDx`), the up arrow at `kCellUpArrowDy` and the down arrow at `kCellDownArrowDy`. Those offsets are set by where each arrow inks (`kUpArrowInkTop`, `kDownArrowInkBottom`) rather than by a whole glyph, so each stands one pixel off the number. The swatch stands under the digit at `cellSwatchX(i)`, `cellSwatchY(i)`, four squares of `kCellSquare` pixels named `rotation-editor-level-<i>`, so a step recolors its cell on the same frame. The entered number draws through `SelectedGlyphs`. While a number is entered the cursor is drawn only where the mouse points (`pointed`): before a row's label, or in a cell's cursor place. The menu, the name screen and the questions draw through `paletteIndexOf(s)`.
 
 **While `previewing` is set the held preview takes the screen**, from the editor, the name screen and any question, drawn entirely through `kRotationRamp`:
 
@@ -1299,7 +1341,7 @@ The settings wiring is only for the way back: B calls `returnToSettings` with it
 
 ### Opening, walking and leaving
 
-`openControlsSettings(GameContext&)` resets the screen's state — the cursor on the keyboard cell of the Up row, not waiting — shows the cursor, arms the shared blink and enters `GameState::CONTROLS_SETTINGS`. The settings screen calls it from its row on Right, Confirm or Start, with the screen-change cue. Like the other two screens, it writes no background map and never saves or restores the caller's picture.
+`openControlsSettings(GameContext&)` resets the screen's state — the cursor on the keyboard cell of the Up row, not waiting — shows the cursor, arms the shared blink, records whether the mouse is already over the picture (`mouseHereOnOpening`) and enters `GameState::CONTROLS_SETTINGS`. The settings screen calls it from its row on Right, Confirm or Start, with the screen-change cue. Like the other two screens, it writes no background map and never saves or restores the caller's picture.
 
 | Action | Does |
 |---|---|
@@ -1309,6 +1351,16 @@ The settings wiring is only for the way back: B calls `returnToSettings` with it
 | Back | return to the settings screen on its Controls row |
 
 A move cues TINK; an end stop moves nothing and makes no sound. Starting to wait makes no sound.
+
+Ahead of the table the screen reads the mouse, after bringing `ControlsScreenState::mouseHere` up to date:
+
+| The mouse | Does |
+|---|---|
+| moves onto a row or a cell (`controls::spotAt`: each row its own line across the screen; on a button's row the keyboard cell from its cursor's column to the controller's, the controller cell from there to the edge) | puts the cursor on that row, and on that cell; over a button's label the column is kept |
+| left button on a cell, a label or the restore row | what Confirm does there: wait for a press on the cell, or ask whether to restore |
+| left button on the back arrow, or the right button | return to the settings screen, as B does |
+
+The mouse takes no part in a wait or in the release guard: those frames return before it is read, and a mouse button is never bound. The restore question takes it as every question does.
 
 The cursor's row is a `ControlsRow` (`src/state/controls_screen_state.h`): the eight `GbButton`s in order, then `RESTORE_DEFAULTS`. `rowOf(GbButton)` and `buttonOf(ControlsRow)` convert between them, `buttonOf` answering nothing for the restore row. The column is kept while the cursor is on the restore row, so going back up returns to the cell it left.
 
@@ -1354,7 +1406,7 @@ Layers ControlsScreen(const ControlsScreenState& ui, const Controls& controls,
                       std::uint8_t ramp);
 ```
 
-Two layers: the backdrop, and a sprite layer holding the `controls` heading, the `key` and `pad` column heads, a row per button, the `restore defaults` row and the cursor. The button rows stand one per line from the first option line, because the settings pages' three-line spacing cannot hold eight rows; the label starts on column 1, the key's name on column 9 and the controller button's name on column 15, each cursor in the cell before its name (`src/render/screens/controls/layout.h`). The restore row stands on line 14, a line below the buttons, laid out as a settings row is: label from column 3, cursor on column 1. While the bindings already are the defaults the label is drawn through `DimGlyphs` (`src/render/components/glyphs.h`), the ramp's dim sprite palette a locked achievement badge uses, because the row has nothing to restore and a press on it does nothing. The cursor blinks while the screen is idle and is held while it waits. While it waits, the waited-on cell reads `...`, line 16 reads `press a key` or `press a button`, and line 17 reads `esc cancels`.
+Two layers: the backdrop, and a sprite layer holding the `controls` heading, the `key` and `pad` column heads, a row per button, the `restore defaults` row, the cursor, and the back arrow while the mouse is over the picture and no press is awaited. The button rows stand one per line from the first option line, because the settings pages' three-line spacing cannot hold eight rows; the label starts on column 1, the key's name on column 9 and the controller button's name on column 15, each cursor in the cell before its name (`src/render/screens/controls/layout.h`). The restore row stands on line 14, a line below the buttons, laid out as a settings row is: label from column 3, cursor on column 1. While the bindings already are the defaults the label is drawn through `DimGlyphs` (`src/render/components/glyphs.h`), the ramp's dim sprite palette a locked achievement badge uses, because the row has nothing to restore and a press on it does nothing. The cursor blinks while the screen is idle and is held while it waits. While it waits, the waited-on cell reads `...`, line 16 reads `press a key` or `press a button`, and line 17 reads `esc cancels`.
 
 A name fits five cells and uses only what `Glyphs` draws:
 

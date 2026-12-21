@@ -1013,3 +1013,109 @@ TEST(ControlsScreen, ControllerButtonNames) {
         }
     }
 }
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+namespace controls_layout = kirpich::render::controls;
+
+kirpich::systems::PointerState moveTo(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true};
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, Probe& probe, kirpich::systems::PointerState mouse) {
+    press(game, {});
+    game.joypad.pointer = mouse;
+    kirpich::systems::controlsScreen(game, probe.settingsWiring(), probe.controlsWiring());
+}
+
+int rowYOf(ControlsRow row) { return controls_layout::rowY(row); }
+
+}  // namespace
+
+// The bindings draw the back arrow while the mouse is over the picture and not while a press is awaited or the
+// question is up; the screen finds the mouse as it opens, and from its first move after.
+TEST(ControlsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const Controls c = kirpich::kDefaultControls;
+    EXPECT_FALSE(named(contentOf(draw(ControlsScreenState{}, c)), "back-button"));
+    EXPECT_TRUE(named(contentOf(draw(ControlsScreenState{.mouseHere = true}, c)), "back-button"));
+    EXPECT_FALSE(named(contentOf(draw(ControlsScreenState{.listening = true, .mouseHere = true}, c)), "back-button"));
+    EXPECT_FALSE(named(contentOf(draw(ControlsScreenState{.confirmingRestore = true, .mouseHere = true}, c)),
+                       "back-button"));
+
+    GameContext opened;
+    opened.joypad.pointer = {.cursor = {60, 100}, .onScreen = true};
+    kirpich::systems::openControlsSettings(opened);
+    EXPECT_TRUE(opened.controlsScreen.mouseHere);
+
+    Probe       probe;
+    GameContext game = openControls(probe);
+    ASSERT_FALSE(game.controlsScreen.mouseHere);
+    mouseFrame(game, probe, moveTo(60, 100));
+    EXPECT_TRUE(game.controlsScreen.mouseHere);
+}
+
+// The back arrow and the right button go back to the settings screen on its Controls row, as B does.
+TEST(ControlsScreen, TheMouseGoesBackByTheBackArrowOrTheRightButton) {
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        Probe       probe;
+        GameContext game = openControls(probe);
+        mouseFrame(game, probe, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(game.screens.settingsRow, SettingsRow::CONTROLS);
+        EXPECT_EQ(probe.listens, 0);
+    }
+}
+
+// Moving onto a cell puts the cursor on it; onto a button's label, on its row in the column it was in; onto the
+// restore row, on that row. Nothing waits and nothing is bound.
+TEST(ControlsScreen, TheMouseMovesTheCursorOntoACell) {
+    Probe       probe;
+    GameContext game = openControls(probe);
+    mouseFrame(game, probe, moveTo(controls_layout::kControllerNameX, rowYOf(ControlsRow::B) + 7));
+    EXPECT_EQ(game.controlsScreen.row, ControlsRow::B);
+    EXPECT_EQ(game.controlsScreen.column, ControlsColumn::CONTROLLER);
+    mouseFrame(game, probe, moveTo(controls_layout::kLabelX, rowYOf(ControlsRow::START)));
+    EXPECT_EQ(game.controlsScreen.row, ControlsRow::START);
+    EXPECT_EQ(game.controlsScreen.column, ControlsColumn::CONTROLLER) << "the label keeps the column";
+    mouseFrame(game, probe, moveTo(controls_layout::kKeyNameX, rowYOf(ControlsRow::LEFT)));
+    EXPECT_EQ(game.controlsScreen.column, ControlsColumn::KEYBOARD);
+    mouseFrame(game, probe, moveTo(150, rowYOf(ControlsRow::RESTORE_DEFAULTS)));
+    EXPECT_EQ(game.controlsScreen.row, ControlsRow::RESTORE_DEFAULTS);
+    EXPECT_FALSE(game.controlsScreen.listening);
+    EXPECT_EQ(probe.listens, 0);
+}
+
+// A click on a cell waits for a press for it; while it waits the mouse does nothing - no click moves, ends the wait
+// or leaves. A click on the restore row asks, with something to restore.
+TEST(ControlsScreen, AClickOnACellWaitsAndOnTheRestoreRowAsks) {
+    Probe       probe;
+    GameContext game = openControls(probe);
+    mouseFrame(game, probe, clickAt(controls_layout::kControllerNameX, rowYOf(ControlsRow::A)));
+    EXPECT_TRUE(game.controlsScreen.listening);
+    EXPECT_EQ(game.controlsScreen.row, ControlsRow::A);
+    EXPECT_EQ(game.controlsScreen.column, ControlsColumn::CONTROLLER);
+    EXPECT_EQ(probe.listens, 1);
+
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(controls_layout::kKeyNameX, rowYOf(ControlsRow::UP)), clickAt(6, 6),
+          kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        mouseFrame(game, probe, mouse);
+        EXPECT_TRUE(game.controlsScreen.listening) << mouse.cursor.x;
+        EXPECT_EQ(game.controlsScreen.row, ControlsRow::A);
+        EXPECT_EQ(game.flow.gameState, GameState::CONTROLS_SETTINGS);
+    }
+
+    Probe       changed = rebound();
+    GameContext asking  = openControls(changed);
+    mouseFrame(asking, changed, clickAt(controls_layout::kRestoreLabelX, rowYOf(ControlsRow::RESTORE_DEFAULTS)));
+    EXPECT_TRUE(asking.controlsScreen.confirmingRestore);
+    EXPECT_FALSE(asking.controlsScreen.confirmYes) << "the question opens on no";
+}

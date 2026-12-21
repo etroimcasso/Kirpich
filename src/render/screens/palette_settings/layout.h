@@ -5,7 +5,7 @@
 // The heading, the palette row and the cursor are derived from the settings screens' shared cell grid
 // (systems/settings_screen.h, through render/components/cell_grid.h), so they sit where the settings screen puts
 // its own. The swatch is this screen's own, and its numbers are here. Shared by the components that
-// draw it and by the tests that read them back.
+// draw it, by the screen's handler, which asks it where the mouse is, and by the tests that read them back.
 
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +13,7 @@
 
 #include "render/background.h"  // kVisibleCols, kVisibleRows
 #include "render/components/cell_grid.h"
+#include "render/components/selector.h"  // SelectorLayout
 #include "render/components/piece_preview.h"  // kPiecePreviewFirstRowY
 #include "systems/settings_screen.h"
 
@@ -53,5 +54,21 @@ static_assert(kPiecePreviewFirstRowY >= kSwatchY + kSwatchSquare,
 
 // The content draws over the backdrop.
 inline constexpr std::int32_t kContentZ = 10;
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// The palette row's selector, and whether the pixel (x, y) is in the row's band (optionRowAt): the line above the
+// row's, its own and the swatch's below. The up and down page arrows are found where every screen's are
+// (systems/page_arrows.h).
+inline constexpr SelectorLayout kPaletteRowLayout = optionRowLayout(kPaletteLine);
+
+[[nodiscard]] constexpr bool paletteRowAt(int x, int y) noexcept {
+    return optionRowAt(kPaletteLine, x, y);
+}
+
+static_assert(optionPixels(kPaletteLine - 1) >= kHeadingY + kPitch, "the palette row's band reaches the heading");
+static_assert(paletteRowAt(0, kCursorY) && paletteRowAt(kScreenWidth - 1, kSwatchY) &&
+                  !paletteRowAt(0, kPiecePreviewFirstRowY) && !paletteRowAt(0, kHeadingY),
+              "the mouse finds the palette row on its band and nowhere else");
 
 }  // namespace kirpich::render::palette_settings

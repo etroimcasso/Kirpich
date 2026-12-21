@@ -10,7 +10,13 @@
 // section's top and the last section's bottom. A opens the badge under the cursor, B closes an open
 // badge or leaves the screen.
 //
-// Input is a dispatch table - one table per mode, mapping an action to what it does to the state -
+// The mouse does the same from the picture: moving onto a badge puts the cursor on it and a click opens it; a
+// click on the page arrow above the heading turns to the section above, and on the one below the grid to the
+// section below, as Up on the top row and Down on the bottom row do; the back arrow at the top left, drawn while
+// the mouse is over the picture, and the right button leave. With a badge open, a click anywhere and the right
+// button close it.
+//
+// Input is the mouse, then a dispatch table - one table per mode, mapping an action to what it does to the state -
 // so what a button does is data a reader sees in one place.
 
 #include <cstddef>
@@ -54,13 +60,15 @@ inline constexpr std::size_t kAchievementGridCols = 3;
 
 // ── State handlers ────────────────────────────────────────────────────────────────────────────────
 
-// Open the screen at the first section, first badge, nothing open; empty the object buffer, which
-// belongs to whichever screen was up before; arm the shared cursor blink. It writes no background map
-// and saves no caller: the picture is the components', and the chooser it was opened from draws
-// itself again when the player comes back.
-void initAchievementsScreen(GameContext& game);
+// Open the screen at the first section, first badge, nothing open, with the shared cursor blink armed and
+// whether the mouse is already over the picture (mouseHereOnOpening, systems/back_button.h), and enter it
+// through the screen stack (pushScreen, systems/screen_stack.h), so leaving returns to the screen that opened
+// it. It is drawn from the frame it opens on; it writes no background map and no object buffer and saves no
+// caller.
+void openAchievementsScreen(GameContext& game);
 
-// One frame: blink the cursor, then run the active input table. Mutates only state.
+// One frame: blink the cursor, bring the mouse's presence up to date, read the mouse, and, when no mouse
+// button was the frame's, run the active input table. Mutates only state.
 void achievementsScreen(GameContext& game);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────

@@ -99,8 +99,7 @@ enum class GameState : uint8_t {
     STATS_MENU             = 0x51,  // The statistics and achievements chooser
     // 0x52 is unassigned.
     STATS_PAGE             = 0x53,  // A page of statistics
-    // 0x54 and 0x55 are unassigned.
-    INIT_ACHIEVEMENTS      = 0x56,  // Open the achievements screen
+    // 0x54, 0x55 and 0x56 are unassigned.
     ACHIEVEMENTS           = 0x57,  // The achievements screen
     ACHIEVEMENT_NOTICE     = 0x58,  // What a finished round just earned, one badge at a time
     DISPLAY_SETTINGS       = 0x59,  // The window's settings: fullscreen and size

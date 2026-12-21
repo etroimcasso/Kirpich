@@ -26,6 +26,7 @@
 #include "render/screens/icon_library/icon_library_state.h"
 #include "render/screens/palette_editor/palette_editor_state.h"
 #include "render/screens/palette_rotation/rotation_screen_state.h"
+#include "render/screens/palette_settings/palette_settings_state.h"
 #include "render/screens/profile/profile_state.h"
 #include "render/screens/room/room_screen_state.h"
 #include "render/screens/rotation_editor/rotation_editor_state.h"
@@ -84,6 +85,10 @@ struct GameContext {
     // for a press. The bindings it edits are the player's and live outside the game state (see
     // state/controls_screen_state.h).
     ControlsScreenState controlsScreen;
+
+    // The Palette settings screen's own state - whether the mouse is over the picture. The palette it chooses is the
+    // player's and lives outside the game state (see render/screens/palette_settings/palette_settings_state.h).
+    PaletteSettingsState paletteSettings;
 
     // The palette editor's own state - which row and channel the cursor is on, which preset the
     // actions name, whether a value is being entered, which question is up and whether the held

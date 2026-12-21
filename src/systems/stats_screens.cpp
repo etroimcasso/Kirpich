@@ -14,6 +14,7 @@
 #include "render/screens/stats_pages/stats_pages.h"  // statsBranchOf, statsPageWiring
 #include "systems/achievements.h"  // achievementsUnlocked
 #include "systems/carousel_screen.h"
+#include "systems/achievements_screen.h"  // openAchievementsScreen
 #include "systems/game_state_dispatcher.h"
 #include "systems/list_screen.h"
 #include "systems/page_screen.h"
@@ -107,7 +108,7 @@ ListWiring chooserWiring() {
                 // The achievements are a screen of their own - a grid of badges rather than a page of
                 // figures - so that row opens it instead of the paged readout the others share.
                 if (statsBranchOf(static_cast<std::uint8_t>(row)) == StatsBranch::ACHIEVEMENTS) {
-                    pushScreen(game, GameState::INIT_ACHIEVEMENTS);
+                    openAchievementsScreen(game);
                     return;
                 }
                 openPageScreen(game, GameState::STATS_PAGE);

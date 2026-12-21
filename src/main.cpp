@@ -1354,7 +1354,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             case kirpich::GameState::PALETTE_SETTINGS: {
                 retropp::FrameDrawState screen;
                 screen.layers = kirpich::render::PaletteSettingsScreen(
-                    settings, palettes, game.screens.cursorVisible, tiles);
+                    game.paletteSettings, settings, palettes, game.screens.cursorVisible, tiles);
                 submit(screen);
                 return;
             }

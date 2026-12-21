@@ -166,7 +166,7 @@ TEST(CoreEnums, GameStateValuesMatchFixture) {
 // disassembly describes them — so what is pinned is the shape they have to keep. They start at 0x40,
 // they are distinct, they sit clear of every cartridge state, and the dispatch table is exactly big
 // enough to hold the highest of them.
-constexpr std::array<GameState, 49> kAllPortGameStates{{
+constexpr std::array<GameState, 48> kAllPortGameStates{{
     GameState::SETTINGS,               GameState::RESET_CONFIRM,
     GameState::MODE_SCREEN,
     GameState::SELECT_MODE_OPTION,     GameState::INIT_TYPE_C_DIFFICULTY,
@@ -176,7 +176,7 @@ constexpr std::array<GameState, 49> kAllPortGameStates{{
     GameState::STATS_SCREEN,
     GameState::STATS_MENU,
     GameState::STATS_PAGE,
-    GameState::INIT_ACHIEVEMENTS,      GameState::ACHIEVEMENTS,
+    GameState::ACHIEVEMENTS,
     GameState::ACHIEVEMENT_NOTICE,     GameState::DISPLAY_SETTINGS,
     GameState::PALETTE_SETTINGS,       GameState::CONTROLS_SETTINGS,
     GameState::PALETTE_EDITOR,         GameState::PALETTE_ROTATION,

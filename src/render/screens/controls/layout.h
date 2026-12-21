@@ -6,7 +6,8 @@
 // out on (systems/settings_screen.h, converted to pixels by render/components/cell_grid.h): the heading on the
 // shared heading row, and the first button on the row every settings screen puts its first option on.
 // Eight buttons do not fit the settings pages' three-line spacing on an eighteen-line screen, so they
-// stand one per line. Shared by the screen function and by the tests that read it back.
+// stand one per line. Shared by the screen function, by the screen's handler, which asks it where the mouse is,
+// and by the tests that read it back.
 //
 // Each button's line reads: the button's label from column 1, the keyboard cursor on column 8 and the
 // key's name from 9, the controller cursor on column 14 and the controller button's name from 15. The
@@ -16,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "render/background.h"  // kVisibleCols, kVisibleRows
@@ -112,5 +114,52 @@ inline constexpr std::string_view kConfirmSecondLine = "key and button";
 
 // The content draws over the backdrop.
 inline constexpr std::int32_t kContentZ = 10;
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// What of the bindings is under a point: a row, and on a button's row the column whose cell it is - the keyboard
+// cell from its cursor's column to the controller's cursor, the controller cell from there to the screen's edge.
+// Over a button's label the point names the row and no column.
+struct ControlsSpot {
+    kirpich::ControlsRow                  row = kirpich::ControlsRow::UP;
+    std::optional<kirpich::ControlsColumn> column;
+
+    friend constexpr bool operator==(const ControlsSpot&, const ControlsSpot&) = default;
+};
+
+inline constexpr int kScreenWidth = optionPixels(kVisibleCols);
+
+// The row and cell under the point (x, y): each row its own line, the whole screen's width; nothing between the
+// last button and the restore row, or anywhere else.
+[[nodiscard]] constexpr std::optional<ControlsSpot> spotAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < kirpich::kControlsRowCount; ++i) {
+        const auto row = static_cast<kirpich::ControlsRow>(i);
+        if (y < rowY(row) || y >= rowY(row) + kPitch) {
+            continue;
+        }
+        if (row == kirpich::ControlsRow::RESTORE_DEFAULTS || x < optionPixels(kKeyCursorCol)) {
+            return ControlsSpot{.row = row};
+        }
+        return ControlsSpot{.row    = row,
+                            .column = x < optionPixels(kControllerCursorCol) ? kirpich::ControlsColumn::KEYBOARD
+                                                                             : kirpich::ControlsColumn::CONTROLLER};
+    }
+    return std::nullopt;
+}
+
+static_assert(spotAt(kKeyNameX, rowY(kirpich::ControlsRow::A)) ==
+                      ControlsSpot{.row = kirpich::ControlsRow::A, .column = kirpich::ControlsColumn::KEYBOARD} &&
+                  spotAt(optionPixels(kControllerCursorCol), rowY(kirpich::ControlsRow::SELECT) + kPitch - 1) ==
+                      ControlsSpot{.row    = kirpich::ControlsRow::SELECT,
+                                   .column = kirpich::ControlsColumn::CONTROLLER} &&
+                  spotAt(kLabelX, rowY(kirpich::ControlsRow::UP)) == ControlsSpot{.row = kirpich::ControlsRow::UP} &&
+                  spotAt(kScreenWidth - 1, rowY(kirpich::ControlsRow::RESTORE_DEFAULTS)) ==
+                      ControlsSpot{.row = kirpich::ControlsRow::RESTORE_DEFAULTS} &&
+                  !spotAt(kLabelX, rowY(kirpich::ControlsRow::SELECT) + kPitch) && !spotAt(kKeyNameX, kColumnHeadY) &&
+                  !spotAt(kScreenWidth, rowY(kirpich::ControlsRow::UP)),
+              "the mouse finds each row and cell on its line");
 
 }  // namespace kirpich::render::controls

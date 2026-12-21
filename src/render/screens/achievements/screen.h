@@ -3,7 +3,8 @@
 // The achievements screen: its layers.
 //
 // A backdrop of tiles, and over it the section's heading with either the badge grid or an open
-// badge's panel. Which of the two is decided where the layer is declared, from the screen's state, so
+// badge's panel; with the grid, the page arrows above the heading and below the grid where there is a
+// section that way; and the back arrow at the top left while the mouse is over the picture. Which of the two is decided where the layer is declared, from the screen's state, so
 // nothing is ever added by one path and cleared by another - a gate going false simply stops the
 // component being asked for, and the engine's own reconciliation takes it off the screen.
 

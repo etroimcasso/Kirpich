@@ -7,21 +7,22 @@
 #include <string>
 #include <string_view>
 
-#include "render/components/arrow.h"
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
 #include "render/components/page_arrows.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/palettes.h"          // kRotationRamp
 #include "render/rotation_presets.h"  // presetRotationName
 #include "render/screens/palette_rotation/layout.h"
 #include "render/screens/palette_rotation/level_grid_digits.h"
 #include "render/screens/palette_rotation/level_grid_swatches.h"
-#include "render/screens/palette_rotation/rotation_screen.h"  // rotationCanStep
 #include "systems/frame_palette.h"                            // rotationPalettes
+#include "systems/rotation_walk.h"                            // rotationWalkPlace
 
 namespace kirpich::render {
 
@@ -34,10 +35,6 @@ namespace {
 
 using kirpich::PaletteRotation;
 using kirpich::RotationScreenRow;
-
-[[nodiscard]] int rowY(RotationScreenRow row) noexcept {
-    return row == RotationScreenRow::EDITOR ? kEditorY : kSelectorY;
-}
 
 // The word the selector reads for `off` and for each preset; nothing for CUSTOM, which reads its slot.
 [[nodiscard]] constexpr std::string_view modeName(PaletteRotation mode) noexcept {
@@ -86,22 +83,17 @@ LevelColors levelColors(const kirpich::Settings& s, const kirpich::CustomRotatio
 retropp::DrawLayer Menu(const kirpich::RotationScreenState& ui, const kirpich::Settings& s,
                         const kirpich::CustomRotations& rotations, bool blinkOn,
                         const TileAtlas& atlas, std::uint8_t ramp) {
+    // Where the settings stand on the walk, so the arrows stand where a step can go.
+    const systems::WalkPlace place = systems::rotationWalkPlace(s, &rotations);
     return SpriteLayer("rotation-content", kContentZ, {
         Glyphs(kHeading, kHeadingX, kHeadingY, kGlyph, atlas, ramp),
         LevelGridDigits(atlas, ramp),
         EditorItem(atlas, ramp),
-        Glyphs(kSelectorLabel, kLabelX, kSelectorY, kGlyph, atlas, ramp),
-        Glyphs(rotationValueText(s, rotations), kSelectorValueX, kSelectorY, kGlyph, atlas, ramp),
-        systems::rotationCanStep(s, &rotations, -1)
-            ? Arrow("rotation-left", kSelectorLeftArrowX, kSelectorY, ArrowDirection::LEFT, kArrowZ,
-                    atlas, ramp)
-            : Sprites{},
-        systems::rotationCanStep(s, &rotations, +1)
-            ? Arrow("rotation-right", kSelectorRightArrowX, kSelectorY, ArrowDirection::RIGHT,
-                    kArrowZ, atlas, ramp)
-            : Sprites{},
+        Selector(kSelectorLayout, kSelectorLabel, rotationValueText(s, rotations), place.index, place.count,
+                 /*locked=*/false, atlas, ramp),
         blinkOn ? Glyphs("-", kCursorX, rowY(ui.row), kGlyph, atlas, ramp) : Sprites{},
         PageArrows("rotation", /*up=*/false, /*down=*/true, atlas, ramp),
+        BackButton(ui.mouseHere, atlas, ramp),
     }, LayerOptions{.regions = LevelGridSwatches(levelColors(s, rotations, atlas))});
 }
 

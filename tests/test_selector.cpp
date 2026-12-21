@@ -107,6 +107,22 @@ TEST(Selector, ALockedSelectorIsDimmedWithNoArrows) {
     }
 }
 
+// An option drawn dimmed on its own is dimmed while the label and the arrows are drawn as they are.
+TEST(Selector, AnOptionCanBeDimmedOnItsOwn) {
+    const auto row = Selector(kLayout, "preset", "5", 4, 9, false, kAtlas, kRamp, /*optionDimmed=*/true);
+    EXPECT_TRUE(named(row, "preset-left") && named(row, "preset-right")) << "it still steps";
+    for (const retropp::Sprite& glyph : kirpich::render::DimGlyphs("5", 80, 48, 8, kAtlas, kRamp)) {
+        const auto got = named(row, glyph.key.value);
+        ASSERT_TRUE(got);
+        EXPECT_EQ(got->palette, glyph.palette) << "the option dimmed";
+    }
+    for (const retropp::Sprite& glyph : kirpich::render::Glyphs("preset", 24, 48, 8, kAtlas, kRamp)) {
+        const auto got = named(row, glyph.key.value);
+        ASSERT_TRUE(got);
+        EXPECT_EQ(got->palette, glyph.palette) << "the label in ink";
+    }
+}
+
 // Left and Right step through the options with an end stop at each end that does nothing and says nothing.
 TEST(Selector, AStepStopsAtEitherEnd) {
     using kirpich::systems::changeSelector;

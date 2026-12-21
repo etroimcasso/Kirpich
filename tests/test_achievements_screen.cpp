@@ -20,6 +20,7 @@
 #include <kirpich/game_state.h>
 
 #include "render/components/glyphs.h"
+#include "render/components/page_arrows.h"
 #include "render/screens/achievements/badge.h"
 #include "render/screens/achievements/badge_grid.h"
 #include "render/screens/achievements/badge_panel.h"
@@ -93,7 +94,7 @@ const TileAtlas kAtlas = makeAtlas();
 // A screen sitting on its own state, ready to take a press.
 GameContext openScreen(GameStateDispatcher& dispatcher) {
     GameContext game;
-    game.flow.gameState = GameState::INIT_ACHIEVEMENTS;
+    kirpich::systems::openAchievementsScreen(game);
     dispatcher.tick(game, retropp::ActionSet{});
     return game;
 }
@@ -341,9 +342,8 @@ TEST(AchievementsScreen, BackOnTheGridLeavesTheScreen) {
 
     GameContext game;
     game.flow.gameState = GameState::STATS_MENU;
-    kirpich::systems::pushScreen(game, GameState::INIT_ACHIEVEMENTS);
-    dispatcher.tick(game, retropp::ActionSet{});
-    ASSERT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS);
+    kirpich::systems::openAchievementsScreen(game);
+    ASSERT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS) << "entered at once";
 
     press(dispatcher, game, Action::Back);
 
@@ -702,7 +702,7 @@ TEST(AchievementsScreen, OpeningLeavesTheObjectBufferAlone) {
     game.engine.oam[3]   = kirpich::OamEntry{.y = 0x50, .x = 0x20, .tile = 0x2C};
     const auto oamBefore = game.engine.oam;
 
-    game.flow.gameState = GameState::INIT_ACHIEVEMENTS;
+    kirpich::systems::openAchievementsScreen(game);
     dispatcher.tick(game, retropp::ActionSet{});
     ASSERT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS);
     EXPECT_EQ(game.engine.oam, oamBefore);
@@ -763,9 +763,149 @@ TEST(AchievementsScreen, NoTwoObjectsInAFrameShareAName) {
 
 TEST(AchievementsScreen, TheScreenIsShownOnItsOwnStateAndNoOther) {
     EXPECT_TRUE(kirpich::render::achievementScreenShown(GameState::ACHIEVEMENTS));
-    for (const GameState s : {GameState::INIT_ACHIEVEMENTS, GameState::STATS_MENU,
+    for (const GameState s : {GameState::STATS_MENU,
                               GameState::STATS_PAGE, GameState::NORMAL_GAMEPLAY,
                               GameState::TITLE_SCREEN, GameState::SETTINGS}) {
         EXPECT_FALSE(kirpich::render::achievementScreenShown(s)) << "state " << int(s);
+    }
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+kirpich::systems::PointerState moveTo(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true};
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, kirpich::systems::PointerState mouse) {
+    game.joypad.pressed = retropp::ActionSet{};
+    game.joypad.held    = retropp::ActionSet{};
+    game.audioCues      = kirpich::systems::AudioCues{};
+    game.joypad.pointer = mouse;
+    kirpich::systems::achievementsScreen(game);
+}
+
+// The screen opened from the chooser, so leaving has somewhere to go.
+GameContext openFromChooser() {
+    GameContext game;
+    game.flow.gameState = GameState::STATS_MENU;
+    kirpich::systems::openAchievementsScreen(game);
+    return game;
+}
+
+kirpich::render::Sprites drawn(const kirpich::AchievementScreenState& ui) {
+    return layer_test::contentOf(
+        kirpich::render::AchievementsScreen(ui, kirpich::AchievementState{}, true, kAtlas, kPlayerRamp));
+}
+
+constexpr int kUpArrowX   = kirpich::render::kPageArrowX;
+constexpr int kUpArrowY   = kirpich::render::kPageUpArrowY;
+constexpr int kDownArrowY = kirpich::render::kPageDownArrowY;
+
+}  // namespace
+
+// The back arrow is drawn while the mouse is over the picture, over the grid and over an open badge alike; the screen
+// finds the mouse as it opens, and from its first move after.
+TEST(AchievementsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    EXPECT_FALSE(layer_test::keyed(drawn({}), "back-button"));
+    EXPECT_TRUE(layer_test::keyed(drawn({.mouseHere = true}), "back-button"));
+    EXPECT_TRUE(layer_test::keyed(drawn({.open = true, .mouseHere = true}), "back-button"));
+
+    GameContext opened;
+    opened.joypad.pointer = {.cursor = {60, 100}, .onScreen = true};
+    kirpich::systems::openAchievementsScreen(opened);
+    EXPECT_TRUE(opened.achievementScreen.mouseHere);
+
+    GameContext game = openFromChooser();
+    ASSERT_FALSE(game.achievementScreen.mouseHere);
+    mouseFrame(game, moveTo(70, 130));
+    EXPECT_TRUE(game.achievementScreen.mouseHere);
+}
+
+// The grid draws the up arrow above the heading where a section precedes and the down arrow below the grid where one
+// follows; an open badge draws neither.
+TEST(AchievementsScreen, ThePageArrowsStandWhereThereIsASectionThatWay) {
+    const auto first = drawn({.section = 0});
+    EXPECT_FALSE(layer_test::keyed(first, "ach-up"));
+    EXPECT_TRUE(layer_test::keyed(first, "ach-down"));
+    const auto middle = drawn({.section = 4});
+    EXPECT_TRUE(layer_test::keyed(middle, "ach-up") && layer_test::keyed(middle, "ach-down"));
+    const auto last = drawn({.section = static_cast<std::uint8_t>(kAchievementSectionCount - 1)});
+    EXPECT_TRUE(layer_test::keyed(last, "ach-up"));
+    EXPECT_FALSE(layer_test::keyed(last, "ach-down"));
+    const auto open = drawn({.section = 4, .open = true});
+    EXPECT_FALSE(layer_test::keyed(open, "ach-up") || layer_test::keyed(open, "ach-down"));
+    EXPECT_TRUE(layer_test::anyAt(middle, kUpArrowX, kUpArrowY) && layer_test::anyAt(middle, kUpArrowX, kDownArrowY))
+        << "where every screen stands its page arrows";
+}
+
+// Moving onto a badge puts the cursor on it, shown; a click on one opens it. Nothing past the section's badges moves
+// the cursor.
+TEST(AchievementsScreen, TheMouseMovesTheCursorOntoABadgeAndAClickOpensIt) {
+    GameContext game = openFromChooser();
+    const std::size_t count = sectionSize(AchievementSection::ASCENT);
+    ASSERT_GE(count, 5u);
+    mouseFrame(game, moveTo(kirpich::render::achGridX(4) + 4, kirpich::render::achGridY(4) + 4));
+    EXPECT_EQ(game.achievementScreen.cursor, 4);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    EXPECT_FALSE(game.achievementScreen.open);
+
+    mouseFrame(game, clickAt(kirpich::render::achGridX(1), kirpich::render::achGridY(1)));
+    EXPECT_EQ(game.achievementScreen.cursor, 1);
+    EXPECT_TRUE(game.achievementScreen.open);
+    EXPECT_EQ(game.achievementScreen.openId, kirpich::systems::achievementSectionBadge(AchievementSection::ASCENT, 1).id);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+}
+
+// A click on the down arrow turns to the next section and on the up arrow to the one before, as Down on the bottom row
+// and Up on the top row do; a click on an arrow not drawn does nothing.
+TEST(AchievementsScreen, AClickOnAPageArrowTurnsTheSection) {
+    GameContext game = openFromChooser();
+    mouseFrame(game, clickAt(kUpArrowX, kUpArrowY));
+    EXPECT_EQ(game.achievementScreen.section, 0) << "nothing above the first";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    mouseFrame(game, clickAt(kUpArrowX + 7, kDownArrowY + 7));
+    EXPECT_EQ(game.achievementScreen.section, 1);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    mouseFrame(game, clickAt(kUpArrowX, kUpArrowY));
+    EXPECT_EQ(game.achievementScreen.section, 0);
+    EXPECT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS);
+
+    game.achievementScreen.section = static_cast<std::uint8_t>(kAchievementSectionCount - 1);
+    mouseFrame(game, clickAt(kUpArrowX, kDownArrowY));
+    EXPECT_EQ(game.achievementScreen.section, kAchievementSectionCount - 1) << "nothing below the last";
+}
+
+// The back arrow and the right button leave for the screen that opened this one, as B does.
+TEST(AchievementsScreen, TheMouseLeavesByTheBackArrowOrTheRightButton) {
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        GameContext game = openFromChooser();
+        mouseFrame(game, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::STATS_MENU) << mouse.cursor.x;
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    }
+}
+
+// With a badge open, a click anywhere - the back arrow included - and the right button close it, the screen staying up
+// and the cursor where it was.
+TEST(AchievementsScreen, AClickOrTheRightButtonClosesAnOpenBadge) {
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(100, 100), clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true,
+                                                                            .rightClicked = true}}) {
+        GameContext game = openFromChooser();
+        mouseFrame(game, clickAt(kirpich::render::achGridX(2), kirpich::render::achGridY(2)));
+        ASSERT_TRUE(game.achievementScreen.open);
+        mouseFrame(game, mouse);
+        EXPECT_FALSE(game.achievementScreen.open) << mouse.cursor.x;
+        EXPECT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS);
+        EXPECT_EQ(game.achievementScreen.cursor, 2);
     }
 }

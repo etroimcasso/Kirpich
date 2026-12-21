@@ -1525,3 +1525,26 @@ TEST(PaletteEditor, SelectedGlyphsAndTheAsterisk) {
     EXPECT_EQ(dim.palette, set.fontSpriteDim);
     EXPECT_EQ(sel.palette, set.fontSpriteSelected);
 }
+
+// A click on the up arrow leaves for the Palette screen, as Up on the first row does; with a value entered it keeps
+// the value first, as any click off it does.
+TEST(PaletteEditor, AClickOnTheUpArrowLeaves) {
+    Probe   probe;
+    Session s(probe);
+    s.clickAt(kirpich::render::kPageArrowX + 3, kirpich::render::kPageUpArrowY + 3);
+    EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_SETTINGS);
+    EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
+
+    kirpich::setChannelValue(probe.palettes.working, 1, ColorChannel::GREEN, 123);
+    Session t(probe);
+    t.toRow(PaletteEditorRow::SHADE_2);
+    t.step({Action::MenuRight});
+    t.step({Action::Confirm});
+    t.step({Action::MenuUp});
+    ASSERT_TRUE(t.ui().entering.has_value());
+    const auto stepped = kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN);
+    ASSERT_NE(stepped, 123u);
+    t.clickAt(kirpich::render::kPageArrowX, kirpich::render::kPageUpArrowY);
+    EXPECT_EQ(t.game.flow.gameState, GameState::PALETTE_SETTINGS);
+    EXPECT_EQ(kirpich::channelValue(probe.palettes.working, 1, ColorChannel::GREEN), stepped) << "the value is kept";
+}

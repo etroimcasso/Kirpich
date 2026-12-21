@@ -8,9 +8,10 @@
 // The screen opens from the rotation screen's `edit rotation` item and returns to it with B, the
 // cursor back on that item. Its rows, top to bottom:
 //
-//   preset        Left and Right pick what the three actions below act on: the shipped rotations
-//                 `hotter`, `colder` and `rainbow`, then slots 1-99. A slot reads its name, or its
-//                 number while it has none, and is dimmed while empty.
+//   preset        the shared selector (systems/selector.h): Left and Right pick what the three actions
+//                 below act on - the shipped rotations `hotter`, `colder` and `rainbow`, then slots
+//                 1-99. A slot reads its name, or its number while it has none, and its value is
+//                 dimmed while empty.
 //   load preset   copies the preset into the working rotation, asking first while the working
 //                 rotation has unsaved changes (hasUnsavedChanges). Loading a shipped rotation is how
 //                 a preset seeds a rotation of the player's own.
@@ -48,8 +49,18 @@
 // follows; while a number is entered, the name screen is up or a question is up, no press does anything
 // and nothing typed is written until Select is released.
 //
-// Input is one dispatch table per mode - the walk, an entered number, the held preview - so what a button
-// does is data a reader sees in one place; the name screen's is its field's, and a question's is the shared
+// The mouse does what the pad does, from the picture. Moving onto a row or a level's cell puts the cursor there. A
+// click on the preset row is its selector's click - an arrow steps that way, anywhere else on the row moves to the
+// next stop, from slot 99 back to `hotter` - a click on an action does what A does there, and a click on a cell
+// enters its number. While a number is entered a click on one of its four arrows steps it as that direction does,
+// a click on its cell stays in it, the right button puts it back as B does, and a click anywhere else keeps it, as
+// A does, and then acts where it landed; moving the mouse leaves the number entered and draws the cursor where the
+// next click lands. The back arrow at the top left, drawn while the mouse is over the editor, leaves the screen, as
+// does the right button while nothing is entered. The name screen and the questions take the mouse as every name
+// screen and question does; the held preview takes none.
+//
+// Input is the mouse, then one dispatch table per mode - the walk, an entered number, the held preview - so what a
+// button does is data a reader sees in one place; the name screen's is its field's, and a question's is the shared
 // yesNoQuestionFrame (systems/yes_no_question.h). The screen's own state is GameContext::rotationEditor.
 
 #include <optional>
@@ -63,6 +74,7 @@
 #include "systems/game_context.h"
 #include "systems/palette_walk.h"   // PaletteChoice
 #include "systems/rotation_walk.h"  // RotationChoice
+#include "systems/walk_place.h"     // WalkPlace
 #include "systems/settings_screen.h"  // SettingsWiring
 
 namespace kirpich::systems {
@@ -70,17 +82,19 @@ namespace kirpich::systems {
 class GameStateDispatcher;
 
 // Enter the screen: its state reset, the preset on the slot the working rotation is saved in, or on
-// slot 1 when it is saved in none or `rotations` is null, the cursor shown and the shared blink armed.
+// slot 1 when it is saved in none or `rotations` is null, the cursor shown and the shared blink armed,
+// and whether the mouse is already over the picture (mouseHereOnOpening, systems/back_button.h).
 // It writes no background map and no object buffer.
 void openRotationEditor(GameContext& game, const CustomRotations* rotations);
 
-// Whether the preset selector has a stop one step in `delta`'s direction (negative is left) from
-// `preset`. The stops run `hotter`, `colder`, `rainbow`, then slots 1-99: Left from `hotter` and
-// Right from slot 99 are end stops. Always false with no rotations. The screen's step and its arrows
-// both ask this.
-[[nodiscard]] bool rotationEditorPresetCanStep(RotationChoice preset,
-                                               const CustomRotations* rotations,
-                                               int delta) noexcept;
+// Where `preset` stands among the preset selector's stops, as the selector reads it (systems/walk_place.h): the
+// stops run `hotter`, `colder`, `rainbow`, then slots 1-99, present or empty, one place each, so Left from `hotter`
+// and Right from slot 99 are end stops. With no rotations the selector has the one place it stands on, and so
+// no arrows. The screen's step and its arrows both read this.
+[[nodiscard]] WalkPlace rotationEditorPresetPlace(RotationChoice preset, const CustomRotations* rotations) noexcept;
+
+// The preset at place `index` of the selector's stops as rotationEditorPresetPlace lays them out with rotations.
+[[nodiscard]] RotationChoice rotationEditorPresetAtPlace(int index) noexcept;
 
 // Whether `action` - RotationEditorRow::LOAD, SAVE or CLEAR - has anything to do for `preset`:
 // load while the shipped rotation's table, or the present slot's rotation, differs from the working
@@ -113,10 +127,11 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations);
 [[nodiscard]] bool enteredNumberCanStep(const RotationEditorState& ui, const CustomPalettes* palettes,
                                         int delta) noexcept;
 
-// One frame: blink the cursor and record whether Select is held as RotationEditorState::previewing.
-// While it is held the held preview's table runs in the walk and nothing runs otherwise; while it is
-// not, the name screen's frame while it is up, else the question's frame while a question is up,
-// else the entered number's frame while a number is entered, else the walk's table.
+// One frame: blink the cursor, record whether Select is held as RotationEditorState::previewing, and bring
+// the mouse's presence up to date. While Select is held the held preview's table runs in the walk and nothing
+// runs otherwise; while it is not, the name screen's frame while it is up, else the question's frame while a
+// question is up, else the mouse, and, when no mouse button was the frame's, the entered number's frame while a
+// number is entered, else the walk's table.
 void rotationEditor(GameContext& game, const SettingsWiring& settings,
                     const RotationWiring& rotations, const CustomPalettes* palettes);
 

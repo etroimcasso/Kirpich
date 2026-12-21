@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
@@ -54,8 +55,9 @@ Sprites ButtonRows(const kirpich::ControlsScreenState& ui, const kirpich::Contro
     return rows;
 }
 
-// The bindings: the heading, the column heads, the button rows, the restore row, the cursor, and the
-// prompt while the screen waits for a press.
+// The bindings: the heading, the column heads, the button rows, the restore row, the cursor, the
+// prompt while the screen waits for a press, and the back arrow while the mouse is over the picture and
+// no press is awaited.
 retropp::DrawLayer BindingsTable(const kirpich::ControlsScreenState& ui,
                                  const kirpich::Controls& bindings,
                                  retropp::ControllerType padFamily, bool blinkOn,
@@ -74,6 +76,8 @@ retropp::DrawLayer BindingsTable(const kirpich::ControlsScreenState& ui,
             : Sprites{},
         ui.listening ? Centered(prompt(ui.column), kPromptY, atlas, ramp) : Sprites{},
         ui.listening ? Centered(kCancelHint, kCancelHintY, atlas, ramp) : Sprites{},
+        // Not while a press is awaited: the mouse cannot end the wait.
+        BackButton(ui.mouseHere && !ui.listening, atlas, ramp),
     });
 }
 

@@ -16,6 +16,7 @@
 #include "render/palettes.h"         // ShadeRamp
 #include "state/custom_palettes.h"   // CustomPalettes
 #include "state/settings.h"          // Settings
+#include "systems/walk_place.h"      // WalkPlace
 
 namespace kirpich::systems {
 
@@ -61,12 +62,8 @@ struct PaletteChoice {
 // stop - the `C` alone - take a place of their own between the last ramp and the first slot, because Left
 // from there goes to the last ramp and Right to the first slot. So the selector's arrows stand exactly where
 // nextPaletteChoice can step.
-struct PaletteWalkPlace {
-    int index = 0;
-    int count = 1;
-
-    friend constexpr bool operator==(const PaletteWalkPlace&, const PaletteWalkPlace&) = default;
-};
+// The place is a WalkPlace (systems/walk_place.h), the layout every walk's selector shares.
+using PaletteWalkPlace = WalkPlace;
 [[nodiscard]] PaletteWalkPlace paletteWalkPlace(const Settings& settings, const CustomPalettes* palettes) noexcept;
 
 // The stop at place `index` of the walk as paletteWalkPlace lays it out for `settings`: a ramp, a present slot,

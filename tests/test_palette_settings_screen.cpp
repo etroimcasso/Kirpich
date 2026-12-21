@@ -28,6 +28,7 @@
 
 #include "render/screens/settings/screen.h"
 #include "render/components/glyphs.h"
+#include "render/components/page_arrows.h"
 #include "render/components/piece_shape.h"
 #include "render/palettes.h"
 #include "render/screens/palette_settings/layout.h"
@@ -211,7 +212,7 @@ GameContext openPalette(const SettingsWiring& wiring) {
 
 kirpich::render::Layers draw(const Settings& s, const CustomPalettes& palettes,
                              bool blinkOn = true) {
-    return kirpich::render::PaletteSettingsScreen(s, palettes, blinkOn, kAtlas);
+    return kirpich::render::PaletteSettingsScreen({}, s, palettes, blinkOn, kAtlas);
 }
 
 kirpich::render::Layers draw(std::uint8_t ramp, bool blinkOn = true) {
@@ -984,4 +985,129 @@ TEST(PaletteSettingsScreen, TheDmgTintLocksTheSelectorToDmg) {
     expectValue(unlocked, std::to_string(kPlayerRamp + 1), kPlayerRamp);
     EXPECT_TRUE(named(unlocked, "palette-left"));
     EXPECT_TRUE(named(unlocked, "palette-right"));
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, const SettingsWiring& wiring, const CustomPaletteWiring& custom,
+                kirpich::systems::PointerState mouse) {
+    press(game, {});
+    game.joypad.pointer = mouse;
+    kirpich::systems::paletteSettingsScreen(game, wiring, custom);
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+}  // namespace
+
+// The back arrow is drawn while the mouse is over the picture and not otherwise; the screen finds the mouse as it
+// opens, and from its first move after.
+TEST(PaletteSettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const Settings s{.shadeRamp = kPlayerRamp};
+    EXPECT_FALSE(named(contentOf(kirpich::render::PaletteSettingsScreen({}, s, kNoSlots, true, kAtlas)),
+                       "back-button"));
+    EXPECT_TRUE(named(contentOf(kirpich::render::PaletteSettingsScreen({.mouseHere = true}, s, kNoSlots, true,
+                                                                       kAtlas)),
+                      "back-button"));
+
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    const auto  custom = probe.custom();
+    GameContext game;
+    game.joypad.pointer = {.cursor = {60, 100}, .onScreen = true};
+    kirpich::systems::openPaletteSettings(game);
+    EXPECT_TRUE(game.paletteSettings.mouseHere) << "a mouse already over the picture";
+
+    game.joypad.pointer = {};
+    kirpich::systems::openPaletteSettings(game);
+    ASSERT_FALSE(game.paletteSettings.mouseHere) << "a mouse that has never moved";
+    mouseFrame(game, wiring, custom, {.cursor = {60, 100}, .onScreen = true, .moved = true});
+    EXPECT_TRUE(game.paletteSettings.mouseHere) << "its first move";
+}
+
+// The back arrow and the right button each go back to the settings screen on its Palette row, as B does.
+TEST(PaletteSettingsScreen, TheMouseGoesBackByTheBackArrowOrTheRightButton) {
+    Probe      probe;
+    const auto wiring = probe.wiring();
+    const auto custom = probe.custom();
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        GameContext game = openPalette(wiring);
+        mouseFrame(game, wiring, custom, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(game.screens.settingsRow, SettingsRow::PALETTE);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on the row's words, or on the swatch under them, moves to the next stop of the walk, from the last back to
+// the first; a click on one of its arrows steps that way, and on the arrow's column at the end of the walk does
+// nothing.
+TEST(PaletteSettingsScreen, AClickOnTheWordsCyclesThePaletteAndAnArrowStepsIt) {
+    Probe probe;
+    probe.settings.shadeRamp = kPlayerRamp;
+    const auto  wiring       = probe.wiring();
+    const auto  custom       = probe.custom();
+    GameContext game         = openPalette(wiring);
+
+    mouseFrame(game, wiring, custom, clickAt(kRightArrowX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 1) << "the right arrow steps on";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    mouseFrame(game, wiring, custom, clickAt(kLeftArrowX + 7, kLineY + 7));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp) << "the left arrow steps back";
+    mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 1) << "the words, to the next";
+    mouseFrame(game, wiring, custom, clickAt(kScreenWidth / 2, kirpich::render::palette_settings::kSwatchY));
+    EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 2) << "the swatch is the row's";
+
+    probe.settings.shadeRamp = kLastRamp;
+    const int applied        = probe.applied;
+    mouseFrame(game, wiring, custom, clickAt(kRightArrowX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, kLastRamp) << "the right arrow at the last is its end stop";
+    EXPECT_EQ(probe.applied, applied);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+    EXPECT_EQ(probe.settings.shadeRamp, 0) << "the words, round to the first";
+}
+
+// While the DMG tint holds the palette a click on the row changes nothing and cues nothing.
+TEST(PaletteSettingsScreen, AClickOnTheLockedRowChangesNothing) {
+    Probe probe;
+    probe.settings.shadeRamp   = kPlayerRamp;
+    probe.settings.dmg.enabled = kirpich::DmgEnabled::ALL;
+    const auto  wiring         = probe.wiring();
+    const auto  custom         = probe.custom();
+    GameContext game;
+    kirpich::systems::openPaletteSettings(game);
+    for (const int x : {kLeftArrowX, kValueX, kRightArrowX}) {
+        mouseFrame(game, wiring, custom, clickAt(x, kLineY));
+        EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp) << x;
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << x;
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on the up arrow opens the rotation screen and on the down arrow the palette editor, as Up and Down do.
+TEST(PaletteSettingsScreen, AClickOnAPageArrowOpensTheScreenThatWay) {
+    Probe      probe;
+    const auto wiring = probe.wiring();
+    const auto custom = probe.custom();
+
+    GameContext up = openPalette(wiring);
+    mouseFrame(up, wiring, custom, clickAt(kirpich::render::kPageArrowX, kirpich::render::kPageUpArrowY));
+    EXPECT_EQ(up.flow.gameState, GameState::PALETTE_ROTATION);
+    EXPECT_EQ(up.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+
+    GameContext down = openPalette(wiring);
+    mouseFrame(down, wiring, custom,
+               clickAt(kirpich::render::kPageArrowX + 7, kirpich::render::kPageDownArrowY + 7));
+    EXPECT_EQ(down.flow.gameState, GameState::PALETTE_EDITOR);
+    EXPECT_EQ(down.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.applied, 0);
 }

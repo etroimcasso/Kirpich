@@ -16,6 +16,7 @@
 #include "systems/back_button.h"
 #include "systems/field_row.h"                     // pointAtRow
 #include "systems/game_state_dispatcher.h"
+#include "systems/page_arrows.h"                   // pageUpArrowAt
 #include "systems/number_entry.h"
 #include "systems/yes_no_question.h"
 
@@ -386,7 +387,8 @@ void pointWhileEntering(GameContext& game, std::optional<PaletteEditorRow> over,
 }
 
 // The mouse, ahead of the buttons. The right button puts an entered value back and closes it, as B does,
-// and with none entered it leaves, as does a click on the back arrow. Moving onto a row puts the cursor
+// and with none entered it leaves, as does a click on the back arrow. A click on the up arrow leaves, as Up on
+// the first row does, keeping an entered value first as any click off it does. Moving onto a row puts the cursor
 // there, and on a shade row onto a channel's value the channel; with a value entered, moving leaves it
 // entered and draws the cursor where the next click lands (pointWhileEntering). A left click on the
 // entered value is the value's (clickEnteredValue); anywhere else it keeps the value, as A does, and then
@@ -411,6 +413,10 @@ bool pointerFrame(GameContext& game, const CustomPaletteWiring& wiring) {
             return true;
         }
         keepValue(game);
+    }
+    if (mouse.clicked && pageUpArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+        leave(game);
+        return true;
     }
 
     const std::optional<PaletteEditorRow> over = layout::paletteEditorRowAt(mouse.cursor.x, mouse.cursor.y);

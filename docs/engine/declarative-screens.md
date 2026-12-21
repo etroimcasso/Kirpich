@@ -434,7 +434,7 @@ if (kirpich::render::achievementScreenShown(game.flow.gameState)) {
 
 ## A screen with one state
 
-A screen needs an init state only when something has to be set up before its first frame and nothing calls a function to do it — the achievements screen, pushed onto the navigation stack by its init state, seeds its section and cursor there. A screen opened by a function call (`openSettings`, `openCarouselScreen`, `openListScreen` and the rest) does that setup in the call and has one state. So does a screen whose state is already set when it is reached.
+A screen needs an init state only when something has to be set up before its first frame and nothing calls a function to do it. Every port screen is opened by a function call (`openSettings`, `openCarouselScreen`, `openListScreen`, `openAchievementsScreen` and the rest) that does that setup in the call — pushing the screen onto the navigation stack where it has one — so each has one state and is drawn from the frame it opens on. So does a screen whose state is already set when it is reached.
 
 The end-of-round notice is the port's example (`src/systems/achievement_notice.h`). It is not opened from a menu: a finished round is routed to it by a seam that has already filled its queue, so an init would be a handler with nothing to do. Its frame is its own layers, so whatever the screen before it left in the object buffer is simply not drawn.
 

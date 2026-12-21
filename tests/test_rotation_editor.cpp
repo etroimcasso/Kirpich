@@ -577,40 +577,50 @@ TEST(RotationEditor, ThePresetSelectorStepsEveryStopBothWays) {
     EXPECT_EQ(n.ui().preset, slot(1));
 }
 
-// (6) The preset's arrows stand exactly where a step exists, at every kind of stop.
+// (6) The preset's arrows stand exactly where a step exists, at every kind of stop: its places run `hotter`,
+// `colder`, `rainbow`, then slots 1-99, present or empty, each one place, and the stop at the place beside it is the
+// stop a step reaches.
 TEST(RotationEditor, ThePresetsArrowsAgreeWithItsSteps) {
+    using kirpich::systems::rotationEditorPresetAtPlace;
+    using kirpich::systems::rotationEditorPresetPlace;
     const CustomRotations r = threeRotations();
     const CustomPalettes  p = threePalettes();
     for (const RotationChoice preset :
          {shipped(PaletteRotation::HOTTER), shipped(PaletteRotation::COLDER),
           shipped(PaletteRotation::RAINBOW), slot(1), slot(2), slot(50), slot(99)}) {
         const auto content = spritesOf(draw(RotationEditorState{.preset = preset}, r, p));
-        const bool left    = kirpich::systems::rotationEditorPresetCanStep(preset, &r, -1);
-        const bool right   = kirpich::systems::rotationEditorPresetCanStep(preset, &r, +1);
-        EXPECT_EQ(named(content, "rotation-editor-preset-left").has_value(), left);
-        EXPECT_EQ(named(content, "rotation-editor-preset-right").has_value(), right);
+        const auto place   = rotationEditorPresetPlace(preset, &r);
+        const bool left    = place.index > 0;
+        const bool right   = place.index + 1 < place.count;
+        EXPECT_EQ(rotationEditorPresetAtPlace(place.index), preset) << "a preset's place is its own";
+        EXPECT_EQ(named(content, "preset-left").has_value(), left);
+        EXPECT_EQ(named(content, "preset-right").has_value(), right);
         if (left) {
             expectSprites(content,
-                          kirpich::render::Arrow("rotation-editor-preset-left",
-                                                 layout::kPresetLeftArrowX, layout::kPresetY,
-                                                 kirpich::render::ArrowDirection::LEFT,
-                                                 layout::kArrowZ, kAtlas, kPlayerRamp),
+                          kirpich::render::Arrow("preset-left", layout::kPresetLeftArrowX, layout::kPresetY,
+                                                 kirpich::render::ArrowDirection::LEFT, layout::kArrowZ, kAtlas,
+                                                 kPlayerRamp),
                           "left");
         }
         if (right) {
             expectSprites(content,
-                          kirpich::render::Arrow("rotation-editor-preset-right",
-                                                 layout::kPresetRightArrowX, layout::kPresetY,
-                                                 kirpich::render::ArrowDirection::RIGHT,
-                                                 layout::kArrowZ, kAtlas, kPlayerRamp),
+                          kirpich::render::Arrow("preset-right", layout::kPresetRightArrowX, layout::kPresetY,
+                                                 kirpich::render::ArrowDirection::RIGHT, layout::kArrowZ, kAtlas,
+                                                 kPlayerRamp),
                           "right");
         }
     }
-    EXPECT_FALSE(kirpich::systems::rotationEditorPresetCanStep(shipped(PaletteRotation::HOTTER), &r, -1));
-    EXPECT_TRUE(kirpich::systems::rotationEditorPresetCanStep(shipped(PaletteRotation::RAINBOW), &r, +1));
-    EXPECT_TRUE(kirpich::systems::rotationEditorPresetCanStep(slot(1), &r, -1));
-    EXPECT_FALSE(kirpich::systems::rotationEditorPresetCanStep(slot(99), &r, +1));
-    EXPECT_FALSE(kirpich::systems::rotationEditorPresetCanStep(slot(50), nullptr, +1));
+    EXPECT_EQ(rotationEditorPresetPlace(shipped(PaletteRotation::HOTTER), &r).index, 0) << "Left from hotter stops";
+    EXPECT_EQ(rotationEditorPresetAtPlace(rotationEditorPresetPlace(shipped(PaletteRotation::RAINBOW), &r).index + 1),
+              slot(1))
+        << "Right from rainbow is slot 1";
+    EXPECT_EQ(rotationEditorPresetAtPlace(rotationEditorPresetPlace(slot(1), &r).index - 1),
+              shipped(PaletteRotation::RAINBOW))
+        << "Left from slot 1 is rainbow";
+    const auto last = rotationEditorPresetPlace(slot(99), &r);
+    EXPECT_EQ(last.index + 1, last.count) << "Right from slot 99 stops";
+    EXPECT_EQ(rotationEditorPresetPlace(slot(50), nullptr), (kirpich::systems::WalkPlace{.index = 0, .count = 1}))
+        << "with no rotations the selector does not step";
 }
 
 // (7) What each action can do: a shipped rotation loads while it differs from the working rotation
@@ -2098,4 +2108,209 @@ TEST(RotationEditor, TheNameScreenDrawsTheTitleAndTheField) {
         EXPECT_EQ(down->x, 76);
         EXPECT_EQ(down->y, 72);
     }
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+kirpich::systems::PointerState moveTo(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true};
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+kirpich::systems::PointerState rightClickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .rightClicked = true};
+}
+
+// One frame with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(Session& s, kirpich::systems::PointerState mouse) {
+    press(s.game, {});
+    s.game.joypad.typed   = {};
+    s.game.joypad.pointer = mouse;
+    kirpich::systems::rotationEditor(s.game, s.wiring, s.rotations, s.palettes);
+}
+
+// A point on level `level`'s number, and on one of its arrows.
+int cellNumberX(std::uint8_t level) { return layout::cellX(level) + layout::kCellNumberDx; }
+
+}  // namespace
+
+// The editor draws the back arrow while the mouse is over the picture; the name screen, a question and the held
+// preview draw none. The screen finds the mouse as it opens.
+TEST(RotationEditor, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const CustomRotations r = threeRotations();
+    const CustomPalettes  p = threePalettes();
+    EXPECT_FALSE(named(spritesOf(draw(RotationEditorState{}, r, p)), "back-button"));
+    EXPECT_TRUE(named(spritesOf(draw(RotationEditorState{.mouseHere = true}, r, p)), "back-button"));
+    EXPECT_FALSE(named(spritesOf(draw(RotationEditorState{.question = RotationEditorQuestion::CLEAR, .mouseHere = true},
+                                      r, p)),
+                       "back-button"));
+    EXPECT_FALSE(named(spritesOf(draw(RotationEditorState{.previewing = true, .mouseHere = true}, r, p)),
+                       "back-button"));
+
+    GameContext game;
+    game.joypad.pointer = {.cursor = {60, 100}, .onScreen = true};
+    kirpich::systems::openRotationEditor(game, &r);
+    EXPECT_TRUE(game.rotationEditor.mouseHere);
+
+    Probe   probe;
+    Session s(probe);
+    ASSERT_FALSE(s.ui().mouseHere);
+    mouseFrame(s, moveTo(100, 20));
+    EXPECT_TRUE(s.ui().mouseHere) << "its first move";
+}
+
+// The back arrow and the right button return to the rotation screen on its editor item, as B does.
+TEST(RotationEditor, TheMouseLeavesByTheBackArrowOrTheRightButton) {
+    for (const kirpich::systems::PointerState mouse : {clickAt(6, 6), rightClickAt(100, 100)}) {
+        Probe   probe;
+        Session s(probe);
+        mouseFrame(s, mouse);
+        EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_ROTATION) << mouse.cursor.x;
+        EXPECT_EQ(s.game.rotationScreen.row, kirpich::RotationScreenRow::EDITOR);
+        EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
+    }
+}
+
+// Moving the mouse onto a row puts the cursor on it, and onto a cell - its number, its colors or the space between -
+// puts it on that level; nothing changes and nothing is entered.
+TEST(RotationEditor, TheMouseMovesTheCursorOntoARowOrACell) {
+    Probe   probe;
+    Session s(probe);
+    mouseFrame(s, moveTo(140, layout::kSaveY + 7));
+    EXPECT_EQ(s.ui().row, RotationEditorRow::SAVE);
+    mouseFrame(s, moveTo(layout::cellSwatchX(7), layout::cellSwatchY(7)));
+    EXPECT_EQ(s.ui().row, RotationEditorRow::LEVELS);
+    EXPECT_EQ(s.ui().level, 7);
+    mouseFrame(s, moveTo(layout::cellX(4) + 79, layout::cellY(4) - layout::kCellBandRise));
+    EXPECT_EQ(s.ui().level, 4);
+    mouseFrame(s, moveTo(20, layout::kHeadingY));
+    EXPECT_EQ(s.ui().level, 4) << "the heading is no row";
+    EXPECT_FALSE(s.ui().entering);
+    EXPECT_EQ(probe.rotationSaves, 0);
+}
+
+// A click on the preset row's words moves it to the next stop, from slot 99 back to `hotter`; a click on one of its
+// arrows steps it that way.
+TEST(RotationEditor, AClickOnThePresetCyclesItAndAnArrowStepsIt) {
+    Probe   probe;
+    Session s(probe);
+    ASSERT_EQ(s.ui().preset, slot(1));
+    mouseFrame(s, clickAt(layout::kPresetRightArrowX, layout::kPresetY));
+    EXPECT_EQ(s.ui().row, RotationEditorRow::PRESET);
+    EXPECT_EQ(s.ui().preset, slot(2));
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+    mouseFrame(s, clickAt(layout::kPresetLeftArrowX, layout::kPresetY));
+    mouseFrame(s, clickAt(layout::kPresetLeftArrowX + 7, layout::kPresetY + 7));
+    EXPECT_EQ(s.ui().preset, shipped(PaletteRotation::RAINBOW));
+    mouseFrame(s, clickAt(layout::kPresetValueX, layout::kPresetY));
+    EXPECT_EQ(s.ui().preset, slot(1)) << "the words, to the next";
+
+    s.ui().preset = slot(99);
+    mouseFrame(s, clickAt(layout::kPresetRightArrowX, layout::kPresetY));
+    EXPECT_EQ(s.ui().preset, slot(99)) << "the right arrow at the last is its end stop";
+    EXPECT_EQ(s.sound(), SquareSfxId::NONE);
+    mouseFrame(s, clickAt(layout::kLabelX, layout::kPresetY));
+    EXPECT_EQ(s.ui().preset, shipped(PaletteRotation::HOTTER)) << "the words, round to the first";
+}
+
+// A click on an action does what A does there: clear asks about a present slot, and load on an empty slot does
+// nothing. A click on a cell enters its number.
+TEST(RotationEditor, AClickOnAnActionActsAndOnACellEntersIt) {
+    Probe   probe;
+    Session s(probe);
+    mouseFrame(s, clickAt(layout::kLabelX, layout::kClearY));
+    EXPECT_EQ(s.ui().row, RotationEditorRow::CLEAR);
+    EXPECT_EQ(s.ui().question, RotationEditorQuestion::CLEAR);
+
+    Probe   empty;
+    Session e(empty);
+    e.ui().preset = slot(2);
+    mouseFrame(e, clickAt(layout::kLabelX, layout::kLoadY));
+    EXPECT_EQ(e.ui().row, RotationEditorRow::LOAD);
+    EXPECT_EQ(e.ui().question, RotationEditorQuestion::NONE);
+    EXPECT_EQ(e.sound(), SquareSfxId::NONE);
+
+    probe.rotations.working.levels[3] = rampColors(12);
+    Session c(probe);
+    mouseFrame(c, clickAt(cellNumberX(3), layout::cellY(3)));
+    EXPECT_TRUE(c.ui().entering);
+    EXPECT_EQ(c.ui().level, 3);
+    EXPECT_EQ(c.ui().entered, (PaletteChoice{.custom = false, .value = 12}));
+}
+
+// With a number entered: a click on its left or right arrow steps it one stop and on its up or down arrow ten; a
+// click on its cell stays in it; the right button puts it back without leaving; and a click anywhere else keeps it
+// and then acts where it landed.
+TEST(RotationEditor, TheMouseOnAnEnteredNumber) {
+    Probe probe;
+    probe.rotations.working.levels[2] = rampColors(5);
+    Session s(probe);
+    mouseFrame(s, clickAt(cellNumberX(2), layout::cellY(2)));
+    ASSERT_TRUE(s.ui().entering);
+    const int x = layout::cellX(2);
+    const int y = layout::cellY(2);
+
+    mouseFrame(s, clickAt(x + layout::kCellRightArrowDx, y));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(6));
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+    mouseFrame(s, clickAt(x + layout::kCellVerticalArrowDx, y + layout::kCellUpArrowDy));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(16)) << "the up arrow, ten on";
+    mouseFrame(s, clickAt(x + layout::kCellVerticalArrowDx, y + layout::kCellDownArrowDy + 7));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(6)) << "the down arrow, ten back";
+    mouseFrame(s, clickAt(x + layout::kCellLeftArrowDx, y));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(5)) << "the left arrow, one back";
+
+    mouseFrame(s, clickAt(x + layout::kCellLevelDx, y));
+    EXPECT_TRUE(s.ui().entering) << "a click on its own cell stays in it";
+    EXPECT_EQ(s.sound(), SquareSfxId::NONE) << "and keeps nothing: keeping would cue";
+
+    mouseFrame(s, clickAt(x + layout::kCellRightArrowDx, y));
+    mouseFrame(s, rightClickAt(100, 100));
+    EXPECT_FALSE(s.ui().entering);
+    EXPECT_EQ(s.game.flow.gameState, GameState::ROTATION_EDITOR) << "the right button leaves the number, not the screen";
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(5)) << "put back";
+
+    mouseFrame(s, clickAt(cellNumberX(2), y));
+    mouseFrame(s, clickAt(x + layout::kCellRightArrowDx, y));
+    mouseFrame(s, clickAt(cellNumberX(8), layout::cellY(8)));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(6)) << "kept";
+    EXPECT_TRUE(s.ui().entering);
+    EXPECT_EQ(s.ui().level, 8) << "and the click entered the cell it landed on";
+
+    mouseFrame(s, clickAt(layout::kLabelX, layout::kClearY));
+    EXPECT_FALSE(s.ui().entering);
+    EXPECT_EQ(s.ui().question, RotationEditorQuestion::CLEAR) << "kept, then the action the click landed on";
+}
+
+// With a number entered, moving the mouse leaves it entered and draws the cursor where the next click lands: on a row
+// above the grid or another cell, and nowhere while it is over the entered cell or its arrows.
+TEST(RotationEditor, WhileANumberIsEnteredTheCursorPreviewsTheClick) {
+    Probe   probe;
+    Session s(probe);
+    mouseFrame(s, clickAt(cellNumberX(2), layout::cellY(2)));
+    ASSERT_TRUE(s.ui().entering);
+
+    mouseFrame(s, moveTo(100, layout::kLoadY));
+    EXPECT_TRUE(s.ui().entering);
+    ASSERT_TRUE(s.ui().pointed);
+    EXPECT_EQ(s.ui().pointed->row, RotationEditorRow::LOAD);
+    auto content = spritesOf(draw(s.ui(), probe.rotations, probe.palettes, true));
+    EXPECT_TRUE(named(content, glyphKey(layout::kCursorX, layout::kLoadY)));
+
+    mouseFrame(s, moveTo(layout::cellX(6) + 20, layout::cellY(6)));
+    ASSERT_TRUE(s.ui().pointed);
+    content = spritesOf(draw(s.ui(), probe.rotations, probe.palettes, true));
+    EXPECT_TRUE(named(content, glyphKey(layout::cellX(6) + layout::kCellCursorDx, layout::cellY(6))));
+    EXPECT_FALSE(named(content, glyphKey(layout::kCursorX, layout::kLoadY)));
+
+    mouseFrame(s, moveTo(layout::cellX(2) + layout::kCellVerticalArrowDx, layout::cellY(2) + layout::kCellUpArrowDy));
+    EXPECT_FALSE(s.ui().pointed) << "over the entered number's arrow";
+    mouseFrame(s, moveTo(cellNumberX(2), layout::cellY(2)));
+    EXPECT_FALSE(s.ui().pointed) << "over the entered cell";
+    EXPECT_EQ(s.ui().level, 2);
 }

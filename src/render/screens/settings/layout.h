@@ -58,16 +58,9 @@ inline constexpr int kPaletteNoteY = optionPixels(systems::settingsRowLine(kirpi
 // never falls between two of them; the notes under the display and palette rows fall in those rows. Nothing above
 // the first row's band, below the last row's, or off the screen.
 [[nodiscard]] constexpr std::optional<kirpich::SettingsRow> rowAt(std::uint8_t page, int x, int y) noexcept {
-    if (x < 0 || x >= kScreenWidth) {
-        return std::nullopt;
-    }
     for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
         const auto row = static_cast<kirpich::SettingsRow>(i);
-        if (kirpich::settingsPageOf(row) != page) {
-            continue;
-        }
-        const std::size_t line = systems::settingsRowLine(row);
-        if (y >= optionPixels(line - 1) && y < optionPixels(line + 2)) {
+        if (kirpich::settingsPageOf(row) == page && optionRowAt(systems::settingsRowLine(row), x, y)) {
             return row;
         }
     }

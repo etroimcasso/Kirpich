@@ -1,6 +1,7 @@
 #include "systems/palette_settings_screen.h"
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <utility>
@@ -11,11 +12,15 @@
 #include "data/sfx.h"                                      // SquareSfxId
 #include "render/screens/palette_editor/palette_editor.h"      // openPaletteEditor
 #include "render/screens/palette_rotation/rotation_screen.h"  // openRotationScreen
+#include "render/screens/palette_settings/layout.h"            // kPaletteRowLayout, paletteRowAt
 #include "retropp/input.h"                                 // actionId
+#include "systems/back_button.h"  // mouseGoesBack, mouseHereNow, mouseHereOnOpening
+#include "systems/field_row.h"    // pointAtRow
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"         // keyRepeatFire
+#include "systems/page_arrows.h"   // pageDownArrowAt, pageUpArrowAt
 #include "systems/palette_walk.h"  // PaletteChoice, paletteWalkPlace, paletteChoiceAtPlace
-#include "systems/selector.h"      // changeSelector, selectorPress
+#include "systems/selector.h"      // changeSelector, selectorClick, selectorPress
 
 namespace kirpich::systems {
 
@@ -64,6 +69,50 @@ void changePalette(GameContext& game, const SettingsWiring& wiring, const Custom
     changeSettings(game, wiring, next);
 }
 
+// The rotation screen, above this one.
+void openAbove(GameContext& game) {
+    game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+    openRotationScreen(game);
+}
+
+// The palette editor, below this one.
+void openBelow(GameContext& game, const CustomPaletteWiring& custom) {
+    game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+    openPaletteEditor(game, custom.palettes);
+}
+
+// The mouse, ahead of the buttons: the back arrow and the right button go back to the settings screen, as B does; a
+// click on the up arrow opens the rotation screen and on the down arrow the palette editor, as Up and Down do; the
+// mouse moving onto the palette row shows the cursor at once, and a click on the row is its selector's click - an
+// arrow steps that way, the words cycle to the next stop of the walk. Answers whether one of its buttons was the
+// frame's.
+bool pointerFrame(GameContext& game, const SettingsWiring& wiring, const CustomPaletteWiring& custom) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (mouseGoesBack(mouse)) {
+        returnToSettings(game, wiring);
+        return true;
+    }
+    if (mouse.onScreen && mouse.clicked && pageUpArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+        openAbove(game);
+        return true;
+    }
+    if (mouse.onScreen && mouse.clicked && pageDownArrowAt(mouse.cursor.x, mouse.cursor.y)) {
+        openBelow(game, custom);
+        return true;
+    }
+    // The palette row is the screen's one row, so the cursor is always on it.
+    std::uint8_t                      row = 0;
+    std::optional<std::uint8_t>       pointed;  // nothing on this screen is entered
+    const std::optional<std::uint8_t> over =
+        render::palette_settings::paletteRowAt(mouse.cursor.x, mouse.cursor.y) ? std::optional<std::uint8_t>{0}
+                                                                                : std::nullopt;
+    if (!pointAtRow(game, row, pointed, over, false)) {
+        return false;
+    }
+    changePalette(game, wiring, custom, selectorClick(render::palette_settings::kPaletteRowLayout, mouse.cursor.x));
+    return true;
+}
+
 using Effect = void (*)(GameContext&, const SettingsWiring&, const CustomPaletteWiring&);
 
 struct Bind {
@@ -74,16 +123,9 @@ struct Bind {
 // Left and Right are not here: the selector reads them as held, on the key repeat, ahead of this
 // table (paletteSettingsScreen).
 constexpr std::array kBinds{
-    Bind{Action::MenuUp,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) {
-             g.audioCues.square = SquareSfxId::CHANGE_SCREEN;
-             openRotationScreen(g);
-         }},
+    Bind{Action::MenuUp, [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring&) { openAbove(g); }},
     Bind{Action::MenuDown,
-         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring& c) {
-             g.audioCues.square = SquareSfxId::CHANGE_SCREEN;
-             openPaletteEditor(g, c.palettes);
-         }},
+         [](GameContext& g, const SettingsWiring&, const CustomPaletteWiring& c) { openBelow(g, c); }},
     Bind{Action::Back,
          [](GameContext& g, const SettingsWiring& w, const CustomPaletteWiring&) {
              returnToSettings(g, w);
@@ -121,7 +163,9 @@ bool stepHeldDirection(GameContext& game, const SettingsWiring& wiring,
 }  // namespace
 
 void openPaletteSettings(GameContext& game) {
-    game.screens.cursorVisible = true;
+    game.paletteSettings.reset();
+    game.paletteSettings.mouseHere = mouseHereOnOpening(game.joypad.pointer);
+    game.screens.cursorVisible     = true;
     game.flow.timer1           = kScreenBlinkFrames;
     // A direction still held from the screen that opened this one waits out the whole repeat before
     // it steps, rather than whatever was left on the timer.
@@ -132,6 +176,10 @@ void openPaletteSettings(GameContext& game) {
 void paletteSettingsScreen(GameContext& game, const SettingsWiring& wiring,
                            const CustomPaletteWiring& palettes) {
     blinkScreenCursor(game);
+    game.paletteSettings.mouseHere = mouseHereNow(game.paletteSettings.mouseHere, game.joypad.pointer);
+    if (pointerFrame(game, wiring, palettes)) {
+        return;
+    }
     if (stepHeldDirection(game, wiring, palettes)) {
         return;
     }

@@ -14,10 +14,16 @@
 // first, the way the settings screen's reset rows do, and "yes" puts every binding back to
 // kDefaultControls. B goes back to the settings screen with its cursor still on the Controls row.
 //
+// The mouse does the same from the picture: moving onto a row puts the cursor on it, and onto a cell on that cell
+// (over a button's label the column is kept); a click does what A does there - a click on a cell waits for a press
+// for it, a click on the restore row asks; the back arrow at the top left, drawn while the mouse is over the
+// picture and no press is awaited, and the right button go back to the settings screen. The wait itself takes a key
+// or a controller button, never a click, and while it waits the mouse does nothing.
+//
 // A change is put into effect and written out as it is made: the host hands the engine the action map
 // the new bindings derive, and saves them.
 //
-// Input is a dispatch table mapping an action to what it does, so what a button does is data a reader
+// Input is the mouse, then a dispatch table mapping an action to what it does, so what a button does is data a reader
 // sees in one place. The restore question's is the shared yesNoQuestionFrame (systems/yes_no_question.h).
 
 #include <functional>
@@ -51,7 +57,7 @@ struct ControlsWiring {
 };
 
 // Enter the screen: the cursor on the keyboard cell of the Up row, shown, with the shared blink armed,
-// and not waiting for a press. It writes no background map, saves no caller and empties no object
+// not waiting for a press, and whether the mouse is already over the picture (mouseHereOnOpening). It writes no background map, saves no caller and empties no object
 // buffer - the picture is the screen's components, and the settings screen it was opened from repaints
 // itself when the player comes back.
 void openControlsSettings(GameContext& game);
@@ -72,7 +78,8 @@ void openControlsSettings(GameContext& game);
 //   move between "no" and "yes" with a menu-move cue, an edge saying nothing. A or Start answers: "yes"
 //   puts every binding back to the defaults, put into effect and saved, then holds input until it is let
 //   go (as above); "no" changes nothing. B is "no". Leaving the question cues the screen change.
-// - **Otherwise:** blink the cursor, then run the input table. The arrows walk the cells with a
+// - **Otherwise:** blink the cursor, bring the mouse's presence up to date, read the mouse (see above), and,
+//   when no mouse button was the frame's, run the input table. The arrows walk the cells with a
 //   menu-move cue on a move and nothing at an edge; on the restore row, which is one item, Left and
 //   Right are edges. A or Start starts waiting for a press on the cell the cursor is on, or, on the
 //   restore row, opens the question on "no" with the screen-change cue - unless the bindings already

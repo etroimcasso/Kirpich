@@ -5,7 +5,7 @@
 // Every position here is a pixel. The held preview is the heading over shared components with their
 // own geometry - PalettePreview's words, pieces and `level` item, and PreviewBackdrop's brick
 // walls, the one part of the screen laid out by cell. The checks at the bottom keep every part clear
-// of its neighbors. Shared by the screen function, its components, the logic's grid walk and
+// of its neighbors. Shared by the screen function, its components, the logic's grid walk and mouse, and
 // the tests that read it back.
 //
 // The screen, top to bottom: the heading; the preset selector and its three actions; the grid of the
@@ -16,13 +16,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "render/components/palette_preview.h"   // kPalettePreviewWordFirstY, palettePreviewWordsInside
 #include "render/components/preview_backdrop.h"  // kPreviewWallLeftX, kPreviewWallRightX
 #include "render/components/name_entry.h"        // nameEntryFieldFits
+#include "render/components/selector.h"          // SelectorLayout
 #include "render/components/text_field.h"        // TextFieldLayout, kTextFieldArrowRise
 #include "render/rotation_presets.h"             // kRotationPresetNameMaxGlyphs
+#include "render/screens/rotation_editor/rotation_editor_state.h"  // RotationEditorRow, RotationEditorSpot
 #include "state/custom_rotations.h"              // kRotationLevelCount, kRotationNameLength
 
 namespace kirpich::render::rotation_editor {
@@ -133,6 +136,71 @@ inline constexpr std::int32_t kArrowZ   = 30;
 
 inline constexpr std::size_t kLastLevel = kirpich::kRotationLevelCount - 1;
 
+// The top of a row's line above the grid.
+[[nodiscard]] constexpr int rowY(kirpich::RotationEditorRow row) noexcept {
+    switch (row) {
+        case kirpich::RotationEditorRow::LOAD:
+            return kLoadY;
+        case kirpich::RotationEditorRow::SAVE:
+            return kSaveY;
+        case kirpich::RotationEditorRow::CLEAR:
+            return kClearY;
+        default:
+            return kPresetY;
+    }
+}
+
+// The preset selector, the shared selector (render/components/selector.h).
+inline constexpr SelectorLayout kPresetLayout{.labelX      = kLabelX,
+                                              .leftArrowX  = kPresetLeftArrowX,
+                                              .valueX      = kPresetValueX,
+                                              .rightArrowX = kPresetRightArrowX,
+                                              .y           = kPresetY,
+                                              .arrowZ      = kArrowZ};
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// Where the mouse finds the cursor's places. A row above the grid is the screen's whole width and its own line; a
+// level's cell is its column's width and the row's pitch, from kCellBandRise above its text, so it holds the text and
+// the swatch under it and the cells of a column touch.
+inline constexpr int kCellBandRise = 2;
+
+[[nodiscard]] constexpr std::optional<kirpich::RotationEditorSpot> spotAt(int x, int y) noexcept {
+    if (x < 0 || x >= kScreenWidth) {
+        return std::nullopt;
+    }
+    for (const auto row : {kirpich::RotationEditorRow::PRESET, kirpich::RotationEditorRow::LOAD,
+                           kirpich::RotationEditorRow::SAVE, kirpich::RotationEditorRow::CLEAR}) {
+        if (y >= rowY(row) && y < rowY(row) + kGlyph) {
+            return kirpich::RotationEditorSpot{.row = row};
+        }
+    }
+    for (std::size_t level = 0; level < kirpich::kRotationLevelCount; ++level) {
+        const int top = cellY(level) - kCellBandRise;
+        if (x >= cellX(level) && x < cellX(level) + kGridCellPitch && y >= top && y < top + kGridRowPitch) {
+            return kirpich::RotationEditorSpot{.row   = kirpich::RotationEditorRow::LEVELS,
+                                               .level = static_cast<std::uint8_t>(level)};
+        }
+    }
+    return std::nullopt;
+}
+
+// Which of an entered number's four arrows, standing in level `level`'s cell, is under the point (x, y), as the step
+// it makes on the palette walk: -1 the left arrow, +1 the right, +10 the up and -10 the down. Each is a glyph square,
+// found whether or not it is drawn; a step that cannot move is an end stop.
+inline constexpr int kNumberTenStep = 10;
+
+[[nodiscard]] constexpr std::optional<int> numberArrowAt(std::size_t level, int x, int y) noexcept {
+    const auto on = [x, y](int ax, int ay) { return x >= ax && x < ax + kGlyph && y >= ay && y < ay + kGlyph; };
+    const int  cx = cellX(level);
+    const int  cy = cellY(level);
+    if (on(cx + kCellLeftArrowDx, cy)) return -1;
+    if (on(cx + kCellRightArrowDx, cy)) return +1;
+    if (on(cx + kCellVerticalArrowDx, cy + kCellUpArrowDy)) return +kNumberTenStep;
+    if (on(cx + kCellVerticalArrowDx, cy + kCellDownArrowDy)) return -kNumberTenStep;
+    return std::nullopt;
+}
+
 // The rows above the grid.
 static_assert(kHeadingX >= 0 &&
                   kHeadingX + static_cast<int>(kHeading.size()) * kGlyph <= kAsteriskX,
@@ -179,6 +247,28 @@ static_assert(kCellSwatchDx + 4 * kCellSquare <= kCellVerticalArrowDx,
               "the up and down arrows run into the swatch");
 static_assert(cellY(kGridRows - 1) + kCellDownArrowDy + kGlyph <= kScreenHeight,
               "the last row's down arrow runs off the screen");
+
+// The mouse.
+static_assert(cellY(0) - kCellBandRise >= kClearY + kGlyph, "the first cells' band reaches the clear row");
+static_assert(cellY(kGridRows - 1) - kCellBandRise + kGridRowPitch <= kScreenHeight,
+              "the last cells' band runs off the screen");
+static_assert(kCellSwatchDy + kCellSquare <= kGridRowPitch - kCellBandRise, "a swatch runs out of its cell's band");
+static_assert(spotAt(0, kPresetY) == kirpich::RotationEditorSpot{.row = kirpich::RotationEditorRow::PRESET} &&
+                  spotAt(kScreenWidth - 1, kClearY + kGlyph - 1) ==
+                      kirpich::RotationEditorSpot{.row = kirpich::RotationEditorRow::CLEAR} &&
+                  spotAt(cellX(7), cellSwatchY(7)) ==
+                      kirpich::RotationEditorSpot{.row = kirpich::RotationEditorRow::LEVELS, .level = 7} &&
+                  spotAt(cellX(5) - 1, cellY(0)) ==
+                      kirpich::RotationEditorSpot{.row = kirpich::RotationEditorRow::LEVELS, .level = 0} &&
+                  !spotAt(0, kHeadingY) && !spotAt(0, kClearY + kGlyph) && !spotAt(kScreenWidth, kPresetY),
+              "the mouse finds each row and cell on its band");
+static_assert(numberArrowAt(3, cellX(3) + kCellLeftArrowDx, cellY(3)) == -1 &&
+                  numberArrowAt(3, cellX(3) + kCellRightArrowDx + kGlyph - 1, cellY(3)) == +1 &&
+                  numberArrowAt(3, cellX(3) + kCellVerticalArrowDx, cellY(3) + kCellUpArrowDy) == +kNumberTenStep &&
+                  numberArrowAt(3, cellX(3) + kCellVerticalArrowDx, cellY(3) + kCellDownArrowDy + kGlyph - 1) ==
+                      -kNumberTenStep &&
+                  !numberArrowAt(3, cellX(3) + kCellNumberDx, cellY(3)),
+              "the mouse finds each of an entered number's arrows on its square");
 
 // The name screen.
 

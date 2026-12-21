@@ -14,12 +14,12 @@ constexpr int kGlyph = 8;
 }  // namespace
 
 Sprites Selector(const SelectorLayout& layout, std::string_view label, std::string_view option, int index, int count,
-                 bool locked, const TileAtlas& atlas, std::uint8_t ramp) {
+                 bool locked, const TileAtlas& atlas, std::uint8_t ramp, bool optionDimmed) {
     const int  y   = layout.y;
     Sprites    out = locked ? DimGlyphs(label, layout.labelX, y, kGlyph, atlas, ramp)
                             : Glyphs(label, layout.labelX, y, kGlyph, atlas, ramp);
     const auto add = [&out](const Sprites& part) { out.insert(out.end(), part.begin(), part.end()); };
-    add(locked ? DimGlyphs(option, layout.valueX, y, kGlyph, atlas, ramp)
+    add(locked || optionDimmed ? DimGlyphs(option, layout.valueX, y, kGlyph, atlas, ramp)
                : Glyphs(option, layout.valueX, y, kGlyph, atlas, ramp));
     if (locked) {
         return out;

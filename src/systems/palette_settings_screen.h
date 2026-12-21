@@ -16,10 +16,17 @@
 // While the DMG look draws its tint the selector is locked (paletteLocked, state/settings.h): the row
 // reads `dmg`, Left and Right change nothing and cue nothing, and the palette the player chose is kept
 // underneath for when the tint is not drawn.
-// The screen keeps no state of its own: the row is the only one, and the palette is the player's
-// setting.
+// The mouse does the same from the picture: moving onto the palette row shows the cursor at once; a click on one
+// of the row's arrows steps the palette that way and a click anywhere else on the row - the swatch under it
+// included - moves to the next stop of the walk, from the last back to the first (the shared selector,
+// systems/selector.h); a click on the up arrow opens the rotation screen and on the down arrow the palette editor;
+// the back arrow at the top left, drawn while the mouse is over the picture, and the right button go back to the
+// settings screen. While the palette is locked a click on the row changes nothing.
 //
-// Input is the selector's two directions, read on the key repeat, then a dispatch table mapping an
+// The screen's own state is whether the mouse is over the picture (GameContext::paletteSettings): the row is the
+// only one, and the palette is the player's setting.
+//
+// Input is the mouse, then the selector's two directions, read on the key repeat, then a dispatch table mapping an
 // action to what it does, so what a button does is data a reader sees in one place.
 
 #include <functional>
@@ -47,12 +54,14 @@ struct CustomPaletteWiring {
 };
 
 // Enter the screen with the cursor shown, the shared blink armed and the key repeat zeroed, so a
-// direction still held from the screen before waits out the whole repeat. It writes no background map,
+// direction still held from the screen before waits out the whole repeat, and whether the mouse is already over
+// the picture (mouseHereOnOpening, systems/back_button.h). It writes no background map,
 // saves no caller and empties no object buffer - the picture is the screen's components, and leaving returns
 // to the settings screen it was opened from.
 void openPaletteSettings(GameContext& game);
 
-// One frame: blink the cursor, then read MenuLeft and MenuRight on the key repeat - a press steps at
+// One frame: blink the cursor, bring the mouse's presence up to date, and read the mouse; when no mouse button
+// was the frame's, read MenuLeft and MenuRight on the key repeat - a press steps at
 // once, a hold steps again 23 frames later and every 9 after that, Left read ahead of Right, and a held
 // direction is the whole frame's input. MenuRight steps to the next palette and MenuLeft to the
 // previous one: each is a press of the palette row's selector (changeSelector, systems/selector.h) over the

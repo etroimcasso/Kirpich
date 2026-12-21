@@ -1,6 +1,7 @@
 #pragma once
 
-// What the Display settings screen is currently showing: which of its rows the cursor is on.
+// What the Display settings screen is currently showing: which of its rows the cursor is on, and whether the
+// mouse is over the picture.
 //
 // This is the screen's own state, not the game's or the player's. What the player has chosen -
 // fullscreen, the window size, the fullscreen scaling and aspect - lives in state/settings.h and outlives a reset; where the cursor
@@ -30,6 +31,9 @@ inline constexpr std::size_t kDisplaySettingsRowCount =
 
 struct DisplaySettingsState {
     DisplaySettingsRow row = DisplaySettingsRow::FULLSCREEN;
+
+    // Whether the mouse is over the picture, which is when the back arrow is drawn (systems/back_button.h).
+    bool mouseHere = false;
 
     void reset() { *this = DisplaySettingsState{}; }
 

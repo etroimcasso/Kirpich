@@ -102,45 +102,26 @@ render::ShadeRamp colorsOf(PaletteChoice choice, const CustomPalettes& palettes)
     return withoutFlag(palettes.slots[choice.value - 1].shades);
 }
 
+namespace {
+
+// The palette walk as walk_place.h takes a walk: the first ramp, the step on, and the slots.
+constexpr PaletteChoice kFirstStop{.custom = false, .value = 0};
+
+[[nodiscard]] bool isSlot(const PaletteChoice& stop) noexcept {
+    return stop.custom;
+}
+
+}  // namespace
+
 PaletteWalkPlace paletteWalkPlace(const Settings& settings, const CustomPalettes* palettes) noexcept {
-    const std::optional<PaletteChoice> current = paletteChoiceOf(settings, palettes);
-    PaletteWalkPlace                   place{.index = 0, .count = 0};
-    for (std::optional<PaletteChoice> at = PaletteChoice{.custom = false, .value = 0}; at;
-         at = nextPaletteChoice(at, palettes, +1)) {
-        if (current && *at == *current) {
-            place.index = place.count;
-        }
-        ++place.count;
-    }
-    if (!current) {
-        // Off the walk: a place of its own between the last ramp and the first slot.
-        place.index = static_cast<int>(render::kShadeRampCount);
-        ++place.count;
-    }
-    return place;
+    const auto next = [palettes](const PaletteChoice& at) { return nextPaletteChoice(at, palettes, +1); };
+    return walkPlace(paletteChoiceOf(settings, palettes), kFirstStop, next, isSlot);
 }
 
 std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings& settings, const CustomPalettes* palettes,
                                                   int index) noexcept {
-    const bool offWalk = !paletteChoiceOf(settings, palettes).has_value();
-    bool       offWalkPlaced = false;
-    int        place         = 0;
-    for (std::optional<PaletteChoice> at = PaletteChoice{.custom = false, .value = 0}; at;
-         at = nextPaletteChoice(at, palettes, +1)) {
-        if (offWalk && !offWalkPlaced && at->custom) {
-            // The place colors on no stop take, between the last ramp and the first slot.
-            if (place == index) {
-                return std::nullopt;
-            }
-            ++place;
-            offWalkPlaced = true;
-        }
-        if (place == index) {
-            return at;
-        }
-        ++place;
-    }
-    return std::nullopt;
+    const auto next = [palettes](const PaletteChoice& at) { return nextPaletteChoice(at, palettes, +1); };
+    return choiceAtPlace(!paletteChoiceOf(settings, palettes).has_value(), kFirstStop, next, isSlot, index);
 }
 
 std::string paletteChoiceText(std::optional<PaletteChoice> choice) {

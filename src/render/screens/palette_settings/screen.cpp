@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
@@ -26,8 +27,8 @@ static_assert(kShadeRampCount <= 99,
 static_assert(kirpich::kCustomPaletteSlotCount <= 99,
               "a slot past the ninety-ninth has no room in the two cells after the C");
 
-Layers PaletteSettingsScreen(const kirpich::Settings& s, const kirpich::CustomPalettes& palettes,
-                             bool blinkOn, const TileAtlas& atlas) {
+Layers PaletteSettingsScreen(const kirpich::PaletteSettingsState& ui, const kirpich::Settings& s,
+                             const kirpich::CustomPalettes& palettes, bool blinkOn, const TileAtlas& atlas) {
     const std::uint8_t index  = kirpich::paletteIndexOf(s);
     const bool         locked = kirpich::paletteLocked(s);
     // The ramp's number, `C` and the saved slot as two digits, or `C` alone; the locked value while locked.
@@ -40,11 +41,11 @@ Layers PaletteSettingsScreen(const kirpich::Settings& s, const kirpich::CustomPa
         BackgroundLayer("palette-backdrop", 0, Backdrop(atlas, index)),
         SpriteLayer("palette-content", kContentZ, {
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
-            Selector(optionRowLayout(kPaletteLine), kPaletteLabel, value, place.index, place.count, locked, atlas,
-                     index),
+            Selector(kPaletteRowLayout, kPaletteLabel, value, place.index, place.count, locked, atlas, index),
             blinkOn ? Glyphs("-", kCursorX, kCursorY, kPitch, atlas, index) : Sprites{},
             PiecePreview("palette-piece", atlas, index),
             PageArrows("palette", /*up=*/true, /*down=*/true, atlas, index),
+            BackButton(ui.mouseHere, atlas, index),
         }, LayerOptions{.regions = RampSwatch(atlas, index)}),
     };
 }

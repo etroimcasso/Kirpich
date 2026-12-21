@@ -872,3 +872,156 @@ TEST(DisplaySettingsScreen, NoTwoObjectsInAFrameShareAName) {
         }
     }
 }
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// One frame of the screen with the mouse doing `mouse` and nothing pressed.
+void mouseFrame(GameContext& game, const SettingsWiring& wiring, kirpich::systems::PointerState mouse) {
+    press(game, {});
+    game.joypad.pointer = mouse;
+    kirpich::systems::displaySettingsScreen(game, wiring);
+}
+
+kirpich::systems::PointerState moveTo(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true};
+}
+
+kirpich::systems::PointerState clickAt(int x, int y) {
+    return {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+}  // namespace
+
+// The back arrow is drawn while the mouse is over the picture and not otherwise; the screen finds the mouse as it
+// opens, unless it is at the corner a mouse that has never moved reports, and from its first move after.
+TEST(DisplaySettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
+    const Settings s{.shadeRamp = kPlayerRamp};
+    EXPECT_FALSE(named(contentOf(kirpich::render::DisplaySettingsScreen({}, s, false, true, kAtlas)), "back-button"));
+    EXPECT_TRUE(named(contentOf(kirpich::render::DisplaySettingsScreen({.mouseHere = true}, s, false, true, kAtlas)),
+                      "back-button"));
+
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    EXPECT_FALSE(game.displaySettings.mouseHere) << "a mouse that has never moved";
+
+    game.joypad.pointer = moveTo(60, 100);
+    kirpich::systems::openDisplaySettings(game);
+    EXPECT_TRUE(game.displaySettings.mouseHere) << "a mouse already over the picture";
+
+    game.joypad.pointer = {};
+    kirpich::systems::openDisplaySettings(game);
+    ASSERT_FALSE(game.displaySettings.mouseHere);
+    mouseFrame(game, wiring, moveTo(60, 20));
+    EXPECT_TRUE(game.displaySettings.mouseHere) << "its first move";
+    mouseFrame(game, wiring, {.cursor = {60, 20}, .onScreen = false});
+    EXPECT_FALSE(game.displaySettings.mouseHere) << "off the picture";
+}
+
+// The back arrow and the right button each go back to the settings screen on its Display row, as B does.
+TEST(DisplaySettingsScreen, TheMouseGoesBackByTheBackArrowOrTheRightButton) {
+    Probe      probe;
+    const auto wiring = probe.wiring();
+    for (const kirpich::systems::PointerState mouse :
+         {clickAt(6, 6), kirpich::systems::PointerState{.cursor = {100, 100}, .onScreen = true, .rightClicked = true}}) {
+        GameContext game = openDisplay(wiring);
+        walkTo(game, wiring, DisplaySettingsRow::SCALING);
+        mouseFrame(game, wiring, mouse);
+        EXPECT_EQ(game.flow.gameState, GameState::SETTINGS) << mouse.cursor.x;
+        EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// Moving the mouse onto a row puts the cursor there, shown, and changes nothing. A row holds its whole pitch, the line
+// above its own to the line below, so the rows touch; nothing above the first's or below the last's.
+TEST(DisplaySettingsScreen, TheMouseMovesTheCursorOntoARow) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+    mouseFrame(game, wiring, moveTo(30, kThirdLineY - 8));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::SCALING);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    mouseFrame(game, wiring, moveTo(150, kSecondLineY + 15));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+    mouseFrame(game, wiring, moveTo(0, kFourthLineY + 15));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT);
+    mouseFrame(game, wiring, moveTo(30, kFirstLineY - 9));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT) << "above the first row's band";
+    mouseFrame(game, wiring, moveTo(30, kFourthLineY + 16));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::ASPECT) << "below the last row's band";
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on a row's words cycles it to its next option, from the last back to the first; a click on one of its
+// arrows steps it that way, and on the arrow's column at the end of the range does nothing.
+TEST(DisplaySettingsScreen, AClickOnTheWordsCyclesTheRowAndAnArrowStepsIt) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+
+    mouseFrame(game, wiring, clickAt(kLabelX, kFirstLineY));
+    EXPECT_TRUE(probe.settings.fullscreen);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    mouseFrame(game, wiring, clickAt(kValueX, kFirstLineY + 7));
+    EXPECT_FALSE(probe.settings.fullscreen) << "from on, the last, back to off";
+    EXPECT_EQ(probe.applied, 2);
+
+    mouseFrame(game, wiring, clickAt(kRightArrowX, kSecondLineY));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale + 1) << "the right arrow steps up";
+    mouseFrame(game, wiring, clickAt(kLeftArrowX, kSecondLineY));
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale) << "the left arrow steps down";
+
+    probe.settings.windowScale = kirpich::kMaxWindowScale;
+    const int applied          = probe.applied;
+    mouseFrame(game, wiring, clickAt(kRightArrowX + 4, kSecondLineY));
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kMaxWindowScale) << "the right arrow at the last is its end stop";
+    EXPECT_EQ(probe.applied, applied);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    mouseFrame(game, wiring, clickAt(kValueX, kSecondLineY));
+    EXPECT_EQ(probe.settings.windowScale, kirpich::kMinWindowScale) << "the words, round to the first";
+
+    probe.settings.fullscreen = true;  // the scaling opens fullscreen
+    mouseFrame(game, wiring, clickAt(kWideValueX, kThirdLineY));
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::SCALING);
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::INTEGER);
+    mouseFrame(game, wiring, clickAt(kWideLeftArrowX, kThirdLineY));
+    EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::FIT) << "the wide row's left arrow";
+}
+
+// A click on a locked row puts the cursor there and changes nothing, cueing nothing.
+TEST(DisplaySettingsScreen, AClickOnALockedRowChangesNothing) {
+    Probe probe;
+    probe.settings.fullscreen = true;  // the size is locked
+    const auto  wiring        = probe.wiring();
+    GameContext game          = openDisplay(wiring);
+    for (const int x : {kLabelX, kValueX, kLeftArrowX, kRightArrowX}) {
+        mouseFrame(game, wiring, clickAt(x, kSecondLineY));
+        EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+        EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale) << x;
+        EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << x;
+    }
+    EXPECT_EQ(probe.applied, 0);
+}
+
+// A click on the down arrow opens the DMG screen, as Down on the last row does; a click where an up arrow would stand
+// does nothing, since the screen draws none.
+TEST(DisplaySettingsScreen, AClickOnTheDownArrowOpensTheDmgScreen) {
+    Probe       probe;
+    const auto  wiring = probe.wiring();
+    GameContext game   = openDisplay(wiring);
+
+    mouseFrame(game, wiring, clickAt(kirpich::render::kPageArrowX + 2, kirpich::render::kPageUpArrowY + 2));
+    EXPECT_EQ(game.flow.gameState, GameState::DISPLAY_SETTINGS);
+    EXPECT_EQ(game.displaySettings.row, DisplaySettingsRow::FULLSCREEN);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    mouseFrame(game, wiring, clickAt(kirpich::render::kPageArrowX + 2, kirpich::render::kPageDownArrowY + 2));
+    EXPECT_EQ(game.flow.gameState, GameState::DMG_SCREEN);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(probe.applied, 0);
+}

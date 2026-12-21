@@ -9,12 +9,20 @@
 //
 //   edit rotation   A or Start opens the rotation editor (render/screens/rotation_editor/), which
 //                   edits the working rotation level by level and returns here with B.
-//   rotation        Left and Right step Settings::paletteRotation along the rotation walk
+//   rotation        the shared selector (systems/selector.h) over the rotation walk
 //                   (systems/rotation_walk.h): `off`, the three presets, then every slot a rotation has
-//                   been saved into. Stepping onto a slot copies it into the working rotation, writes
-//                   the rotations out through the wiring's `save`, and sets the mode to CUSTOM.
+//                   been saved into. Left and Right step Settings::paletteRotation along it. Stepping onto
+//                   a slot copies it into the working rotation, writes the rotations out through the
+//                   wiring's `save`, and sets the mode to CUSTOM.
 //
 // A press that would change nothing is an end stop: it cues nothing.
+//
+// The mouse does the same from the menu: moving onto a row puts the cursor there; a click on the editor item
+// opens the rotation editor; a click on one of the selector's arrows steps the rotation that way and a click
+// anywhere else on its row moves to the next stop of the walk, from the last back to the first; a click on the
+// down arrow leaves; the back arrow at the top left, drawn while the mouse is over the picture, and the right
+// button leave as B does. While the held preview is up the mouse does nothing, as the buttons but Select do
+// nothing.
 //
 // Holding Select shows the held preview for exactly as long as the button is down: the palette
 // editor's preview through one level's palette, with that level's number below it. While it is up,
@@ -22,8 +30,8 @@
 // anything - no press moves the cursor, steps the rotation or leaves. On release the menu is where it
 // was, and the level keeps its value for the next hold until the screen is left.
 //
-// Input is one dispatch table per mode - the menu and the held preview - so what a button does is
-// data a reader sees in one place. The screen's own state is GameContext::rotationScreen.
+// Input is the mouse, then one dispatch table per mode - the menu and the held preview - so what a button
+// does is data a reader sees in one place. The screen's own state is GameContext::rotationScreen.
 
 #include <functional>
 
@@ -49,18 +57,14 @@ struct RotationWiring {
 };
 
 // Enter the screen: its state reset - the held preview down, its level 0 - with the cursor on `row`,
-// the cursor shown and the shared blink armed. The Palette screen opens it on the selector; the
+// the cursor shown and the shared blink armed, and whether the mouse is already over the picture
+// (mouseHereOnOpening, systems/back_button.h). The Palette screen opens it on the selector; the
 // rotation editor returns to it on the editor item. It writes no background map and no object buffer.
 void openRotationScreen(GameContext& game, RotationScreenRow row = RotationScreenRow::SELECTOR);
 
-// Whether the selector can move one step in `delta`'s direction (negative is left) from where the
-// settings stand on the rotation walk, over the present slots of `rotations` (none when it is null).
-// The screen's step and its arrows both ask this, so an arrow stands exactly where a press would move.
-[[nodiscard]] bool rotationCanStep(const Settings& settings, const CustomRotations* rotations,
-                                   int delta) noexcept;
-
-// One frame: blink the cursor and record whether Select is held as RotationScreenState::previewing.
-// While it is held the held preview's table runs and nothing else; otherwise the menu's table.
+// One frame: blink the cursor, record whether Select is held as RotationScreenState::previewing, and bring the
+// mouse's presence up to date. While Select is held the held preview's table runs and nothing else; otherwise the
+// mouse, and, when no mouse button was the frame's, the menu's table.
 void rotationScreen(GameContext& game, const SettingsWiring& settings,
                     const RotationWiring& rotations);
 

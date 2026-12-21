@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
@@ -25,10 +26,10 @@ Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirp
     const std::uint8_t index = kirpich::paletteIndexOf(s);
 
     // A row as its selector, reading `option`, with the options the settings give it (displayRowOptions).
-    const auto row = [&](kirpich::DisplaySettingsRow which, const SelectorLayout& layout, std::string_view label,
-                         std::string_view option) {
+    const auto row = [&](kirpich::DisplaySettingsRow which, std::string_view label, std::string_view option) {
         const kirpich::DisplayRowOptions options = kirpich::displayRowOptions(s, which, twoPlayerPicture);
-        return Selector(layout, label, option, options.index, options.count, options.locked, atlas, index);
+        return Selector(selectorLayout(which), label, option, options.index, options.count, options.locked, atlas,
+                        index);
     };
     const auto optionOf = [&](kirpich::DisplaySettingsRow which, const auto& options) {
         return options[static_cast<std::size_t>(kirpich::displayRowOptions(s, which, twoPlayerPicture).index)];
@@ -40,13 +41,11 @@ Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirp
         SpriteLayer("display-content", kContentZ, {
             PageArrows("display", /*up=*/false, /*down=*/true, atlas, index),
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
-            row(DisplaySettingsRow::FULLSCREEN, optionRowLayout(kFullscreenLine), kFullscreenLabel,
-                optionOf(DisplaySettingsRow::FULLSCREEN, kFullscreenOptions)),
-            row(DisplaySettingsRow::WINDOW_SCALE, optionRowLayout(kSizeLine), kSizeLabel, scaleText),
-            row(DisplaySettingsRow::SCALING, wideOptionRowLayout(kScalingLine), kScalingLabel,
-                optionOf(DisplaySettingsRow::SCALING, kScalingOptions)),
-            row(DisplaySettingsRow::ASPECT, wideOptionRowLayout(kAspectLine), kAspectLabel,
-                optionOf(DisplaySettingsRow::ASPECT, kAspectOptions)),
+            row(DisplaySettingsRow::FULLSCREEN, kFullscreenLabel, optionOf(DisplaySettingsRow::FULLSCREEN, kFullscreenOptions)),
+            row(DisplaySettingsRow::WINDOW_SCALE, kSizeLabel, scaleText),
+            row(DisplaySettingsRow::SCALING, kScalingLabel, optionOf(DisplaySettingsRow::SCALING, kScalingOptions)),
+            row(DisplaySettingsRow::ASPECT, kAspectLabel, optionOf(DisplaySettingsRow::ASPECT, kAspectOptions)),
+            BackButton(ui.mouseHere, atlas, index),
             blinkOn ? Glyphs("-", kCursorX, cursorY(ui.row), kPitch, atlas, index) : Sprites{},
         }),
     };

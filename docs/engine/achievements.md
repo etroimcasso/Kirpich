@@ -141,9 +141,26 @@ A stale index clamps to a real section, and a position past a section's run clam
 
 The cursor walks the section's badges; **walking off the bottom turns to the next section and off the top to the previous**, so the whole set is one continuous grid whose only end stops are the first section's top and the last section's bottom. A turn **keeps the cursor's column** and lands in the row it stepped into — the first row of the section below, the last row of the section above — clamping to the last badge when that row is shorter. A vertical step therefore means the same thing at a section boundary as inside one. Left and right stop at a row's ends. `A` opens the badge under the cursor; `B` closes an open one, or leaves the screen.
 
-Input is a dispatch table, one per mode — `kGridBinds` while walking, `kPanelBinds` while reading a badge — and the frame handler blinks the cursor, then runs whichever the current mode selects.
+The mouse does the same from the picture, ahead of the buttons:
 
-`initAchievementsScreen` opens at the first section and first badge with nothing open, and arms the shared cursor blink. It writes no background map and no object buffer, and borrows nothing: the statistics screen it was opened from borrowed the title screen's timer and demo gate, and draws itself again when the player comes back.
+| The mouse | On the grid | With a badge open |
+|---|---|---|
+| moves onto a badge (`achBadgeAt`: its slot's whole 48 × 40 grid step, from `kAchSlotInset` above and left of the badge, so the slots touch; nothing past the section's badges) | puts the cursor on it, shown at once | — |
+| left button on a badge | opens it, as `A` does | closes it |
+| left button on the up page arrow, above the heading | turns to the section above, as Up on the top row does; nothing on the first section | closes it |
+| left button on the down page arrow, below the grid | turns to the section below, as Down on the bottom row does; nothing on the last section | closes it |
+| left button on the back arrow, or the right button | leaves, as `B` does | closes it |
+| left button anywhere else | nothing | closes it |
+
+A turn by an arrow is the turn the pad's walk makes, keeping the column and landing in the row it stepped into.
+
+Input is the mouse, then a dispatch table, one per mode — `kGridBinds` while walking, `kPanelBinds` while reading a badge — and the frame handler blinks the cursor, brings `AchievementScreenState::mouseHere` up to date, reads the mouse, and, when no mouse button was the frame's, runs whichever table the current mode selects.
+
+```cpp
+void openAchievementsScreen(GameContext& game);
+```
+
+`openAchievementsScreen` opens at the first section and first badge with nothing open, arms the shared cursor blink, records whether the mouse is already over the picture (`mouseHereOnOpening`, `src/systems/back_button.h`), and enters `GameState::ACHIEVEMENTS` through the screen stack (`pushScreen`), so `B` returns to the screen that opened it; the statistics chooser's achievements row calls it. The screen is drawn from the frame it opens on, and there is no initializing state. It writes no background map and no object buffer, and borrows nothing: the statistics screen it was opened from borrowed the title screen's timer and demo gate, and draws itself again when the player comes back.
 
 ### The components
 
@@ -158,6 +175,8 @@ Layers  AchievementsScreen(const AchievementScreenState&, const AchievementState
                            const TileAtlas&, std::uint8_t ramp);
 bool    achievementScreenShown(GameState) noexcept;
 ```
+
+The screen's sprite layer holds the section's heading, the grid or the open badge's panel, the page arrows while the grid is up — `PageArrows` named `ach`, the up arrow while a section precedes and the down arrow while one follows, where every screen stands them (`render/components/page_arrows.h`) — and the back arrow while the mouse is over the picture (`BackButton`).
 
 An earned badge and a locked one are the same art through a different palette: a locked one draws faded, through the player's own ramp inked in its light shade, so an earned one is the solid one. It fades **within** the ramp rather than falling back to a fixed one — twenty-nine of the eighty ramps declare `mayBottomOutAtBlack`, and on those a badge drawn through another ramp's black is the same black an earned one draws in. A badge does not know whether it is selected — the cursor is its own object drawn around it — so a grid reads the same however it is being walked.
 

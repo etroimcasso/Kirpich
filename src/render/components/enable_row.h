@@ -44,8 +44,7 @@ inline constexpr SelectorLayout kEnableRowLayout = optionRowLayout(kEnableLine);
 
 // Whether the pixel (x, y) of the screen is on the row's band.
 [[nodiscard]] constexpr bool enableRowAt(int x, int y) noexcept {
-    return x >= 0 && x < optionPixels(kVisibleCols) && y >= optionPixels(kEnableLine - 1) &&
-           y < optionPixels(kEnableLine + 2);
+    return optionRowAt(kEnableLine, x, y);
 }
 
 static_assert(optionPixels(kEnableLine - 1) >= kOptionHeadingY + kOptionCell,

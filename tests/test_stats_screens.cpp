@@ -197,7 +197,7 @@ TEST(StatsScreens, EveryRowOfTheStatsScreenLeadsSomewhere) {
         // of this case is about those pages, so it ends here for that row.
         if (kirpich::systems::statsBranchOf(static_cast<std::uint8_t>(row)) ==
             kirpich::systems::StatsBranch::ACHIEVEMENTS) {
-            EXPECT_EQ(game.flow.gameState, GameState::INIT_ACHIEVEMENTS)
+            EXPECT_EQ(game.flow.gameState, GameState::ACHIEVEMENTS)
                 << kRows[row] << " did not open its own screen";
             continue;
         }
