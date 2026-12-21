@@ -69,6 +69,7 @@
 #include "render/components/back_button.h"
 #include "render/components/forward_button.h"
 #include "render/components/tile_layer.h"
+#include "render/mouse_pause_field.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
 #include "render/face_pixels.h"
@@ -1514,9 +1515,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
         if (kirpich::render::twoPlayerPauseShown(game)) {
             for (retropp::DrawLayer& layer : kirpich::render::TwoPlayerPauseScreen(
                      /*canContinue=*/game.link.pausedHere, /*roomHint=*/kirpich::systems::hostsRoomRound(game),
-                     tiles, paletteIndex)) {
+                     /*mouseHere=*/game.screens.pauseMouseHere, tiles, paletteIndex)) {
                 frame.layers.push_back(std::move(layer));
             }
+        }
+        // A one-player pause is its own map; while the mouse is over the picture its words say to click, the paused
+        // field drawn over the map's with them.
+        if (kirpich::render::mousePauseFieldShown(game)) {
+            frame.layers.push_back(kirpich::render::MousePauseField(tiles, paletteIndex));
         }
 
         retropp::DrawLayer background = kirpich::render::backgroundLayer(cells, kViewport);

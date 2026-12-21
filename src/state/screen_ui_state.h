@@ -235,6 +235,10 @@ struct ScreenUiState {
 
     // Whether the settings screen is up, or any screen it opens: set by openSettings and cleared by
     // closeSettings (systems/settings_screen.h). What a two-player round reads to know it is covered.
+    // Whether the mouse is over the picture while a round is paused, one-player or two-player: the pause's settings
+    // hint then says to click it rather than naming A (systems/gameplay.h, kSettingsHintMouseWords).
+    bool pauseMouseHere = false;
+
     bool settingsOpen = false;
 
     // Whether the settings screen shows its back arrow: while the mouse is over the picture

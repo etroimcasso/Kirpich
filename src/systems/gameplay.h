@@ -117,7 +117,10 @@ void state0CUnknown(GameContext& game);
 // Escape on the keyboard (Action::LeaveField) is the pause's press as Start is, in one-player and two-player play:
 // everything Start does to the pause below, Escape does too.
 //
-// While paused, A opens the settings screen, in one-player and two-player play alike. In two-player
+// While paused, A opens the settings screen, in one-player and two-player play alike, and so does a left click on
+// the settings hint (settingsHintAt); a left click on the PAUSE message (pauseMessageAt) is Start. The pause keeps whether the mouse is over the picture
+// (ScreenUiState::pauseMouseHere), which is when the message and the hint say to click rather than naming Start
+// and A; nothing else in a round takes the mouse. In two-player
 // play Start pauses on either copy, and unpauses only on the copy that paused: it changes
 // LinkState::pausedHere, asks for the other copy to be told, and puts the change into effect
 // (applyTwoPlayerPause). On a copy the other one has paused, Start does nothing.
@@ -150,9 +153,31 @@ void fillPlayingFieldAndWipe(GameContext& game, std::uint8_t fill);
 // the bottom of the board.
 void clearBelowFieldRows(PlayingFieldState& field);
 
-// Stamp the PAUSE message into `map` at row 3, column 3 ($9C63, tetris.asm:4158-4161) - the paused
-// screen's label, which both round inits write into the second map.
-void stampPauseMessage(BackgroundMap& map);
+// Where the PAUSE message stands: rows 3 to 12, from column 3, eight columns wide ($9C63, tetris.asm:4158-4161).
+inline constexpr std::size_t kPauseMessageRow  = 3;
+inline constexpr std::size_t kPauseMessageCol  = 3;
+inline constexpr std::size_t kPauseMessageRows = 10;
+
+// The message's first two words while the mouse is over the picture: "click" over "here", each over a dotted
+// rule of its own length and centered in the message's eight columns as the cartridge's words are, so the
+// message reads "click here to continue game" where it reads "hit start to continue game".
+inline constexpr std::string_view kPauseMessageMouseFirstWord  = "click";
+inline constexpr std::string_view kPauseMessageMouseSecondWord = "here";
+
+// Stamp the PAUSE message into `map` at row 3, column 3 ($9C63, tetris.asm:4158-4161) - the paused screen's label,
+// which both round inits write into the second map - with its first two words the mouse's while `mouseHere`.
+void stampPauseMessage(BackgroundMap& map, bool mouseHere = false);
+
+// Whether a pixel of the Game Boy's screen is on the PAUSE message: its rows across the field's ten columns. A
+// left click there, while the round is paused, continues it as Start does (handleStartSelect) - on a two-player
+// round only on the copy that paused, as Start.
+[[nodiscard]] constexpr bool pauseMessageAt(int x, int y) noexcept {
+    constexpr int kCell = 8;
+    const int     left  = static_cast<int>(kPlayingFieldOriginCol) * kCell;
+    const int     top   = static_cast<int>(kPauseMessageRow) * kCell;
+    return x >= left && x < left + static_cast<int>(kPlayingFieldCols) * kCell && y >= top &&
+           y < top + static_cast<int>(kPauseMessageRows) * kCell;
+}
 
 // The port's own hint on a pause, "hit a" over "settings", and where it goes: the field area's lower
 // part, where a paused player is already looking. It says which button opens the settings screen,
@@ -162,9 +187,27 @@ void stampPauseMessage(BackgroundMap& map);
 inline constexpr std::size_t kSettingsHintRow = 14;
 inline constexpr std::size_t kSettingsHintCol = 3;
 
-// Write the hint's words into `map`. The one-player round init writes them into the second map, the
-// paused screen; a two-player pause draws the same picture over the round (render/two_player_pause.h).
-void stampSettingsHint(BackgroundMap& map);
+// The hint's words. Its first line names the button, or, while the mouse is over the picture, says to click: the
+// hint itself is what a click opens the settings screen from (settingsHintAt). The second line is the same for
+// both, so "hit a" over "settings" reads as "click here" over "settings".
+inline constexpr std::string_view kSettingsHintButtonWords   = "hit a";
+inline constexpr std::string_view kSettingsHintMouseWords    = "click here";
+inline constexpr std::string_view kSettingsHintSettingsWords = "settings";
+
+// Write the hint's words into `map`, the first line for the mouse while `mouseHere`. The one-player round init
+// writes the button's into the second map, the paused screen, and the render layer draws the paused field with the
+// mouse's words over it (render/mouse_pause_field.h); a two-player pause draws the same picture over the round
+// (render/two_player_pause.h).
+void stampSettingsHint(BackgroundMap& map, bool mouseHere = false);
+
+// Whether a pixel of the Game Boy's screen is on the settings hint: its two rows, across the field's ten columns.
+// A left click there, while the round is paused, opens the settings screen as A does (handleStartSelect).
+[[nodiscard]] constexpr bool settingsHintAt(int x, int y) noexcept {
+    constexpr int kCell = 8;
+    const int     left  = static_cast<int>(kPlayingFieldOriginCol) * kCell;
+    const int     top   = static_cast<int>(kSettingsHintRow) * kCell;
+    return x >= left && x < left + static_cast<int>(kPlayingFieldCols) * kCell && y >= top && y < top + 2 * kCell;
+}
 
 // The room hint on a room host's pause, "hit select" over "room", in the two rows under the settings hint:
 // each line centered across the field's ten columns, as the settings hint's lines are. It names the button
@@ -181,6 +224,10 @@ inline constexpr std::size_t      kRoomHintRow         = kSettingsHintRow + 2;
 static_assert(kRoomHintRow + 1 < kPlayingFieldRows, "the room hint's two rows are inside the field");
 static_assert(kRoomHintSelectWords.size() <= kPlayingFieldCols && kRoomHintRoomWords.size() <= kPlayingFieldCols,
               "the room hint's words are inside the field's ten columns");
+static_assert(centeredInField(kSettingsHintButtonWords) == kSettingsHintCol + 1,
+              "the button's line stands where the settings hint has always drawn it");
+static_assert(kSettingsHintMouseWords.size() <= kPlayingFieldCols,
+              "the mouse's line is inside the field's ten columns");
 static_assert(centeredInField(kRoomHintSelectWords) == 2 && centeredInField(kRoomHintRoomWords) == 5,
               "the room hint stands where the approved pause picture draws it");
 

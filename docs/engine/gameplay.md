@@ -88,8 +88,10 @@ void fillPlayingFieldAndWipe(GameContext& game, std::uint8_t fill);
 
 // Shared with the two-player round (two-player.md):
 void clearBelowFieldRows(PlayingFieldState& field);          // empty board rows 30 and 31's field cells
-void stampPauseMessage(BackgroundMap& map);                   // the PAUSE label at row 3, column 3
-void stampSettingsHint(BackgroundMap& map);                   // "hit a" over "settings" at rows 14-15, from column 3
+void stampPauseMessage(BackgroundMap& map, bool mouseHere = false);  // the PAUSE label at row 3, column 3
+constexpr bool pauseMessageAt(int x, int y) noexcept;        // its rows across the field: a click there is Start
+void stampSettingsHint(BackgroundMap& map, bool mouseHere = false);  // "hit a" (or "click here") over "settings", rows 14-15
+constexpr bool settingsHintAt(int x, int y) noexcept;        // the hint's two rows across the field: a click there opens the settings
 void printTwoPlayerPause(BackgroundMap& map);                 // PAUSE at row 7, columns 14-18
 void eraseTwoPlayerPause(BackgroundMap& map);                 // those five cells back to the backdrop
 void loadSpriteTemplate(SpriteSlot& dst, const SceneSprite& src);  // seed a piece slot from its template
@@ -136,7 +138,7 @@ The scan runs before the lock, so a piece is scanned in the position it had on e
 
 ## Pausing
 
-Start pauses and unpauses, and so does Escape on the keyboard (`Action::LeaveField`), in one-player and two-player play alike. Pausing shows the second background map — the paused screen, the panel without the field, its PAUSE label and the settings hint — writes `AudioPauseCommand::PAUSE` into the cue mailbox, banks the round's played time, and hides both piece sprites; unpausing shows the first map again, writes `UNPAUSE`, re-stamps the round's time and brings the active piece back, plus the preview if the player has not hidden it with Select. While paused, A opens the settings screen, which the hint on the paused screen says: `hit a` over `settings`, written into the second map by the round init (`stampSettingsHint`). A running demo suppresses all of it — recorded input cannot pause the game.
+Start pauses and unpauses, and so does Escape on the keyboard (`Action::LeaveField`), in one-player and two-player play alike. Pausing shows the second background map — the paused screen, the panel without the field, its PAUSE label and the settings hint — writes `AudioPauseCommand::PAUSE` into the cue mailbox, banks the round's played time, and hides both piece sprites; unpausing shows the first map again, writes `UNPAUSE`, re-stamps the round's time and brings the active piece back, plus the preview if the player has not hidden it with Select. While paused, A opens the settings screen, which the hint on the paused screen says: `hit a` over `settings`, written into the second map by the round init (`stampSettingsHint`). While the mouse is over the picture the paused screen's words say to click instead: the message reads `click here to continue game`, its first two words `click` over five dots and `here` over four, centered in its eight columns as the cartridge's `hit` and `start` are, and the hint reads `click here` over `settings`. A left click on the message's rows (`pauseMessageAt`) is Start, continuing the round - in two-player play only on the copy that paused, as Start - and a left click on the hint's two rows (`settingsHintAt`) opens the settings screen as A does. The pause keeps whether the mouse is here (`ScreenUiState::pauseMouseHere`): once it moves over the picture, or as the pause finds it anywhere but the corner a mouse that has never moved is reported at, until it leaves. On the one-player paused screen the paused field with the mouse's words is drawn over the map (`MousePauseField`, `mousePauseFieldShown`, `src/render/mouse_pause_field.h`): the two-player pause's field (`PausedField`), which is the one-player paused screen's cell for cell, so the map keeps the buttons' words. Nothing else in a round takes the mouse. A running demo suppresses all of it — recorded input cannot pause the game.
 
 `handleStartSelect` is shared with the two-player round. There either copy may pause, only the copy that paused may unpause, and the pause does not switch maps: `applyTwoPlayerPause` prints PAUSE over the panel of the screen in play (`printTwoPlayerPause`) and erases it on the unpause. What the player sees is the one-player paused screen all the same, drawn over the round. [`two-player.md`](two-player.md#the-pause) covers how the two copies keep one pause between them.
 
@@ -164,7 +166,7 @@ Topping out is where a round ends: `initGameOver` closes the round's recording a
 | Where the game-over text sits on the board | the `printWindowBlock` calls in `gameOverCurtain` |
 | The garbage a Type B round starts with | the `InitGarbageHook` the caller installs |
 | Where the paused screen's PAUSE label sits | `kPauseMessageRow` / `kPauseMessageCol` beside `stampPauseMessage`; both round inits use it |
-| The settings hint's words or place, on both pauses | `stampSettingsHint` in the same file and `kSettingsHintRow` / `kSettingsHintCol` in `src/systems/gameplay.h` |
+| The settings hint's words or place, on both pauses | `stampSettingsHint` in the same file and `kSettingsHintRow` / `kSettingsHintCol` / `kSettingsHintButtonWords` / `kSettingsHintMouseWords` in `src/systems/gameplay.h`; where a click finds it, `settingsHintAt`; the PAUSE message's mouse words, `stampPauseMessage` and `kPauseMessageMouseFirstWord` / `kPauseMessageMouseSecondWord`, and where a click finds it, `pauseMessageAt`; the one-player pause's mouse field, `src/render/mouse_pause_field.{h,cpp}` |
 | Where the two-player pause word sits | `kTwoPlayerPauseRow` / `kTwoPlayerPauseCol` beside `printTwoPlayerPause` |
 | Where a round's piece slots start | the templates `activePieceSprite()` / `previewPieceSprite()` in `src/data/scene_sprites.h`, copied by `loadSpriteTemplate` |
 | Who may pause a two-player round | the two-player branch of `handleStartSelect` |
