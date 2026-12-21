@@ -48,12 +48,21 @@ struct RotationChoice {
 // `off` and the presets first, then each present slot in slot order. A rotation saved in no slot - the `C` alone -
 // takes a place of its own between the last preset and the first slot, so the selector's arrows stand exactly where
 // nextRotationChoice can step.
-[[nodiscard]] WalkPlace rotationWalkPlace(const Settings& settings, const CustomRotations* rotations) noexcept;
+//
+// `kept` is the index the selector keeps (RotationScreenState::place): while it is one of the `count` places it is
+// the place, so of two slots holding the same rotation the selector stands on the one it stepped onto. With nothing
+// kept, the place is read from the settings - the first slot holding the rotation in use.
+[[nodiscard]] WalkPlace rotationWalkPlace(const Settings& settings, const CustomRotations* rotations,
+                                          std::optional<int> kept = std::nullopt) noexcept;
 
 // The stop at place `index` of the walk as rotationWalkPlace lays it out for `settings`: `off`, a preset, a present
 // slot, or nothing - for the off-walk place, or an index past the last place.
 [[nodiscard]] std::optional<RotationChoice> rotationChoiceAtPlace(const Settings&        settings,
                                                                   const CustomRotations* rotations,
                                                                   int                    index) noexcept;
+
+// The place of `stop` on the walk once the settings hold it: every stop its own place, a slot by its number, so
+// two slots holding the same rotation are two places. What a selector keeps after landing on `stop`.
+[[nodiscard]] int rotationPlaceOf(const RotationChoice& stop, const CustomRotations* rotations) noexcept;
 
 }  // namespace kirpich::systems

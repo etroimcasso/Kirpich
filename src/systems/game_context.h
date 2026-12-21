@@ -45,6 +45,7 @@
 #include "state/playing_field_state.h"
 #include "state/room_state.h"
 #include "state/screen_ui_state.h"
+#include "state/selection_screens_state.h"
 #include "state/sprite_renderer_state.h"
 #include "state/stats_state.h"
 #include "systems/audio_cues.h"
@@ -71,6 +72,10 @@ struct GameContext {
     // badge is open. Its own struct rather than more fields on ScreenUiState: that screen owns its
     // whole state space in one place (see state/achievements_screen_state.h).
     AchievementScreenState achievementScreen;
+
+    // The one-player selection screens' own state - whether the mouse is here, for their two arrows. The choices
+    // themselves are the cartridge's, on `flow` (see state/selection_screens_state.h).
+    SelectionScreensState selectionScreens;
 
     // The Display settings screen's own state - which of its rows the cursor is on. The settings it
     // edits are the player's and live outside the game state (see state/display_settings_state.h).

@@ -28,7 +28,7 @@ void initConfigScreen(GameContext& game, bool showSection = false, bool showGrid
 void loadConfigScreenBody(GameContext& game, bool showSection = false, bool showGrid = false);
                                                    // $08 body, also entered by demo-start / two-player
 void selectGameType(GameContext& game, bool showSection = false, bool showGrid = false);     // $0E
-void selectMusicType(GameContext& game, bool showSection = false);                            // $0F
+void selectMusicType(GameContext& game, bool showSection = false, bool showGrid = false);     // $0F
 void initTypeADifficultyScreen(GameContext& game, const TopScoresRefresh& refresh = {});  // $10
 void selectTypeALevel(GameContext& game, const TopScoresRefresh& refresh = {});           // $11
 void initTypeBDifficultyScreen(GameContext& game, const TopScoresRefresh& refresh = {});  // $12
@@ -46,6 +46,18 @@ void updateDigitCursor(GameContext& game, std::size_t slot,
 void blinkCursor(GameContext& game, std::size_t slot);
 void loadSceneSprites(SpriteRendererState& renderer, std::span<const SceneSprite> sprites);
 void clearOamObjects(GameContext& game);
+
+// Where the mouse finds a choice, in pixels of the Game Boy's screen.
+retropp::IntRect cursorArea(SpriteCoordinate at, SpriteId sprite);
+std::optional<std::uint8_t> cursorChoiceAt(std::span<const SpriteCoordinate> coords, SpriteId sprite,
+                                           int x, int y);
+std::optional<MusicType> musicTypeAt(int x, int y, bool showSection = false);
+std::optional<std::uint8_t> riseChoiceAt(int x, int y);
+inline constexpr int kRiseChoiceLeftOfCell = 4;
+inline constexpr int kRiseChoiceWidth      = 16;
+
+// Whether the one-player selection screens' back and forward arrows are up.
+bool selectionArrowsShown(const GameContext& game);
 
 // Install the handlers into their dispatch slots, with each mode's top-score refresh and the two
 // per-frame queries for the section and the grid.
@@ -79,6 +91,30 @@ Each difficulty screen takes an optional `TopScoresRefresh` — a `std::function
 kirpich::systems::initTypeADifficultyScreen(game, [](GameContext& g) { /* refresh Type A top scores */ });
 ```
 
+### The mouse
+
+Every selection screen takes the mouse ahead of its buttons, on a frame its left button is pressed over the picture or its right button is pressed there. Moving the mouse alone does nothing: the cursor stays where the pad left it until a click. A left click on a choice is the press that choice stands for:
+
+| Where the click lands | What it does |
+|---|---|
+| A choice of the section the cursor is in, not the cursor's own | That section's move to it: the same write, the same TINK, the same top-score refresh, and on the music screen the same change of music. |
+| The cursor's own choice | Nothing on the one-player screens, whose way on is the forward arrow (below). On the two-player music and height screens, the master's Start. |
+| A choice of the screen's other section | The step into that section that Confirm or Back makes, with the move made there, so the cursor lands on the choice clicked: the music box from the game type and back, the height box from the Type B level and back, the rise box from the Type C level and back. |
+| Anywhere else, a wall, or the game-type grid's empty fourth cell | Nothing; the frame's buttons are read as usual. |
+
+The right button is Back wherever B is Back, on every one-player screen — from the game type it is the title screen. The one-player screens also have a back and a forward arrow, below. On the two-player screens, where B does nothing, so does the right button.
+
+A choice is found where its cursor would be drawn, so the screens carry no geometry of their own for the mouse. `cursorArea` is the box a cursor sprite covers standing at a coordinate — every tile the sprite draws, by the same position law the renderer uses: a digit cursor's one cell, or a label cursor's whole six-letter word (the game types and the music choices). `cursorChoiceAt` searches a coordinate table (`kTypeALevelCursorCoordinates` and its siblings in `src/data/misc.h`) for the choice whose cursor covers a pixel. `musicTypeAt` does it for the music box, a row lower while the third section is shown. The rise values have no cursor; `riseChoiceAt` gives each compartment the row its value is drawn on and the sixteen pixels its cell is centered in (`kRiseChoiceLeftOfCell` to the left of the cell, `kRiseChoiceWidth` wide), which hold a two-digit value whole and leave neighbors no pixel in common. The third section's labels are the halves of its choice row either side of the divider (`render::configSectionChoiceAt`, `src/render/config_section.h`).
+
+**The one-player selection screens' arrows.** The config screen's game-type and music boxes and the difficulty screens' level, height and rise boxes draw the shared back arrow at the top left and a forward arrow at the bottom right while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-forward-arrow)). `SelectionScreensState` (`src/state/selection_screens_state.h`, `GameContext::selectionScreens`) holds whether the mouse is here; `initConfigScreen` and each difficulty init set it from where the mouse is as the screen opens. The back arrow does what B does on the box being walked, as the right button does. The forward arrow is Start, always: from the game type or the music it is the difficulty screen, from a level, height or rise the round, with whatever the cursors are on — Type A and music A on a first visit, the choices the boot seeds. It grows and shrinks in place so the player sees it. With the forward arrow the way on, a click on the cursor's own choice does nothing on these screens. The render callback draws both arrows over the cartridge's screen while `selectionArrowsShown` answers yes — one-player play, with one of those boxes being walked; the two-player music and height screens draw neither.
+
+```cpp
+// A click at (42, 50) on the Type A screen is on level 0's cell.
+const std::optional<std::uint8_t> level =
+    kirpich::systems::cursorChoiceAt(kirpich::kTypeALevelCursorCoordinates,
+                                     kirpich::SpriteId::DIGIT_0, 42, 50);
+```
+
 ### The Type C screen picks two things
 
 Type C is picked as a level **and** a rise, so it uses the two-box screen Type B uses, with the heading changed to name Type C and the right-hand box labelled `rise` instead of `high`. Both words are four letters and land in the same four cells, so the backdrop is otherwise the stored Type B screen, cell for cell.
@@ -89,7 +125,7 @@ The level box is walked exactly as Type B's is. The rise box is not: a rise is a
 
 ### In two-player play
 
-Two-player play uses the config screen's music box and nothing else of this flow. Its own music screen (`initTwoPlayerMusicSelection`, [`two-player.md`](two-player.md)) runs `loadConfigScreenBody` and then hides the game-type cursor, because the game type is not chosen in two-player play. On that screen the master walks the music cursor with `selectMusicType`, whose Back does nothing while `multiplayer.isMultiplayer` is set. The slave's cursor follows the master's choice through `positionMusicTypeSprite(game, false)`, the entry that plays no sound.
+Two-player play uses the config screen's music box and nothing else of this flow. Its own music screen (`initTwoPlayerMusicSelection`, [`two-player.md`](two-player.md)) runs `loadConfigScreenBody` and then hides the game-type cursor, because the game type is not chosen in two-player play. On that screen the master walks the music cursor with `selectMusicType`, whose Back and right button do nothing while `multiplayer.isMultiplayer` is set, and whose mouse reaches the music box alone. A click on the music the master's cursor is on confirms it, as A and Start do. The slave's cursor follows the master's choice through `positionMusicTypeSprite(game, false)`, the entry that plays no sound, and the slave takes no click.
 
 `initConfigScreen` is the one-player way in, and it turns the cable off on the way: the serial interrupt is disabled and the shift register emptied (`LinkState`). A copy that has been through it still answers the other copy's clocks and reads nothing they carry, until the two-player flag turns the interrupt back on — the title screen's cursor on two players does it at the end of that frame.
 
@@ -97,6 +133,7 @@ The height screen two-player play shows is its own, not the Type B one: see [`tw
 
 ## Gotchas
 
+- **The mouse arrives on `game.joypad.pointer`,** written by the dispatcher every tick in the screen's own pixels whichever picture is up ([`input.md`](input.md)). A test sets it and runs one frame.
 - **These handlers do not draw.** Tile and tilemap loads, turning the LCD on, and compiling the cursor slots into the display are the renderer's job. A handler only mutates the sprite slots, the object buffer, the audio cues, and the game-flow selections and state.
 - **The blink shares the frame timer.** `blinkCursor` reloads `flow.timer1` to 16 and toggles the cursor only on the frames the timer reaches zero; the dispatcher's per-frame timer decrement drives the 16-frame cadence. Calling a selection handler with a nonzero `timer1` holds the cursor steady — useful in a test that wants to isolate a transition from the blink.
 - **`selectTypeALevel` does not unhide its cursor on exit.** Start, Confirm, and Back write the next state and leave the cursor as-is — an asymmetry the Type B pickers do not share (they unhide). It is faithful to the original and preserved.
@@ -110,6 +147,8 @@ The height screen two-player play shows is its own, not the Type B one: see [`tw
 - **The cursor positions** are the coordinate tables in `src/data/misc.h` (`kTypeALevelCursorCoordinates`, `kTypeBLevelCursorCoordinates`, `kTypeBStartHeightCursorCoordinates`, and `musicTypeSpriteCoordinate`); the cursor sprites are the scene lists in `src/data/scene_sprites.h`.
 - **The default button bindings** are `defaultActionMap` in `src/systems/input.cpp`; the menu actions themselves are in `include/kirpich/action.h`.
 - **The song mapping** ($1C–$1F → a music cue) is `switchMusic`.
+- **Which screens have the arrows** is `selectionArrowsShown`, and **what each does there** is `arrowsFrame` and the handler's own `start` and `back` in `menu_screens.cpp`; **where either arrow is drawn and how the forward arrow grows and shrinks**, the shared `systems/back_button.h` and `systems/forward_button.h`.
+- **What a click does on a selection screen** is the mouse step at the top of that screen's handler, which calls the same moves the buttons do (`moveGameType`, `moveMusicType`, `moveDigit`, `moveRise` in `menu_screens.cpp`); **where the mouse finds a choice** follows the coordinate tables and the cursor sprites, and the rise compartments are `riseChoiceAt` and its two constants.
 - **What Start or a click does on the title screen** is `chooseTitleItem` in `src/systems/title_screens.cpp`, and **where the mouse finds each item** is `titleItemAt` and the rows above it in the header.
 
 ## Title and copyright screens
@@ -170,5 +209,5 @@ The copyright screens show in sequence, then the title screen; one-player Start 
 
 ```
 cmake --build build
-ctest --test-dir build -R '^MenuScreens\.|^TitleScreens\.'
+ctest --test-dir build -R '^MenuScreens\.|^MenuScreensMouse\.|^TitleScreens\.'
 ```

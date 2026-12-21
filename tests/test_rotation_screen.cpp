@@ -1117,6 +1117,7 @@ TEST(RotationScreen, AClickOnTheWordsCyclesTheRotationAndAnArrowStepsIt) {
 
     probe.settings.paletteRotation = PaletteRotation::CUSTOM;
     probe.rotations.working        = probe.rotations.slots[6].progression;  // the last slot
+    session.game                   = openScreen(session.wiring);            // the screen opened again on it
     mouseFrame(session, clickAt(layout::kSelectorRightArrowX, y));
     EXPECT_EQ(probe.rotations.working, probe.rotations.slots[6].progression)
         << "the right arrow at the last is its end stop";
@@ -1137,4 +1138,61 @@ TEST(RotationScreen, TheMouseDoesNothingWhileThePreviewIsHeld) {
         EXPECT_EQ(session.mode(), PaletteRotation::OFF);
         EXPECT_EQ(session.ui().row, RotationScreenRow::SELECTOR);
     }
+}
+
+// The words cycle round from the walk's last place to off, whatever stands last: a preset with no saved slot, a
+// saved slot, or an unsaved working rotation read as C.
+TEST(RotationScreen, AClickOnTheWordsCyclesRoundToOff) {
+    {
+        Probe probe;
+        probe.rotations = CustomRotations{};
+        probe.settings.paletteRotation = PaletteRotation::RAINBOW;
+        Session session{probe};
+        mouseFrame(session, clickAt(layout::kSelectorValueX, layout::kSelectorY));
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "rainbow, with no slot after it";
+    }
+    {
+        Probe probe;
+        probe.rotations = CustomRotations{};
+        probe.rotations.working        = distinct(5);
+        probe.settings.paletteRotation = PaletteRotation::CUSTOM;
+        Session session{probe};
+        mouseFrame(session, clickAt(layout::kSelectorValueX, layout::kSelectorY));
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "an unsaved rotation, with no slot after it";
+    }
+    {
+        Probe probe;
+        probe.settings.paletteRotation = PaletteRotation::CUSTOM;
+        probe.rotations.working        = probe.rotations.slots[6].progression;
+        Session session{probe};
+        mouseFrame(session, clickAt(layout::kSelectorValueX, layout::kSelectorY));
+        EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "the last slot";
+    }
+}
+
+// Two slots holding the same rotation are two stops, and the selector keeps the one it stands on: the words cycle
+// slot 1, slot 4, slot 7 - a copy of slot 1 - and round to off, and the value reads the slot stood on.
+TEST(RotationScreen, TwoSlotsHoldingTheSameRotationAreTwoStops) {
+    Probe probe;
+    probe.rotations.slots[6].progression = probe.rotations.slots[0].progression;  // slot 7 a copy of slot 1
+    probe.settings.paletteRotation       = PaletteRotation::RAINBOW;
+    Session   session{probe};
+    const int y = layout::kSelectorY;
+
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{4}) << "slot 1";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{5}) << "slot 4";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{6}) << "slot 7, the copy";
+    EXPECT_EQ(probe.rotations.working, probe.rotations.slots[6].progression);
+    expectSprites(spritesOf(draw(session.ui(), probe.settings, probe.rotations)),
+                  kirpich::render::Glyphs("C07", layout::kSelectorValueX, layout::kSelectorY, 8, kAtlas,
+                                          kPlayerRamp),
+                  "the copy reads as itself");
+    mouseFrame(session, clickAt(layout::kSelectorRightArrowX, y));
+    EXPECT_EQ(session.ui().place, std::optional<int>{6}) << "the right arrow at the last slot is its end stop";
+    mouseFrame(session, clickAt(layout::kSelectorValueX, y));
+    EXPECT_EQ(session.mode(), PaletteRotation::OFF) << "the words, round to off";
+    EXPECT_EQ(session.ui().place, std::optional<int>{0});
 }

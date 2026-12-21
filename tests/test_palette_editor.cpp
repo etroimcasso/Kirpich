@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <tuple>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -816,11 +818,10 @@ TEST(PaletteEditor, AnEnteredValueTakesTypedDigits) {
         << "Escape puts it back, as B does";
 }
 
-// Where the mouse finds the rows, the channels and the preset's arrows.
+// Where the mouse finds the rows, the channels and the preset selector's arrows.
 TEST(PaletteEditor, TheMousesRowsChannelsAndArrows) {
     using layout::channelAt;
     using layout::paletteEditorRowAt;
-    using layout::presetArrowAt;
     EXPECT_EQ(paletteEditorRowAt(0, 32), PaletteEditorRow::PRESET);
     EXPECT_EQ(paletteEditorRowAt(159, 39), PaletteEditorRow::PRESET);
     EXPECT_EQ(paletteEditorRowAt(40, 40), PaletteEditorRow::LOAD);
@@ -842,11 +843,13 @@ TEST(PaletteEditor, TheMousesRowsChannelsAndArrows) {
     EXPECT_EQ(channelAt(111), ColorChannel::BLUE);
     EXPECT_FALSE(channelAt(112));
 
-    EXPECT_EQ(presetArrowAt(104, 32), -1);
-    EXPECT_EQ(presetArrowAt(111, 39), -1);
-    EXPECT_EQ(presetArrowAt(152, 32), +1);
-    EXPECT_EQ(presetArrowAt(120, 32), 0) << "the number";
-    EXPECT_EQ(presetArrowAt(152, 40), 0);
+    using kirpich::render::selectorClickStep;
+    EXPECT_EQ(selectorClickStep(layout::kPresetLayout, 104), -1);
+    EXPECT_EQ(selectorClickStep(layout::kPresetLayout, 111), -1);
+    EXPECT_EQ(selectorClickStep(layout::kPresetLayout, 152), +1);
+    EXPECT_EQ(selectorClickStep(layout::kPresetLayout, 120), 0) << "the number cycles";
+    EXPECT_EQ(selectorClickStep(layout::kPresetLayout, 24), 0) << "the label cycles";
+    EXPECT_EQ(layout::kPresetLayout.y, 32);
 
     EXPECT_EQ(layout::valueLayout(1, ColorChannel::GREEN).x, 56);
     EXPECT_EQ(layout::valueLayout(1, ColorChannel::GREEN).y, 88);
@@ -976,7 +979,7 @@ TEST(PaletteEditor, AClickActsOnTheRow) {
 
     s.clickAt(30, 34);
     EXPECT_EQ(s.ui().row, PaletteEditorRow::PRESET);
-    EXPECT_EQ(s.ui().preset, 2) << "the label steps nothing";
+    EXPECT_EQ(s.ui().preset, 3) << "the label cycles to the next, as every selector's row does";
 
     s.clickAt(10, 104);
     EXPECT_EQ(s.ui().row, PaletteEditorRow::SHADE_3);
@@ -1036,6 +1039,47 @@ TEST(PaletteEditor, AClickOnAnEnteredValue) {
     s.clickAt(80, 16);  // the heading
     EXPECT_FALSE(s.ui().entering.has_value()) << "a click off the rows keeps the value and closes it";
     EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_EDITOR);
+}
+
+// The preset row is the shared selector: a click on its number or its label cycles to the next slot, round from
+// 99 to 1, and a click on an arrow steps that way, with an end stop at each end.
+TEST(PaletteEditor, AClickOnThePresetsWordsCyclesAndAnArrowStepsIt) {
+    Probe   probe;
+    Session s(probe);
+    ASSERT_EQ(s.ui().preset, 1);
+
+    s.clickAt(layout::kPresetValueX + 2, layout::kPresetY + 2);
+    EXPECT_EQ(s.ui().preset, 2) << "the number, to the next";
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+    s.clickAt(layout::kLabelX, layout::kPresetY);
+    EXPECT_EQ(s.ui().preset, 3) << "the label is the row's";
+
+    s.clickAt(layout::kPresetLeftArrowX, layout::kPresetY);
+    EXPECT_EQ(s.ui().preset, 2) << "the left arrow steps back";
+    s.clickAt(layout::kPresetLeftArrowX, layout::kPresetY);
+    s.clickAt(layout::kPresetLeftArrowX, layout::kPresetY);
+    EXPECT_EQ(s.ui().preset, 1) << "the left arrow at 1 is its end stop";
+    EXPECT_EQ(s.sound(), SquareSfxId::NONE);
+
+    for (int n = 1; n < 99; ++n) s.step({Action::MenuRight});
+    ASSERT_EQ(s.ui().preset, 99);
+    s.clickAt(layout::kPresetRightArrowX, layout::kPresetY);
+    EXPECT_EQ(s.ui().preset, 99) << "the right arrow at 99 is its end stop";
+    s.clickAt(layout::kPresetValueX, layout::kPresetY);
+    EXPECT_EQ(s.ui().preset, 1) << "the number, round to the first";
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+}
+
+// The preset selector's arrows stand where it can step: no left arrow on slot 1, no right arrow on slot 99, both
+// between.
+TEST(PaletteEditor, ThePresetSelectorsArrowsStandWhereItCanStep) {
+    const CustomPalettes p = threeSlots();
+    for (const auto& [preset, left, right] :
+         {std::tuple{1, false, true}, std::tuple{50, true, true}, std::tuple{99, true, false}}) {
+        const auto content = spritesOf(draw(PaletteEditorState{.preset = static_cast<std::uint8_t>(preset)}, p));
+        EXPECT_EQ(named(content, "preset-left").has_value(), left) << preset;
+        EXPECT_EQ(named(content, "preset-right").has_value(), right) << preset;
+    }
 }
 
 // Nothing in the held preview takes the mouse.

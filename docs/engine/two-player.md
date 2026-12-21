@@ -496,13 +496,15 @@ An unset `now` records every round at a length of zero; an unset `currentMusic` 
 | State | Handler | What the player sees, and what it leaves |
 |---|---|---|
 | `INIT_2P_MUSIC_SELECTION` | `initTwoPlayerMusicSelection` | The config screen's music box, the game-type cursor hidden. Protocol at `ACKNOWLEDGE`, register and transmit byte zeroed, the received-garbage pipeline and the wipe cleared, the sound driver reinitialized. |
-| `SELECT_2P_MUSIC` | `selectTwoPlayerMusic` | The master moves the music cursor; the slave's follows. The master sends its music byte on each completed transfer, then `kSerialMusicChosen` once A or Start is pressed. The slave answers `kSerialMusicAck` every time. Both leave for the height screen on the confirm. |
+| `SELECT_2P_MUSIC` | `selectTwoPlayerMusic` | The master moves the music cursor; the slave's follows. The master sends its music byte on each completed transfer, then `kSerialMusicChosen` once A or Start is pressed, or the music its cursor is on is clicked. The slave answers `kSerialMusicAck` every time. Both leave for the height screen on the confirm. |
 | `INIT_2P_DIFFICULTY` | `initTwoPlayerDifficulty` | The master draws three pieces it throws away and the round's 256. Both show the difficulty backdrop, empty the field, request a send and build the attack row of ten bricks. A first round goes on to the two players' [names](#the-names-and-the-icons) on the plates and in the title, the music, a face for each side with no icon of its own, both height cursors and a cleared tally. |
-| `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's A or Start sends `kSerialStartGame`, and the transfer that carries it is the round start on both: the master lays its starting garbage, and the round's init follows. |
+| `SELECT_2P_HEIGHT` | `selectTwoPlayerHeight` | Each side walks its own cursor over two rows of three heights and sees the other's move. The master's height is `marioStartHeight`, the slave's `luigiStartHeight`. The master's A or Start, or its click on the height its cursor is on, sends `kSerialStartGame`, and the transfer that carries it is the round start on both: the master lays its starting garbage, and the round's init follows. |
 | `INIT_2P_GAME` | `initTwoPlayerRound` | The round's screen in both maps, the PAUSE label in the second, thirty lines, level 1, this side's face unless the player has an icon of their own, its starting height, Type B. The master sets the round's heart rule and asks for the round's rules to be sent; both take the gravity from the heart rule. Protocol at `RECEIVE`, and the countdown from 3. |
 | `GET_READY` | `getReadyFrame` | The countdown over the round's screen: `get ready` over 3, 2 and 1, half a second each, inside both fields ([The countdown](#the-countdown)). When 1 has stood its half second, the bulk transfer follows. |
 | `INIT_2P_GAME_2` | `twoPlayerBulkTransfer` | The bulk transfer, below. The screen does not change. |
 | `PREPARE_GARBAGE` | `prepareTwoPlayerRound` | The field is revealed row by row. At the reveal's fifth step: the height gauge's eighteen objects, parked off screen, and the attack row's hole. When the reveal ends: the round-start barrier, then the protocol at `EXCHANGE`, the piece sprites, the music, and `TWO_PLAYER_GAME`. |
+
+**The mouse on the setup screens.** The music screen is the master's: a click on another choice moves its cursor there as the pad does, and a click on the choice its cursor is on confirms it. On the height screen each copy clicks its own cursor's heights (`kMarioStartHeightCursorCoordinates` for the master, `kLuigiStartHeightCursorCoordinates` for the slave): a click on another height moves the cursor there with TINK, and the master's click on the height its cursor is on sends the start code. The other side's heights are not a copy's to click, the slave's click on its own height starts nothing, and the right button does nothing on either screen, as B does nothing. A choice is found where its cursor is drawn ([menu-screens.md](menu-screens.md#the-mouse)).
 
 **The music screen's first exchange.** The slave's first completed transfer is the handshake's, which carried no music. The slave reads whatever its receive byte held, so its music byte is outside the four choices for one exchange. `positionMusicTypeSprite` and `switchMusic` do nothing with such a byte, and the master's next byte corrects it.
 
@@ -647,7 +649,7 @@ The rows that leave the top are gone. Row 0 is never copied from, so its own blo
 
 ### The pause
 
-Either copy can pause the round, and only the copy that paused can let it go. That is the port's own law: on the cartridge the pause is the master's alone.
+Either copy can pause the round, with Start or with Escape, and only the copy that paused can let it go. That is the port's own law: on the cartridge the pause is the master's alone.
 
 Each copy tells the other when it starts holding the pause and when it stops, in a PAUSE message beside the protocol, and the round is paused while either of them holds it:
 
@@ -910,6 +912,7 @@ The screen is built from components, as the achievements notice is: `render::Lin
 | Which copy wins a simultaneous Start | the yield at the top of `onClockArrived` in `src/systems/serial_link.cpp` |
 | How long each number of the countdown stands | `kGetReadyCountTicks` in `src/render/screens/get_ready/get_ready.h` |
 | The countdown's words, their places in a field, and the two fields it is drawn in | `src/render/screens/get_ready/layout.h`; what it draws, `FieldCountdown` in `screen.cpp` beside it; where it is added, the round's sprites in `src/main.cpp` |
+| What a click does on the music or height screen | `selectTwoPlayerMusic`, `clickedHeight` and `walkHeightCursor` in `src/systems/two_player_setup.cpp`; where a choice is found, the cursor tables in `src/data/misc.h` through `cursorChoiceAt` and `musicTypeAt` ([menu-screens.md](menu-screens.md#the-mouse)) |
 | Which rows the starting garbage comes from, or where it lands | `kBlockTopRow` and `placeRoundStartGarbage` in `src/systems/two_player_setup.cpp` |
 | The attack row's hole | `attackRowHoleColumn` in the same file |
 | A two-player round's lines, level, or panel cells | the constants at the top of the same file |

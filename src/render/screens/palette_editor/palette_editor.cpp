@@ -17,6 +17,7 @@
 #include "systems/field_row.h"                     // pointAtRow
 #include "systems/game_state_dispatcher.h"
 #include "systems/page_arrows.h"                   // pageUpArrowAt
+#include "systems/selector.h"                      // changeSelector, selectorPress, selectorClick
 #include "systems/number_entry.h"
 #include "systems/yes_no_question.h"
 
@@ -82,13 +83,17 @@ void moveRow(GameContext& game, int delta) {
     cue(game, SquareSfxId::TINK);
 }
 
-void stepPreset(GameContext& game, const CustomPaletteWiring& wiring, int delta) {
-    PaletteEditorState& ui = game.paletteEditor;
-    if (!presetCanStep(ui.preset, wiring.palettes, delta)) {
+// The preset selector changed by `input`: one of the 99 slots, held as the slot's number, which the shared selector
+// steps with end stops and cycles round (systems/selector.h). With no palettes behind the wiring it does nothing.
+void changePreset(GameContext& game, const CustomPaletteWiring& wiring, SelectorInput input) {
+    if (wiring.palettes == nullptr) {
         return;
     }
-    ui.preset = static_cast<std::uint8_t>(ui.preset + delta);
-    cue(game, SquareSfxId::TINK);
+    PaletteEditorState& ui    = game.paletteEditor;
+    int                 index = static_cast<int>(ui.preset) - 1;
+    if (changeSelector(game, index, static_cast<int>(kCustomPaletteSlotCount), input)) {
+        ui.preset = static_cast<std::uint8_t>(index + 1);
+    }
 }
 
 void moveChannel(GameContext& game, int delta) {
@@ -104,7 +109,7 @@ void moveChannel(GameContext& game, int delta) {
 void sideways(GameContext& game, const CustomPaletteWiring& wiring, int delta) {
     const PaletteEditorRow row = game.paletteEditor.row;
     if (row == PaletteEditorRow::PRESET) {
-        stepPreset(game, wiring, delta);
+        changePreset(game, wiring, selectorPress(delta));
     } else if (shadeOf(row)) {
         moveChannel(game, delta);
     }
@@ -348,15 +353,14 @@ bool clickEnteredValue(GameContext& game, const CustomPaletteWiring& wiring) {
     return layout::paletteEditorRowAt(at.x, at.y) == ui.row && layout::channelAt(at.x) == ui.channel;
 }
 
-// What a left click on a row does once the cursor is there: on the preset's arrows it steps the preset, on
-// an action it acts as A does, and on a shade's value it enters it.
+// What a left click on a row does once the cursor is there: on the preset's row it is the selector's click - an
+// arrow steps the preset, anywhere else cycles it - on an action it acts as A does, and on a shade's value it
+// enters it.
 void clickRow(GameContext& game, const CustomPaletteWiring& wiring, bool onValue) {
     const PaletteEditorRow row = game.paletteEditor.row;
     const retropp::Vec2i   at  = game.joypad.pointer.cursor;
     if (row == PaletteEditorRow::PRESET) {
-        if (const int delta = layout::presetArrowAt(at.x, at.y); delta != 0) {
-            stepPreset(game, wiring, delta);
-        }
+        changePreset(game, wiring, selectorClick(layout::kPresetLayout, at.x));
     } else if (!shadeOf(row) || onValue) {
         choose(game, wiring);
     }
@@ -452,14 +456,6 @@ void openPaletteEditor(GameContext& game, const CustomPalettes* palettes) {
     game.screens.cursorVisible = true;
     game.flow.timer1           = kScreenBlinkFrames;
     game.flow.gameState        = GameState::PALETTE_EDITOR;
-}
-
-bool presetCanStep(std::uint8_t preset, const CustomPalettes* palettes, int delta) noexcept {
-    if (palettes == nullptr) {
-        return false;
-    }
-    const int next = static_cast<int>(preset) + delta;
-    return next >= 1 && next <= static_cast<int>(kCustomPaletteSlotCount);
 }
 
 bool paletteEditorActionCanAct(PaletteEditorRow action, std::uint8_t preset,

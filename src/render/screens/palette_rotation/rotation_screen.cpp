@@ -63,8 +63,9 @@ void moveRow(GameContext& game, int delta) {
 // applied.
 void changeRotation(GameContext& game, const SettingsWiring& wiring, const RotationWiring& custom,
                     SelectorInput input) {
-    const WalkPlace place = rotationWalkPlace(wiring.current(), custom.rotations);
-    int             index = place.index;
+    RotationScreenState& ui    = game.rotationScreen;
+    const WalkPlace      place = rotationWalkPlace(wiring.current(), custom.rotations, ui.place);
+    int                  index = place.index;
     if (!changeSelector(game, index, place.count, input)) {
         return;  // an end stop moves nothing and says nothing
     }
@@ -72,6 +73,8 @@ void changeRotation(GameContext& game, const SettingsWiring& wiring, const Rotat
     if (!target) {
         return;
     }
+    // The selector keeps the stop it landed on, a slot by its number, whatever else holds the same rotation.
+    ui.place = rotationPlaceOf(*target, custom.rotations);
 
     Settings next = wiring.current();
     if (target->mode == PaletteRotation::CUSTOM) {

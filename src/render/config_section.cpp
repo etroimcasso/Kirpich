@@ -180,4 +180,17 @@ std::vector<retropp::Sprite> configSectionSprites(const ConfigSectionLabels& lab
     return sprites;
 }
 
+std::optional<bool> configSectionChoiceAt(int x, int y) {
+    const int top = systems::kConfigSectionTop + static_cast<int>(kChoiceRow) * kCell;
+    if (y < top || y >= top + kCell) {
+        return std::nullopt;
+    }
+    const int col = x / kCell;
+    if (x < 0 || col <= static_cast<int>(kFrameFirstCol) || col >= static_cast<int>(kFrameLastCol) ||
+        col == static_cast<int>(kDividerCol)) {
+        return std::nullopt;
+    }
+    return col > static_cast<int>(kDividerCol);
+}
+
 }  // namespace kirpich::render

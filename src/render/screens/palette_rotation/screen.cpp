@@ -41,22 +41,21 @@ using kirpich::RotationScreenRow;
     return mode == PaletteRotation::OFF ? std::string_view{"off"} : presetRotationName(mode);
 }
 
-// What the selector reads: the mode's name; for CUSTOM, the name of the slot the working rotation is
-// saved in, or `C` and the slot as two digits where that slot has no name, or `C` alone where it is
-// saved in none.
-std::string rotationValueText(const kirpich::Settings& s, const kirpich::CustomRotations& rotations) {
-    if (s.paletteRotation != PaletteRotation::CUSTOM) {
-        return std::string{modeName(s.paletteRotation)};
-    }
-    const std::optional<std::uint8_t> slot = kirpich::savedSlotOf(rotations);
-    if (!slot) {
+// What the selector reads for the stop it stands on: the mode's name; for a slot, its name, or `C` and its number as
+// two digits where it has no name; `C` alone for a rotation saved in no slot.
+std::string rotationValueText(std::optional<systems::RotationChoice> stop,
+                              const kirpich::CustomRotations&        rotations) {
+    if (!stop) {
         return "C";
     }
-    const std::string name = kirpich::rotationNameText(rotations.slots[*slot - 1].name);
+    if (stop->mode != PaletteRotation::CUSTOM) {
+        return std::string{modeName(stop->mode)};
+    }
+    const std::string name = kirpich::rotationNameText(rotations.slots[stop->slot - 1].name);
     if (!name.empty()) {
         return name;
     }
-    return (*slot < 10 ? "C0" : "C") + std::to_string(*slot);
+    return (stop->slot < 10 ? "C0" : "C") + std::to_string(stop->slot);
 }
 
 // The item that opens the rotation editor.
@@ -83,13 +82,16 @@ LevelColors levelColors(const kirpich::Settings& s, const kirpich::CustomRotatio
 retropp::DrawLayer Menu(const kirpich::RotationScreenState& ui, const kirpich::Settings& s,
                         const kirpich::CustomRotations& rotations, bool blinkOn,
                         const TileAtlas& atlas, std::uint8_t ramp) {
-    // Where the settings stand on the walk, so the arrows stand where a step can go.
-    const systems::WalkPlace place = systems::rotationWalkPlace(s, &rotations);
+    // Where the selector stands on the walk - its kept place, or where the settings stand - so the arrows stand
+    // where a step can go, and the value is the stop at that place.
+    const systems::WalkPlace place = systems::rotationWalkPlace(s, &rotations, ui.place);
     return SpriteLayer("rotation-content", kContentZ, {
         Glyphs(kHeading, kHeadingX, kHeadingY, kGlyph, atlas, ramp),
         LevelGridDigits(atlas, ramp),
         EditorItem(atlas, ramp),
-        Selector(kSelectorLayout, kSelectorLabel, rotationValueText(s, rotations), place.index, place.count,
+        Selector(kSelectorLayout, kSelectorLabel,
+                 rotationValueText(systems::rotationChoiceAtPlace(s, &rotations, place.index), rotations),
+                 place.index, place.count,
                  /*locked=*/false, atlas, ramp),
         blinkOn ? Glyphs("-", kCursorX, rowY(ui.row), kGlyph, atlas, ramp) : Sprites{},
         PageArrows("rotation", /*up=*/false, /*down=*/true, atlas, ramp),

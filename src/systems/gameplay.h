@@ -114,6 +114,9 @@ void state0CUnknown(GameContext& game);
 // `now` banks the round's played time when the player pauses and re-stamps it when they resume, so
 // paused time - and time on a screen opened from a pause - is not counted as play.
 //
+// Escape on the keyboard (Action::LeaveField) is the pause's press as Start is, in one-player and two-player play:
+// everything Start does to the pause below, Escape does too.
+//
 // While paused, A opens the settings screen, in one-player and two-player play alike. In two-player
 // play Start pauses on either copy, and unpauses only on the copy that paused: it changes
 // LinkState::pausedHere, asks for the other copy to be told, and puts the change into effect

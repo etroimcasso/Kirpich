@@ -380,7 +380,9 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
         return true;
     }
 
-    if (!pressed(game, Action::Start)) {
+    // Start pauses and unpauses, and so does Escape on the keyboard (Action::LeaveField), which nothing else in
+    // play reads.
+    if (!pressed(game, Action::Start) && !pressed(game, Action::LeaveField)) {
         handleSelect(game);
         return true;
     }

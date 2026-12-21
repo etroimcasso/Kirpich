@@ -25,6 +25,13 @@ constexpr std::int32_t kHighlightZ = 201;
 int cellX(std::size_t col) { return static_cast<int>(col) * kCell; }
 int cellY(std::size_t row) { return static_cast<int>(row) * kCell; }
 
+// The mouse finds a rise in its compartment (systems::riseChoiceAt), so a two-digit value has to be drawn
+// inside it: from the tens digit's left edge to the ones digit's right.
+static_assert(kRiseTensOffset >= -systems::kRiseChoiceLeftOfCell &&
+                  kRiseTensOffset + kRiseDigitPitch + kCell <=
+                      systems::kRiseChoiceWidth - systems::kRiseChoiceLeftOfCell,
+              "a rise value drawn outside its compartment could not be clicked whole");
+
 // One digit of one value. `slot` names the sprite so a redraw replaces it rather than stacking.
 //
 // Everything here is drawn as an OBJECT, whose lightest shade is see-through. That is what lets a pair

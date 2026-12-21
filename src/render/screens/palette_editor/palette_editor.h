@@ -7,7 +7,8 @@
 // The screen opens from the Palette screen's Down and returns to it with Up on its first row or with
 // B. Its rows, top to bottom:
 //
-//   preset        Left and Right pick the slot, 1-99, that the three actions below act on.
+//   preset        the shared selector (systems/selector.h): Left and Right pick the slot, 1-99, that the three
+//                 actions below act on, with an end stop at each end.
 //   load preset   copies the slot into the working palette, asking first while the working palette
 //                 has unsaved changes (hasUnsavedChanges). An empty slot has nothing to load.
 //   save preset   writes the working palette into the slot, asking first when that would replace a
@@ -29,7 +30,8 @@
 // leaves as B does, as does the right button while no value is entered. Moving the mouse onto a row puts
 // the cursor there, and on a shade row onto a channel's value the channel; with a value entered, that
 // keeps the value and closes it, unless the mouse is over the value itself, its digits or its arrows. A left click on a row moves the cursor there and acts as A does - an action acts, a shade's value
-// is entered - and on the preset's arrows steps the preset. On an entered value a click on its arrows steps
+// is entered - and on the preset's row is the selector's click: an arrow steps the preset, anywhere else on the row
+// cycles it to the next slot, 99 round to 1. On an entered value a click on its arrows steps
 // it or moves its place and a click on a digit picks that place; a click anywhere else keeps it and then
 // acts where it landed. The right button puts an entered value back and closes it. Nothing in the held
 // preview takes the mouse; a question takes it as every question does.
@@ -59,11 +61,6 @@ class GameStateDispatcher;
 // slot 1 when it is saved in none or `palettes` is null, whether the mouse is here (mouseHereOnOpening),
 // the cursor shown and the shared blink armed. It writes no background map and no object buffer.
 void openPaletteEditor(GameContext& game, const CustomPalettes* palettes);
-
-// Whether the preset selector can move one step in `delta`'s direction (negative is left) from
-// `preset`: inside 1-99, and never with no palettes. The screen's step and its arrows both ask this.
-[[nodiscard]] bool presetCanStep(std::uint8_t preset, const CustomPalettes* palettes,
-                                 int delta) noexcept;
 
 // Whether `action` - PaletteEditorRow::LOAD, SAVE or CLEAR - would change anything for slot `preset`:
 // load while the slot holds a palette other than the working one, save while the slot does not

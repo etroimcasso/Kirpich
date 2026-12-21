@@ -75,8 +75,8 @@ void initTypeBScoreboard(GameContext& game);
 // Waits for any button and advances to the first bonus-ending scene. Unreachable in play.
 void state0CUnknown(GameContext& game);
 
-// The soft-reset chord, then Start to pause or unpause and Select to toggle the preview piece; A opens
-// the settings screen while paused. Returns false when the chord fired and the frame must end.
+// The soft-reset chord, then Start or Escape to pause or unpause and Select to toggle the preview piece; A
+// opens the settings screen while paused. Returns false when the chord fired and the frame must end.
 [[nodiscard]] bool handleStartSelect(GameContext& game, const SoftResetHook& softReset = {},
                                      const NowNanos& now = {});
 
@@ -136,7 +136,7 @@ The scan runs before the lock, so a piece is scanned in the position it had on e
 
 ## Pausing
 
-Start pauses and unpauses. Pausing shows the second background map — the paused screen, the panel without the field, its PAUSE label and the settings hint — writes `AudioPauseCommand::PAUSE` into the cue mailbox, banks the round's played time, and hides both piece sprites; unpausing shows the first map again, writes `UNPAUSE`, re-stamps the round's time and brings the active piece back, plus the preview if the player has not hidden it with Select. While paused, A opens the settings screen, which the hint on the paused screen says: `hit a` over `settings`, written into the second map by the round init (`stampSettingsHint`). A running demo suppresses all of it — recorded input cannot pause the game.
+Start pauses and unpauses, and so does Escape on the keyboard (`Action::LeaveField`), in one-player and two-player play alike. Pausing shows the second background map — the paused screen, the panel without the field, its PAUSE label and the settings hint — writes `AudioPauseCommand::PAUSE` into the cue mailbox, banks the round's played time, and hides both piece sprites; unpausing shows the first map again, writes `UNPAUSE`, re-stamps the round's time and brings the active piece back, plus the preview if the player has not hidden it with Select. While paused, A opens the settings screen, which the hint on the paused screen says: `hit a` over `settings`, written into the second map by the round init (`stampSettingsHint`). A running demo suppresses all of it — recorded input cannot pause the game.
 
 `handleStartSelect` is shared with the two-player round. There either copy may pause, only the copy that paused may unpause, and the pause does not switch maps: `applyTwoPlayerPause` prints PAUSE over the panel of the screen in play (`printTwoPlayerPause`) and erases it on the unpause. What the player sees is the one-player paused screen all the same, drawn over the round. [`two-player.md`](two-player.md#the-pause) covers how the two copies keep one pause between them.
 

@@ -161,7 +161,7 @@ Glyphs("new", x, y, 8, atlas, ramp, GlyphUnderline{.color = PaletteColor{mine, 5
 
 `YesNoQuestion` is the question that guards an action that cannot be taken back, as the layer it takes the screen with (key `key`, depth `kQuestionZ`, 10): the title on the heading row, the question on two centered lines, and `no` and `yes` with a hyphen cursor before the answer `yes` names, drawn only while `blinkOn`. `TwoChoiceQuestion` is the same with answers of the caller's own, `onRight` saying which the cursor is on; the second line of either may be empty. What their buttons and the mouse do is shared too ([A question](#a-question)).
 
-`BackButton` is the arrow a mouse clicks to go back: one sprite, `back-button`, at the top left of the screen, and nothing while `mouseHere` is false. Its place, when it is there and what a click on it is are shared too ([A back arrow](#a-back-arrow)).
+`BackButton` is the arrow a mouse clicks to go back: one sprite, `back-button`, at the top left of the screen, and nothing while `mouseHere` is false. Its place, when it is there and what a click on it is are shared too ([A back arrow](#a-back-arrow)). `ForwardButton` is its mirror for going on: one sprite, `forward-button`, the back arrow's glyph flipped at the bottom right, growing and shrinking about its middle with the simulation's tick, and nothing while `mouseHere` is false ([A forward arrow](#a-forward-arrow)).
 
 `TextField` is the picture of a text field, `systems::TextField` ([input.md](input.md#a-text-field)), whichever screen holds it: its places a glyph apart from the layout's (x, y), `placesPerLine` to a line, each line `lineGap` below the last. A place nothing is written in draws `emptyPlace`, or nothing where the layout leaves it out.
 
@@ -335,7 +335,26 @@ if (mouseGoesBack(game.joypad.pointer)) leave(game);
 BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
 ```
 
-A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. The connect screens, the Profile screen, the name screen, the icon library, the icon editor's Start menu and the palette editor have one.
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. Every port screen outside play that takes the mouse and has a way back draws one, the DMG screen excepted, and so do the cartridge's one-player selection screens, from the game type to the level, height and rise ([menu-screens.md](menu-screens.md#the-mouse)).
+
+### A forward arrow
+
+A screen can give the mouse what Start does: the back arrow's mirror at the bottom right, drawn while the mouse is over the picture and kept in the same `mouseHere` field, and always there to click. It grows and shrinks in place so the player sees it: one swell every `kForwardButtonPulseTicks` (64) ticks, from three quarters of its size to a quarter over, about its middle (`forwardButtonScale`). The period divides a 16-bit tick count's range, so a wrap of the count is no jump; the engine eases the scale between ticks. The picture is `ForwardButton`, and the input is beside it (`src/systems/forward_button.h`).
+
+```cpp
+inline constexpr int kForwardButtonX = 148, kForwardButtonY = 132;          // four pixels in from the bottom right
+constexpr bool forwardButtonAt(int x, int y) noexcept;                      // the corner it has: 20 x 16 pixels
+constexpr bool forwardButtonClicked(const PointerState&) noexcept;          // the left button, on the arrow
+float forwardButtonScale(std::uint32_t tick) noexcept;                      // its size at a tick, 0.75 to 1.25
+
+if (forwardButtonClicked(game.joypad.pointer)) {
+    start(game);
+    return;
+}
+ForwardButton(ui.mouseHere, tick, atlas, ramp)                              // in the screen's sprite layer
+```
+
+Keep the bottom right 20 × 16 pixels clear of anything else the mouse can press. The cartridge's one-player selection screens have one ([menu-screens.md](menu-screens.md#the-mouse)).
 
 ### A field among rows
 

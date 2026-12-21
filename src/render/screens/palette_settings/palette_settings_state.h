@@ -9,11 +9,18 @@
 // Nothing here persists. A cold boot and the reset chord both return it to the values below, and opening the screen
 // finds the mouse again.
 
+#include <optional>
+
 namespace kirpich {
 
 struct PaletteSettingsState {
     // Whether the mouse is over the picture, which is when the back arrow is drawn (systems/back_button.h).
     bool mouseHere = false;
+
+    // The selector's place on the palette walk since it last moved: the stop it landed on, a slot by its number, so
+    // of two slots holding the same colors it is the one stepped onto. Nothing until it moves; the place is then
+    // read from the settings (systems::paletteWalkPlace).
+    std::optional<int> place;
 
     void reset() { *this = PaletteSettingsState{}; }
 

@@ -47,7 +47,7 @@ There is no garbage option either, because the cartridge's own attack is one: cl
 
 ### Either player can pause, and only that player can unpause
 
-*"anyone should be able to pause, but only who paused should be able to unpause"*. On the cartridge the pause belongs to Mario, who holds Luigi paused by sending a pause byte every frame; Luigi has no way to ask for one. Here each copy tells the other when it starts and stops holding the pause, in a message of its own, and the round is paused while either of them does. If both press Start at once, the host's pause is the one that counts.
+*"anyone should be able to pause, but only who paused should be able to unpause"*. On the cartridge the pause belongs to Mario, who holds Luigi paused by sending a pause byte every frame; Luigi has no way to ask for one. Here each copy tells the other when it starts and stops holding the pause, in a message of its own, and the round is paused while either of them does. If both press Start at once, the host's pause is the one that counts. Escape is the pause's press as Start is, on either copy ([`gameplay.md`](gameplay.md)).
 
 The round's exchange stands still while it is paused, so an attack already on its way lands when play resumes rather than being lost. Keeping the cartridge's byte and sending it both ways was the alternative: the exchange only moves when the host moves it, and a pause byte overwrites whatever was about to be read.
 

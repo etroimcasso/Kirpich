@@ -21,14 +21,21 @@
 // compiling the cursor slots into the display are the renderer's job; the handlers only mutate the
 // sprite-object slots, the object buffer, the audio cue mailbox, and the game-flow selections and
 // state. The top-score refresh each difficulty screen performs is a seam (TopScoresRefresh) the
-// top-score-entry unit wires later.
+// top-score system fills through the installer.
+//
+// Every selection screen also takes the mouse, read off the joypad snapshot ahead of the buttons; what
+// a click does is under § The mouse below.
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 
 #include <kirpich/game_state.h>
+#include <kirpich/music_type.h>
+#include <kirpich/sprite_id.h>
+#include <retropp/geometry.h>  // IntRect
 
 #include "data/misc.h"           // SpriteCoordinate
 #include "data/scene_sprites.h"  // SceneSprite
@@ -120,7 +127,8 @@ void selectGameType(GameContext& game, bool showSection = false, bool showGrid =
 
 // GameState_0F — music-type selection: a 2x2 grid over the four music choices. Start / Confirm advance
 // like the game-type screen; Back steps back one section (one-player) or is inert (two-player).
-void selectMusicType(GameContext& game, bool showSection = false);
+// `showGrid` is the game-type box's shape, which a click on that box reads to find the type clicked.
+void selectMusicType(GameContext& game, bool showSection = false, bool showGrid = false);
 
 // GameState_10 — init the Type A difficulty screen: load the level cursor, place it at the current
 // level, refresh the top scores, and enter level selection (or name entry if a top score was earned).
@@ -151,6 +159,65 @@ void selectTypeCRise(GameContext& game, const TopScoresRefresh& refresh = {});
 // render layer (src/render/type_c_difficulty.h), which reads these to place them.
 inline constexpr std::size_t kRiseValueRows[] = {6, 8};
 inline constexpr std::size_t kRiseValueCols[] = {13, 15, 17};
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+//
+// Every selection screen takes the mouse ahead of its buttons, and only on a frame its left button is
+// pressed over the picture or its right button is pressed there; moving the mouse alone does nothing. A
+// left click on a choice is the press that choice stands for:
+//
+//   - on a choice of the section the cursor is in but not on the cursor, it is that section's move to
+//     it - the same write, the same TINK, the same top-score refresh and, on the music screen, the same
+//     change of music;
+//   - on the cursor's own choice, it does nothing on the one-player screens, whose way on is the forward arrow
+//     (§ The arrows); on the two-player screens it is Start, as A is;
+//   - on a choice of the screen's other section (the music box from the game type and back, the height
+//     or rise box from the level and back), it goes to that section as Confirm or Back does and makes
+//     the move there, so the cursor lands on the choice clicked;
+//   - anywhere else, and on a wall or the game-type grid's empty cell, it does nothing.
+//
+// The right button is Back wherever B is Back: on every one-player screen, from the game type to the
+// title screen included; on the two-player screens, where B does nothing, it does nothing. The one-player
+// screens also have a back and a forward arrow (§ The arrows).
+//
+// A choice is found where its cursor would be drawn, so the screens carry no geometry of their own for
+// the mouse: the coordinate tables the cursors are placed from, and the sprites they draw.
+
+// The box a cursor sprite covers when it stands at `at`: every tile it draws, in pixels of the Game Boy's
+// screen. A digit cursor covers its one cell; a label cursor (a game type, a music choice) its whole word.
+[[nodiscard]] retropp::IntRect cursorArea(SpriteCoordinate at, SpriteId sprite);
+
+// The choice among `coords` whose cursor - `sprite` standing on it - covers the pixel (x, y), or nothing.
+// Every digit sprite has one shape and every label sprite another, so a table's first sprite serves for
+// all of its choices.
+[[nodiscard]] std::optional<std::uint8_t> cursorChoiceAt(std::span<const SpriteCoordinate> coords,
+                                                         SpriteId sprite, int x, int y);
+
+// The music choice whose cursor covers the pixel (x, y) on the config screen, or nothing. With the third
+// section shown the music box is a row lower, and so is each choice.
+[[nodiscard]] std::optional<MusicType> musicTypeAt(int x, int y, bool showSection = false);
+
+// ── The arrows ────────────────────────────────────────────────────────────────────────────────────
+//
+// The one-player selection screens - the config screen's game-type and music boxes, and the difficulty screens'
+// level, height and rise boxes - draw the shared back arrow at the top left and a forward arrow at the bottom
+// right while the mouse is over the picture (SelectionScreensState::mouseHere, the back arrow's law,
+// systems/back_button.h). The back arrow does what B does on the box being walked, as the right button does. The
+// forward arrow is Start, with whatever the cursors are on - Type A and music A on a first visit, the boot's
+// choices - and it grows and shrinks in place so the player sees it. On these screens a click on the cursor's own
+// choice does nothing: the forward arrow is the way on. The two-player music and height screens draw neither
+// arrow, and keep a click on the cursor's choice as their Start.
+
+// Whether the one-player selection screens' arrows are up: one-player play, with the game-type, music, level,
+// height or rise box being walked.
+[[nodiscard]] bool selectionArrowsShown(const GameContext& game);
+
+// The rise compartment under the pixel (x, y) on the Type C difficulty screen, as an index into
+// kTypeCRiseValues, or nothing. Each compartment has the row its value is drawn on and the sixteen pixels
+// its cell is centered in, which holds a two-digit value whole; neighbors share no pixel.
+inline constexpr int kRiseChoiceLeftOfCell = 4;
+inline constexpr int kRiseChoiceWidth      = 16;
+[[nodiscard]] std::optional<std::uint8_t> riseChoiceAt(int x, int y);
 
 // ── Where a difficulty screen names its mode ──────────────────────────────────────────────────────
 //
@@ -214,18 +281,21 @@ void clearOamObjects(GameContext& game);
 
 // ── Installer ─────────────────────────────────────────────────────────────────────────────────────
 
-// Install the eight selection-screen handlers into their dispatch slots. The bare $09 slot keeps its
-// default stub; the remaining pre-game states (title / copyright) are installed by their own unit.
+// Install the twelve selection-screen handlers into their dispatch slots. The bare $09 slot keeps its
+// default stub; the title and copyright states are installed by installTitleScreenHandlers
+// (systems/title_screens.h).
 //
-// The two refresh seams are bound here because the five handlers that take one are wrapped in this
+// The three refresh seams are bound here because the eight handlers that take one are wrapped in this
 // call. Each difficulty screen refreshes its own game type's table, the way the original binds them:
 // `typeA` goes to the Type A init and level picker, `typeB` to the Type B init, level picker and
-// height picker. Both default to empty, so a build that installs only the menus still runs.
+// height picker, `typeC` to the Type C init, level picker and rise picker. All three default to empty,
+// so a build that installs only the menus still runs.
 //
 // `showSection` is asked once per frame by the three handlers that change with it. Absent reads as
 // off, which is what leaves the cartridge's screen and its walk in place.
-// `showGrid` is asked the same way, by the config screen and the game-type selector: with it on, the
-// game-type box grows a second row of choices and the walk covers Type C. Absent reads as off, which
+// `showGrid` is asked the same way, by the config screen, the game-type selector and the music selector
+// (whose click on the game-type box finds the type clicked): with it on, the game-type box grows a second
+// row of choices and the walk covers Type C. Absent reads as off, which
 // leaves the cartridge's two-choice box and its left-right walk exactly as they are.
 void installMenuScreenHandlers(GameStateDispatcher&           dispatcher,
                                const TopScoresRefresh&        typeA = {},

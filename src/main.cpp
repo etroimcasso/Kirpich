@@ -66,6 +66,8 @@
 #include "assets/first_start.h"
 #include "assets/winner_pictures.h"
 #include "render/background.h"
+#include "render/components/back_button.h"
+#include "render/components/forward_button.h"
 #include "render/components/tile_layer.h"
 #include "render/display_fill.h"
 #include "render/dmg_mode.h"
@@ -1430,6 +1432,17 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto values =
                 kirpich::render::riseValueSprites(selection, tiles, paletteIndex);
             sprites.insert(sprites.end(), values.begin(), values.end());
+        }
+
+        // The one-player selection screens' back and forward arrows, while the mouse is over the picture; the
+        // forward arrow grows and shrinks with the simulation's ticks (systems/menu_screens.h § The arrows).
+        if (kirpich::systems::selectionArrowsShown(game)) {
+            const bool mouseHere = game.selectionScreens.mouseHere;
+            for (const kirpich::render::Sprites& arrow :
+                 {kirpich::render::BackButton(mouseHere, tiles, paletteIndex),
+                  kirpich::render::ForwardButton(mouseHere, simTicks, tiles, paletteIndex)}) {
+                sprites.insert(sprites.end(), arrow.begin(), arrow.end());
+            }
         }
 
         // The two players on the cartridge's two-player screens: an icon where a player's face would be, the

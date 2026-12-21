@@ -31,11 +31,14 @@ Layers PaletteSettingsScreen(const kirpich::PaletteSettingsState& ui, const kirp
                              const kirpich::CustomPalettes& palettes, bool blinkOn, const TileAtlas& atlas) {
     const std::uint8_t index  = kirpich::paletteIndexOf(s);
     const bool         locked = kirpich::paletteLocked(s);
-    // The ramp's number, `C` and the saved slot as two digits, or `C` alone; the locked value while locked.
+    // Where the selector stands on the walk - its kept place, or where the settings stand - so the arrows stand
+    // where a step can go.
+    const systems::PaletteWalkPlace place = systems::paletteWalkPlace(s, &palettes, ui.place);
+    // The stop at that place: the ramp's number, `C` and the slot as two digits, or `C` alone; the locked value
+    // while locked.
     const std::string value =
-        locked ? std::string{kLockedValue} : systems::paletteChoiceText(systems::paletteChoiceOf(s, &palettes));
-    // Where the settings stand on the walk, so the arrows stand where a step can go.
-    const systems::PaletteWalkPlace place = systems::paletteWalkPlace(s, &palettes);
+        locked ? std::string{kLockedValue}
+               : systems::paletteChoiceText(systems::paletteChoiceAtPlace(s, &palettes, place.index));
 
     return {
         BackgroundLayer("palette-backdrop", 0, Backdrop(atlas, index)),

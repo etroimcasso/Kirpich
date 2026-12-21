@@ -12,7 +12,8 @@
 //
 // It draws nothing and names no drawing type; its picture is the BackButton component
 // (render/components/back_button.h), handed the same field. The port's screens outside play that take the mouse and
-// have a way back draw one; the DMG screen, whose way back is its up arrow, does not.
+// have a way back draw one, and so does the cartridge's one-player config screen; the DMG screen, whose way back is
+// its up arrow, does not. Its mirror for going on is the forward arrow (systems/forward_button.h).
 
 #include <retropp/geometry.h>  // Vec2i
 

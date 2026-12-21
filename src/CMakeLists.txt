@@ -102,6 +102,7 @@ add_library(kirpich-lib STATIC
     render/components/level_selector.cpp
     render/components/yes_no_question.cpp
     render/components/back_button.cpp
+    render/components/forward_button.cpp
     render/components/body_lines.cpp
     render/components/heart_glyph.cpp
     render/components/text_field.cpp

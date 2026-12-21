@@ -29,7 +29,7 @@ Arrows, X for A, Z for B, Enter for Start and Backspace for Select on the keyboa
 ## Changing a binding
 
 - **A key or button another Game Boy button holds swaps with it.** Taking Z for A gives B the old X. Every key and every controller button stands for one Game Boy button at most, so one press is never two buttons, and no button is ever left without a binding.
-- **Escape is never bound.** It backs out of choosing a new binding, and out of a text field, and opens the icon editor's menu (`LeaveField`), so it cannot also be one.
+- **Escape is never bound.** It backs out of choosing a new binding, and out of a text field, opens the icon editor's menu and pauses and unpauses a round (`LeaveField`), so it cannot also be one.
 - **Controller buttons are bound by where they sit.** The defaults name the face buttons by their printed letter, and that letter is on the east button of a Nintendo pad and the south button of an Xbox pad. The first time a player binds a controller button, every lettered binding becomes the position it has on the pad they are holding, so from then on each binding means the same physical button on every pad.
 
 ## The save document

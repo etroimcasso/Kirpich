@@ -18,6 +18,8 @@
 
 #include <kirpich/char_tile.h>
 
+#include "data/misc.h"      // kTypeBLevelCursorCoordinates
+#include "data/sfx.h"       // SquareSfxId
 #include "data/tilemaps.h"
 #include "render/type_c_difficulty.h"        // riseValuesShown
 #include "systems/game_context.h"
@@ -453,4 +455,149 @@ TEST(TypeCScreens, MovingEitherPickerRefreshesTheTopScores) {
     press(game, Action::MenuRight);
     kirpich::systems::selectTypeCRise(game, refresh);
     EXPECT_EQ(refreshes, 1) << "an end stop is not a move";
+}
+
+// ── The mouse (systems/menu_screens.h § The mouse) ────────────────────────────────────────────────
+
+namespace {
+
+// A left click at the pixel (x, y) of the Game Boy's screen.
+void clickAt(GameContext& game, int x, int y) {
+    game.joypad.pointer = {.cursor = {x, y}, .onScreen = true, .moved = true, .clicked = true};
+}
+
+// The right button, pressed over the middle of the picture.
+void rightClickOnScreen(GameContext& game) {
+    game.joypad.pointer = {.cursor = {80, 72}, .onScreen = true, .rightClicked = true};
+}
+
+// A pixel inside a level's cell on the two-box difficulty screen: its digit cursor's top-left corner,
+// which an object stored at (x, y) draws at (x - 8, y - 16).
+void clickLevel(GameContext& game, std::size_t level) {
+    const kirpich::SpriteCoordinate at = kirpich::kTypeBLevelCursorCoordinates[level];
+    clickAt(game, at.x - 8 + 3, at.y - 16 + 3);
+}
+
+// A pixel inside a rise compartment: its value's cell, kRiseValueRows by kRiseValueCols.
+void clickRise(GameContext& game, std::size_t rise) {
+    clickAt(game, static_cast<int>(kirpich::systems::kRiseValueCols[rise % 3]) * 8 + 2,
+            static_cast<int>(kirpich::systems::kRiseValueRows[rise / 3]) * 8 + 2);
+}
+
+}  // namespace
+
+// The grid's third cell takes a click as A and B do; its empty fourth cell takes none, and without the
+// grid there is no C to click.
+TEST(TypeCScreensMouse, TheGridsCellsTakeAClick) {
+    // A pixel of the C label: the grid's left x and its second row, two cells below the first, as an
+    // object stored at (x, y) draws them at (x - 8, y - 16).
+    constexpr int kCx = 0x37 - 8;
+    constexpr int kCy = (0x38 + 2 * 8) - 16;
+
+    GameContext game;
+    game.flow.gameType = GameType::TYPE_A;
+    clickAt(game, kCx, kCy);
+    kirpich::systems::selectGameType(game, /*showSection=*/false, /*showGrid=*/true);
+    EXPECT_EQ(game.flow.gameType, GameType::TYPE_C);
+    EXPECT_EQ(game.spriteRenderer.slots[kGameCursorSlot].spriteId, SpriteId::C_TYPE);
+
+    GameContext empty;
+    empty.flow.gameType = GameType::TYPE_A;
+    clickAt(empty, 0x77 - 8, kCy);
+    kirpich::systems::selectGameType(empty, /*showSection=*/false, /*showGrid=*/true);
+    EXPECT_EQ(empty.flow.gameType, GameType::TYPE_A);
+
+    GameContext noGrid;
+    noGrid.flow.gameType = GameType::TYPE_A;
+    clickAt(noGrid, kCx, kCy);
+    kirpich::systems::selectGameType(noGrid, /*showSection=*/false, /*showGrid=*/false);
+    EXPECT_EQ(noGrid.flow.gameType, GameType::TYPE_A);
+
+    // From the music screen a click on C goes back up to the game type with C chosen.
+    GameContext music;
+    music.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+    music.flow.gameType  = GameType::TYPE_A;
+    clickAt(music, kCx, kCy);
+    kirpich::systems::selectMusicType(music, /*showSection=*/false, /*showGrid=*/true);
+    EXPECT_EQ(music.flow.gameState, GameState::SELECT_GAME_TYPE);
+    EXPECT_EQ(music.flow.gameType, GameType::TYPE_C);
+}
+
+// The level box: a click on another level moves there; on the cursor's own, nothing; on a rise, the
+// rise picker with that rise chosen; the right button, the config screen.
+TEST(TypeCScreensMouse, TheLevelPickerTakesTheMouse) {
+    int refreshes = 0;
+    const kirpich::systems::TopScoresRefresh refresh = [&refreshes](GameContext&) { ++refreshes; };
+
+    GameContext game;
+    game.flow.timer1 = 5;
+    game.flow.gameState  = GameState::TYPE_C_LEVEL_SELECTION;
+    game.flow.typeCLevel = 0;
+    clickLevel(game, 8);
+    kirpich::systems::selectTypeCLevel(game, refresh);
+    EXPECT_EQ(game.flow.typeCLevel, 8);
+    EXPECT_EQ(game.spriteRenderer.slots[0].x, kirpich::kTypeBLevelCursorCoordinates[8].x);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    EXPECT_EQ(refreshes, 1);
+
+    game.audioCues = {};
+    clickLevel(game, 8);
+    kirpich::systems::selectTypeCLevel(game, refresh);
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_C_LEVEL_SELECTION);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    GameContext rise;
+    rise.flow.timer1 = 5;
+    rise.flow.gameState = GameState::TYPE_C_LEVEL_SELECTION;
+    rise.flow.typeCRise = 0;
+    rise.screens.cursorVisible = false;
+    clickRise(rise, 4);
+    kirpich::systems::selectTypeCLevel(rise, refresh);
+    EXPECT_EQ(rise.flow.gameState, GameState::TYPE_C_RISE_SELECTION);
+    EXPECT_EQ(rise.flow.typeCRise, 4);
+    EXPECT_TRUE(rise.screens.cursorVisible);
+
+    GameContext right;
+    right.flow.gameState = GameState::TYPE_C_LEVEL_SELECTION;
+    rightClickOnScreen(right);
+    kirpich::systems::selectTypeCLevel(right);
+    EXPECT_EQ(right.flow.gameState, GameState::INIT_TYPE_SELECTION);
+}
+
+// The rise box: a click on another rise moves the highlight there; on the highlighted one, nothing; on
+// a level, back to the level picker with that level chosen; the right button, the level picker.
+TEST(TypeCScreensMouse, TheRisePickerTakesTheMouse) {
+    GameContext game;
+    game.flow.gameState = GameState::TYPE_C_RISE_SELECTION;
+    game.flow.typeCRise = 1;
+    game.screens.cursorVisible = false;
+    clickRise(game, 5);
+    kirpich::systems::selectTypeCRise(game);
+    EXPECT_EQ(game.flow.typeCRise, 5);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_C_RISE_SELECTION);
+
+    game.audioCues = {};
+    clickRise(game, 5);
+    kirpich::systems::selectTypeCRise(game);
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_C_RISE_SELECTION);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+
+    GameContext level;
+    level.flow.gameState  = GameState::TYPE_C_RISE_SELECTION;
+    level.flow.typeCLevel = 0;
+    clickLevel(level, 3);
+    kirpich::systems::selectTypeCRise(level);
+    EXPECT_EQ(level.flow.gameState, GameState::TYPE_C_LEVEL_SELECTION);
+    EXPECT_EQ(level.flow.typeCLevel, 3);
+    EXPECT_EQ(level.spriteRenderer.slots[0].x, kirpich::kTypeBLevelCursorCoordinates[3].x);
+
+    GameContext right;
+    right.flow.gameState = GameState::TYPE_C_RISE_SELECTION;
+    right.screens.cursorVisible = false;
+    rightClickOnScreen(right);
+    kirpich::systems::selectTypeCRise(right);
+    EXPECT_EQ(right.flow.gameState, GameState::TYPE_C_LEVEL_SELECTION);
+    EXPECT_TRUE(right.screens.cursorVisible);
 }

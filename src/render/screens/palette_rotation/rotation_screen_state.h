@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace kirpich {
 
@@ -42,6 +43,11 @@ struct RotationScreenState {
 
     // Whether the mouse is over the picture, which is when the menu draws the back arrow (systems/back_button.h).
     bool mouseHere = false;
+
+    // The selector's place on the rotation walk since it last moved: the stop it landed on, a slot by its number,
+    // so of two slots holding the same rotation it is the one stepped onto. Nothing until it moves; the place is
+    // then read from the settings (systems::rotationWalkPlace).
+    std::optional<int> place;
 
     void reset() { *this = RotationScreenState{}; }
 

@@ -667,23 +667,25 @@ The Display screen's cursor position and whether the mouse is over it are `Displ
 
 ### The Palette screen's walk
 
-The selector is one sequence: the eighty ramps in order, then every **present** slot of the custom palettes in slot order. With slots 1, 4 and 7 saved it runs `… 79, 80, C01, C04, C07`.
+The selector is one sequence: the eighty ramps in order, then every **present** slot of the custom palettes in slot order. With slots 1, 4 and 7 saved it runs `… 79, 80, C01, C04, C07`. Every present slot is a stop, two slots holding the same colors included.
 
 - From a ramp, Right steps to the next ramp, and from the last ramp to the first present slot; Left steps to the previous ramp, and from the first it is an end stop.
 - **Landing on a slot** copies the slot's palette into the working palette, fires the custom wiring's `apply` then `save`, and sets `customPalette` through `changeSettings` — `shadeRamp` is left as it was. A step from one slot to another changes no setting; the selector's own TINK is its cue.
 - From a slot, Right steps to the next present slot, an end stop after the last; Left steps to the previous present slot, and from the first lands on the last ramp with `customPalette` cleared and the working palette left alone — so stepping forward again returns to the same slot.
 - A working palette saved in no slot is **off the walk**: the row reads `C`, Left lands on the last ramp, Right on the first present slot.
 
-The row is a selector whose places are the walk's stops, read from where the settings stand:
+The row is a selector over the walk's stops: an index, and the number of stops.
 
 ```cpp
 struct WalkPlace { int index = 0; int count = 1; };          // src/systems/walk_place.h
 using PaletteWalkPlace = WalkPlace;                           // src/systems/palette_walk.h
-PaletteWalkPlace paletteWalkPlace(const Settings&, const CustomPalettes* palettes) noexcept;
+PaletteWalkPlace paletteWalkPlace(const Settings&, const CustomPalettes* palettes,
+                                  std::optional<int> kept = std::nullopt) noexcept;
 std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings&, const CustomPalettes* palettes, int index) noexcept;
+int palettePlaceOf(const PaletteChoice& stop, const CustomPalettes* palettes) noexcept;
 ```
 
-`paletteWalkPlace` gives each ramp its own place, then each present slot a place after the ramps in slot order; colors on no stop, the `C` alone, take a place of their own between the last ramp and the first slot. A press steps the selector's index (`changeSelector`), and `paletteChoiceAtPlace` names the stop at the place it lands on, which the screen applies as described above; it answers nothing for the off-walk place and for a place past the last. The picture draws the row's arrows from the same place, so an arrow stands exactly where a press would move. With `palettes` null the walk is the ramps alone, which is also what a null `CustomPaletteWiring::palettes` gives the screen.
+`paletteWalkPlace` counts the places - each ramp, then each present slot in slot order, and colors on no stop, the `C` alone, a place of their own between the last ramp and the first slot - and gives the index: `kept` while it is one of them, and otherwise where the settings stand. The screen keeps the index (`PaletteSettingsState::place`): empty when the screen opens, so the first index is read from the settings, and after every step the place of the stop it landed on (`palettePlaceOf`), a slot by its number. So two slots holding the same colors are two places, and the selector stands on the one it stepped onto, where the colors alone would name the first. A press steps the index (`changeSelector`), and `paletteChoiceAtPlace` names the stop at the place it lands on, which the screen applies as described above; it answers nothing for the off-walk place and for a place past the last. The picture draws the row's arrows and its value from the same place, so an arrow stands exactly where a press would move and the value is the stop stood on. With `palettes` null the walk is the ramps alone, which is also what a null `CustomPaletteWiring::palettes` gives the screen.
 
 The rotation walk lays out its places the same way (`rotationWalkPlace`, [below](#the-rotation-walk)). Both are `walkPlace` and `choiceAtPlace` in `src/systems/walk_place.h`, handed the walk's first stop, its step on and which stops are the player's slots: the off-walk position takes the place before the first slot, or after the last built-in stop when there is none.
 
@@ -871,7 +873,7 @@ Down on the Palette screen opens the editor for the player's working palette and
 |---|---|
 | `palette_editor_state.h` | `PaletteEditorState` — the row, the channel, the preset, the entered value, the question, the held preview's flag and whether the mouse is here — and the enums it is made of |
 | `palette_editor.h` / `.cpp` | the logic: opening, the Select level, the walk's table, the entered value's frame, the mouse, the installer, and the answers the picture and the host ask for |
-| `layout.h` | every position, in viewport pixels; what the mouse is over (`paletteEditorRowAt`, `channelAt`, `presetArrowAt`) and where an entered value stands (`valueLayout`); and the checks that keep the heading clear of the held preview and the mouse's rows clear of each other |
+| `layout.h` | every position, in viewport pixels; what the mouse is over (`paletteEditorRowAt`, `channelAt`), the preset selector's layout (`kPresetLayout`) and where an entered value stands (`valueLayout`); and the checks that keep the heading clear of the held preview and the mouse's rows clear of each other |
 | `screen.h` / `.cpp` | `PaletteEditorScreen`, the layers |
 
 The held preview is drawn from two shared components the rotation screen and the rotation editor draw too:
@@ -945,7 +947,7 @@ Ahead of the buttons, while no question is up and Select is not held:
 | left button on the back arrow | leaves, as B does |
 | left button on the up page arrow | leaves, as Up on the first row does; with a value entered, keeps it first with TINK, as any click off it does |
 | right button | with a value entered, puts it back and closes it, as B does; with none, leaves |
-| left button on a row | moves the cursor there, then: on the preset's arrows (`presetArrowAt`) steps the preset; on an action row acts as A does; on a shade's value enters it |
+| left button on a row | moves the cursor there, then: on the preset row the preset selector's click (`selectorClick(kPresetLayout, x)`) - on an arrow's column a step that way, an end stop at the end it names, anywhere else the next slot, 99 round to 1; on an action row acts as A does; on a shade's value enters it |
 | left button on an entered value | `clickNumberEntry` at `valueLayout(shade, channel)`: an up or down arrow steps it, a left or right arrow moves the place, a digit picks it; beside its digits in its own column, nothing |
 | left button anywhere else, with a value entered | keeps the value with TINK, then acts where it landed as above |
 
@@ -956,7 +958,6 @@ The rows of the mouse are the four lines above the shades, each a glyph high, an
 ```cpp
 bool paletteEditorActionCanAct(PaletteEditorRow action, std::uint8_t preset,
                                const CustomPalettes* palettes) noexcept;
-bool presetCanStep(std::uint8_t preset, const CustomPalettes* palettes, int delta) noexcept;
 ```
 
 | Action | An end stop while | Asks first while | Does |
@@ -982,7 +983,7 @@ Two layers: the backdrop (`editor-backdrop`, depth 0), and one of `editor-previe
 | `SAVE_OVER` | `save preset` | `replace` / `preset nn` |
 | `CLEAR` | `clear preset` | `empty` / `preset nn` |
 
-`editor-content` holds the up arrow (`PageArrows` named `editor`), the back arrow while `mouseHere` is set (`BackButton`), the heading and its asterisk, the preset row — its number through `DimGlyphs` while the slot is empty — with `preset-left` / `preset-right` where `presetCanStep` allows, the three action labels — each through `DimGlyphs` while `paletteEditorActionCanAct` says it can do nothing — the four shade rows and the row cursor. While a value is entered it is drawn as `NumberEntry("value", …, NumberEntryLook::FOCUSED)` at `valueLayout(shade, channel)`: its digits through `SelectedGlyphs`, `value-left` / `value-right` either side where the place can move, and `value-up` / `value-down` over and under the picked digit where a step would change the value. The cursor is not drawn, and the hint `a confirms b cancels` stands at the bottom. The layer's `regions` are the band: the working palette's four colors as opaque `ColorFill` rectangles down the right of the shade rows.
+`editor-content` holds the up arrow (`PageArrows` named `editor`), the back arrow while `mouseHere` is set (`BackButton`), the heading and its asterisk, the preset row — `Selector(kPresetLayout, "preset", …)`, the slot's number as two digits, dimmed while the slot is empty (`optionDimmed`), with `preset-left` / `preset-right` where a step that way exists — the three action labels — each through `DimGlyphs` while `paletteEditorActionCanAct` says it can do nothing — the four shade rows and the row cursor. While a value is entered it is drawn as `NumberEntry("value", …, NumberEntryLook::FOCUSED)` at `valueLayout(shade, channel)`: its digits through `SelectedGlyphs`, `value-left` / `value-right` either side where the place can move, and `value-up` / `value-down` over and under the picked digit where a step would change the value. The cursor is not drawn, and the hint `a confirms b cancels` stands at the bottom. The layer's `regions` are the band: the working palette's four colors as opaque `ColorFill` rectangles down the right of the shade rows.
 
 **The editor draws through the built-in ramp underneath** — `clampShadeRamp(s.shadeRamp)`, never `paletteIndexOf(s)` — so stepping a value never recolors the editor itself. The band shows the working palette's colors directly.
 
@@ -1017,7 +1018,7 @@ Up on the Palette screen opens the screen that chooses which rotation a round's 
 | `level_grid_digits.h` / `.cpp` | `LevelGridDigits`, the grid's ten level numbers |
 | `level_grid_swatches.h` / `.cpp` | `LevelGridSwatches` and `LevelColors`, the grid's ten swatches |
 | `screen.h` / `.cpp` | `PaletteRotationScreen`, the layers |
-| `src/systems/rotation_walk.h` / `.cpp` | `RotationChoice`, `rotationChoiceOf`, `nextRotationChoice`, `rotationWalkPlace`, `rotationChoiceAtPlace` — the walk |
+| `src/systems/rotation_walk.h` / `.cpp` | `RotationChoice`, `rotationChoiceOf`, `nextRotationChoice`, `rotationWalkPlace`, `rotationChoiceAtPlace`, `rotationPlaceOf` — the walk |
 
 ### The rows
 
@@ -1086,18 +1087,19 @@ struct RotationChoice { PaletteRotation mode = PaletteRotation::OFF; std::uint8_
 std::optional<RotationChoice> rotationChoiceOf(const Settings&, const CustomRotations*) noexcept;
 std::optional<RotationChoice> nextRotationChoice(std::optional<RotationChoice> from,
                                                  const CustomRotations*, int delta) noexcept;
-WalkPlace rotationWalkPlace(const Settings&, const CustomRotations*) noexcept;
+WalkPlace rotationWalkPlace(const Settings&, const CustomRotations*, std::optional<int> kept = std::nullopt) noexcept;
 std::optional<RotationChoice> rotationChoiceAtPlace(const Settings&, const CustomRotations*, int index) noexcept;
+int rotationPlaceOf(const RotationChoice& stop, const CustomRotations*) noexcept;
 ```
 
-The selector is one sequence: `off`, the three presets in `PaletteRotation`'s order, then every **present** slot of the custom rotations in slot order. With slots 1, 4 and 7 saved it runs `off, hotter, colder, rainbow, C01, C04, C07`.
+The selector is one sequence: `off`, the three presets in `PaletteRotation`'s order, then every **present** slot of the custom rotations in slot order. With slots 1, 4 and 7 saved it runs `off, hotter, colder, rainbow, C01, C04, C07`. Every present slot is a stop, two slots holding the same rotation included.
 
 - From `off` or a preset, Right steps to the next of those, and from `rainbow` to the first present slot; Left steps to the previous, and from `off` it is an end stop.
 - **Landing on a slot** copies the slot's rotation into the working rotation, fires the wiring's `save`, and sets `paletteRotation` to `CUSTOM` through `changeSettings`. A step from one slot to another changes no setting; the selector's own TINK is its cue.
 - From a slot, Right steps to the next present slot, an end stop after the last; Left steps to the previous present slot, and from the first lands on `rainbow`, the working rotation left alone.
 - A working rotation saved in no slot is **off the walk**: the value reads `C`, Left lands on `rainbow`, Right on the first present slot.
 
-`rotationChoiceOf` is where the settings stand: `off` and the presets are themselves, `CUSTOM` is the slot the working rotation is saved in, and nothing while it is saved in no slot or there are no rotations. The row is the shared selector, and its places are the walk's stops: `rotationWalkPlace` gives `off` and each preset a place, then each present slot one after them, the `C` alone taking a place of its own between `rainbow` and the first slot (`walkPlace`, `src/systems/walk_place.h`, as the palette walk's). A press or a click steps the selector's index (`changeSelector`), and `rotationChoiceAtPlace` names the stop it lands on, which the screen applies as above; it answers nothing for the off-walk place. The picture draws the arrows from the same place, so an arrow stands exactly where a press would move. The walk follows the enum's declared order; a `static_assert` in `rotation_walk.cpp` holds the order, so reordering `PaletteRotation` fails to build rather than reordering the walk.
+`rotationChoiceOf` is where the settings stand: `off` and the presets are themselves, `CUSTOM` is the slot the working rotation is saved in, and nothing while it is saved in no slot or there are no rotations. The row is the shared selector, and its places are the walk's stops: `rotationWalkPlace` gives `off` and each preset a place, then each present slot one after them, the `C` alone taking a place of its own between `rainbow` and the first slot (`walkPlace`, `src/systems/walk_place.h`, as the palette walk's). The screen keeps the selector's index (`RotationScreenState::place`), as the Palette screen does: empty when the screen opens, so the first index is read from the settings, and after every step the place of the stop it landed on (`rotationPlaceOf`), a slot by its number - two slots holding the same rotation are two places, and the selector stands on the one stepped onto. `rotationWalkPlace` counts the places and takes the kept index while it is one of them. A press or a click steps the index (`changeSelector`), and `rotationChoiceAtPlace` names the stop it lands on, which the screen applies as above; it answers nothing for the off-walk place. The picture draws the arrows and the value from the same place, so an arrow stands exactly where a press would move and the value is the stop stood on. The walk follows the enum's declared order; a `static_assert` in `rotation_walk.cpp` holds the order, so reordering `PaletteRotation` fails to build rather than reordering the walk.
 
 ### The picture
 
@@ -1113,7 +1115,7 @@ Regions LevelGridSwatches(const LevelColors& levels);
 
 Two layers: the backdrop (`rotation-backdrop`, depth 0), and either `rotation-preview` while the held preview is up or `rotation-content`.
 
-`rotation-content` holds the heading, the grid's digits, the editor item, the selector — `Selector(kSelectorLayout, "rotation", value, …)` over `rotationWalkPlace`, so its arrows are `rotation-left` / `rotation-right` where the walk can step — the blinking cursor before the row it is on, the down page arrow (`PageArrows` named `rotation`), and the back arrow while the mouse is over the picture. The value reads `off` or the preset's name (`presetRotationName`); for `CUSTOM`, the name of the slot the working rotation is saved in, `C` and that slot as two digits (`C01`) where the slot has no name, or `C` alone where it is saved in none. `layout.h` asserts that `kSelectorValueMaxGlyphs` (7) has room for a preset's name and a saved rotation's. The layer's `regions` are the grid's swatches.
+`rotation-content` holds the heading, the grid's digits, the editor item, the selector — `Selector(kSelectorLayout, "rotation", value, …)` over `rotationWalkPlace`, so its arrows are `rotation-left` / `rotation-right` where the walk can step — the blinking cursor before the row it is on, the down page arrow (`PageArrows` named `rotation`), and the back arrow while the mouse is over the picture. The value reads the stop the selector stands on: `off` or the preset's name (`presetRotationName`); for a slot, its name, or `C` and its number as two digits (`C01`) where it has no name; `C` alone for a rotation saved in no slot. `layout.h` asserts that `kSelectorValueMaxGlyphs` (7) has room for a preset's name and a saved rotation's. The layer's `regions` are the grid's swatches.
 
 The grid is two rows of five: level `i` in column `i % 5` of row `i / 5`, its digit at `gridDigitX(i)`, `gridDigitY(i)` over its swatch at `gridSwatchX(i)`, `gridSwatchY(i)`. Each swatch is a `ColorSwatch` of `kGridSquare`-pixel squares named `rotation-level-<i>`, so a square is `rotation-level-<i>-<shade>`. The colors are the selected mode's ten (`rotationPalettes`), so the grid changes as the selector steps; on `off` every cell is the player's own palette (`shadesOf` at `paletteIndexOf(s)`), which is what every level of a round looks like then. The menu draws through `paletteIndexOf(s)`.
 

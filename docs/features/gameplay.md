@@ -31,6 +31,8 @@ It is ported anyway. The precedent that was weighed against it — an over-copy 
 
 ### Start belongs to both kinds of round
 
+**Escape pauses too.** The owner, 2026-12-20: *"the escape key should toggle the pause in gameplay, 1P and 2P"*. Escape (`Action::LeaveField`) is the pause's press as Start is, in `handleStartSelect`, so everything Start does to the pause - including that only the copy that paused can unpause in two-player play - Escape does too. Nothing else in play reads Escape.
+
 `handleStartSelect` serves the solo frame and the two-player round alike. In a two-player round either player can pause and only the player who paused can unpause, which is the port's own rule; on the cartridge the pause is Mario's alone. [`multiplayer.md`](multiplayer.md) has the reasons and how the two copies share one pause.
 
 ### The pause command joined the audio cues

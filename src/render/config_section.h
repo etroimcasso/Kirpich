@@ -25,6 +25,7 @@
 // caller owns what the choice means, where it is stored, and which handler walks it.
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -52,5 +53,10 @@ struct ConfigSectionLabels {
                                                                 bool             selectedVisible,
                                                                 const TileAtlas& atlas,
                                                                 std::uint8_t     ramp);
+
+// The choice under the pixel (x, y) of the Game Boy's screen while the section is shown, for the mouse:
+// false for the left label, true for the right, nothing elsewhere. Each choice is its half of the box's
+// choice row, from the wall to the divider; the walls and the divider are neither's.
+[[nodiscard]] std::optional<bool> configSectionChoiceAt(int x, int y);
 
 }  // namespace kirpich::render

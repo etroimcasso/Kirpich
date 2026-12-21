@@ -485,6 +485,7 @@ TEST(PaletteSettingsScreen, AnUnsavedCustomPaletteReadsCAndStepsBackOntoTheWalk)
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
 
     probe.settings = Settings{.shadeRamp = 12, .customPalette = true};
+    game           = openPalette(wiring);  // the screen opened again on the unsaved palette
     press(game, {Action::MenuRight});
     kirpich::systems::paletteSettingsScreen(game, wiring, custom);
     EXPECT_TRUE(probe.settings.customPalette);
@@ -1067,6 +1068,7 @@ TEST(PaletteSettingsScreen, AClickOnTheWordsCyclesThePaletteAndAnArrowStepsIt) {
     EXPECT_EQ(probe.settings.shadeRamp, kPlayerRamp + 2) << "the swatch is the row's";
 
     probe.settings.shadeRamp = kLastRamp;
+    game                     = openPalette(wiring);  // the screen opened again on the last ramp
     const int applied        = probe.applied;
     mouseFrame(game, wiring, custom, clickAt(kRightArrowX, kLineY));
     EXPECT_EQ(probe.settings.shadeRamp, kLastRamp) << "the right arrow at the last is its end stop";
@@ -1110,4 +1112,28 @@ TEST(PaletteSettingsScreen, AClickOnAPageArrowOpensTheScreenThatWay) {
     EXPECT_EQ(down.flow.gameState, GameState::PALETTE_EDITOR);
     EXPECT_EQ(down.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
     EXPECT_EQ(probe.applied, 0);
+}
+
+// Two slots holding the same colors are two stops, and the selector keeps the one it stands on: from the last ramp
+// the words cycle slot 1, slot 4, slot 7 - a copy of slot 1 - and round to the first ramp.
+TEST(PaletteSettingsScreen, TwoSlotsHoldingTheSameColorsAreTwoStops) {
+    Probe probe;
+    probe.palettes          = threeSlots();
+    probe.palettes.slots[6] = probe.palettes.slots[0];  // slot 7 a copy of slot 1
+    probe.settings.shadeRamp = kLastRamp;
+    const auto  wiring = probe.wiring();
+    const auto  custom = probe.custom();
+    GameContext game   = openPalette(wiring);
+
+    for (const int place : {kLastRamp + 1, kLastRamp + 2, kLastRamp + 3}) {
+        mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+        EXPECT_EQ(game.paletteSettings.place, std::optional<int>{place});
+    }
+    EXPECT_TRUE(probe.settings.customPalette);
+    expectValue(contentOf(kirpich::render::PaletteSettingsScreen(game.paletteSettings, probe.settings,
+                                                                 probe.palettes, true, kAtlas)),
+                "C07", kCustomRamp);
+    mouseFrame(game, wiring, custom, clickAt(kValueX, kLineY));
+    EXPECT_FALSE(probe.settings.customPalette) << "the words, round to the first ramp";
+    EXPECT_EQ(probe.settings.shadeRamp, 0);
 }

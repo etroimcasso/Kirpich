@@ -38,7 +38,8 @@ void changePalette(GameContext& game, const SettingsWiring& wiring, const Custom
     if (paletteLocked(wiring.current())) {
         return;  // the DMG look holds the palette; a press changes nothing and says nothing
     }
-    const PaletteWalkPlace place = paletteWalkPlace(wiring.current(), custom.palettes);
+    PaletteSettingsState&  ui    = game.paletteSettings;
+    const PaletteWalkPlace place = paletteWalkPlace(wiring.current(), custom.palettes, ui.place);
     int                    index = place.index;
     if (!changeSelector(game, index, place.count, input)) {
         return;  // an end stop moves nothing and says nothing
@@ -47,6 +48,8 @@ void changePalette(GameContext& game, const SettingsWiring& wiring, const Custom
     if (!target) {
         return;
     }
+    // The selector keeps the stop it landed on, a slot by its number, whatever else holds the same colors.
+    ui.place = palettePlaceOf(*target, custom.palettes);
 
     Settings next = wiring.current();
     if (target->custom) {

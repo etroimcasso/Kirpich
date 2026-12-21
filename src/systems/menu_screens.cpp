@@ -1,7 +1,11 @@
 #include "systems/menu_screens.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -14,14 +18,20 @@
 #include "data/misc.h"
 #include "data/scene_sprites.h"
 #include "data/sfx.h"
+#include "data/sprites.h"   // getSprite: the shape a cursor draws
 #include "data/tilemaps.h"  // kConfigScreenTilemap, kTypeADifficultyTilemap, kTypeBDifficultyTilemap
+#include "render/config_section.h"  // configSectionChoiceAt
+#include "render/sprites.h"         // the object offsets and size
 #include "retropp/input.h"  // actionId
 #include "state/display_state.h"
 #include "state/engine_state.h"
 #include "state/sprite_renderer_state.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
-#include "systems/screen.h"           // loadScreenTilemap, loadTileSheet
+#include "systems/back_button.h"      // mouseHereOnOpening, mouseHereNow, mouseGoesBack
+#include "systems/forward_button.h"   // forwardButtonClicked
+#include "systems/input.h"            // PointerState
+#include "systems/screen.h"          // loadScreenTilemap, loadTileSheet
 #include "systems/settings_screen.h"  // blinkScreenCursor
 #include "systems/sprite_renderer.h"  // renderCursors
 
@@ -222,7 +232,189 @@ void followMusicBox(GameContext& game, bool showSection) {
     cursor.y = static_cast<std::uint8_t>(cursor.y + kConfigSectionShiftPixels);
 }
 
+// ── The moves the buttons and the mouse share ─────────────────────────────────────────────────────
+
+// The game-type cursor onto `next`: TINK and the cursor on its cell and label. Nothing when `next` is the
+// current type.
+void moveGameType(GameContext& game, GameType next, bool showGrid) {
+    if (next == game.flow.gameType) {
+        return;
+    }
+    game.flow.gameType    = next;
+    game.audioCues.square = SquareSfxId::TINK;
+    placeGameTypeCursor(game, showGrid);
+}
+
+// The music cursor onto `next`: the cursor placed with TINK, carried down with the box when the third
+// section is shown, and the music switched. Nothing when `next` is the current choice.
+void moveMusicType(GameContext& game, MusicType next, bool showSection) {
+    if (next == game.flow.musicType) {
+        return;
+    }
+    game.flow.musicType = next;
+    positionMusicTypeSprite(game, /*playSfx=*/true);
+    followMusicBox(game, showSection);
+    switchMusic(game);
+}
+
+// A digit cursor onto `next`: the selection written, the cursor in `slot` placed from `coords` with TINK,
+// and the top scores refreshed. Nothing when `next` is the current value.
+void moveDigit(GameContext& game, std::uint8_t& value, std::uint8_t next, std::size_t slot,
+               std::span<const SpriteCoordinate> coords, const TopScoresRefresh& refresh) {
+    if (next == value) {
+        return;
+    }
+    value = next;
+    updateDigitCursor(game, slot, coords, value, /*playSfx=*/true);
+    if (refresh) refresh(game);
+}
+
+// The Type C rise onto `next`: the highlight shown on the value it lands on, TINK, and the top scores
+// refreshed. Nothing when `next` is the current rise.
+void moveRise(GameContext& game, std::uint8_t next, const TopScoresRefresh& refresh) {
+    if (next == game.flow.typeCRise) {
+        return;
+    }
+    game.flow.typeCRise        = next;
+    game.screens.cursorVisible = true;  // a move shows the value it lands on, then blinks on
+    game.audioCues.square      = SquareSfxId::TINK;
+    if (refresh) refresh(game);
+}
+
+// ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
+
+// Where the left button was pressed over the picture this frame, or nothing.
+std::optional<retropp::Vec2i> leftClick(const GameContext& game) {
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen || !mouse.clicked) {
+        return std::nullopt;
+    }
+    return mouse.cursor;
+}
+
+// Whether the right button was pressed over the picture this frame.
+bool rightClick(const GameContext& game) {
+    return game.joypad.pointer.onScreen && game.joypad.pointer.rightClicked;
+}
+
+// What the mouse asked of the two arrows this frame (§ The arrows in menu_screens.h).
+enum class ArrowClick : std::uint8_t { NONE, BACK, FORWARD };
+
+// The arrows' half of a one-player selection screen's frame: whether the mouse is here, kept current, and whether
+// it went back - the back arrow or the right button - or on, the forward arrow.
+ArrowClick arrowsFrame(GameContext& game) {
+    SelectionScreensState& screens = game.selectionScreens;
+    screens.mouseHere = mouseHereNow(screens.mouseHere, game.joypad.pointer);
+    if (mouseGoesBack(game.joypad.pointer)) {
+        return ArrowClick::BACK;
+    }
+    if (forwardButtonClicked(game.joypad.pointer)) {
+        return ArrowClick::FORWARD;
+    }
+    return ArrowClick::NONE;
+}
+
+constexpr bool covers(const retropp::IntRect& box, int x, int y) noexcept {
+    return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+}
+
+static_assert(static_cast<std::uint8_t>(GameType::TYPE_A) == kGameCursorLeftX &&
+                  static_cast<std::uint8_t>(GameType::TYPE_B) == kGameCursorRightX,
+              "without the grid the game-type byte is the cursor's x, so the grid's top row is where "
+              "the two-choice box puts its cursor too");
+
+// The game type whose cursor covers the pixel (x, y), or nothing. Without the grid the box offers A and
+// B; with it, C on the row below. The third section lifts the box a row.
+std::optional<GameType> gameTypeAt(int x, int y, bool showSection, bool showGrid) {
+    const int lift = showSection ? kConfigSectionShiftPixels : 0;
+    for (const GameType type : {GameType::TYPE_A, GameType::TYPE_B, GameType::TYPE_C}) {
+        if (type == GameType::TYPE_C && !showGrid) {
+            continue;
+        }
+        const GridCell cell = gridCellFor(type);
+        if (covers(cursorArea({.y = cell.y, .x = cell.x}, labelFor(type)), x, y + lift)) {
+            return type;
+        }
+    }
+    return std::nullopt;
+}
+
 }  // namespace
+
+retropp::IntRect cursorArea(SpriteCoordinate at, SpriteId sprite) {
+    const Sprite&    shape = getSprite(sprite);
+    const SpriteSlot slot{.y = at.y, .x = at.x, .spriteId = sprite};
+    int left = std::numeric_limits<int>::max();
+    int top = std::numeric_limits<int>::max();
+    int right = std::numeric_limits<int>::min();
+    int bottom = std::numeric_limits<int>::min();
+    for (const SpritePart& part : shape.parts) {
+        const SpritePosition placed = spritePartPosition(slot, shape, part);
+        const int x = static_cast<int>(placed.x) - render::kSpriteScreenOffsetX;
+        const int y = static_cast<int>(placed.y) - render::kSpriteScreenOffsetY;
+        left   = std::min(left, x);
+        top    = std::min(top, y);
+        right  = std::max(right, x + render::kSpriteSizePx);
+        bottom = std::max(bottom, y + render::kSpriteSizePx);
+    }
+    return retropp::IntRect{.x = left, .y = top, .width = right - left, .height = bottom - top};
+}
+
+std::optional<std::uint8_t> cursorChoiceAt(std::span<const SpriteCoordinate> coords, SpriteId sprite,
+                                            int x, int y) {
+    for (std::size_t i = 0; i < coords.size(); ++i) {
+        if (covers(cursorArea(coords[i], sprite), x, y)) {
+            return static_cast<std::uint8_t>(i);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::uint8_t> riseChoiceAt(int x, int y) {
+    constexpr int kCell = 8;
+    constexpr std::size_t kCols = std::size(kRiseValueCols);
+    for (std::size_t row = 0; row < std::size(kRiseValueRows); ++row) {
+        const int top = static_cast<int>(kRiseValueRows[row]) * kCell;
+        if (y < top || y >= top + kCell) {
+            continue;
+        }
+        for (std::size_t col = 0; col < kCols; ++col) {
+            const int left = static_cast<int>(kRiseValueCols[col]) * kCell - kRiseChoiceLeftOfCell;
+            if (x >= left && x < left + kRiseChoiceWidth) {
+                return static_cast<std::uint8_t>(row * kCols + col);
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+bool selectionArrowsShown(const GameContext& game) {
+    if (game.multiplayer.isMultiplayer) {
+        return false;
+    }
+    switch (game.flow.gameState) {
+        case GameState::SELECT_GAME_TYPE:
+        case GameState::SELECT_MUSIC_TYPE:
+        case GameState::TYPE_A_LEVEL_SELECTION:
+        case GameState::TYPE_B_LEVEL_SELECTION:
+        case GameState::TYPE_B_HEIGHT_SELECTION:
+        case GameState::TYPE_C_LEVEL_SELECTION:
+        case GameState::TYPE_C_RISE_SELECTION:
+            return true;
+        default:
+            return false;
+    }
+}
+
+std::optional<MusicType> musicTypeAt(int x, int y, bool showSection) {
+    const int drop = showSection ? kConfigSectionShiftPixels : 0;
+    const std::optional<std::uint8_t> index =
+        cursorChoiceAt(kMusicTypeSpriteCoordinates, SpriteId::A_TYPE, x, y - drop);
+    if (!index) {
+        return std::nullopt;
+    }
+    return static_cast<MusicType>(static_cast<std::uint8_t>(MusicType::MUSIC_A) + *index);
+}
 
 void layOutConfigSection(BackgroundMap& map) {
     for (std::size_t row = 0; row < kTilemapScreenRows; ++row) {
@@ -378,6 +570,7 @@ void initConfigScreen(GameContext& game, bool showSection, bool showGrid) {
     // Then the shared screen body.
     game.link.serialEnabled = false;
     game.link.staged        = 0;
+    game.selectionScreens.mouseHere = mouseHereOnOpening(game.joypad.pointer);
     loadConfigScreenBody(game, showSection, showGrid);
 }
 
@@ -391,10 +584,52 @@ void selectGameType(GameContext& game, bool showSection, bool showGrid) {
 
     SpriteSlot& cursor = game.spriteRenderer.slots[kSlot1];
 
-    if (pressed(game, Action::Start)) {
+    // Each way out leaves the cursor drawn rather than wherever the blink had got to.
+    const auto start = [&] {
         game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
         game.flow.gameState   = difficultyScreenFor(game.flow.gameType);
-        cursor.hidden = false;
+        cursor.hidden         = false;
+    };
+    // The game-type screen is the top of the selection flow, so there is nowhere above it but the title
+    // screen. The level, height and rise pickers Back down to the config screen and the music screen Backs
+    // here, so this last link closes the whole chain: a player can leave the menu with B and reach the
+    // settings or the quit option without playing a round to do it. The cartridge has no way back to the
+    // title from here; the port adds it, for one player, as the music screen's Back is. The title init
+    // cues its own music, so nothing is owed here beyond the state change.
+    const bool canGoBack = !game.multiplayer.isMultiplayer;
+    const auto back      = [&] {
+        game.flow.gameState = GameState::INIT_TITLE_SCREEN;
+        cursor.hidden       = false;
+    };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse). In one-player play the back arrow and the
+    // right button go back, and the forward arrow is Start. A click on a game type moves the cursor to it, and
+    // on the one it is on does nothing. A click on the music box goes down to it as Confirm does, past the
+    // third section when there is one, with the cursor on the choice clicked.
+    if (canGoBack) {
+        switch (arrowsFrame(game)) {
+            case ArrowClick::BACK:    back(); return;
+            case ArrowClick::FORWARD: start(); return;
+            case ArrowClick::NONE:    break;
+        }
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<GameType> type = gameTypeAt(click->x, click->y, showSection, showGrid)) {
+            moveGameType(game, *type, showGrid);
+            renderCursors(game);
+            return;
+        }
+        if (const std::optional<MusicType> music = musicTypeAt(click->x, click->y, showSection)) {
+            game.flow.gameState = GameState::SELECT_MUSIC_TYPE;
+            cursor.hidden       = false;
+            moveMusicType(game, *music, showSection);
+            renderCursors(game);
+            return;
+        }
+    }
+
+    if (pressed(game, Action::Start)) {
+        start();
         return;
     }
     if (pressed(game, Action::Confirm)) {
@@ -404,16 +639,8 @@ void selectGameType(GameContext& game, bool showSection, bool showGrid) {
         cursor.hidden = false;
         return;
     }
-    if (pressed(game, Action::Back) && !game.multiplayer.isMultiplayer) {
-        // The game-type screen is the top of the selection flow, so there is nowhere above it but the
-        // title screen. The level / height / rise pickers already Back down to the config screen and the
-        // music screen Backs here, so this last link closes the whole chain: a player can leave the menu
-        // with B and reach the settings or the quit option without wasting a round to do it. New to the
-        // port — the cartridge had no way back to the title from here. Gated to one player, as the music
-        // screen's Back is. The title init re-cues its own music, so nothing is owed here beyond the
-        // state change.
-        game.flow.gameState = GameState::INIT_TITLE_SCREEN;
-        cursor.hidden       = false;
+    if (canGoBack && pressed(game, Action::Back)) {
+        back();
         return;
     }
     // Every d-pad path — including the end-stops that change nothing — leaves through the shared exit
@@ -432,18 +659,14 @@ void selectGameType(GameContext& game, bool showSection, bool showGrid) {
                      : (direction == Action::MenuRight  ? GameType::TYPE_B
                         : direction == Action::MenuLeft ? GameType::TYPE_A
                                                         : game.flow.gameType);
-        if (next != game.flow.gameType) {
-            game.flow.gameType    = next;
-            game.audioCues.square = SquareSfxId::TINK;
-            placeGameTypeCursor(game, showGrid);
-        }
+        moveGameType(game, next, showGrid);
         break;
     }
 
     renderCursors(game);
 }
 
-void selectMusicType(GameContext& game, bool showSection) {
+void selectMusicType(GameContext& game, bool showSection, bool showGrid) {
     // GameState_0F (tetris.asm:3181-3246): the music-type selector (slot 0), a 2x2 grid over cursor
     // tiles $1C-$1F ($1C $1D / $1E $1F). Start and Confirm share the game-type screen's advance path.
     // Back returns to game-type selection in one-player (unhiding this cursor); in two-player it is
@@ -453,13 +676,52 @@ void selectMusicType(GameContext& game, bool showSection) {
 
     SpriteSlot& cursor = game.spriteRenderer.slots[kSlot0];
 
-    if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
+    const auto start = [&] {
         game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
         game.flow.gameState   = difficultyScreenFor(game.flow.gameType);
-        cursor.hidden = false;
+        cursor.hidden         = false;
+    };
+    const bool onePlayer = !game.multiplayer.isMultiplayer;
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse). In one-player play the back arrow and the
+    // right button go back a section, and the forward arrow is Start. A click on a music moves the cursor to
+    // it, and on the one it is on does nothing; on the two-player screen that click is the confirm, which
+    // selectTwoPlayerMusic takes before this runs. In one player a click on the game-type box goes back up to
+    // it, past the third section when there is one, with the cursor on the type clicked; in two player the
+    // game type is not chosen and the click does nothing.
+    if (onePlayer) {
+        switch (arrowsFrame(game)) {
+            case ArrowClick::BACK:
+                game.flow.gameState =
+                    showSection ? GameState::SELECT_MODE_OPTION : GameState::SELECT_GAME_TYPE;
+                cursor.hidden = false;
+                return;
+            case ArrowClick::FORWARD: start(); return;
+            case ArrowClick::NONE:    break;
+        }
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<MusicType> music = musicTypeAt(click->x, click->y, showSection)) {
+            moveMusicType(game, *music, showSection);
+            renderCursors(game);
+            return;
+        }
+        const std::optional<GameType> type =
+            onePlayer ? gameTypeAt(click->x, click->y, showSection, showGrid) : std::nullopt;
+        if (type) {
+            game.flow.gameState = GameState::SELECT_GAME_TYPE;
+            cursor.hidden       = false;
+            moveGameType(game, *type, showGrid);
+            renderCursors(game);
+            return;
+        }
+    }
+
+    if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
+        start();
         return;
     }
-    if (pressed(game, Action::Back) && !game.multiplayer.isMultiplayer) {
+    if (pressed(game, Action::Back) && onePlayer) {
         // One section back, which is the third one when the screen has grown it.
         game.flow.gameState =
             showSection ? GameState::SELECT_MODE_OPTION : GameState::SELECT_GAME_TYPE;
@@ -467,8 +729,7 @@ void selectMusicType(GameContext& game, bool showSection) {
         return;
     }
 
-    const auto before = static_cast<std::uint8_t>(game.flow.musicType);
-    std::uint8_t value = before;
+    std::uint8_t value = static_cast<std::uint8_t>(game.flow.musicType);
     if (pressed(game, Action::MenuRight)) {
         if (value != 0x1D && value != 0x1F) ++value;
     } else if (pressed(game, Action::MenuLeft)) {
@@ -478,12 +739,7 @@ void selectMusicType(GameContext& game, bool showSection) {
     } else if (pressed(game, Action::MenuDown)) {
         if (value < kMusicGridSecondRow) value += 0x02;
     }
-    if (value != before) {
-        game.flow.musicType = static_cast<MusicType>(value);
-        positionMusicTypeSprite(game, /*playSfx=*/true);
-        followMusicBox(game, showSection);
-        switchMusic(game);
-    }
+    moveMusicType(game, static_cast<MusicType>(value), showSection);
 
     // The shared d-pad exit. The original's down-boundary case reaches the game-type screen's copy
     // of this redraw rather than its own (`jp z, GameState_0E.out`, :3201 — the disassembly notes
@@ -515,6 +771,7 @@ void initTypeADifficultyScreen(GameContext& game, const TopScoresRefresh& refres
     // top score, which routes straight to name entry. No art load here: the config screen this is
     // entered from already loaded the gameplay set, and the original does not reload it (:3318-3320).
     loadScreenTilemap(game.display, kTypeADifficultyTilemap);  // (:3319-3320)
+    game.selectionScreens.mouseHere = mouseHereOnOpening(game.joypad.pointer);  // the arrows (menu_screens.h)
     extendHeadingStripForHeart(game);
     clearOamObjects(game);  // ClearTopScoreFields is a top-score render seam (no sim effect)
     loadSceneSprites(game.spriteRenderer, typeADifficultySprites());  // Data_26DB: 1 digit cursor
@@ -537,6 +794,7 @@ void initTypeCDifficultyScreen(GameContext& game, const TopScoresRefresh& refres
     // it takes the screen built for two: the same frame, the same level box, the same right-hand box
     // with three compartments a row.
     loadScreenTilemap(game.display, kTypeBDifficultyTilemap);
+    game.selectionScreens.mouseHere = mouseHereOnOpening(game.joypad.pointer);  // the arrows (menu_screens.h)
 
     // The backdrop names the mode it was drawn for, in its top-left corner, and labels its right-hand
     // box for what Type B puts there. Type C borrows the screen but neither word, so both are written
@@ -590,22 +848,51 @@ void selectTypeCLevel(GameContext& game, const TopScoresRefresh& refresh) {
     // unhides the cursor, as Type B's do.
     blinkCursor(game, kSlot0);
 
+    const auto start = [&] { setStateAndShowCursor(game, GameState::INIT_GAME, kSlot0); };
+    const auto toRise = [&] {
+        setStateAndShowCursor(game, GameState::TYPE_C_RISE_SELECTION, kSlot0);
+        game.screens.cursorVisible = true;
+    };
+    const auto back = [&] { setStateAndShowCursor(game, GameState::INIT_TYPE_SELECTION, kSlot0); };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse and § The arrows): the back arrow and the right
+    // button go back, the forward arrow is Start, and a click on the cursor's own choice does nothing.
+    // A click on the rise box goes on to it as Confirm does, with the highlight on the rise clicked.
+    switch (arrowsFrame(game)) {
+        case ArrowClick::BACK:    back(); return;
+        case ArrowClick::FORWARD: start(); return;
+        case ArrowClick::NONE:    break;
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<std::uint8_t> level = cursorChoiceAt(
+                kTypeBLevelCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            moveDigit(game, game.flow.typeCLevel, *level, kSlot0, kTypeBLevelCursorCoordinates,
+                      refresh);
+            renderCursors(game);
+            return;
+        }
+        if (const std::optional<std::uint8_t> rise = riseChoiceAt(click->x, click->y)) {
+            toRise();
+            moveRise(game, *rise, refresh);
+            renderCursors(game);
+            return;
+        }
+    }
+
     if (pressed(game, Action::Start)) {
-        setStateAndShowCursor(game, GameState::INIT_GAME, kSlot0);
+        start();
         return;
     }
     if (pressed(game, Action::Confirm)) {
-        setStateAndShowCursor(game, GameState::TYPE_C_RISE_SELECTION, kSlot0);
-        game.screens.cursorVisible = true;
+        toRise();
         return;
     }
     if (pressed(game, Action::Back)) {
-        setStateAndShowCursor(game, GameState::INIT_TYPE_SELECTION, kSlot0);
+        back();
         return;
     }
 
-    const std::uint8_t before = game.flow.typeCLevel;
-    std::uint8_t value = before;
+    std::uint8_t value = game.flow.typeCLevel;
     if (pressed(game, Action::MenuRight)) {
         if (value != 9) ++value;
     } else if (pressed(game, Action::MenuLeft)) {
@@ -615,11 +902,7 @@ void selectTypeCLevel(GameContext& game, const TopScoresRefresh& refresh) {
     } else if (pressed(game, Action::MenuDown)) {
         if (value < 5) value += 5;
     }
-    if (value != before) {
-        game.flow.typeCLevel = value;
-        updateDigitCursor(game, kSlot0, kTypeBLevelCursorCoordinates, value, /*playSfx=*/true);
-        if (refresh) refresh(game);
-    }
+    moveDigit(game, game.flow.typeCLevel, value, kSlot0, kTypeBLevelCursorCoordinates, refresh);
 
     renderCursors(game);
 }
@@ -633,19 +916,49 @@ void selectTypeCRise(GameContext& game, const TopScoresRefresh& refresh) {
     // is left alone and stays drawn, the way Type B leaves whichever cursor is not being walked.
     blinkScreenCursor(game);
 
-    if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
+    const auto start = [&] {
         game.screens.cursorVisible = true;
         game.flow.gameState        = GameState::INIT_GAME;
+    };
+    const auto back = [&] {
+        game.screens.cursorVisible = true;
+        setStateAndShowCursor(game, GameState::TYPE_C_LEVEL_SELECTION, kSlot0);
+    };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse and § The arrows): the back arrow and the right
+    // button go back, the forward arrow is Start, and a click on the cursor's own choice does nothing.
+    // A click on the level box goes back to it as Back does, with the cursor on the level clicked.
+    switch (arrowsFrame(game)) {
+        case ArrowClick::BACK:    back(); return;
+        case ArrowClick::FORWARD: start(); return;
+        case ArrowClick::NONE:    break;
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<std::uint8_t> rise = riseChoiceAt(click->x, click->y)) {
+            moveRise(game, *rise, refresh);
+            renderCursors(game);
+            return;
+        }
+        if (const std::optional<std::uint8_t> level = cursorChoiceAt(
+                kTypeBLevelCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            back();
+            moveDigit(game, game.flow.typeCLevel, *level, kSlot0, kTypeBLevelCursorCoordinates,
+                      refresh);
+            renderCursors(game);
+            return;
+        }
+    }
+
+    if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
+        start();
         return;
     }
     if (pressed(game, Action::Back)) {
-        game.screens.cursorVisible = true;
-        setStateAndShowCursor(game, GameState::TYPE_C_LEVEL_SELECTION, kSlot0);
+        back();
         return;
     }
 
-    const std::uint8_t before = game.flow.typeCRise;
-    std::uint8_t value = before;
+    std::uint8_t value = game.flow.typeCRise;
     if (pressed(game, Action::MenuRight)) {
         if (value % kTypeCRiseGridCols != kTypeCRiseGridCols - 1) ++value;
     } else if (pressed(game, Action::MenuLeft)) {
@@ -655,12 +968,7 @@ void selectTypeCRise(GameContext& game, const TopScoresRefresh& refresh) {
     } else if (pressed(game, Action::MenuDown)) {
         if (value < kTypeCRiseGridCols) value += kTypeCRiseGridCols;
     }
-    if (value != before) {
-        game.flow.typeCRise        = value;
-        game.screens.cursorVisible = true;  // a move shows the value it lands on, then blinks on
-        game.audioCues.square      = SquareSfxId::TINK;
-        if (refresh) refresh(game);
-    }
+    moveRise(game, value, refresh);
 
     renderCursors(game);
 }
@@ -672,17 +980,40 @@ void selectTypeALevel(GameContext& game, const TopScoresRefresh& refresh) {
     // move repositions the cursor and refreshes the top scores.
     blinkCursor(game, kSlot0);
 
-    if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
+    const auto start = [&] {
         game.flow.gameState = GameState::INIT_GAME;  // GameState_10.nextState — no cursor unhide
+    };
+    const auto back = [&] {
+        game.flow.gameState = GameState::INIT_TYPE_SELECTION;  // no cursor unhide
+    };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse and § The arrows): the back arrow and the right
+    // button go back, the forward arrow is Start, and a click on the cursor's own choice does nothing.
+    switch (arrowsFrame(game)) {
+        case ArrowClick::BACK:    back(); return;
+        case ArrowClick::FORWARD: start(); return;
+        case ArrowClick::NONE:    break;
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<std::uint8_t> level = cursorChoiceAt(
+                kTypeALevelCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            moveDigit(game, game.flow.typeALevel, *level, kSlot0, kTypeALevelCursorCoordinates,
+                      refresh);
+            renderCursors(game);
+            return;
+        }
+    }
+
+    if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
+        start();
         return;
     }
     if (pressed(game, Action::Back)) {
-        game.flow.gameState = GameState::INIT_TYPE_SELECTION;  // no cursor unhide
+        back();
         return;
     }
 
-    const std::uint8_t before = game.flow.typeALevel;
-    std::uint8_t value = before;
+    std::uint8_t value = game.flow.typeALevel;
     if (pressed(game, Action::MenuRight)) {
         if (value != 9) ++value;
     } else if (pressed(game, Action::MenuLeft)) {
@@ -692,11 +1023,8 @@ void selectTypeALevel(GameContext& game, const TopScoresRefresh& refresh) {
     } else if (pressed(game, Action::MenuDown)) {
         if (value < 5) value += 5;
     }
-    if (value != before) {
-        game.flow.typeALevel = value;
-        updateDigitCursor(game, kSlot0, kTypeALevelCursorCoordinates, value, /*playSfx=*/true);
-        if (refresh) refresh(game);  // UpdateTypeATopScores
-    }
+    // UpdateTypeATopScores is the refresh.
+    moveDigit(game, game.flow.typeALevel, value, kSlot0, kTypeALevelCursorCoordinates, refresh);
 
     renderCursors(game);  // .renderCursor (:3386-3388), the exit every d-pad path converges on
 }
@@ -706,6 +1034,7 @@ void initTypeBDifficultyScreen(GameContext& game, const TopScoresRefresh& refres
     // level (slot 0) and the starting garbage height (slot 1). Same shape as the Type A init, but with
     // no separate top-score-field clear (the Type B refresh does its own) and two cursors seeded.
     loadScreenTilemap(game.display, kTypeBDifficultyTilemap);  // (:3410-3411)
+    game.selectionScreens.mouseHere = mouseHereOnOpening(game.joypad.pointer);  // the arrows (menu_screens.h)
     extendHeadingStripForHeart(game);
     clearOamObjects(game);
     loadSceneSprites(game.spriteRenderer, typeBDifficultySprites());  // Data_26E1: 2 digit cursors
@@ -731,21 +1060,52 @@ void selectTypeBLevel(GameContext& game, const TopScoresRefresh& refresh) {
     // config screen; each transition unhides the cursor.
     blinkCursor(game, kSlot0);
 
+    const auto start    = [&] { setStateAndShowCursor(game, GameState::INIT_GAME, kSlot0); };
+    const auto toHeight = [&] {
+        setStateAndShowCursor(game, GameState::TYPE_B_HEIGHT_SELECTION, kSlot0);
+    };
+    const auto back = [&] { setStateAndShowCursor(game, GameState::INIT_TYPE_SELECTION, kSlot0); };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse and § The arrows): the back arrow and the right
+    // button go back, the forward arrow is Start, and a click on the cursor's own choice does nothing.
+    // A click on the height box goes on to it as Confirm does, with the cursor on the height clicked.
+    switch (arrowsFrame(game)) {
+        case ArrowClick::BACK:    back(); return;
+        case ArrowClick::FORWARD: start(); return;
+        case ArrowClick::NONE:    break;
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<std::uint8_t> level = cursorChoiceAt(
+                kTypeBLevelCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            moveDigit(game, game.flow.typeBLevel, *level, kSlot0, kTypeBLevelCursorCoordinates,
+                      refresh);
+            renderCursors(game);
+            return;
+        }
+        if (const std::optional<std::uint8_t> height = cursorChoiceAt(
+                kTypeBStartHeightCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            toHeight();
+            moveDigit(game, game.flow.typeBStartHeight, *height, kSlot1,
+                      kTypeBStartHeightCursorCoordinates, refresh);
+            renderCursors(game);
+            return;
+        }
+    }
+
     if (pressed(game, Action::Start)) {
-        setStateAndShowCursor(game, GameState::INIT_GAME, kSlot0);
+        start();
         return;
     }
     if (pressed(game, Action::Confirm)) {
-        setStateAndShowCursor(game, GameState::TYPE_B_HEIGHT_SELECTION, kSlot0);
+        toHeight();
         return;
     }
     if (pressed(game, Action::Back)) {
-        setStateAndShowCursor(game, GameState::INIT_TYPE_SELECTION, kSlot0);
+        back();
         return;
     }
 
-    const std::uint8_t before = game.flow.typeBLevel;
-    std::uint8_t value = before;
+    std::uint8_t value = game.flow.typeBLevel;
     if (pressed(game, Action::MenuRight)) {
         if (value != 9) ++value;
     } else if (pressed(game, Action::MenuLeft)) {
@@ -755,11 +1115,8 @@ void selectTypeBLevel(GameContext& game, const TopScoresRefresh& refresh) {
     } else if (pressed(game, Action::MenuDown)) {
         if (value < 5) value += 5;
     }
-    if (value != before) {
-        game.flow.typeBLevel = value;
-        updateDigitCursor(game, kSlot0, kTypeBLevelCursorCoordinates, value, /*playSfx=*/true);
-        if (refresh) refresh(game);  // UpdateTypeBTopScores
-    }
+    // UpdateTypeBTopScores is the refresh.
+    moveDigit(game, game.flow.typeBLevel, value, kSlot0, kTypeBLevelCursorCoordinates, refresh);
 
     renderCursors(game);  // the shared d-pad exit (:3488)
 }
@@ -770,17 +1127,47 @@ void selectTypeBHeight(GameContext& game, const TopScoresRefresh& refresh) {
     // unhides the cursor.
     blinkCursor(game, kSlot1);
 
+    const auto start = [&] { setStateAndShowCursor(game, GameState::INIT_GAME, kSlot1); };
+    const auto back  = [&] {
+        setStateAndShowCursor(game, GameState::TYPE_B_LEVEL_SELECTION, kSlot1);
+    };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse and § The arrows): the back arrow and the right
+    // button go back, the forward arrow is Start, and a click on the cursor's own choice does nothing.
+    // A click on the level box goes back to it as Back does, with the cursor on the level clicked.
+    switch (arrowsFrame(game)) {
+        case ArrowClick::BACK:    back(); return;
+        case ArrowClick::FORWARD: start(); return;
+        case ArrowClick::NONE:    break;
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<std::uint8_t> height = cursorChoiceAt(
+                kTypeBStartHeightCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            moveDigit(game, game.flow.typeBStartHeight, *height, kSlot1,
+                      kTypeBStartHeightCursorCoordinates, refresh);
+            renderCursors(game);
+            return;
+        }
+        if (const std::optional<std::uint8_t> level = cursorChoiceAt(
+                kTypeBLevelCursorCoordinates, SpriteId::DIGIT_0, click->x, click->y)) {
+            back();
+            moveDigit(game, game.flow.typeBLevel, *level, kSlot0, kTypeBLevelCursorCoordinates,
+                      refresh);
+            renderCursors(game);
+            return;
+        }
+    }
+
     if (pressed(game, Action::Start) || pressed(game, Action::Confirm)) {
-        setStateAndShowCursor(game, GameState::INIT_GAME, kSlot1);
+        start();
         return;
     }
     if (pressed(game, Action::Back)) {
-        setStateAndShowCursor(game, GameState::TYPE_B_LEVEL_SELECTION, kSlot1);
+        back();
         return;
     }
 
-    const std::uint8_t before = game.flow.typeBStartHeight;
-    std::uint8_t value = before;
+    std::uint8_t value = game.flow.typeBStartHeight;
     if (pressed(game, Action::MenuRight)) {
         if (value != 5) ++value;
     } else if (pressed(game, Action::MenuLeft)) {
@@ -790,11 +1177,9 @@ void selectTypeBHeight(GameContext& game, const TopScoresRefresh& refresh) {
     } else if (pressed(game, Action::MenuDown)) {
         if (value < 3) value += 3;
     }
-    if (value != before) {
-        game.flow.typeBStartHeight = value;
-        updateDigitCursor(game, kSlot1, kTypeBStartHeightCursorCoordinates, value, /*playSfx=*/true);
-        if (refresh) refresh(game);  // UpdateTypeBTopScores
-    }
+    // UpdateTypeBTopScores is the refresh.
+    moveDigit(game, game.flow.typeBStartHeight, value, kSlot1, kTypeBStartHeightCursorCoordinates,
+              refresh);
 
     renderCursors(game);  // the shared d-pad exit (:3551)
 }
@@ -812,10 +1197,39 @@ void selectModeOption(GameContext& game) {
         game.flow.gameState        = next;
     };
 
-    if (pressed(game, Action::Start)) {
+    const auto start = [&] {
         game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
         leaveFor(game.flow.gameType == GameType::TYPE_A ? GameState::INIT_TYPE_A_DIFFICULTY
                                                         : GameState::INIT_TYPE_B_DIFFICULTY);
+    };
+    // The chosen label onto the other one, with TINK. Nothing when it is already there.
+    const auto choose = [&](bool right) {
+        if (right == game.screens.modeOptionRight) {
+            return;
+        }
+        game.screens.modeOptionRight = right;
+        game.audioCues.square        = SquareSfxId::TINK;
+    };
+
+    // The mouse, ahead of the buttons (menu_screens.h § The mouse): a click on a label, either half of
+    // the section's choice row (render::configSectionChoiceAt).
+    if (rightClick(game)) {
+        leaveFor(GameState::SELECT_GAME_TYPE);
+        return;
+    }
+    if (const std::optional<retropp::Vec2i> click = leftClick(game)) {
+        if (const std::optional<bool> right = render::configSectionChoiceAt(click->x, click->y)) {
+            if (*right == game.screens.modeOptionRight) {
+                start();
+                return;
+            }
+            choose(*right);
+            return;
+        }
+    }
+
+    if (pressed(game, Action::Start)) {
+        start();
         return;
     }
     if (pressed(game, Action::Confirm)) {
@@ -828,11 +1242,9 @@ void selectModeOption(GameContext& game) {
     }
 
     if (pressed(game, Action::MenuRight) && !game.screens.modeOptionRight) {
-        game.screens.modeOptionRight = true;
-        game.audioCues.square        = SquareSfxId::TINK;
+        choose(true);
     } else if (pressed(game, Action::MenuLeft) && game.screens.modeOptionRight) {
-        game.screens.modeOptionRight = false;
-        game.audioCues.square        = SquareSfxId::TINK;
+        choose(false);
     }
 }
 
@@ -852,8 +1264,9 @@ void installMenuScreenHandlers(GameStateDispatcher& dispatcher, const TopScoresR
     dispatcher.setHandler(GameState::SELECT_GAME_TYPE, [section, grid](GameContext& g) {
         selectGameType(g, section(), grid());
     });
-    dispatcher.setHandler(GameState::SELECT_MUSIC_TYPE,
-                          [section](GameContext& g) { selectMusicType(g, section()); });
+    dispatcher.setHandler(GameState::SELECT_MUSIC_TYPE, [section, grid](GameContext& g) {
+        selectMusicType(g, section(), grid());
+    });
     dispatcher.setHandler(GameState::SELECT_MODE_OPTION, selectModeOption);
     dispatcher.setHandler(GameState::INIT_TYPE_C_DIFFICULTY,
                           [typeC](GameContext& g) { initTypeCDifficultyScreen(g, typeC); });

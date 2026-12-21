@@ -15,6 +15,7 @@
 #include "render/components/page_arrows.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/yes_no_question.h"
 #include "render/palettes.h"                               // clampShadeRamp, kCustomRamp
@@ -90,15 +91,16 @@ std::string questionSecondLine(PaletteEditorQuestion q, std::uint8_t preset) {
     return "preset " + padded(preset, 2);
 }
 
-// The preset's number as two digits, dimmed while its slot is empty, so an unused slot reads as one
+// The preset selector, the shared one: `preset` and the slot's number as two digits, an arrow each way while the
+// slot has a neighbor that way, and the number dimmed while its slot is empty, so an unused slot reads as one
 // without consulting the actions below it.
-Sprites PresetNumber(std::uint8_t preset, const kirpich::CustomPalettes& palettes,
-                     const TileAtlas& atlas, std::uint8_t ramp) {
-    const std::string text  = padded(preset, 2);
-    const bool        empty = preset < 1 || preset > kirpich::kCustomPaletteSlotCount ||
+Sprites PresetSelector(std::uint8_t preset, const kirpich::CustomPalettes& palettes, const TileAtlas& atlas,
+                       std::uint8_t ramp) {
+    const bool empty = preset < 1 || preset > kirpich::kCustomPaletteSlotCount ||
                        !palettes.slots[preset - 1].present;
-    return empty ? DimGlyphs(text, kPresetValueX, kPresetY, kGlyph, atlas, ramp)
-                 : Glyphs(text, kPresetValueX, kPresetY, kGlyph, atlas, ramp);
+    return Selector(kPresetLayout, "preset", padded(preset, 2), static_cast<int>(preset) - 1,
+                    static_cast<int>(kirpich::kCustomPaletteSlotCount), /*locked=*/false, atlas, ramp,
+                    /*optionDimmed=*/empty);
 }
 
 // One action's label, dimmed while the action can do nothing.
@@ -199,16 +201,7 @@ retropp::DrawLayer Editor(const kirpich::PaletteEditorState& ui,
         PageArrows("editor", /*up=*/true, /*down=*/false, atlas, ramp),
         BackButton(ui.mouseHere, atlas, ramp),
         Heading(palettes, atlas, ramp),
-        Glyphs("preset", kLabelX, kPresetY, kGlyph, atlas, ramp),
-        PresetNumber(ui.preset, palettes, atlas, ramp),
-        systems::presetCanStep(ui.preset, &palettes, -1)
-            ? Arrow("preset-left", kPresetLeftArrowX, kPresetY, ArrowDirection::LEFT, kArrowZ,
-                    atlas, ramp)
-            : Sprites{},
-        systems::presetCanStep(ui.preset, &palettes, +1)
-            ? Arrow("preset-right", kPresetRightArrowX, kPresetY, ArrowDirection::RIGHT, kArrowZ,
-                    atlas, ramp)
-            : Sprites{},
+        PresetSelector(ui.preset, palettes, atlas, ramp),
         ActionLabel("load preset", PaletteEditorRow::LOAD, ui.preset, palettes, atlas, ramp),
         ActionLabel("save preset", PaletteEditorRow::SAVE, ui.preset, palettes, atlas, ramp),
         ActionLabel("clear preset", PaletteEditorRow::CLEAR, ui.preset, palettes, atlas, ramp),
