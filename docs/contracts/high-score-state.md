@@ -43,7 +43,9 @@ offset 0   3   6   9        15        21        27
   the pointer at +2 (the high pair) and compares high-pair-first (`:3744-3762`); ranks are reached by
   `inc de` ×3, which is what proves the three scores are contiguous.
 - **Name** — 6 charmap glyph bytes, first glyph at the lowest address, `$00`-delimited when the name
-  is shorter than six. The seed name is `"a"` followed by five `"…"` (`:3814-3823`).
+  is shorter than six. The seed name is `"a"` followed by five `"…"` (`:3814-3823`). The port prints a
+  rank's name whole when the rank holds a score and not at all when it does not, because `$00` is
+  also the digit `0` its name-digits setting puts on the wheel ([`../engine/high-score-state.md`](../engine/high-score-state.md#recording-a-score)).
 
 Rank 0 is the best score (displayed first), rank 2 the worst.
 
@@ -131,7 +133,9 @@ Re-implemented against this struct:
   `$FFC9`/`$FFCA` the WRAM cell; blink via `$FF9C` (the game-flow `blinkCounter`); the letter wheel runs
   `"a"`→…→`"×"` (heart mode swaps in `"♥"`)→`" "`→`"a"` (`:4025-4077`); A advances / submits past
   column 6, B retreats, START submits (`:4004-4017`, clears `hNewTopScore`, routes to state `$11`
-  Type A / `$13` Type B by `hGameType`). Key repeat via the game-flow `keyRepeatTimer`.
+  Type A / `$13` Type B by `hGameType`). Key repeat via the game-flow `keyRepeatTimer`. The port's
+  entry also takes typed text, Left and Right, and the mouse
+  ([`../engine/high-score-state.md`](../engine/high-score-state.md#typing-and-the-mouse)).
 
 ## Where the three rows are written, and to which grid
 

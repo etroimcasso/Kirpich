@@ -189,6 +189,7 @@ add_library(kirpich-lib STATIC
     render/dmg_mode.cpp
     render/ghost_piece.cpp
     render/heart_indicator.cpp
+    render/top_score_name_arrows.cpp
     render/type_c_difficulty.cpp
     vm/piece_random.cpp
     vm/garbage_fill.cpp

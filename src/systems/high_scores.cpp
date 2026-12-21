@@ -1,8 +1,11 @@
 #include "systems/high_scores.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include <kirpich/action.h>
 #include <kirpich/char_tile.h>
@@ -11,11 +14,14 @@
 
 #include "data/music.h"
 #include "data/sfx.h"
+#include "render/components/text_field.h"   // textFieldArrowAt, textFieldPlaceAt
+#include "render/top_score_name_arrows.h"   // topScoreNameLayout
 #include "retropp/input.h"  // actionId
 #include "state/high_score_state.h"
+#include "systems/back_button.h"   // mouseHereNow
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
-#include "systems/input.h"         // keyRepeatFire
+#include "systems/input.h"         // keyRepeatFire, PointerState
 #include "systems/menu_screens.h"  // switchMusic
 #include "systems/scoring.h"       // clearScoreAndStats
 
@@ -65,21 +71,27 @@ void printTopScore(GameContext& game, std::uint32_t score, std::size_t row) {
 }
 
 // UpdateTopScores .printTopScores (tetris.asm:3835-3885). Stage all three ranks: each score into its
-// row's digit cells, each name into its row's six name cells. A name is delimited by a zero glyph,
-// and the cells past the delimiter keep the empty-cell glyph.
+// row's digit cells, each name into its row's six name cells.
+//
+// The cartridge stops a name at the glyph $00, which leaves the cells of a rank nobody has reached
+// empty: the table starts zeroed, and a name it never received is six $00s. The port prints a rank's
+// name only when the rank holds a score, and then all six cells. The two agree on every name the
+// cartridge can hold, because a score inserts only when it beats one, so a rank with a name holds a
+// score above zero, and a name entered pads its unused cells with the empty-cell glyph, never $00. They
+// differ where the cartridge cannot reach: $00 is also the digit `0`, which the name-digits setting puts
+// on the wheel, and a name with a `0` in it is printed whole.
 void printSlice(GameContext& game, const Slice& slice) {
     for (std::size_t rank = 0; rank < kTopScoreRowCount; ++rank) {
         printTopScore(game, slice[rank].score, kTopScoreTopRow + rank);
     }
 
     for (std::size_t rank = 0; rank < kTopScoreRowCount; ++rank) {
+        if (slice[rank].score == 0) {
+            continue;
+        }
         const std::size_t row = kTopScoreTopRow + rank;
         for (std::size_t col = 0; col < kTopScoreNameLength; ++col) {
-            const std::uint8_t glyph = tile(slice[rank].name[col]);
-            if (glyph == 0) {
-                break;
-            }
-            game.field.board[row][kTopScoreNameCol + col] = glyph;
+            game.field.board[row][kTopScoreNameCol + col] = tile(slice[rank].name[col]);
         }
     }
 }
@@ -219,13 +231,129 @@ TopScoreEntry* namedEntry(GameContext& game) {
 // The map row the cursor sits on. The original starts at the bottom of the three staged rows and
 // steps up once per rank (:3952-3960), so rank 3 - the best entry - is the top row.
 std::size_t cursorRow(std::uint8_t rank) {
-    return kTopScoreTopRow + (kTopScoreRowCount - rank);
+    return topScoreNameRow(rank);
 }
 
 // PrintCharacter (tetris.asm:4114-4122): write one glyph into the displayed map. The original waits
 // for the scanline blanking interval first, which is timing, not state.
 void printCharacter(GameContext& game, std::size_t row, std::size_t col, CharTile glyph) {
     game.display.map[row][col] = tile(glyph);
+}
+
+// Whether `glyph` is on the wheel the entry turns: the letters, the period, the hyphen, the
+// multiplication sign, the heart in heart mode, the digits with `digits`, and the space.
+bool onWheel(CharTile glyph, bool heartMode, bool digits) {
+    const std::uint8_t g = tile(glyph);
+    if (g >= tile(CharTile::LETTER_A) && g <= tile(CharTile::MULTIPLICATION_SIGN)) {
+        return true;  // a-z, ".", "-", "×" are one run
+    }
+    if (glyph == CharTile::HEART) {
+        return heartMode;
+    }
+    if (g >= tile(CharTile::DIGIT_0) && g <= tile(CharTile::DIGIT_9)) {
+        return digits;
+    }
+    return glyph == CharTile::SPACE;
+}
+
+static_assert(static_cast<int>(CharTile::MULTIPLICATION_SIGN) - static_cast<int>(CharTile::LETTER_A) == 28,
+              "a to z, the period, the hyphen and the multiplication sign are one run of glyphs");
+
+// Turn the picked cell's letter one step, Up's way for a positive `delta`. A cell holding a glyph off
+// the wheel - an empty cell - turns as the space does.
+void turnCell(GameContext& game, TopScoreEntry& entry, int delta, bool digits) {
+    const std::size_t col  = game.highScores.nameEntryColumn;
+    const bool        hearts = game.flow.heartMode != 0;
+    const CharTile    from = onWheel(entry.name[col], hearts, digits) ? entry.name[col] : CharTile::SPACE;
+    entry.name[col] = delta > 0 ? wheelUp(from, skipGlyph(game), digits) : wheelDown(from, skipGlyph(game), digits);
+}
+
+// Settle the picked cell's glyph into the map, so a blink cannot leave a space behind, and pick `next`.
+void pickColumn(GameContext& game, const TopScoreEntry& entry, std::size_t row, std::size_t next) {
+    const std::size_t col = game.highScores.nameEntryColumn;
+    printCharacter(game, row, kTopScoreNameCol + col, entry.name[col]);
+    game.highScores.nameEntryColumn = static_cast<std::uint8_t>(next);
+}
+
+// The first cell after the last one something is in, held to the last cell.
+std::size_t endOfName(const TopScoreEntry& entry) {
+    std::size_t end = kTopScoreNameLength;
+    while (end > 0 && entry.name[end - 1] == CharTile::ELLIPSIS) {
+        --end;
+    }
+    return std::min(end, kTopScoreNameLength - 1);
+}
+
+// The glyph the next character of `typed` writes, and how many bytes the character is. A letter is
+// written as its small letter, which is the glyph the font draws for both; the multiplication sign and
+// the heart arrive as their UTF-8 forms. Every other character, a multi-byte one included, has no glyph.
+struct TypedCharacter {
+    std::optional<CharTile> glyph;
+    std::size_t             length = 1;
+};
+
+constexpr std::string_view kTypedMultiplicationSign = "\xC3\x97";  // U+00D7
+constexpr std::string_view kTypedHeart              = "\xE2\x99\xA5";  // U+2665
+
+TypedCharacter nextTyped(std::string_view typed) {
+    const auto lead = static_cast<unsigned char>(typed.front());
+    if (lead < 0x80U) {
+        const char c = static_cast<char>(lead);
+        if (c >= 'a' && c <= 'z') {
+            return {static_cast<CharTile>(tile(CharTile::LETTER_A) + (c - 'a'))};
+        }
+        if (c >= 'A' && c <= 'Z') {
+            return {static_cast<CharTile>(tile(CharTile::LETTER_A) + (c - 'A'))};
+        }
+        if (c >= '0' && c <= '9') {
+            return {static_cast<CharTile>(tile(CharTile::DIGIT_0) + (c - '0'))};
+        }
+        switch (c) {
+            case '.': return {CharTile::PERIOD};
+            case '-': return {CharTile::HYPHEN};
+            case ' ': return {CharTile::SPACE};
+            default:  return {};
+        }
+    }
+    if (typed.starts_with(kTypedMultiplicationSign)) {
+        return {CharTile::MULTIPLICATION_SIGN, kTypedMultiplicationSign.size()};
+    }
+    if (typed.starts_with(kTypedHeart)) {
+        return {CharTile::HEART, kTypedHeart.size()};
+    }
+    // Any other byte of a multi-byte character. Each is read and dropped on its own, so the whole
+    // character goes: none of its bytes is below 0x80, and none starts either sequence above.
+    return {};
+}
+
+// What the keyboard typed this frame, written into the name as a text field writes it.
+void typeIntoName(GameContext& game, TopScoreEntry& entry, std::size_t row, bool digits) {
+    const bool       hearts = game.flow.heartMode != 0;
+    std::string_view typed{game.joypad.typed.begin(), game.joypad.typed.size()};
+    while (!typed.empty()) {
+        if (typed.front() == '\b') {
+            typed.remove_prefix(1);
+            const std::size_t col = game.highScores.nameEntryColumn;
+            if (entry.name[col] == CharTile::ELLIPSIS) {
+                if (col == 0) {
+                    continue;
+                }
+                pickColumn(game, entry, row, col - 1);
+            }
+            entry.name[game.highScores.nameEntryColumn] = CharTile::ELLIPSIS;
+            continue;
+        }
+        const TypedCharacter next = nextTyped(typed);
+        typed.remove_prefix(next.length);
+        if (!next.glyph || !onWheel(*next.glyph, hearts, digits)) {
+            continue;
+        }
+        const std::size_t col = game.highScores.nameEntryColumn;
+        entry.name[col]       = *next.glyph;
+        if (col + 1 < kTopScoreNameLength) {
+            pickColumn(game, entry, row, col + 1);
+        }
+    }
 }
 
 // .submitName (tetris.asm:4004-4017): print the glyph the cursor is on so a blink cannot leave a
@@ -253,6 +381,80 @@ void submitName(GameContext& game, TopScoreEntry& entry, std::size_t row, std::s
             game.flow.gameState = GameState::TYPE_A_LEVEL_SELECTION;
             break;
     }
+}
+
+// .pressedA (:4079-4100): settle the current glyph, then step right. Stepping off the last column
+// submits instead - and the original leaves the column where it was when it does.
+void forward(GameContext& game, TopScoreEntry& entry, std::size_t row, const TopScoreSaved& saved) {
+    const std::size_t col = game.highScores.nameEntryColumn;
+    printCharacter(game, row, kTopScoreNameCol + col, entry.name[col]);
+    game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
+
+    const std::size_t next = col + 1;
+    if (next == kTopScoreNameLength) {
+        submitName(game, entry, row, col, saved);
+        return;
+    }
+
+    game.highScores.nameEntryColumn = static_cast<std::uint8_t>(next);
+    if (entry.name[next] == CharTile::ELLIPSIS) {
+        entry.name[next] = CharTile::LETTER_A;  // nothing entered here yet - start at "a"
+    }
+}
+
+// .pressedB (:4102-4112): settle the current glyph and step left. The first column is the left edge;
+// there is no sound on this one and no seeding.
+void back(GameContext& game, const TopScoreEntry& entry, std::size_t row) {
+    const std::size_t col = game.highScores.nameEntryColumn;
+    if (col == 0) {
+        return;
+    }
+    pickColumn(game, entry, row, col - 1);
+}
+
+// The mouse's part of the frame. Keeps whether the mouse is over the picture, which is when the arrows
+// are drawn, and acts on a click. Returns whether a click acted, which makes it the frame's input.
+bool pointerFrame(GameContext& game, TopScoreEntry& entry, std::size_t row, const TopScoreSaved& saved,
+                  bool digits) {
+    const PointerState& mouse = game.joypad.pointer;
+    bool&               here  = game.selectionScreens.mouseHere;
+    here                      = mouseHereNow(here, mouse);
+    if (!mouse.onScreen) {
+        return false;
+    }
+    if (mouse.rightClicked) {
+        back(game, entry, row);
+        return true;
+    }
+    if (!mouse.clicked) {
+        return false;
+    }
+
+    const render::TextFieldLayout layout = render::topScoreNameLayout(game.highScores.newScoreRank);
+    const std::size_t             col    = game.highScores.nameEntryColumn;
+    const int                     x      = mouse.cursor.x;
+    const int                     y      = mouse.cursor.y;
+    if (const int turn = here ? render::textFieldArrowAt(layout, static_cast<int>(col), x, y) : 0; turn != 0) {
+        turnCell(game, entry, turn, digits);
+        game.audioCues.square = SquareSfxId::TINK;
+        return true;
+    }
+    const auto place = render::textFieldPlaceAt(layout, static_cast<int>(kTopScoreNameLength), x, y);
+    if (!place) {
+        return false;
+    }
+    if (static_cast<std::size_t>(*place) == col) {
+        forward(game, entry, row, saved);
+        return true;
+    }
+    const std::size_t target = std::min(static_cast<std::size_t>(*place), endOfName(entry));
+    if (target != col) {
+        pickColumn(game, entry, row, target);
+        if (entry.name[target] == CharTile::ELLIPSIS) {
+            entry.name[target] = CharTile::LETTER_A;  // as A starts a cell nothing is in
+        }
+    }
+    return true;
 }
 
 }  // namespace
@@ -337,62 +539,62 @@ void enterTopScore(GameContext& game, const TopScoreSaved& saved, const Settings
                        game.flow.blinkCounter == 0 ? entry->name[col] : CharTile::SPACE);
     }
 
-    // The input walk (:3984-4003) tests up before down and both before the buttons, and every branch
-    // returns - so a held direction is the whole frame's input.
-    const bool upPressed   = pressed(game, Action::MenuUp);
-    const bool upHeld      = held(game, Action::MenuUp);
-    const bool downPressed = pressed(game, Action::MenuDown);
-    const bool downHeld    = held(game, Action::MenuDown);
-
-    if (upPressed || upHeld) {
-        if (keyRepeatFire(game.flow.keyRepeatTimer, upPressed, upHeld)) {
-            entry->name[col]        = wheelUp(entry->name[col], skipGlyph(game), digits);
-            game.audioCues.square   = SquareSfxId::TINK;
-        }
+    // What the keyboard typed is written first, then the mouse's click is read, then the buttons.
+    typeIntoName(game, *entry, row, digits);
+    if (pointerFrame(game, *entry, row, saved, digits)) {
         return;
     }
 
-    if (downPressed || downHeld) {
-        if (keyRepeatFire(game.flow.keyRepeatTimer, downPressed, downHeld)) {
-            entry->name[col]        = wheelDown(entry->name[col], skipGlyph(game), digits);
-            game.audioCues.square   = SquareSfxId::TINK;
+    // The input walk (:3984-4003) tests up before down and both before the buttons, and every branch
+    // returns - so a held direction is the whole frame's input. Right and Left, which the cartridge
+    // does not read here, follow Up and Down as they do in a text field.
+    struct Repeated {
+        Action action;
+        int    turn;
+        int    move;
+    };
+    constexpr std::array kRepeated{
+        Repeated{Action::MenuUp, +1, 0},
+        Repeated{Action::MenuDown, -1, 0},
+        Repeated{Action::MenuRight, 0, +1},
+        Repeated{Action::MenuLeft, 0, -1},
+    };
+    for (const Repeated& direction : kRepeated) {
+        const bool isPressed = pressed(game, direction.action);
+        const bool isHeld    = held(game, direction.action);
+        if (!isPressed && !isHeld) {
+            continue;
+        }
+        if (keyRepeatFire(game.flow.keyRepeatTimer, isPressed, isHeld)) {
+            const std::size_t col = game.highScores.nameEntryColumn;
+            if (direction.turn != 0) {
+                turnCell(game, *entry, direction.turn, digits);
+                game.audioCues.square = SquareSfxId::TINK;
+            } else if (const auto next = static_cast<std::ptrdiff_t>(col) + direction.move;
+                       next >= 0 && next < static_cast<std::ptrdiff_t>(kTopScoreNameLength)) {
+                pickColumn(game, *entry, row, static_cast<std::size_t>(next));
+            }
         }
         return;
     }
 
     if (pressed(game, Action::Confirm)) {
-        // .pressedA (:4079-4100): settle the current glyph, then step right. Stepping off the last
-        // column submits instead - and the original leaves the column where it was when it does.
-        printCharacter(game, row, kTopScoreNameCol + col, entry->name[col]);
-        game.audioCues.square = SquareSfxId::CHANGE_SCREEN;
-
-        const std::size_t next = col + 1;
-        if (next == kTopScoreNameLength) {
-            submitName(game, *entry, row, col, saved);
-            return;
-        }
-
-        game.highScores.nameEntryColumn = static_cast<std::uint8_t>(next);
-        if (entry->name[next] == CharTile::ELLIPSIS) {
-            entry->name[next] = CharTile::LETTER_A;  // nothing entered here yet - start at "a"
-        }
+        forward(game, *entry, row, saved);
         return;
     }
 
     if (pressed(game, Action::Back)) {
-        // .pressedB (:4102-4112): settle the current glyph and step left. The first column is the
-        // left edge; there is no sound on this one and no seeding.
-        if (col == 0) {
-            return;
-        }
-        printCharacter(game, row, kTopScoreNameCol + col, entry->name[col]);
-        game.highScores.nameEntryColumn = static_cast<std::uint8_t>(col - 1);
+        back(game, *entry, row);
         return;
     }
 
     if (pressed(game, Action::Start)) {
-        submitName(game, *entry, row, col, saved);
+        submitName(game, *entry, row, game.highScores.nameEntryColumn, saved);
     }
+}
+
+bool topScoreNaming(const GameContext& game) noexcept {
+    return game.flow.gameState == GameState::ENTER_TOP_SCORE;
 }
 
 void installHighScoreHandlers(GameStateDispatcher& dispatcher, const TopScoreSaved& saved,

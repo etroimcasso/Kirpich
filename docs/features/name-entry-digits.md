@@ -14,6 +14,8 @@ It is an enhancement, offered where the original lacks it: off by default, so th
 cartridge's until a player asks for more, and a build with it off runs exactly the wheel a build
 without it runs.
 
+The keyboard types into the entry with the wheel's characters, so a typed digit is kept only while this is on. A name with a `0` in it is shown whole on the difficulty screen's table ([high-score-recording.md](high-score-recording.md)).
+
 ## Design decisions
 
 ### Offered where the original lacks it, and nowhere it has nothing to offer

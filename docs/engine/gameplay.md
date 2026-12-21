@@ -65,8 +65,8 @@ void initGameOver(GameContext& game, const NowNanos& now = {});
 // paint the solo game-over screen and pick its ending.
 void gameOverCurtain(GameContext& game);
 
-// The game-over screen: wait for A or Start, then return to the difficulty screen the round came from -
-// through `roundExit`, which may put the achievements notice in between.
+// The game-over screen: wait for A, Start, or a left click anywhere over the picture, then return to the
+// difficulty screen the round came from - through `roundExit`, which may put the achievements notice in between.
 void gameOverScreen(GameContext& game, const RoundExit& roundExit = {});
 
 // Re-arm one unit of the Type B results count-up.

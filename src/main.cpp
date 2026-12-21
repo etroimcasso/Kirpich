@@ -75,6 +75,7 @@
 #include "render/face_pixels.h"
 #include "render/ghost_piece.h"
 #include "render/heart_indicator.h"
+#include "render/top_score_name_arrows.h"
 #include "render/icon_library.h"
 #include "render/icon_sheet.h"
 #include "render/opponent_field.h"
@@ -1433,6 +1434,15 @@ int main(int /*argc*/, char* /*argv*/[]) {
             const auto values =
                 kirpich::render::riseValueSprites(selection, tiles, paletteIndex);
             sprites.insert(sprites.end(), values.begin(), values.end());
+        }
+
+        // The top-score name entry's up and down arrows over the picked cell, while the mouse is over the
+        // picture (render/top_score_name_arrows.h).
+        if (kirpich::systems::topScoreNaming(game)) {
+            const kirpich::render::Sprites arrows = kirpich::render::TopScoreNameArrows(
+                game.selectionScreens.mouseHere, game.highScores.newScoreRank,
+                game.highScores.nameEntryColumn, tiles, paletteIndex);
+            sprites.insert(sprites.end(), arrows.begin(), arrows.end());
         }
 
         // The one-player selection screens' back and forward arrows, while the mouse is over the picture; the

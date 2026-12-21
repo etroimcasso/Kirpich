@@ -532,7 +532,10 @@ void gameOverCurtain(GameContext& game) {
 }
 
 void gameOverScreen(GameContext& game, const RoundExit& roundExit) {
-    if (!pressed(game, Action::RotateClockwise) && !pressed(game, Action::Start)) {
+    // A, Start, or a left click anywhere over the picture goes on.
+    const PointerState& mouse = game.joypad.pointer;
+    if (!pressed(game, Action::RotateClockwise) && !pressed(game, Action::Start) &&
+        !(mouse.onScreen && mouse.clicked)) {
         return;
     }
     game.flow.wipeCounter = 0;

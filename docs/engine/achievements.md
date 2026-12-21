@@ -246,7 +246,7 @@ The badge on the left, the title beside it, the description wrapped under the ti
 
 The badge draws earned, because a banner is only ever shown for one that has just been earned. That is also why a hidden achievement shows its real title and description here: being earned is what reveals it, and the placeholder copy belongs to the screen that lists what has not been.
 
-A press steps to the next; the press past the last empties the queue and writes the held destination. `Confirm` and `Start` both do it — the two the game-over screen accepts, so a player carrying on pressing A steps through what they earned without learning a second button.
+A press steps to the next; the press past the last empties the queue and writes the held destination. `Confirm` and `Start` both do it — the two the game-over screen accepts, so a player carrying on pressing A steps through what they earned without learning a second button — and so does a left click anywhere over the picture, which the game-over screen also takes.
 
 Every arriving banner writes `SquareSfxId::LEVEL_UP` to the cue mailbox, including the first, which the exit cues as it routes. The press that ends the notice writes nothing: a cue marks an arrival, and nothing arrives there.
 

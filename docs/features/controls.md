@@ -24,7 +24,7 @@ Each button has exactly one key and one controller button. The engine's action m
 
 ## The defaults
 
-Arrows, X for A, Z for B, Enter for Start and Backspace for Select on the keyboard; the d-pad, the printed A and B, Start and Select on a controller — the emulator convention. A player who never opens the controls plays with these.
+Arrows, X for A, Z for B, Enter for Start and Backspace for Select on the keyboard; the d-pad, the printed A and B, Start and Select on a controller — the emulator convention. A player who never opens the controls plays with these. While a text field is being written, and on the top-score name entry, the keys that type — X, Z and Backspace by default — type, and the keyboard acts with Enter, Tab, Escape and the arrows.
 
 ## Changing a binding
 

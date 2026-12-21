@@ -158,6 +158,8 @@ Several achievements can land in one round, and they are shown one after another
 a badge, its title, its criterion, and a press for the next. No heading: a badge and its name say what
 has happened.
 
+A left click anywhere over the picture is the press, here and on the game-over screen before it: *"the game over screen / game end screen should be clickable with the mouse too, left click should move it forward, as it should on the achievement unlocked notifications that appear after a game"*.
+
 Each banner arrives on the level-up cue — the game's own reward sound, and an achievement is the same
 kind of event. Only an arriving banner cues; the press that ends the notice does not, because nothing
 arrives on it.

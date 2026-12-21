@@ -32,11 +32,12 @@ namespace kirpich {
 
 // One top-score entry: a decimal score and a six-glyph name. Three entries share each slice of a
 // top-score table (rank 0 = best, rank 2 = worst - the display order). The ROM stores the score as
-// three packed-decimal bytes (low pair first, ceiling 999999) and the name as six charmap glyphs
-// ($00-delimited when the name is short); the wire codec owns both conversions. The name holds raw
-// CharTile glyphs: the name-entry wheel's vocabulary (LETTER_A .. "z", "×", HEART, SPACE) is fully
-// covered by the CharTile enum. A short name's trailing $00 aliases the digit-0 glyph but is unreachable
-// from the wheel, so no collision exists in practice (contract-recorded).
+// three packed-decimal bytes (low pair first, ceiling 999999) and the name as six charmap glyphs; the
+// wire codec owns both conversions. The name holds raw CharTile glyphs: the name-entry wheel's
+// vocabulary ("a" .. "z", ".", "-", "×", HEART, the digits, SPACE) is fully covered by the CharTile
+// enum. A name entered on the screen pads its unused cells with ELLIPSIS; an entry nobody has reached
+// is all zeros - a zero score and six $00 bytes, which are the digit-0 glyph - so the recording prints a
+// name by whether its entry holds a score (systems/high_scores.cpp).
 struct TopScoreEntry {
     std::uint32_t score = 0;              // decimal; wire = 3 BCD bytes, ceiling 999999
     std::array<CharTile, 6> name{};       // charmap glyphs, first glyph lowest wire address

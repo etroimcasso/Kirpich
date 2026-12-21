@@ -86,9 +86,10 @@ void initGameOver(GameContext& game, const NowNanos& now = {});
 // hand off to the two-player end jingle or paint the solo game-over screen and pick its ending.
 void gameOverCurtain(GameContext& game);
 
-// GameState_04 — the game-over screen: wait for A or Start, then return to the difficulty screen the
-// round came from. `roundExit` decides where that press actually leads - this is where a topped-out
-// round (and every Type B win, which reaches here after its tally) truly ends, so the achievement
+// GameState_04 — the game-over screen: wait for A, Start, or a left click anywhere over the picture,
+// then return to the difficulty screen the round came from. `roundExit` decides where that actually
+// leads - this is where a topped-out round (and every Type B win, which reaches here after its tally)
+// truly ends, so the achievement
 // check and the notice it may raise run here for every path except the rocket, which leaves through
 // the bonus scene instead. Unset, the player goes to the difficulty screen directly.
 void gameOverScreen(GameContext& game, const RoundExit& roundExit = {});

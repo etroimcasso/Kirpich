@@ -11,6 +11,7 @@
 #include "render/screens/rotation_editor/rotation_editor.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"  // kGameStateCount
+#include "systems/high_scores.h"            // topScoreNaming
 #include "systems/text_input.h"
 
 using kirpich::ConnectDirectRow;
@@ -18,14 +19,25 @@ using kirpich::GameState;
 using kirpich::systems::GameContext;
 using kirpich::systems::textFieldFocused;
 
-// No state types on its own: from boot, no state has a field entered - the direct screen opens with the
-// cursor on its address, and the address is not entered until A or a click.
+// No state types on its own but the top-score name entry, whose whole screen is its name: from boot, no
+// other state has a field entered - the direct screen opens with the cursor on its address, and the
+// address is not entered until A or a click.
 TEST(TextInput, NothingTypesUntilAFieldIsEntered) {
     for (std::size_t i = 0; i < kirpich::systems::kGameStateCount; ++i) {
         GameContext game;
         game.flow.gameState = static_cast<GameState>(i);
-        EXPECT_FALSE(textFieldFocused(game)) << "state " << i;
+        EXPECT_EQ(textFieldFocused(game), game.flow.gameState == GameState::ENTER_TOP_SCORE) << "state " << i;
     }
+}
+
+// A top-score name types for as long as it is being entered, and stops when the entry submits.
+TEST(TextInput, ATopScoreNameTypes) {
+    GameContext game;
+    game.flow.gameState = GameState::ENTER_TOP_SCORE;
+    EXPECT_TRUE(textFieldFocused(game));
+    EXPECT_TRUE(kirpich::systems::topScoreNaming(game));
+    game.flow.gameState = GameState::TYPE_A_LEVEL_SELECTION;
+    EXPECT_FALSE(textFieldFocused(game));
 }
 
 // A connect field types once it is entered, and not while the cursor only stands on its row.

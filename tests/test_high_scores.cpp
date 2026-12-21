@@ -12,6 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <kirpich/action.h>
@@ -22,6 +25,9 @@
 
 #include "data/music.h"
 #include "data/sfx.h"
+#include "render/components/text_field.h"
+#include "render/tile_atlas.h"
+#include "render/top_score_name_arrows.h"
 #include "retropp/input.h"
 #include "state/high_score_state.h"
 #include "state/settings.h"
@@ -319,8 +325,9 @@ TEST(HighScores, PrintTopScoreDigitLaw) {
 
 // ── Test 4: StagingLayoutAndClear ───────────────────────────────────────────────────────────────
 // ClearTopScoreFields (tetris.asm:3934-3950) and the staging loops (:3835-3885). Three rows of
-// fourteen cells from row 13, column 4: a six-glyph name, a two-cell gap, a six-digit score. A name
-// shorter than six is delimited by a zero glyph and the cells past it keep the empty glyph.
+// fourteen cells from row 13, column 4: a six-glyph name, a two-cell gap, a six-digit score. A rank
+// with a score prints all six cells of its name, the glyph $00 - the digit 0 - included; a rank
+// without one, whose name is the zeroed table's six $00s, prints nothing and keeps the empty glyph.
 TEST(HighScores, StagingLayoutAndClear) {
     {
         GameContext game;
@@ -342,19 +349,28 @@ TEST(HighScores, StagingLayoutAndClear) {
     {
         GameContext game;
         seedSlice(game.highScores.typeA[0], 12, 0, 0);
-        // A two-glyph name: the zero delimiter stops the copy (:3869-3871).
-        game.highScores.typeA[0][0].name = {CharTile::LETTER_H, CharTile::LETTER_I,
-                                            static_cast<CharTile>(0), CharTile::LETTER_Z,
-                                            CharTile::LETTER_Z, CharTile::LETTER_Z};
+        // A name with the digit 0 in it, as the name-digits setting lets one be spelled, and its
+        // unused cells padded with the empty glyph, as an entered name is.
+        game.highScores.typeA[0][0].name = {CharTile::LETTER_H, CharTile::DIGIT_0,
+                                            CharTile::LETTER_I, CharTile::ELLIPSIS,
+                                            CharTile::ELLIPSIS, CharTile::ELLIPSIS};
+        // The ranks with no score hold the zeroed table's name.
+        game.highScores.typeA[0][1].name.fill(CharTile::DIGIT_0);
+        game.highScores.typeA[0][2].name.fill(CharTile::DIGIT_0);
         game.engine.score = 0;
 
         kirpich::systems::updateTypeATopScores(game);
 
         const std::vector<std::uint8_t> row = boardRow(game, 0);
         EXPECT_EQ(row[0], tile(CharTile::LETTER_H));
-        EXPECT_EQ(row[1], tile(CharTile::LETTER_I));
-        for (std::size_t c = 2; c < kTopScoreNameLength; ++c) {
-            EXPECT_EQ(row[c], kEmpty) << "past the delimiter, cell " << c;
+        EXPECT_EQ(row[1], tile(CharTile::DIGIT_0)) << "a 0 in a name prints";
+        EXPECT_EQ(row[2], tile(CharTile::LETTER_I)) << "and so does what follows it";
+        for (std::size_t c = 3; c < kTopScoreNameLength; ++c) {
+            EXPECT_EQ(row[c], kEmpty) << "the padding, cell " << c;
+        }
+        for (const std::size_t rank : {std::size_t{1}, std::size_t{2}}) {
+            EXPECT_EQ(boardRow(game, rank), std::vector<std::uint8_t>(kTopScoreFieldWidth, kEmpty))
+                << "a rank with no score prints no name, rank " << rank;
         }
         EXPECT_EQ(row[6], kEmpty) << "the gap";
         EXPECT_EQ(row[7], kEmpty) << "the gap";
@@ -979,5 +995,354 @@ TEST(HighScores, AFinishedHeartRoundRecordsToTheHeartTable) {
         EXPECT_EQ(cartridgeSlice(game, c)[0].score, 0u)
             << "and the cartridge table is untouched, type " << static_cast<int>(c.type);
         EXPECT_FALSE(game.highScores.newTopScore);
+    }
+}
+
+// ── Typed text, Left and Right, and the mouse ───────────────────────────────────────────────────────
+// The name entry takes what the keyboard types as the game's text fields do, with the wheel's
+// characters alone; Left and Right move the cursor; and the mouse picks a cell, turns its letter by
+// the arrows drawn over and under it, and acts as A and B.
+
+namespace {
+
+using kirpich::systems::PointerState;
+
+// A name as an insert seeds it: "a" in the first cell, nothing in the rest.
+TopScoreEntry& seededEntry(GameContext& game) {
+    TopScoreEntry& entry = namedEntry(game);
+    entry.name.fill(CharTile::ELLIPSIS);
+    entry.name[0] = CharTile::LETTER_A;
+    entry.score   = 500;
+    return entry;
+}
+
+void typeText(GameContext& game, std::string_view text) {
+    game.joypad.typed = {};
+    for (const char c : text) game.joypad.typed.push_back(c);
+}
+
+constexpr CharTile letter(char c) { return static_cast<CharTile>(tile(CharTile::LETTER_A) + (c - 'a')); }
+
+// The entry for rank 3 is on map row 13; its six cells start at column 4. A pixel inside cell `col`.
+constexpr int kNameTop = 13 * 8;
+constexpr int cellX(int col) { return 32 + col * 8 + 3; }
+
+PointerState clickAt(int x, int y) { return {.cursor = {x, y}, .onScreen = true, .clicked = true}; }
+
+std::array<CharTile, kTopScoreNameLength> nameOf(char a, char b, char c, char d) {
+    return {letter(a), letter(b), letter(c), letter(d), CharTile::ELLIPSIS, CharTile::ELLIPSIS};
+}
+
+}  // namespace
+
+// A typed character lands in the picked cell and moves the cursor on, settling the cell it leaves; a
+// capital is its small letter; typing cues nothing and does not leave the screen.
+TEST(HighScoresTyped, ACharacterLandsAndMovesOn) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+
+    typeText(game, "Eric");
+    kirpich::systems::enterTopScore(game);
+
+    EXPECT_EQ(namedEntry(game).name, nameOf('e', 'r', 'i', 'c'));
+    EXPECT_EQ(game.highScores.nameEntryColumn, 4);
+    for (int col = 0; col < 4; ++col) {
+        EXPECT_EQ(game.display.map[kTopScoreTopRow][kTopScoreNameCol + col], tile(namedEntry(game).name[col]))
+            << "settled, cell " << col;
+    }
+    EXPECT_EQ(namedEntry(game).name[4], CharTile::ELLIPSIS) << "the cell reached is not started at a";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_TRUE(game.highScores.newTopScore) << "typing never submits";
+}
+
+// On the last cell a typed character replaces that cell and the cursor stays; nothing submits.
+TEST(HighScoresTyped, TheLastCellIsReplacedAndKept) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+    game.highScores.nameEntryColumn = 5;
+    int saves = 0;
+
+    typeText(game, "xy");
+    kirpich::systems::enterTopScore(game, [&](const HighScoreState&) { ++saves; });
+
+    EXPECT_EQ(namedEntry(game).name[5], letter('y'));
+    EXPECT_EQ(game.highScores.nameEntryColumn, 5);
+    EXPECT_EQ(saves, 0);
+    EXPECT_TRUE(game.highScores.newTopScore);
+}
+
+// Only the wheel's characters are kept: the period, the hyphen, the space and the multiplication sign
+// always; the heart in heart mode; the digits with the setting. Everything else is dropped whole, a
+// multi-byte character included.
+TEST(HighScoresTyped, OnlyTheWheelsCharactersAreKept) {
+    const auto typed = [](std::string_view text, bool heart, bool digits) {
+        GameContext game = nameEntryContext();
+        game.flow.heartMode = heart ? 1 : 0;
+        seededEntry(game);
+        const kirpich::Settings settings{.nameDigits = digits};
+        typeText(game, text);
+        kirpich::systems::enterTopScore(game, {}, &settings);
+        return namedEntry(game).name[0];
+    };
+
+    EXPECT_EQ(typed(".", false, false), CharTile::PERIOD);
+    EXPECT_EQ(typed("-", false, false), CharTile::HYPHEN);
+    EXPECT_EQ(typed(" ", false, false), CharTile::SPACE);
+    EXPECT_EQ(typed("\xC3\x97", false, false), CharTile::MULTIPLICATION_SIGN) << "×";
+    EXPECT_EQ(typed("\xE2\x99\xA5", true, false), CharTile::HEART) << "♥ in heart mode";
+    EXPECT_EQ(typed("\xE2\x99\xA5", false, false), CharTile::LETTER_A) << "♥ dropped outside heart mode";
+    EXPECT_EQ(typed("7", false, true), CharTile::DIGIT_7);
+    EXPECT_EQ(typed("0", false, true), CharTile::DIGIT_0);
+    EXPECT_EQ(typed("7", false, false), CharTile::LETTER_A) << "a digit dropped with the setting off";
+    for (const std::string_view other : {"!", ":", "_", "*", "\t"}) {
+        EXPECT_EQ(typed(other, false, true), CharTile::LETTER_A) << "dropped: " << other;
+    }
+    EXPECT_EQ(typed("\xC3\xA9z", false, false), letter('z')) << "é dropped whole, the z after it kept";
+    EXPECT_EQ(typed("\xF0\x9F\x98\x80q", false, false), letter('q')) << "a four-byte character dropped whole";
+    EXPECT_EQ(typed("\xE2\x82\xACq", false, false), letter('q')) << "€ dropped whole, the q after it kept";
+}
+
+// Backspace empties the picked cell when something is in it, and otherwise the cell before, moving back
+// to it; on an empty first cell it does nothing.
+TEST(HighScoresTyped, BackspaceEmptiesTheLastThingWritten) {
+    GameContext game = nameEntryContext();
+    namedEntry(game).name = nameOf('e', 'r', 'i', 'c');
+    game.highScores.nameEntryColumn = 4;
+
+    typeText(game, "\b");
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 3) << "the picked cell was empty, so back one";
+    EXPECT_EQ(namedEntry(game).name[3], CharTile::ELLIPSIS);
+    EXPECT_EQ(game.display.map[kTopScoreTopRow][kTopScoreNameCol + 4], kEmpty) << "the cell left is settled";
+
+    game.highScores.nameEntryColumn = 1;
+    typeText(game, "\b");
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 1) << "something was in it, so it stays";
+    EXPECT_EQ(namedEntry(game).name[1], CharTile::ELLIPSIS);
+
+    typeText(game, "\b\b\b");
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 0);
+    EXPECT_EQ(namedEntry(game).name[0], CharTile::ELLIPSIS);
+    EXPECT_EQ(namedEntry(game).name[2], letter('i')) << "a cell after the cursor is left alone";
+    EXPECT_TRUE(game.highScores.newTopScore) << "there is no way out of the entry";
+}
+
+// What is typed is written before a press is read, so Start on the frame a letter is typed submits the
+// name with that letter in it.
+TEST(HighScoresTyped, TypedTextIsWrittenBeforeThePresses) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+    std::array<CharTile, kTopScoreNameLength> saved{};
+
+    typeText(game, "k");
+    press(game, {Action::Start});
+    kirpich::systems::enterTopScore(game, [&](const HighScoreState& s) { saved = s.typeA[0][0].name; });
+
+    EXPECT_EQ(saved[0], letter('k'));
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_A_LEVEL_SELECTION);
+}
+
+// Right and Left move the cursor a cell, settling the one they leave, stopping at the ends, changing and
+// starting no cell and cueing nothing.
+TEST(HighScoresTyped, RightAndLeftMoveTheCursor) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+
+    press(game, {Action::MenuRight});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 1);
+    EXPECT_EQ(game.display.map[kTopScoreTopRow][kTopScoreNameCol], tile(CharTile::LETTER_A));
+    EXPECT_EQ(namedEntry(game).name[1], CharTile::ELLIPSIS) << "not started at a";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+
+    hold(game, {Action::MenuRight});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 1) << "on the key repeat";
+
+    press(game, {Action::MenuLeft});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 0);
+    press(game, {Action::MenuLeft});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 0) << "the first cell is an end";
+
+    game.highScores.nameEntryColumn = 5;
+    press(game, {Action::MenuRight});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 5) << "and so is the last; Right never submits";
+    EXPECT_TRUE(game.highScores.newTopScore);
+}
+
+// An empty cell turns as the space does: Up to "a", Down to the last symbol before the space.
+TEST(HighScoresTyped, AnEmptyCellTurnsAsTheSpace) {
+    for (const bool heart : {false, true}) {
+        for (const auto [action, want] : {std::pair{Action::MenuUp, CharTile::LETTER_A},
+                                          std::pair{Action::MenuDown, heart ? CharTile::HEART
+                                                                            : CharTile::MULTIPLICATION_SIGN}}) {
+            GameContext game = nameEntryContext();
+            game.flow.heartMode = heart ? 1 : 0;
+            namedEntry(game).name.fill(CharTile::ELLIPSIS);
+            press(game, {action});
+            kirpich::systems::enterTopScore(game);
+            EXPECT_EQ(namedEntry(game).name[0], want) << "heart " << heart;
+            EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+        }
+    }
+}
+
+// A click on another cell settles the picked one and picks it, starting it at "a" if nothing is in it;
+// past the end of the name it picks the first cell after the name.
+TEST(HighScoresMouse, AClickPicksACell) {
+    GameContext game = nameEntryContext();
+    namedEntry(game).name = nameOf('e', 'r', 'i', 'c');
+    game.highScores.nameEntryColumn = 3;
+
+    game.joypad.pointer = clickAt(cellX(1), kNameTop + 4);
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 1);
+    EXPECT_EQ(game.display.map[kTopScoreTopRow][kTopScoreNameCol + 3], tile(letter('c'))) << "settled";
+    EXPECT_EQ(namedEntry(game).name[1], letter('r')) << "a cell with something in it keeps it";
+
+    game.joypad.pointer = clickAt(cellX(5), kNameTop);
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 4) << "past the name, the first cell after it";
+    EXPECT_EQ(namedEntry(game).name[4], CharTile::LETTER_A) << "started at a, as A starts it";
+    EXPECT_EQ(namedEntry(game).name[5], CharTile::ELLIPSIS);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+}
+
+// A click on the picked cell is A: settle and step right, and on the last cell submit.
+TEST(HighScoresMouse, AClickOnThePickedCellIsA) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+
+    game.joypad.pointer = clickAt(cellX(0), kNameTop + 7);
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 1);
+    EXPECT_EQ(namedEntry(game).name[1], CharTile::LETTER_A);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+
+    game.highScores.nameEntryColumn = 5;
+    int saves = 0;
+    game.joypad.pointer = clickAt(cellX(5), kNameTop);
+    kirpich::systems::enterTopScore(game, [&](const HighScoreState&) { ++saves; });
+    EXPECT_EQ(saves, 1);
+    EXPECT_EQ(game.flow.gameState, GameState::TYPE_A_LEVEL_SELECTION);
+}
+
+// The arrows over and under the picked cell turn it once, as Up and Down do, with TINK - while the mouse
+// is over the picture, which is while they are drawn.
+TEST(HighScoresMouse, TheArrowsTurnThePickedCell) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+    game.highScores.nameEntryColumn = 0;
+    game.selectionScreens.mouseHere = true;
+
+    game.joypad.pointer = clickAt(cellX(0), kNameTop - 8 + 2);
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(namedEntry(game).name[0], CharTile::LETTER_B) << "up";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+
+    game.audioCues.square = SquareSfxId::NONE;
+    game.joypad.pointer = clickAt(cellX(0), kNameTop + 8 + 5);
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(namedEntry(game).name[0], CharTile::LETTER_A) << "down";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+
+    game.joypad.pointer = clickAt(cellX(1), kNameTop - 8 + 2);
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(namedEntry(game).name[0], CharTile::LETTER_A) << "no arrow over a cell that is not picked";
+    EXPECT_EQ(game.highScores.nameEntryColumn, 0);
+
+    game.selectionScreens.mouseHere = false;
+    game.joypad.pointer = {.cursor = {cellX(0), kNameTop - 8 + 2}, .onScreen = true, .clicked = true};
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(namedEntry(game).name[0], CharTile::LETTER_A) << "no arrows while the mouse is not here";
+}
+
+// The right button is B; a click that acts is the frame's input, and one that lands on nothing is not.
+TEST(HighScoresMouse, TheRightButtonIsBAndAClickIsTheFramesInput) {
+    GameContext game = nameEntryContext();
+    namedEntry(game).name = nameOf('e', 'r', 'i', 'c');
+    game.highScores.nameEntryColumn = 2;
+
+    game.joypad.pointer = {.cursor = {150, 10}, .onScreen = true, .rightClicked = true};
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 1);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+
+    game.joypad.pointer = clickAt(cellX(3), kNameTop);
+    press(game, {Action::MenuUp});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 3);
+    EXPECT_EQ(namedEntry(game).name[3], letter('c')) << "Up on the same frame is not read";
+
+    game.joypad.pointer = clickAt(150, 10);
+    press(game, {Action::MenuUp});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(namedEntry(game).name[3], letter('d')) << "a click on nothing leaves the frame to the pad";
+
+    game.joypad.pointer = {.cursor = {cellX(1), kNameTop}, .clicked = true};
+    press(game, {});
+    kirpich::systems::enterTopScore(game);
+    EXPECT_EQ(game.highScores.nameEntryColumn, 3) << "a click off the picture is nothing";
+}
+
+// The entry keeps whether the mouse is over the picture: from its first move there until it leaves.
+TEST(HighScoresMouse, TheMouseIsHereFromItsFirstMove) {
+    GameContext game = nameEntryContext();
+    seededEntry(game);
+
+    game.joypad.pointer = {.cursor = {80, 80}, .onScreen = true};
+    kirpich::systems::enterTopScore(game);
+    EXPECT_FALSE(game.selectionScreens.mouseHere) << "a mouse lying still is not here yet";
+
+    game.joypad.pointer = {.cursor = {81, 80}, .onScreen = true, .moved = true};
+    kirpich::systems::enterTopScore(game);
+    EXPECT_TRUE(game.selectionScreens.mouseHere);
+
+    game.joypad.pointer = {.cursor = {81, 80}, .onScreen = true};
+    kirpich::systems::enterTopScore(game);
+    EXPECT_TRUE(game.selectionScreens.mouseHere) << "and stays while it is still";
+
+    game.joypad.pointer = {};
+    kirpich::systems::enterTopScore(game);
+    EXPECT_FALSE(game.selectionScreens.mouseHere);
+}
+
+// The two arrows stand a cell over and under the picked cell, on the row of the entry's rank, and are
+// drawn only while the mouse is here; the hit tests read the same place.
+TEST(HighScoresMouse, TheArrowsStandOverAndUnderThePickedCell) {
+    const kirpich::render::TileAtlas atlas;
+    for (const std::uint8_t rank : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
+        const int top = static_cast<int>(kTopScoreTopRow + kTopScoreRowCount - rank) * 8;
+        for (std::uint8_t col = 0; col < kTopScoreNameLength; ++col) {
+            const kirpich::render::Sprites arrows = kirpich::render::TopScoreNameArrows(true, rank, col, atlas, 0);
+            ASSERT_EQ(arrows.size(), 2u);
+            EXPECT_EQ(arrows[0].key.value, "top-score-name-up");
+            EXPECT_EQ(arrows[0].x, 32 + col * 8);
+            EXPECT_EQ(arrows[0].y, top - 8);
+            EXPECT_EQ(arrows[1].key.value, "top-score-name-down");
+            EXPECT_EQ(arrows[1].x, 32 + col * 8);
+            EXPECT_EQ(arrows[1].y, top + 8);
+
+            const kirpich::render::TextFieldLayout layout = kirpich::render::topScoreNameLayout(rank);
+            EXPECT_EQ(kirpich::render::textFieldArrowAt(layout, col, arrows[0].x, arrows[0].y), 1);
+            EXPECT_EQ(kirpich::render::textFieldArrowAt(layout, col, arrows[1].x + 7, arrows[1].y + 7), -1);
+            EXPECT_EQ(kirpich::render::textFieldPlaceAt(layout, 6, 32 + col * 8, top), std::optional<int>{col});
+            EXPECT_EQ(kirpich::render::textFieldPlaceAt(layout, 6, 32 + col * 8 + 7, top + 7),
+                      std::optional<int>{col});
+        }
+        EXPECT_FALSE(kirpich::render::textFieldPlaceAt(kirpich::render::topScoreNameLayout(rank), 6, 31, top))
+            << "left of the name";
+        EXPECT_FALSE(kirpich::render::textFieldPlaceAt(kirpich::render::topScoreNameLayout(rank), 6, 80, top))
+            << "the gap after it";
+        EXPECT_FALSE(kirpich::render::textFieldPlaceAt(kirpich::render::topScoreNameLayout(rank), 6, 40, top - 1))
+            << "the row above, where an up arrow stands, is not a cell";
+        EXPECT_FALSE(kirpich::render::textFieldPlaceAt(kirpich::render::topScoreNameLayout(rank), 6, 40, top + 8))
+            << "nor the row below";
+        EXPECT_TRUE(kirpich::render::TopScoreNameArrows(false, rank, 0, atlas, 0).empty());
     }
 }

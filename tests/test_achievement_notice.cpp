@@ -296,6 +296,36 @@ TEST(AchievementNotice, TheLastPressReleasesTheRoundToItsDestination) {
     }
 }
 
+// (5b) A left click anywhere over the picture steps on as a press does, and past the last badge
+// releases the round; a click off the picture, a right click or a mouse merely moving does nothing.
+TEST(AchievementNotice, ALeftClickStepsOnAsAPressDoes) {
+    GameContext game;
+    playTypeARound(game, /*score=*/30000);
+    game.flow.gameState = kirpich::systems::achievementNoticeExit(game, GameState::INIT_TYPE_A_DIFFICULTY);
+    const std::vector<AchievementId> queued{game.achievementNotice.pending.begin(),
+                                            game.achievementNotice.pending.end()};
+    ASSERT_GE(queued.size(), 2u);
+
+    for (const kirpich::systems::PointerState nothing :
+         {kirpich::systems::PointerState{.cursor = {80, 72}, .clicked = true},
+          kirpich::systems::PointerState{.cursor = {80, 72}, .onScreen = true, .rightClicked = true},
+          kirpich::systems::PointerState{.cursor = {80, 72}, .onScreen = true, .moved = true}}) {
+        game.joypad.pointer = nothing;
+        kirpich::systems::achievementNotice(game);
+        EXPECT_EQ(kirpich::systems::achievementOnNotice(game), queued[0]);
+    }
+
+    for (std::size_t i = 1; i < queued.size(); ++i) {
+        game.joypad.pointer = {.cursor = {3, 140}, .onScreen = true, .clicked = true};
+        kirpich::systems::achievementNotice(game);
+        EXPECT_EQ(kirpich::systems::achievementOnNotice(game), queued[i]);
+        EXPECT_EQ(game.flow.gameState, GameState::ACHIEVEMENT_NOTICE);
+    }
+    kirpich::systems::achievementNotice(game);
+    EXPECT_EQ(game.flow.gameState, GameState::INIT_TYPE_A_DIFFICULTY) << "past the last badge";
+    EXPECT_EQ(game.achievementNotice, AchievementNoticeState{});
+}
+
 // (6) A soft reset clears the queue: a reset taken while a round is in flight cannot leave badges to
 // be announced after the next one. What the player has earned survives it, as it always has.
 TEST(AchievementNotice, ASoftResetClearsTheQueueAndKeepsWhatWasEarned) {
@@ -345,6 +375,23 @@ TEST(AchievementNotice, TheGameOverScreenRoutesItsExitThroughTheSeam) {
         EXPECT_EQ(offered, c.destination) << "the seam is offered the mode's own picker";
         EXPECT_EQ(game.flow.gameState, GameState::ACHIEVEMENT_NOTICE);
     }
+}
+
+// (7b) A left click anywhere over the picture leaves the game-over screen as A and Start do; a click
+// off the picture or a right click does not.
+TEST(AchievementNotice, ALeftClickLeavesTheGameOverScreen) {
+    const auto after = [](const kirpich::systems::PointerState& mouse) {
+        GameContext game;
+        game.flow.gameState = GameState::GAME_OVER_SCREEN;
+        game.flow.gameType  = GameType::TYPE_B;
+        game.joypad.pointer = mouse;
+        kirpich::systems::gameOverScreen(game);
+        return game.flow.gameState;
+    };
+    EXPECT_EQ(after({.cursor = {150, 5}, .onScreen = true, .clicked = true}), GameState::INIT_TYPE_B_DIFFICULTY);
+    EXPECT_EQ(after({.cursor = {150, 5}, .clicked = true}), GameState::GAME_OVER_SCREEN) << "off the picture";
+    EXPECT_EQ(after({.cursor = {150, 5}, .onScreen = true, .rightClicked = true}), GameState::GAME_OVER_SCREEN);
+    EXPECT_EQ(after({.cursor = {150, 5}, .onScreen = true, .moved = true}), GameState::GAME_OVER_SCREEN);
 }
 
 // (8) The rocket scene's exit does the same - and picks the picker for the mode that flew it. The
