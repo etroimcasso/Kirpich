@@ -230,12 +230,13 @@ void closeSettings(GameContext& game);
 
 // SETTINGS - one frame of the screen: blink the cursor, then take the mouse, then the buttons.
 //
-// The buttons: Up and Down walk the cursor through the rows across the pages, stopping at both ends; Right, Confirm
+// The buttons: Up and Down walk the cursor through the rows across the pages, stopping at the last; Up on the first
+// row opens the About page above it (render/screens/about/about.h); Right, Confirm
 // and Start open the screen a row points into; Confirm and Start on a row that erases something or ends the game
 // open the confirm (openResetConfirm); B leaves.
 //
 // The mouse: the right button or a click on the back arrow leaves, as B does; a click on a page arrow turns to that
-// page with the cursor on its first row; moving onto a row puts the cursor there, shown at once; a click on a row
+// page with the cursor on its first row, and the first page's up arrow opens the About page; moving onto a row puts the cursor there, shown at once; a click on a row
 // does what Confirm does on it. Where each part stands for the mouse is in render/screens/settings/layout.h.
 //
 // No row holds a value of its own; the values live on the screens the rows open. A locked row (settingsRowLocked)

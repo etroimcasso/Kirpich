@@ -19,6 +19,7 @@
 #include "systems/boot.h"  // softReset
 #include "systems/carousel_screen.h"          // openCarouselScreen
 #include "systems/controls_screen.h"          // openControlsSettings
+#include "render/screens/about/about.h"       // openAboutScreen
 #include "systems/display_settings_screen.h"  // openDisplaySettings
 #include "systems/field_row.h"                // pointAtRow
 #include "systems/game_state_dispatcher.h"
@@ -240,11 +241,15 @@ void leaveSettings(GameContext& game, const SettingsWiring& wiring) {
     }
 }
 
-// Move the cursor one row, across a page break when the row is on the next page. A move cues the menu
-// move; an end stop moves nothing and says nothing.
+// Move the cursor one row, across a page break when the row is on the next page. Up from the first row
+// opens the About page above it. A move cues the menu move; an end stop moves nothing and says nothing.
 void moveCursor(GameContext& game, int delta) {
     const int next = static_cast<int>(game.screens.settingsRow) + delta;
-    if (next < 0 || next >= static_cast<int>(kSettingsRowCount)) {
+    if (next < 0) {
+        openAboutScreen(game);
+        return;
+    }
+    if (next >= static_cast<int>(kSettingsRowCount)) {
         return;
     }
     game.screens.settingsRow = static_cast<SettingsRow>(next);
@@ -317,7 +322,7 @@ void turnToPage(GameContext& game, std::uint8_t page) {
 }
 
 // The mouse, ahead of the buttons: the right button or a click on the back arrow leaves, as B does; a click on a
-// page arrow that is drawn turns to that page; moving onto a row puts the cursor there, shown at once; a click on a
+// page arrow that is drawn turns to that page, the first page's up arrow opening the About page; moving onto a row puts the cursor there, shown at once; a click on a
 // row does what Confirm does on it. Answers whether one of its buttons was the frame's.
 bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
     namespace layout          = render::settings_screen;
@@ -330,6 +335,8 @@ bool pointerFrame(GameContext& game, const SettingsWiring& wiring) {
     if (mouse.onScreen && mouse.clicked && pageUpArrowAt(mouse.cursor.x, mouse.cursor.y)) {
         if (page > 0) {
             turnToPage(game, static_cast<std::uint8_t>(page - 1));
+        } else {
+            openAboutScreen(game);
         }
         return true;
     }

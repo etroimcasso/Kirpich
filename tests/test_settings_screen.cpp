@@ -295,7 +295,7 @@ TEST(SettingsScreen, OpeningSavesTheTimerAndTheDemoGateAndEntersAtOnce) {
 }
 
 // (3) The drawn screen, sprite for sprite: the title, the four labels, a right arrow on each row that
-// opens a screen, the cursor on the first row, the down page arrow - and nothing else. No row carries a
+// opens a screen, the cursor on the first row, the two page arrows (up to the About page) - and nothing else. No row carries a
 // value, since the values live on the screens the rows open. The count is what catches a stray.
 TEST(SettingsScreen, DrawnLayoutIsExact) {
     GameContext game;
@@ -324,7 +324,7 @@ TEST(SettingsScreen, DrawnLayoutIsExact) {
     }
     EXPECT_FALSE(arrowAt(sprites, kRightArrowX, kFourthY)) << "the exit opens no screen";
     EXPECT_TRUE(anyAt(sprites, kPageArrowX, kPageDownY));
-    EXPECT_FALSE(anyAt(sprites, kPageArrowX, kPageUpY)) << "nothing comes before the first page";
+    EXPECT_TRUE(anyAt(sprites, kPageArrowX, kPageUpY)) << "the About page stands above the first page";
 
     // Everything drawn is accounted for. A space draws nothing, so "settings 1" is nine glyphs and
     // "exit game" eight.
@@ -333,13 +333,13 @@ TEST(SettingsScreen, DrawnLayoutIsExact) {
     };
     const std::size_t expected = glyphs("settings 1") + glyphs("display") + glyphs("palette") +
                                  glyphs("controls") + glyphs("exit game") + 3 /* arrows */ +
-                                 1 /* cursor */ + 1 /* page arrow */;
+                                 1 /* cursor */ + 2 /* page arrows */;
     EXPECT_EQ(sprites.size(), expected);
     EXPECT_FALSE(anyAt(sprites, kValueX, kFirstY)) << "no row carries a value";
 }
 
-// (4) The cursor walks every row and stops at both ends, turning the page when it crosses between
-// them. A move says so; an end stop does not. The page turn is what the labels prove: crossing onto
+// (4) The cursor walks every row, stopping at the last and opening the About page from the first, turning the
+// page when it crosses between them. A move says so; an end stop does not. The page turn is what the labels prove: crossing onto
 // the second page must draw the second page's labels, not merely move the cursor.
 TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
     GameContext game;
@@ -469,9 +469,10 @@ TEST(SettingsScreen, CursorWalksAndStopsAtBothEnds) {
         EXPECT_TRUE(shows(sprites, "exit game", kLabelX, kFourthY));
     }
 
-    step(Action::MenuUp);  // the top end stop
-    EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
-    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+    step(Action::MenuUp);  // above the first row, the About page
+    EXPECT_EQ(game.flow.gameState, GameState::ABOUT_SCREEN);
+    EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY) << "the row it returns to";
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
 }
 
 // (6c) The opener arrow is the game's own selector tile, pointing right, drawn from the
@@ -1567,7 +1568,8 @@ TEST(SettingsScreen, TheRightButtonAndTheBackArrowLeave) {
 }
 
 // (16) A click on a page arrow turns to the page it points at, the cursor on that page's first row in
-// either direction, with the menu move. A click where no arrow is drawn turns nothing and cues nothing.
+// either direction, with the menu move; the first page's up arrow opens the About page. A click where no arrow is
+// drawn turns nothing and cues nothing.
 TEST(SettingsScreen, AClickOnAPageArrowTurnsThePage) {
     GameContext game;
     Probe       probe;
@@ -1581,10 +1583,11 @@ TEST(SettingsScreen, AClickOnAPageArrowTurnsThePage) {
         kirpich::systems::settingsScreen(game, wiring);
     };
 
-    click(kPageArrowX + 3, kPageUpY + 3);  // the first page has no up arrow
+    click(kPageArrowX + 3, kPageUpY + 3);  // the first page's up arrow: the About page
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::DISPLAY);
-    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
-    EXPECT_EQ(game.flow.gameState, GameState::SETTINGS);
+    EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
+    EXPECT_EQ(game.flow.gameState, GameState::ABOUT_SCREEN);
+    game.flow.gameState = GameState::SETTINGS;
 
     click(kPageArrowX + 3, kPageDownY + 3);
     EXPECT_EQ(game.screens.settingsRow, SettingsRow::GHOST_PIECE);
@@ -1734,16 +1737,18 @@ TEST(SettingsScreen, PageArrowIsTheSelectorTurnedAQuarter) {
     const auto             expected      = kirpich::render::resolveSpriteTile(
         kSelectorTile, kirpich::TileSheet::COPYRIGHT_TITLE, false, atlas, 0);
 
-    // The first page: one arrow, turned to point down at the page below it.
+    // The first page: two arrows, up to the About page and down to the page below it; the down one turned to
+    // point down.
     {
         const auto arrows = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}));
-        ASSERT_EQ(arrows.size(), 1u);
-        EXPECT_EQ(arrows[0].y, kPageDownY);
-        EXPECT_EQ(arrows[0].tile, expected.cell) << "the game's own selector, not a new tile";
-        EXPECT_EQ(arrows[0].atlas, expected.atlas);
-        EXPECT_EQ(arrows[0].palette, expected.palette);
-        EXPECT_EQ(arrows[0].rotation, retropp::Rotation::Rot90);
-        EXPECT_FALSE(arrows[0].flipX) << "a flip cannot stand it up; the rotation does";
+        ASSERT_EQ(arrows.size(), 2u);
+        const auto& down = arrows[0].y == kPageDownY ? arrows[0] : arrows[1];
+        EXPECT_EQ(down.y, kPageDownY);
+        EXPECT_EQ(down.tile, expected.cell) << "the game's own selector, not a new tile";
+        EXPECT_EQ(down.atlas, expected.atlas);
+        EXPECT_EQ(down.palette, expected.palette);
+        EXPECT_EQ(down.rotation, retropp::Rotation::Rot90);
+        EXPECT_FALSE(down.flipX) << "a flip cannot stand it up; the rotation does";
     }
 
     // The last page: one arrow, turned the other way.
@@ -1766,8 +1771,10 @@ TEST(SettingsScreen, PageArrowIsTheSelectorTurnedAQuarter) {
     // Whichever ramp is on, the arrow is colored by that ramp's object palette.
     for (std::uint8_t ramp = 0; ramp < kShadeRampCount; ++ramp) {
         const auto arrows = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}, ramp));
-        ASSERT_EQ(arrows.size(), 1u);
-        EXPECT_EQ(arrows[0].palette, static_cast<retropp::PaletteId>(70 + ramp)) << "ramp " << +ramp;
+        ASSERT_EQ(arrows.size(), 2u);
+        for (const auto& arrow : arrows) {
+            EXPECT_EQ(arrow.palette, static_cast<retropp::PaletteId>(70 + ramp)) << "ramp " << +ramp;
+        }
     }
 }
 
@@ -1782,10 +1789,11 @@ TEST(SettingsScreen, PageUpArrowStandsAboveTheHeading) {
     EXPECT_LT(up[0].y, kTitleY)
         << "the page-up arrow stands above the heading, or it reads as the page's text scrolling";
 
-    const auto down = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}));
-    ASSERT_EQ(down.size(), 1u);
-    EXPECT_EQ(down[0].rotation, retropp::Rotation::Rot90);
-    EXPECT_GT(down[0].y, kTitleY);
+    const auto first = pageArrows(drawnOn(SettingsRow::DISPLAY, Settings{}));
+    ASSERT_EQ(first.size(), 2u);
+    const auto& down = first[0].rotation == retropp::Rotation::Rot90 ? first[0] : first[1];
+    EXPECT_EQ(down.rotation, retropp::Rotation::Rot90);
+    EXPECT_GT(down.y, kTitleY);
 
     // The up arrow's row is derived from the heading's rather than written as a number of its own,
     // which is what stops a screen placing one under its heading.

@@ -185,6 +185,8 @@ add_library(kirpich-lib STATIC
     render/screens/stats_pages/screen.cpp
     render/screens/stats_pages/stat_line.cpp
     render/screens/stats_pages/stats_pages.cpp
+    render/screens/about/about.cpp
+    render/screens/about/screen.cpp
     render/config_section.cpp
     render/dmg_mode.cpp
     render/ghost_piece.cpp

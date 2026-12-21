@@ -20,7 +20,7 @@ Leaving a paused round's settings screen puts the round back exactly as it was â
 
 ## The screen
 
-Four pages, each named for what it holds: the screens for the window, the palette and the controls are settings, and the screens, switches and resets the cartridge never had are enhancements. Down from the last row of a page turns to the next, up from the first turns back, and an arrow at the edge of a page says another one is there. Each family's header counts from one: `settings 1`, `enhancements 1`, `enhancements 2`, `enhancements 3`.
+Four pages, each named for what it holds: the screens for the window, the palette and the controls are settings, and the screens, switches and resets the cartridge never had are enhancements. Down from the last row of a page turns to the next, up from the first turns back, and an arrow at the edge of a page says another one is there. Above the first page is the About page. Each family's header counts from one: `settings 1`, `enhancements 1`, `enhancements 2`, `enhancements 3`.
 
 | Page | Row | Values |
 |---|---|---|
@@ -61,6 +61,10 @@ Every row that ends something goes through the same confirm, which opens on `no`
 The screen takes the mouse. Moving onto a row puts the cursor there, and a click on a row does what A does on it: it opens the row's screen, or asks the row's question; a click on a dimmed row does nothing. A click on a page's up or down arrow turns to that page, the cursor on its first row. While the mouse is over the picture a back arrow stands at the top left, and a click on it leaves the screen, as B and the right button do. The confirm takes the mouse as every question does.
 
 Every screen the settings screen opens takes the mouse the same way. On the Display and Palette screens moving onto a row puts the cursor there; a click on one of a row's arrows steps its value that way, and a click anywhere else on the row moves it to its next value, from the last back to the first; a click on a page arrow opens the screen that way - the DMG screen below Display, the rotation screen above Palette and the palette editor below it. The rotation screen's `edit rotation` opens the editor on a click, and its rotation row takes clicks as Palette's does. In the rotation editor the preset row takes clicks the same way, a click on an action does it, and a click on a level opens its number, whose four arrows then step it; a click elsewhere keeps the number and acts where it landed, and the right button puts it back. On the Controls screen a click on a cell waits for a key or a button for it, and a click on `restore defaults` asks. Each of these screens draws the back arrow while the mouse is over it, and the back arrow and the right button go back as B does. The DMG screen has none: its up arrow and the right button go back.
+
+### The About page
+
+The owner, 2026-12-20: *"Up arrow on the settings screen -> About page. "About" is the header, then "Kirpich" new line then "Version ___" then under that is the license info, so it says what year it is, etc."* Up on `display`, or a click on the up arrow over `settings 1`, opens it. It reads **About**, then **Kirpich** and **Version** with the build's version, then **(c) 2026** over **etroimcasso**, the owner's GitHub handle (*"wouldn't my github developer handle go there"*), then **Licensed Under The** over **AGPL-3.0**. The mock-up was approved as drawn; it is laid out as the ghost screen is without its switch (*"just look at the ghost enhancement toggle screen. It's got a header, you can drop the toggle, and then it's got two paragraphs"*). Down, B, the down arrow at its foot and the right button go back to the settings screen with the cursor on `display`. It has no back arrow: *"keeping it means two directions for back, and that isn't consistent with the UI"* - the down arrow is its way back, as the DMG screen's up arrow is.
 
 ### The four resets have a page to themselves
 

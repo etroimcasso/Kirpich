@@ -87,6 +87,8 @@
 #include "render/screens/connect/screen.h"
 #include "render/screens/controls/screen.h"
 #include "render/screens/display_settings/screen.h"
+#include "render/screens/about/about.h"
+#include "render/screens/about/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "render/screens/dmg_screen/screen.h"
 #include "render/screens/first_launch/first_launch.h"
@@ -647,6 +649,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // DMG screen, opened by the Display screen's Down, switches the look through the same wiring.
     kirpich::systems::installDisplaySettingsScreen(dispatcher, settingsWiring);
     kirpich::systems::installDmgScreen(dispatcher, settingsWiring);
+    kirpich::systems::installAboutScreen(dispatcher, settingsWiring);
     const kirpich::systems::CustomPaletteWiring paletteWiring{
         .palettes = &palettes,
         .apply =
@@ -1295,6 +1298,14 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::ResetConfirm(game.screens, game.screens.cursorVisible, tiles,
                                                           paletteIndex);
+            submit(screen);
+            return;
+        }
+
+        // The About page above the settings screen's first page, with the build's version.
+        if (game.flow.gameState == kirpich::GameState::ABOUT_SCREEN) {
+            retropp::FrameDrawState screen;
+            screen.layers = kirpich::render::AboutScreen(KIRPICH_VERSION, tiles, paletteIndex);
             submit(screen);
             return;
         }

@@ -61,7 +61,8 @@ Layers SettingsScreen(const kirpich::ScreenUiState& ui, const kirpich::Settings&
     return {
         BackgroundLayer("settings-backdrop", 0, Backdrop(atlas, ramp)),
         SpriteLayer("settings-content", kContentZ, {
-            PageArrows("settings-page", page > 0, page + 1 < kirpich::kSettingsPageCount, atlas, ramp),
+            // Every page has one above it: the page before, and above the first the About page.
+            PageArrows("settings-page", /*up=*/true, page + 1 < kirpich::kSettingsPageCount, atlas, ramp),
             Glyphs(systems::settingsPageTitle(page), titleX(page), kTitleY, kPitch, atlas, ramp),
             SettingsRows(page, s, overTwoPlayerRound, atlas, ramp),
             displayPage ? DmgNote(s, kDmgNoteX, kDmgNoteY, kPitch, atlas, ramp) : Sprites{},

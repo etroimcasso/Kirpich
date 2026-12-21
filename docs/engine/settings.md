@@ -481,13 +481,13 @@ A label starts at `kLabelCol` (3). On a row that opens a screen it runs to the r
 
 | Input | Does |
 |---|---|
-| Up / Down | move the cursor one row, across a page break onto the next page; an end stop at the first row and the last moves nothing and cues nothing |
+| Up / Down | move the cursor one row, across a page break onto the next page; Up on the first row opens the About page ([below](#the-about-page)); an end stop at the last row moves nothing and cues nothing |
 | Right | open the screen of a row that opens one; nothing on an action row |
 | A / Start | open a row's screen, or ask an action row's question (`openResetConfirm`) |
 | B | leave (`closeSettings`), the screen change cued |
 | the mouse moving onto a row | put the cursor there, shown at once with the blink armed |
 | a left click on a row | what A does on that row; on a locked row nothing, and no cue |
-| a left click on a page arrow | turn to that page, the cursor on its first row, with the menu move; a click where no arrow is drawn does nothing |
+| a left click on a page arrow | turn to that page, the cursor on its first row, with the menu move; the first page's up arrow opens the About page; a click where no arrow is drawn does nothing |
 | the right button, or a click on the back arrow | leave, as B does |
 
 The mouse finds the rows through `src/render/screens/settings/layout.h` and the page arrows through `src/systems/page_arrows.h`, which every screen with page arrows shares:
@@ -505,6 +505,29 @@ constexpr bool pageDownArrowAt(int x, int y) noexcept;
 `rowAt` is the row of `page` under a point. A row holds the screen's whole width and its whole pitch centered on its line — the line above it, its own and the one below — so the rows of a page touch one another and the mouse never falls between two of them; the notes under the display and palette rows fall in those rows. The arrows are their own eight-pixel squares, where `PageArrows` draws them (`kPageArrowX`, `kPageUpArrowY`, `kPageDownArrowY`, `src/render/components/page_arrows.h`). The back arrow is the shared one (`src/systems/back_button.h`), shown while `ScreenUiState::settingsMouseHere` is set: from the frame the mouse first moves over the picture, or from the opening frame when it is there already, until it leaves.
 
 A locked row stays in the walk and under the mouse: the cursor goes onto it, and a press or a click on it opens nothing and cues nothing.
+
+### The About page
+
+Above the first page stands the About page: the heading `about`, and under it, centered one to a row from the line the enhancement screens' switch stands on, `kirpich`, `version` and the build's version, `(c) 2026` over `etroimcasso`, and `licensed under the` over `agpl-3.0`. Every page of the settings screen therefore draws an up arrow, the first page's pointing at it.
+
+```cpp
+// src/render/screens/about/about.h, namespace kirpich::systems
+void openAboutScreen(GameContext& game);                          // ABOUT_SCREEN, with the screen-change cue
+void aboutScreen(GameContext& game, const SettingsWiring& wiring); // one frame
+void installAboutScreen(GameStateDispatcher& dispatcher, SettingsWiring wiring);
+
+// src/render/screens/about/screen.h, namespace kirpich::render
+std::array<std::string, 9> aboutLines(std::string_view version);
+Layers AboutScreen(std::string_view version, const TileAtlas& atlas, std::uint8_t ramp);
+```
+
+Down, B, the right button and a click on the down arrow return to the settings screen through `returnToSettings`, the cursor still on `display`; nothing else on the page acts. It has no back arrow: its down arrow is its way back, as the DMG screen's up arrow is its. The version is handed in because it is the build's: the host passes `KIRPICH_VERSION`, which CMake sets on the executable from the project's version.
+
+```cpp
+screen.layers = kirpich::render::AboutScreen(KIRPICH_VERSION, tiles, paletteIndex);
+```
+
+**To change what it says**, edit `aboutLines` in `src/render/screens/about/screen.cpp`; its lines run from the switch's line to the row above the down arrow, eleven rows, and an empty line is a row left blank.
 
 ### Text
 
