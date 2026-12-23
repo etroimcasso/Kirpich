@@ -24,7 +24,7 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
 
 *Kirpich* (кирпич) is Russian for "brick".
 
-**[Download the latest release](https://github.com/etroimcasso/Kirpich/releases/latest)** for macOS, Windows or Linux. What happens on first launch, and where your files go, is under [Download](#download) below.
+**Download it at [kirpich.games](https://kirpich.games)** for macOS, Windows, or Linux, or from the [latest release](https://github.com/etroimcasso/Kirpich/releases/latest). What happens on first launch, and where your files go, is under [Download](#download) below.
 
 **Contents**
 
@@ -110,7 +110,7 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
 
 ## Download
 
-Binaries for all five targets are on the [latest release](https://github.com/etroimcasso/Kirpich/releases/latest):
+Binaries for all five targets are on [kirpich.games](https://kirpich.games), which picks the right one for your system, and on the [latest release](https://github.com/etroimcasso/Kirpich/releases/latest):
 
 | Platform | Artifact |
 |---|---|
