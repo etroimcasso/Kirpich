@@ -600,7 +600,8 @@ private:
     std::vector<int>             held_;      // joiners a room holds, in the order they passed
     int                          shown_ = -1;  // the held joiner shown to the host's player
     std::vector<Member>          members_;   // joiners a room has welcomed
-    std::map<int, LinkedProfile> profiles_;  // every held joiner's and member's profile, by peer
+    std::map<int, LinkedProfile> profiles_;  // every profile arrived from a peer still here, by peer: a room's held
+                                             // joiners' and members', and one read before its peer's HELLO
     std::optional<std::pair<int, int>> relay_;  // the two peers of a match crossing through this host
 
     // The host's opponent in a match its opponent's report ended while the host's own copy was still in it: what

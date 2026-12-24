@@ -472,6 +472,67 @@ TEST(LinkTransport, TheProfilesCrossBeforeTheHostAnswers) {
     EXPECT_EQ(j.link.opponentProfile, hosts);
 }
 
+// A joiner whose profile the host reads before the HELLO ahead of it, as a host can when the link receives the two
+// between its reads: a far end that speaks the protocol by hand sends the PROFILE alone, the host drains it, and
+// then the HELLO. The host keeps the profile and is shown the joiner with it.
+namespace {
+
+// `far` speaking the protocol, opened as the dialing end of `pair`.
+void openHandLink(retropp::net::Link& far, std::string_view pair) {
+    far.messages(sys::linkMessages());
+    ASSERT_EQ(far.open(retropp::net::InProcess{.pair = std::string{pair}}).status, retropp::net::Status::Ok);
+}
+
+sys::HelloFrame openHello() {
+    sys::HelloFrame hello;
+    hello.password.fill(' ');
+    return hello;
+}
+
+// Drain `transport` for `span`, with nothing expected.
+void drainFor(LinkTransport& transport, GameContext& game, std::chrono::milliseconds span) {
+    const auto end = std::chrono::steady_clock::now() + span;
+    while (std::chrono::steady_clock::now() < end) {
+        transport.drain(game);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+}  // namespace
+
+TEST(LinkTransport, AProfileReadBeforeItsHelloStillReachesTheHost) {
+    const kirpich::LinkedProfile joiners = two_player_test::standInProfile("luigi", 1'000);
+    LinkTransport                host;
+    GameContext                  h = hostCopy(false, "");
+    ASSERT_EQ(host.openInProcess("profile ahead of hello", false, false), retropp::net::Status::Ok);
+    retropp::net::Link far;
+    openHandLink(far, "profile ahead of hello");
+
+    ASSERT_EQ(far.peer(0).send(sys::LinkMessage::PROFILE, sys::profileFrame(joiners)), retropp::net::Status::Ok);
+    drainFor(host, h, std::chrono::milliseconds(100));
+    EXPECT_FALSE(h.connect.joinerKnocking) << "no HELLO yet";
+
+    ASSERT_EQ(far.peer(0).send(sys::LinkMessage::HELLO, openHello()), retropp::net::Status::Ok);
+    ASSERT_TRUE(drainUntil(host, h, [&] { return h.connect.joinerKnocking; }));
+    EXPECT_EQ(h.link.opponentProfile, joiners);
+}
+
+TEST(LinkTransport, AProfileReadBeforeItsHelloStillReachesTheRoomsHost) {
+    using namespace room_test;
+    RoomOf r{"room profile ahead", 1, 4};
+    const kirpich::LinkedProfile joiners = two_player_test::standInProfile("ann", 100);
+    retropp::net::Link           far;
+    openHandLink(far, RoomOf::pairName("room profile ahead", 0));
+
+    ASSERT_EQ(far.peer(0).send(sys::LinkMessage::PROFILE, sys::profileFrame(joiners)), retropp::net::Status::Ok);
+    drainFor(r.host.transport, r.host.game, std::chrono::milliseconds(100));
+    EXPECT_FALSE(r.host.game.connect.joinerKnocking) << "no HELLO yet";
+
+    ASSERT_EQ(far.peer(0).send(sys::LinkMessage::HELLO, openHello()), retropp::net::Status::Ok);
+    ASSERT_TRUE(drainAllUntil({&r.host}, [&] { return r.host.game.connect.joinerKnocking; }));
+    EXPECT_EQ(r.host.game.link.opponentProfile, joiners);
+}
+
 // A copy with no profile wired sends an empty one, which reads as a player with no username.
 TEST(LinkTransport, ACopyWithNoProfileSendsAnEmptyOne) {
     LinkTransport host;

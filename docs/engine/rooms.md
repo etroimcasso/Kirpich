@@ -160,7 +160,7 @@ A HELLO to a room's host passes `pairingRefusal` with `busy` false — a room's 
 | Step | What happens |
 |---|---|
 | The HELLO passes | The joiner is held, at the back of a line, and sent the host's PROFILE. |
-| The host's screen can ask | The first joiner in line whose PROFILE has arrived is shown to the host's player: `ConnectState::joinerKnocking`, `LinkState::opponentProfile`, `joinerName`. The approval screen comes up over the room's screen and returns to it. |
+| The host's screen can ask | The first joiner in line whose PROFILE has arrived is shown to the host's player: `ConnectState::joinerKnocking`, `LinkState::opponentProfile`, `joinerName`. The approval screen comes up over the room's screen and returns to it. A PROFILE read a drain before its HELLO, as the two can be while the link goes on receiving, is kept for the joiner it belongs to. |
 | The host's player accepts | WELCOME, carrying the rules, the room's mode, how many are seated and the most it holds. The joiner's confirm screen shows `endless 3 of 8`. |
 | The host's player denies | REFUSED, `kRefusedDeclined`, and the next joiner in line is shown. |
 | The joiner's player accepts | CONFIRM. The joiner is seated at the back (`Room::admit`) and sent the room (ROOM and a SEAT for every seat), and every other member is sent its SEAT. A room that has filled since refuses it `kRefusedFull`. |

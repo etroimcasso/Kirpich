@@ -12,6 +12,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 - **Player profile** ✅ → ✅ — the icon editor's menu has a second page, **Library**, reached by Right and left by Left, whose **Save To Library** keeps the canvas; the icon library shows **Built-In** or **Custom** under a selector, the custom one holding the icons kept, and **Start** on a kept icon asks **Delete Icon?**. A cleared canvas cannot be kept.
 - **Player profile** ✅ → ✅ — **Reset Icon** is gone from the Edit Profile menu: Mario's face is in the icon library and **Clear** empties the canvas. **Hide My 1P Stats** and **Exit** move up a line.
+- **Connecting** and **Rooms** ✅ → ✅ — a joiner is always shown to the host that has its request. When the joiner's profile reached the host just before its request, the host could miss it and never show the joiner, who was left waiting.
 
 ## 2026-12-20
 
