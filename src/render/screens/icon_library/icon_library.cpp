@@ -159,7 +159,7 @@ void pickOrDelete(GameContext& game, const IconLibraryWiring& wiring) {
         return;
     }
     if (game.iconLibrary.cursor < shownIcons(game, wiring).size()) {
-        ask(game, IconLibraryQuestion::DELETE);
+        ask(game, IconLibraryQuestion::DELETE_ICON);
     }
 }
 
@@ -190,9 +190,9 @@ void questionFrame(GameContext& game, const IconLibraryWiring& wiring) {
     }
     if (result == QuestionResult::YES) {
         switch (ui.question) {
-            case IconLibraryQuestion::REPLACE: replaceIcon(game, wiring); break;
-            case IconLibraryQuestion::DELETE:  deleteIcon(game, wiring); break;
-            case IconLibraryQuestion::NONE:    break;
+            case IconLibraryQuestion::REPLACE:     replaceIcon(game, wiring); break;
+            case IconLibraryQuestion::DELETE_ICON: deleteIcon(game, wiring); break;
+            case IconLibraryQuestion::NONE:        break;
         }
     }
     ui.question = IconLibraryQuestion::NONE;

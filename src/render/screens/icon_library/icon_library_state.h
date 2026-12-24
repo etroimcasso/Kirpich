@@ -22,8 +22,8 @@ enum class IconLibraryChoice : std::uint8_t { BUILT_IN, CUSTOM };
 inline constexpr int kIconLibraryChoiceCount = 2;
 
 // Which question the screen is asking, if any: REPLACE before a pick replaces an icon the player drew that
-// neither library holds, DELETE before a kept icon goes from the custom library.
-enum class IconLibraryQuestion : std::uint8_t { NONE, REPLACE, DELETE };
+// neither library holds, DELETE_ICON before a kept icon goes from the custom library.
+enum class IconLibraryQuestion : std::uint8_t { NONE, REPLACE, DELETE_ICON };
 
 struct IconLibraryState {
     // The library the grid shows.

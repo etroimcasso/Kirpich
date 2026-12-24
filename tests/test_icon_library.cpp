@@ -719,7 +719,7 @@ TEST(IconLibrary, StartOnAKeptIconAsksToDeleteIt) {
 
     for (const Action no : {Action::Confirm, Action::Back}) {
         frame(game, w, {Action::Start});
-        EXPECT_EQ(game.iconLibrary.question, IconLibraryQuestion::DELETE);
+        EXPECT_EQ(game.iconLibrary.question, IconLibraryQuestion::DELETE_ICON);
         EXPECT_FALSE(game.iconLibrary.answerYes) << "it opens on no";
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
         frame(game, w, {no});
@@ -910,7 +910,7 @@ TEST(IconLibrary, BracketsTheSelectorsWordWhileTheCursorIsThere) {
 
 TEST(IconLibrary, TheDeleteQuestionTakesTheGridsPlace) {
     const auto layers = kirpich::render::IconLibraryScreen(
-        {.library = IconLibraryChoice::CUSTOM, .question = IconLibraryQuestion::DELETE}, libraryOf(2),
+        {.library = IconLibraryChoice::CUSTOM, .question = IconLibraryQuestion::DELETE_ICON}, libraryOf(2),
         keptSheets(2), true, kAtlas, kRamp);
     const auto want = kirpich::render::YesNoQuestion("expected", "icon library", "delete icon?", "", false, true,
                                                      kAtlas, kRamp);

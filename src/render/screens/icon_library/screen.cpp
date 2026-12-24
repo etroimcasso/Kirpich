@@ -71,7 +71,7 @@ Regions Cursor(const kirpich::IconLibraryState& ui, std::size_t icons, bool blin
 // The question that is up.
 retropp::DrawLayer Question(const kirpich::IconLibraryState& ui, bool blinkOn, const TileAtlas& atlas,
                             std::uint8_t ramp) {
-    const bool deleting = ui.question == kirpich::IconLibraryQuestion::DELETE;
+    const bool deleting = ui.question == kirpich::IconLibraryQuestion::DELETE_ICON;
     return YesNoQuestion("icon-library-question", kHeading, deleting ? kDeleteFirstLine : kReplaceFirstLine,
                          deleting ? kDeleteSecondLine : kReplaceSecondLine, ui.answerYes, blinkOn, atlas, ramp);
 }

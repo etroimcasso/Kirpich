@@ -382,7 +382,7 @@ bool libraryHolds(std::span<const ProfileIcon> builtIn, const CustomIcons* custo
 void installIconLibrary(GameStateDispatcher&, IconLibraryWiring);
 
 enum class IconLibraryChoice : std::uint8_t { BUILT_IN, CUSTOM };       // icon_library_state.h
-enum class IconLibraryQuestion : std::uint8_t { NONE, REPLACE, DELETE };
+enum class IconLibraryQuestion : std::uint8_t { NONE, REPLACE, DELETE_ICON };
 
 struct IconLibrary {                                      // src/render/icon_library.h
     std::vector<ProfileIcon> icons;
