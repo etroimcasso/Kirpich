@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <limits>
 #include <optional>
 #include <utility>
 
@@ -13,10 +12,9 @@ namespace kirpich {
 
 namespace {
 
-// Where the first icon starts in the image, after the count.
-constexpr std::size_t kIconsOffset = 1;
+// A version 1 image's count byte, ahead of its icons.
+constexpr std::size_t kV1CountBytes = 1;
 
-static_assert(kCustomIconsCapacity <= std::numeric_limits<std::uint8_t>::max(), "the count fits its one byte");
 static_assert(kProfileIconBytes == 96);
 
 }  // namespace
@@ -26,7 +24,7 @@ bool customIconsHold(const CustomIcons& icons, const ProfileIcon& icon) noexcept
 }
 
 bool addCustomIcon(CustomIcons& icons, const ProfileIcon& icon) {
-    if (icon == blankProfileIcon() || icons.icons.size() >= kCustomIconsCapacity || customIconsHold(icons, icon)) {
+    if (icon == blankProfileIcon() || customIconsHold(icons, icon)) {
         return false;
     }
     icons.icons.push_back(icon);
@@ -41,10 +39,18 @@ bool removeCustomIcon(CustomIcons& icons, std::size_t index) {
     return true;
 }
 
+std::vector<std::byte> migrateCustomIconsV1ToV2(std::vector<std::byte> payload) {
+    if (payload.empty() ||
+        payload.size() != kV1CountBytes + std::to_integer<std::size_t>(payload[0]) * kProfileIconBytes) {
+        return payload;
+    }
+    payload.erase(payload.begin());
+    return payload;
+}
+
 std::vector<std::uint8_t> encodeCustomIcons(const CustomIcons& icons) {
     std::vector<std::uint8_t> image;
-    image.reserve(kIconsOffset + icons.icons.size() * kProfileIconBytes);
-    image.push_back(static_cast<std::uint8_t>(icons.icons.size()));
+    image.reserve(icons.icons.size() * kProfileIconBytes);
     for (const ProfileIcon& icon : icons.icons) {
         const auto packed = packIcon(icon);
         image.insert(image.end(), packed.begin(), packed.end());
@@ -53,15 +59,14 @@ std::vector<std::uint8_t> encodeCustomIcons(const CustomIcons& icons) {
 }
 
 bool decodeCustomIcons(std::span<const std::uint8_t> image, CustomIcons& icons) {
-    if (image.empty()) return false;
-    const std::size_t count = image[0];
-    if (count > kCustomIconsCapacity || image.size() != kIconsOffset + count * kProfileIconBytes) return false;
+    if (image.size() % kProfileIconBytes != 0) return false;
+    const std::size_t count = image.size() / kProfileIconBytes;
 
     CustomIcons decoded;
     decoded.icons.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
         std::array<std::uint8_t, kProfileIconBytes> packed{};
-        std::ranges::copy(image.subspan(kIconsOffset + i * kProfileIconBytes, kProfileIconBytes), packed.begin());
+        std::ranges::copy(image.subspan(i * kProfileIconBytes, kProfileIconBytes), packed.begin());
         decoded.icons.push_back(unpackIcon(packed));
     }
 
@@ -77,6 +82,7 @@ bool saveCustomIcons(const CustomIcons& icons, retropp::SaveStore& store) {
 
 bool loadCustomIcons(retropp::SaveStore& store, CustomIcons& icons) {
     store.setCurrentVersion(kCustomIconsSchemaVersion);
+    store.registerMigration(1, migrateCustomIconsV1ToV2);
 
     std::optional<retropp::SaveStore::Document> doc;
     try {

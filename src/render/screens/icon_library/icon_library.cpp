@@ -15,7 +15,6 @@
 #include "retropp/input.h"  // actionId
 #include "systems/back_button.h"
 #include "systems/game_state_dispatcher.h"
-#include "systems/selector.h"
 #include "systems/settings_screen.h"  // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/yes_no_question.h"
 
@@ -36,7 +35,7 @@ void showCursor(GameContext& game) {
     game.flow.timer1           = kScreenBlinkFrames;
 }
 
-// The icons of either library.
+// The icons of either set.
 std::span<const ProfileIcon> iconsOf(const IconLibraryWiring& wiring, IconLibraryChoice choice) {
     if (choice == IconLibraryChoice::CUSTOM) {
         return wiring.custom != nullptr ? std::span<const ProfileIcon>(wiring.custom->icons)
@@ -45,9 +44,24 @@ std::span<const ProfileIcon> iconsOf(const IconLibraryWiring& wiring, IconLibrar
     return wiring.builtIn;
 }
 
-// The icons of the library the grid shows.
+// The icons of the set the grid shows.
 std::span<const ProfileIcon> shownIcons(const GameContext& game, const IconLibraryWiring& wiring) {
     return iconsOf(wiring, game.iconLibrary.library);
+}
+
+// Where `icon` is in `choice`'s set, or nothing.
+std::optional<std::size_t> placeOf(const IconLibraryWiring& wiring, IconLibraryChoice choice, const ProfileIcon& icon) {
+    const std::span<const ProfileIcon> icons = iconsOf(wiring, choice);
+    const auto held = std::find(icons.begin(), icons.end(), icon);
+    return held == icons.end() ? std::nullopt : std::optional{static_cast<std::size_t>(held - icons.begin())};
+}
+
+// Where the profile's icon is in `choice`'s set, when it is an icon of the player's own that the set holds.
+std::optional<std::size_t> profileIconIn(const IconLibraryWiring& wiring, IconLibraryChoice choice) {
+    if (wiring.profile == nullptr || !wiring.profile->iconEdited) {
+        return std::nullopt;
+    }
+    return placeOf(wiring, choice, wiring.profile->icon);
 }
 
 void returnToMenu(GameContext& game, SquareSfxId sound) {
@@ -61,39 +75,43 @@ void leave(GameContext& game, const IconLibraryWiring&) {
     returnToMenu(game, SquareSfxId::CHANGE_SCREEN);
 }
 
-// ── The selector ──────────────────────────────────────────────────────────────────────────────────
-
-// Change the library as the selector's input says: the grid's cursor goes to its first icon, shown.
-void changeLibrary(GameContext& game, SelectorInput input) {
-    IconLibraryState& ui    = game.iconLibrary;
-    int               index = static_cast<int>(ui.library);
-    if (!changeSelector(game, index, kIconLibraryChoiceCount, input)) {
-        return;
-    }
-    ui.library = static_cast<IconLibraryChoice>(index);
-    ui.cursor  = 0;
+// The grid of `choice`'s set, its cursor on `cursor`.
+void showGrid(GameContext& game, IconLibraryChoice choice, std::size_t cursor) {
+    IconLibraryState& ui = game.iconLibrary;
+    ui.view              = IconLibraryView::GRID;
+    ui.library           = choice;
+    ui.cursor            = cursor;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
 }
 
-void selectorLeft(GameContext& game, const IconLibraryWiring&) { changeLibrary(game, selectorPress(-1)); }
-void selectorRight(GameContext& game, const IconLibraryWiring&) { changeLibrary(game, selectorPress(+1)); }
-void selectorCycle(GameContext& game, const IconLibraryWiring&) { changeLibrary(game, SelectorInput{}); }
+// ── The sets screen ───────────────────────────────────────────────────────────────────────────────
 
-// Down: onto the grid, at the icon the cursor was last on, while the library shows any.
-void selectorDown(GameContext& game, const IconLibraryWiring& wiring) {
-    if (shownIcons(game, wiring).empty()) {
+// Up or Down: to the other row, or nowhere past either end.
+void walkSets(GameContext& game, int delta) {
+    IconLibraryState& ui   = game.iconLibrary;
+    const int         next = static_cast<int>(ui.library) + delta;
+    if (next < 0 || next >= kIconLibraryChoiceCount) {
         return;
     }
-    game.iconLibrary.onSelector = false;
+    ui.library = static_cast<IconLibraryChoice>(next);
     cue(game, SquareSfxId::TINK);
-    showCursor(game);
 }
 
-// ── The cursor ────────────────────────────────────────────────────────────────────────────────────
+void setsUp(GameContext& game, const IconLibraryWiring&) { walkSets(game, -1); }
+void setsDown(GameContext& game, const IconLibraryWiring&) { walkSets(game, +1); }
 
-// The cursor onto `slot`, which holds an icon.
-void moveTo(GameContext& game, std::size_t slot) {
-    game.iconLibrary.cursor = slot;
+// A or Start: the grid of the set the cursor is on, on the profile's icon when the set holds it, else on its first.
+void enterSet(GameContext& game, const IconLibraryWiring& wiring) {
+    const IconLibraryChoice choice = game.iconLibrary.library;
+    showGrid(game, choice, profileIconIn(wiring, choice).value_or(0));
+}
+
+// ── The grid's cursor ─────────────────────────────────────────────────────────────────────────────
+
+// The cursor onto `icon`, which is one of the set's.
+void moveTo(GameContext& game, std::size_t icon) {
+    game.iconLibrary.cursor = icon;
     cue(game, SquareSfxId::TINK);
 }
 
@@ -107,21 +125,45 @@ void stepRight(GameContext& game, const IconLibraryWiring& wiring) {
     if (next % layout::kLibraryColumns != 0 && next < shownIcons(game, wiring).size()) moveTo(game, next);
 }
 
-// Up: to the row above, or from the top row to the selector.
+// Up: to the row above, which from a page's top row is the bottom row of the page before; nothing from the first
+// page's top row.
 void stepUp(GameContext& game, const IconLibraryWiring&) {
     const std::size_t at = game.iconLibrary.cursor;
-    if (at >= layout::kLibraryColumns) {
-        moveTo(game, at - layout::kLibraryColumns);
+    if (at >= layout::kLibraryColumns) moveTo(game, at - layout::kLibraryColumns);
+}
+
+// Down: to the row below when an icon is there, which from a page's bottom row is the top row of the next page;
+// to the last icon when the next page has none under the cursor.
+void stepDown(GameContext& game, const IconLibraryWiring& wiring) {
+    const std::size_t at    = game.iconLibrary.cursor;
+    const std::size_t count = shownIcons(game, wiring).size();
+    const std::size_t below = at + layout::kLibraryColumns;
+    if (below < count) {
+        moveTo(game, below);
+    } else if (layout::pageOf(count - 1) > layout::pageOf(at)) {
+        moveTo(game, count - 1);
+    }
+}
+
+// A click on a page arrow: the page that way, the cursor on the same place there, or on the last icon when that
+// page holds none in that place. Nothing at either end.
+void turnPage(GameContext& game, const IconLibraryWiring& wiring, int direction) {
+    const std::size_t count = shownIcons(game, wiring).size();
+    const std::size_t at    = game.iconLibrary.cursor;
+    const std::size_t page  = layout::pageOf(at);
+    if (count == 0 || (direction < 0 && page == 0) || (direction > 0 && page + 1 >= layout::pageCount(count))) {
         return;
     }
-    game.iconLibrary.onSelector = true;
-    cue(game, SquareSfxId::TINK);
+    const std::size_t there = direction < 0 ? at - layout::kPageIcons : at + layout::kPageIcons;
+    moveTo(game, std::min(there, count - 1));
     showCursor(game);
 }
 
-void stepDown(GameContext& game, const IconLibraryWiring& wiring) {
-    const std::size_t below = game.iconLibrary.cursor + layout::kLibraryColumns;
-    if (below < shownIcons(game, wiring).size()) moveTo(game, below);
+// B: back to the sets screen, its cursor on the set the grid showed.
+void leaveGrid(GameContext& game, const IconLibraryWiring&) {
+    game.iconLibrary.view = IconLibraryView::SETS;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
 }
 
 // ── The pick ──────────────────────────────────────────────────────────────────────────────────────
@@ -139,8 +181,8 @@ void ask(GameContext& game, IconLibraryQuestion question) {
     openYesNoQuestion(game, game.iconLibrary.answerYes);
 }
 
-// A, and Start on the built-in library. Only a drawing neither library holds is asked about: nothing else is lost
-// by replacing it.
+// A, and Start on the built-in set. Only a drawing neither set holds is asked about: nothing else is lost by
+// replacing it.
 void pick(GameContext& game, const IconLibraryWiring& wiring) {
     if (wiring.profile == nullptr || game.iconLibrary.cursor >= shownIcons(game, wiring).size()) {
         return;
@@ -163,8 +205,8 @@ void pickOrDelete(GameContext& game, const IconLibraryWiring& wiring) {
     }
 }
 
-// The kept icon under the cursor goes, saved. The cursor stays on its place while an icon closes up into it, goes
-// back to the last otherwise, and to the selector when none is left.
+// The kept icon under the cursor goes, saved. The cursor stays on its place while an icon closes up into it, and
+// goes back to the last otherwise; with none left the grid is empty.
 void deleteIcon(GameContext& game, const IconLibraryWiring& wiring) {
     IconLibraryState& ui = game.iconLibrary;
     if (wiring.custom == nullptr || !removeCustomIcon(*wiring.custom, ui.cursor)) {
@@ -172,11 +214,8 @@ void deleteIcon(GameContext& game, const IconLibraryWiring& wiring) {
     }
     if (wiring.saveCustomIcons) wiring.saveCustomIcons(*wiring.custom);
     const std::size_t left = wiring.custom->icons.size();
-    if (left == 0) {
-        ui.cursor     = 0;
-        ui.onSelector = true;
-    } else if (ui.cursor >= left) {
-        ui.cursor = left - 1;
+    if (ui.cursor >= left) {
+        ui.cursor = left == 0 ? 0 : left - 1;
     }
 }
 
@@ -201,37 +240,58 @@ void questionFrame(GameContext& game, const IconLibraryWiring& wiring) {
 
 // ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
 
-// Moving it onto the selector's row or an icon puts the cursor there, shown at once. Returns whether one of its
-// buttons was the frame's: the left one on the selector's row, on an icon or on the back arrow, or the right one
-// anywhere.
-bool pointerFrame(GameContext& game, const IconLibraryWiring& wiring) {
+// On the sets screen: moving it onto a row puts the cursor there, shown at once; the left button on a row enters
+// that set; the back arrow, and the right button anywhere, return to the menu. Returns whether a button was the
+// frame's.
+bool setsPointerFrame(GameContext& game, const IconLibraryWiring& wiring) {
     IconLibraryState&   ui    = game.iconLibrary;
     const PointerState& mouse = game.joypad.pointer;
     if (!mouse.onScreen) {
         return false;
     }
-    const bool touched    = mouse.moved || mouse.clicked;
-    const bool onSelector = layout::selectorRowAt(mouse.cursor.x, mouse.cursor.y);
-    const std::optional<std::size_t> slot   = layout::slotAt(mouse.cursor.x, mouse.cursor.y);
-    const bool                       onIcon = slot && *slot < shownIcons(game, wiring).size();
-    if (touched && onSelector && !ui.onSelector) {
-        ui.onSelector = true;
-        showCursor(game);
-    } else if (touched && onIcon && (ui.onSelector || *slot != ui.cursor)) {
-        ui.onSelector = false;
-        ui.cursor     = *slot;
+    const std::optional<IconLibraryChoice> row = layout::setRowAt(mouse.cursor.x, mouse.cursor.y);
+    if (row && (mouse.moved || mouse.clicked) && *row != ui.library) {
+        ui.library = *row;
         showCursor(game);
     }
-    if (mouse.clicked && onSelector) {
-        changeLibrary(game, selectorClick(layout::selectorLayout(ui.library), mouse.cursor.x));
+    if (mouse.clicked && row) {
+        enterSet(game, wiring);
         return true;
+    }
+    if (mouseGoesBack(mouse)) {
+        leave(game, wiring);
+        return true;
+    }
+    return false;
+}
+
+// On the grid: moving it onto an icon puts the cursor there, shown at once; the left button on an icon takes it,
+// and on a page arrow turns the page; the back arrow, and the right button anywhere, return to the sets screen.
+// Returns whether a button was the frame's.
+bool gridPointerFrame(GameContext& game, const IconLibraryWiring& wiring) {
+    IconLibraryState&   ui    = game.iconLibrary;
+    const PointerState& mouse = game.joypad.pointer;
+    if (!mouse.onScreen) {
+        return false;
+    }
+    const std::size_t                count = shownIcons(game, wiring).size();
+    const std::size_t                first = layout::pageOf(ui.cursor) * layout::kPageIcons;
+    const std::optional<std::size_t> slot  = layout::slotAt(mouse.cursor.x, mouse.cursor.y);
+    const bool                       onIcon = slot && first + *slot < count;
+    if (onIcon && (mouse.moved || mouse.clicked) && first + *slot != ui.cursor) {
+        ui.cursor = first + *slot;
+        showCursor(game);
     }
     if (mouse.clicked && onIcon) {
         pick(game, wiring);
         return true;
     }
     if (mouseGoesBack(mouse)) {
-        leave(game, wiring);
+        leaveGrid(game, wiring);
+        return true;
+    }
+    if (const int arrow = layout::pageArrowAt(mouse.cursor.x, mouse.cursor.y); mouse.clicked && arrow != 0) {
+        turnPage(game, wiring, arrow);
         return true;
     }
     return false;
@@ -244,17 +304,16 @@ struct Bind {
     void (*effect)(GameContext&, const IconLibraryWiring&);
 };
 
-constexpr std::array kSelectorBinds{
-    Bind{Action::MenuLeft, selectorLeft}, Bind{Action::MenuRight, selectorRight},
-    Bind{Action::MenuDown, selectorDown}, Bind{Action::Confirm, selectorCycle},
-    Bind{Action::Start, selectorCycle},   Bind{Action::Back, leave},
+constexpr std::array kSetsBinds{
+    Bind{Action::MenuUp, setsUp},   Bind{Action::MenuDown, setsDown}, Bind{Action::Confirm, enterSet},
+    Bind{Action::Start, enterSet},  Bind{Action::Back, leave},
 };
 
-constexpr std::array kSlotBinds{
+constexpr std::array kGridBinds{
     Bind{Action::MenuLeft, stepLeft}, Bind{Action::MenuRight, stepRight},
     Bind{Action::MenuUp, stepUp},     Bind{Action::MenuDown, stepDown},
     Bind{Action::Confirm, pick},      Bind{Action::Start, pickOrDelete},
-    Bind{Action::Back, leave},
+    Bind{Action::Back, leaveGrid},
 };
 
 // The first press the table answers is the frame's.
@@ -272,22 +331,21 @@ void dispatch(GameContext& game, const IconLibraryWiring& wiring, std::span<cons
 void openIconLibrary(GameContext& game, const IconLibraryWiring& wiring) {
     IconLibraryState& ui = game.iconLibrary;
     ui.reset();
-    if (wiring.profile != nullptr && wiring.profile->iconEdited) {
-        for (const IconLibraryChoice choice : {IconLibraryChoice::BUILT_IN, IconLibraryChoice::CUSTOM}) {
-            const std::span<const ProfileIcon> icons = iconsOf(wiring, choice);
-            const auto held = std::find(icons.begin(), icons.end(), wiring.profile->icon);
-            if (held != icons.end()) {
-                ui.library = choice;
-                ui.cursor  = static_cast<std::size_t>(held - icons.begin());
-                break;
-            }
-        }
-    }
-    ui.onSelector       = iconsOf(wiring, ui.library).empty();
+    ui.library          = profileIconIn(wiring, IconLibraryChoice::BUILT_IN) ? IconLibraryChoice::BUILT_IN
+                          : profileIconIn(wiring, IconLibraryChoice::CUSTOM) ? IconLibraryChoice::CUSTOM
+                                                                             : IconLibraryChoice::BUILT_IN;
     ui.mouseHere        = mouseHereOnOpening(game.joypad.pointer);
     game.flow.gameState = GameState::ICON_LIBRARY;
     cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
+}
+
+void openCustomIconsAt(GameContext& game, const IconLibraryWiring& wiring, const ProfileIcon& icon) {
+    IconLibraryState& ui = game.iconLibrary;
+    ui.reset();
+    ui.mouseHere        = mouseHereOnOpening(game.joypad.pointer);
+    game.flow.gameState = GameState::ICON_LIBRARY;
+    showGrid(game, IconLibraryChoice::CUSTOM, placeOf(wiring, IconLibraryChoice::CUSTOM, icon).value_or(0));
 }
 
 bool libraryHolds(std::span<const ProfileIcon> builtIn, const CustomIcons* custom,
@@ -298,12 +356,14 @@ bool libraryHolds(std::span<const ProfileIcon> builtIn, const CustomIcons* custo
 
 void iconLibrary(GameContext& game, const IconLibraryWiring& wiring) {
     blinkScreenCursor(game);
-    game.iconLibrary.mouseHere = mouseHereNow(game.iconLibrary.mouseHere, game.joypad.pointer);
-    if (game.iconLibrary.question != IconLibraryQuestion::NONE) {
+    IconLibraryState& ui = game.iconLibrary;
+    ui.mouseHere         = mouseHereNow(ui.mouseHere, game.joypad.pointer);
+    if (ui.question != IconLibraryQuestion::NONE) {
         questionFrame(game, wiring);
-    } else if (!pointerFrame(game, wiring)) {
-        dispatch(game, wiring,
-                 game.iconLibrary.onSelector ? std::span<const Bind>(kSelectorBinds) : std::span<const Bind>(kSlotBinds));
+    } else if (ui.view == IconLibraryView::SETS) {
+        if (!setsPointerFrame(game, wiring)) dispatch(game, wiring, kSetsBinds);
+    } else if (!gridPointerFrame(game, wiring)) {
+        dispatch(game, wiring, kGridBinds);
     }
 }
 

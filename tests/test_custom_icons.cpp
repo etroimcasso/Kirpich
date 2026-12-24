@@ -27,7 +27,7 @@ using kirpich::ProfileIcon;
 // An icon told from every other by its first pixels: `n` written across them in two bits each.
 ProfileIcon iconNumbered(std::size_t n) {
     ProfileIcon icon = kirpich::blankProfileIcon();
-    for (std::size_t i = 0; i < 4; ++i) icon[i] = static_cast<std::uint8_t>(n >> (2 * i) & 3);
+    for (std::size_t i = 0; i < 8; ++i) icon[i] = static_cast<std::uint8_t>(n >> (2 * i) & 3);
     return icon;
 }
 
@@ -57,9 +57,8 @@ private:
 
 // ── The record ──────────────────────────────────────────────────────────────────────────────────
 
-TEST(CustomIcons, StartsEmptyAndHoldsTheGridsWorth) {
+TEST(CustomIcons, StartsEmpty) {
     EXPECT_TRUE(CustomIcons{}.icons.empty());
-    EXPECT_EQ(kirpich::kCustomIconsCapacity, 24u);
 }
 
 TEST(CustomIcons, KeepsIconsOldestFirst) {
@@ -85,11 +84,11 @@ TEST(CustomIcons, ABlankIconIsNeverKept) {
     EXPECT_TRUE(none.icons.empty());
 }
 
-TEST(CustomIcons, AFullLibraryKeepsNoMore) {
-    CustomIcons kept = keptOf(kirpich::kCustomIconsCapacity);
-    EXPECT_FALSE(kirpich::addCustomIcon(kept, iconNumbered(200)));
-    EXPECT_EQ(kept.icons.size(), kirpich::kCustomIconsCapacity);
-    EXPECT_EQ(kept, keptOf(kirpich::kCustomIconsCapacity));
+// There is no limit: past a page of the library's grid, and past what a byte counts, an icon is still kept.
+TEST(CustomIcons, ThereIsNoLimit) {
+    CustomIcons kept = keptOf(300);
+    EXPECT_TRUE(kirpich::addCustomIcon(kept, iconNumbered(300)));
+    EXPECT_EQ(kept, keptOf(301));
 }
 
 TEST(CustomIcons, ARemovalClosesUp) {
@@ -113,21 +112,21 @@ TEST(CustomIcons, HoldsAnIconPixelForPixel) {
 
 // ── The image ───────────────────────────────────────────────────────────────────────────────────
 
-// The count, then each icon as packIcon packs it, 96 bytes apiece.
-TEST(CustomIcons, TheImageIsTheCountThenThePackedIcons) {
+// Each icon as packIcon packs it, 96 bytes apiece, back to back.
+TEST(CustomIcons, TheImageIsThePackedIcons) {
     const CustomIcons               kept  = keptOf(3);
     const std::vector<std::uint8_t> image = kirpich::encodeCustomIcons(kept);
-    ASSERT_EQ(image.size(), 1u + 3u * 96u);
-    EXPECT_EQ(image[0], 3);
+    ASSERT_EQ(image.size(), 3u * 96u);
     for (std::size_t k = 0; k < 3; ++k) {
         const auto packed = kirpich::packIcon(iconNumbered(k));
-        EXPECT_TRUE(std::equal(packed.begin(), packed.end(), image.begin() + 1 + 96 * k)) << k;
+        EXPECT_TRUE(std::equal(packed.begin(), packed.end(), image.begin() + 96 * k)) << k;
     }
-    EXPECT_EQ(kirpich::encodeCustomIcons({}), std::vector<std::uint8_t>{0}) << "none kept";
+    EXPECT_TRUE(kirpich::encodeCustomIcons({}).empty()) << "none kept";
+    EXPECT_EQ(kirpich::kCustomIconsSchemaVersion, 2u);
 }
 
 TEST(CustomIcons, TheImageReadsBack) {
-    for (const std::size_t count : {std::size_t{0}, std::size_t{1}, kirpich::kCustomIconsCapacity}) {
+    for (const std::size_t count : {std::size_t{0}, std::size_t{1}, std::size_t{24}, std::size_t{300}}) {
         const CustomIcons kept = keptOf(count);
         CustomIcons       read;
         ASSERT_TRUE(kirpich::decodeCustomIcons(kirpich::encodeCustomIcons(kept), read)) << count;
@@ -140,19 +139,12 @@ TEST(CustomIcons, AMalformedImageIsRefusedAndChangesNothing) {
     std::vector<std::uint8_t> image  = kirpich::encodeCustomIcons(keptOf(3));
 
     CustomIcons read = before;
-    EXPECT_FALSE(kirpich::decodeCustomIcons({}, read)) << "empty";
     image.pop_back();
     EXPECT_FALSE(kirpich::decodeCustomIcons(image, read)) << "a byte short";
     image.push_back(0);
     image.push_back(0);
     EXPECT_FALSE(kirpich::decodeCustomIcons(image, read)) << "a byte long";
-    image.pop_back();
-    image[0] = 2;
-    EXPECT_FALSE(kirpich::decodeCustomIcons(image, read)) << "the count disagrees with the length";
-
-    std::vector<std::uint8_t> tooMany(1 + 25 * 96, 0);
-    tooMany[0] = 25;
-    EXPECT_FALSE(kirpich::decodeCustomIcons(tooMany, read)) << "past the capacity";
+    EXPECT_FALSE(kirpich::decodeCustomIcons(std::vector<std::uint8_t>{3}, read)) << "a version 1 count alone";
     EXPECT_EQ(read, before);
 }
 
@@ -200,7 +192,29 @@ TEST(CustomIcons, ACorruptDocumentLoadsAsNoneAndKeepsTheFile) {
     EXPECT_TRUE(std::filesystem::exists(file));
 }
 
-// A document the store reads whole but whose bytes are not a count and that many icons.
+// A version 1 image - a count byte, then that many icons - loses its count, and a version 1 document in the store
+// reads as the icons it held.
+TEST(CustomIcons, AVersionOneDocumentIsRaised) {
+    std::vector<std::byte> v1{std::byte{2}};
+    for (const std::uint8_t byte : kirpich::encodeCustomIcons(keptOf(2))) v1.push_back(std::byte{byte});
+    const std::vector<std::byte> raised = kirpich::migrateCustomIconsV1ToV2(v1);
+    ASSERT_EQ(raised.size(), 2u * 96u);
+    EXPECT_TRUE(std::equal(raised.begin(), raised.end(), v1.begin() + 1));
+
+    std::vector<std::byte> wrong = v1;
+    wrong[0]                     = std::byte{3};
+    EXPECT_EQ(kirpich::migrateCustomIconsV1ToV2(wrong), wrong) << "a count that disagrees is passed through";
+    EXPECT_TRUE(kirpich::migrateCustomIconsV1ToV2({}).empty());
+
+    const StoreDir dir("kirpich_custom_icons_store_v1");
+    auto           store = retropp::SaveStore::atPath(dir.path());
+    ASSERT_TRUE(store.write("custom-icons", 1, v1));
+    CustomIcons loaded;
+    ASSERT_TRUE(kirpich::loadCustomIcons(store, loaded));
+    EXPECT_EQ(loaded, keptOf(2));
+}
+
+// A document the store reads whole but whose bytes are not a whole number of icons.
 TEST(CustomIcons, AMalformedDocumentLoadsAsNone) {
     const StoreDir dir("kirpich_custom_icons_store_malformed");
     auto           store = retropp::SaveStore::atPath(dir.path());

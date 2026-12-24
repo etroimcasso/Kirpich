@@ -230,22 +230,17 @@ IconMenuRow& currentRow(IconEditorState& ui) {
     return ui.menuPage == IconMenuPage::FIRST ? ui.menuRow : ui.libraryRow;
 }
 
-// Up or Down: to the next row that way the cursor can land on, on the same page, or nowhere at the page's end.
+// Up or Down: to the next row that way on the same page, or nowhere at the page's end.
 void walkMenu(GameContext& game, int delta) {
     IconEditorState& ui   = game.iconEditor;
     IconMenuRow&     row  = currentRow(ui);
-    for (int next = static_cast<int>(row) + delta; next >= 0 && next < static_cast<int>(kIconMenuRowCount);
-         next += delta) {
-        const auto candidate = static_cast<IconMenuRow>(next);
-        if (pageOf(candidate) != ui.menuPage) {
-            return;
-        }
-        if (iconMenuRowSelectable(candidate)) {
-            row = candidate;
-            cue(game, SquareSfxId::TINK);
-            return;
-        }
+    const int        next = static_cast<int>(row) + delta;
+    if (next < 0 || next >= static_cast<int>(kIconMenuRowCount) ||
+        pageOf(static_cast<IconMenuRow>(next)) != ui.menuPage) {
+        return;
     }
+    row = static_cast<IconMenuRow>(next);
+    cue(game, SquareSfxId::TINK);
 }
 
 // Right (+1) from the first page to the second, Left (-1) back, the cursor on the row the page was left on. The
@@ -270,6 +265,17 @@ void saveToLibrary(GameContext& game, const IconEditorWiring& wiring) {
         wiring.saveCustomIcons(*wiring.customIcons);
     }
     cue(game, SquareSfxId::TINK);
+}
+
+// A file row's dialog: asked of the host, and waited on from the next frame.
+void openFile(GameContext& game, const IconEditorWiring& wiring, IconFileRequest request) {
+    if (!wiring.openFile) {
+        return;
+    }
+    game.iconEditor.file =
+        request.kind == IconFileKind::IMPORT ? IconFileState::IMPORTING : IconFileState::EXPORTING;
+    wiring.openFile(request);
+    cue(game, SquareSfxId::CHANGE_SCREEN);
 }
 
 void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
@@ -311,8 +317,11 @@ void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
             saveToLibrary(game, wiring);
             return;
         case IconMenuRow::IMPORT:
+            openFile(game, wiring, {.kind = IconFileKind::IMPORT});
+            return;
         case IconMenuRow::EXPORT:
-            return;  // never reached: iconMenuRowCanAct answers false for both
+            openFile(game, wiring, {.kind = IconFileKind::EXPORT, .icon = ui.canvas});
+            return;
     }
 }
 
@@ -334,6 +343,101 @@ void helpFrame(GameContext& game, const IconEditorWiring& wiring) {
         if (wiring.save) wiring.save(*wiring.profile);
     }
     ui.help                  = IconHelp::NONE;
+    game.flow.keyRepeatTimer = 0;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+}
+
+// ── The file rows ─────────────────────────────────────────────────────────────────────────────────
+
+// The dialog's answer. An import that was read raises the question where it goes; one that was not shows the
+// notice. An export that was written is announced and the menu stays up. A cancelled dialog, and an export that
+// failed, which the host has logged, leave the menu as it was.
+void fileAnswered(GameContext& game, const IconFileAnswer& answer) {
+    IconEditorState& ui        = game.iconEditor;
+    const bool       importing = ui.file == IconFileState::IMPORTING;
+    ui.file                    = IconFileState::NONE;
+    if (answer.outcome == IconFileOutcome::CANCELLED) {
+        showCursor(game);
+        return;
+    }
+    if (!importing) {
+        if (answer.outcome == IconFileOutcome::DONE) cue(game, SquareSfxId::TINK);
+        showCursor(game);
+        return;
+    }
+    ui.file            = answer.outcome == IconFileOutcome::FAILED ? IconFileState::IMPORT_FAILED
+                                                                   : IconFileState::IMPORT_WHERE;
+    ui.imported        = answer.outcome == IconFileOutcome::FAILED ? blankProfileIcon() : answer.icon;
+    ui.importToLibrary = false;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+}
+
+// The question where an icon read in goes. `icon editor` makes it the canvas, as a step, and keeps nothing, the
+// menu coming down so the canvas shows it; `icon library` keeps it in the custom library and opens the library's
+// custom grid on it; going back returns to the menu with nothing imported.
+void importWhereFrame(GameContext& game, const IconEditorWiring& wiring) {
+    IconEditorState&          ui     = game.iconEditor;
+    const StackedChoiceResult result = stackedChoiceFrame(game, ui.importToLibrary);
+    if (result == StackedChoiceResult::ASKING) {
+        return;
+    }
+    const ProfileIcon icon = ui.imported;
+    ui.file                = IconFileState::NONE;
+    ui.imported            = blankProfileIcon();
+    ui.importToLibrary     = false;
+    switch (result) {
+        case StackedChoiceResult::UPPER:
+            if (icon != ui.canvas) {
+                recordStep(ui, ui.canvas);
+                ui.canvas = icon;
+            }
+            closeMenu(game);
+            return;
+        case StackedChoiceResult::LOWER:
+            if (wiring.customIcons != nullptr && addCustomIcon(*wiring.customIcons, icon) && wiring.saveCustomIcons) {
+                wiring.saveCustomIcons(*wiring.customIcons);
+            }
+            if (wiring.openCustomIconsAt) {
+                wiring.openCustomIconsAt(game, icon);
+                return;
+            }
+            cue(game, SquareSfxId::CHANGE_SCREEN);
+            showCursor(game);
+            return;
+        case StackedChoiceResult::BACK:
+        case StackedChoiceResult::ASKING:
+            cue(game, SquareSfxId::CHANGE_SCREEN);
+            showCursor(game);
+            return;
+    }
+}
+
+// While a dialog is up: no press is read, and the host is asked for the answer.
+void fileWaitFrame(GameContext& game, const IconEditorWiring& wiring) {
+    if (!wiring.pollFile) {
+        return;
+    }
+    if (const std::optional<IconFileAnswer> answer = wiring.pollFile()) {
+        fileAnswered(game, *answer);
+    }
+}
+
+// The notice that the file could not be read is an acknowledgment, so every way out is the same one: back to the
+// menu, its cursor on `import icon`.
+void importNoticeFrame(GameContext& game) {
+    const PointerState& mouse  = game.joypad.pointer;
+    const bool          leaves = pressed(game, Action::Confirm) || pressed(game, Action::Back) ||
+                        pressed(game, Action::Start) || pressed(game, Action::LeaveField) ||
+                        (mouse.onScreen && (mouse.clicked || mouse.rightClicked));
+    if (!leaves) {
+        return;
+    }
+    IconEditorState& ui      = game.iconEditor;
+    ui.file                  = IconFileState::NONE;
+    ui.menuPage              = IconMenuPage::SECOND;
+    ui.libraryRow            = IconMenuRow::IMPORT;
     game.flow.keyRepeatTimer = 0;
     cue(game, SquareSfxId::CHANGE_SCREEN);
     showCursor(game);
@@ -668,11 +772,10 @@ bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui, const CustomI
         case IconMenuRow::CONTROLS:
             break;
         case IconMenuRow::SAVE_TO_LIBRARY:
-            return custom != nullptr && ui.canvas != blankProfileIcon() &&
-                   custom->icons.size() < kCustomIconsCapacity && !customIconsHold(*custom, ui.canvas);
+            return custom != nullptr && ui.canvas != blankProfileIcon() && !customIconsHold(*custom, ui.canvas);
         case IconMenuRow::IMPORT:
         case IconMenuRow::EXPORT:
-            return iconMenuRowSelectable(row);
+            break;
     }
     return true;
 }
@@ -709,6 +812,12 @@ void iconEditor(GameContext& game, const IconEditorWiring& wiring) {
         helpFrame(game, wiring);
     } else if (game.iconEditor.question != IconEditorQuestion::NONE) {
         questionFrame(game);
+    } else if (game.iconEditor.file == IconFileState::IMPORT_FAILED) {
+        importNoticeFrame(game);
+    } else if (game.iconEditor.file == IconFileState::IMPORT_WHERE) {
+        importWhereFrame(game, wiring);
+    } else if (game.iconEditor.file != IconFileState::NONE) {
+        fileWaitFrame(game, wiring);
     } else if (game.iconEditor.menuOpen) {
         menuFrame(game, wiring);
     } else {

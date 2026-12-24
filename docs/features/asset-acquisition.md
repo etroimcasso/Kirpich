@@ -132,8 +132,10 @@ port-side control flow:
 3. Proceed into normal engine construction and asset loading — the same code path every later
    launch takes.
 
-The dialog is SDL's (`SDL_ShowOpenFileDialog`), which gives each platform its own native picker.
-The port calls it directly; the engine neither provides nor needs a surface for it.
+The dialog is SDL's (`SDL_ShowFileDialogWithProperties`, so it can carry a title), which gives each
+platform its own native picker. The port calls it directly, through its own `FileDialog`
+(`src/assets/file_dialog.{h,cpp}`), which the icon editor's import and export open too; the engine
+neither provides nor needs a surface for it.
 
 **Never a silent failure, never placeholder content, never a bundled fallback asset, and never a
 bare error message pointing at a tool the player has to go and find.** Text shown during the flow
@@ -183,11 +185,14 @@ disassembly and the ROM; the offsets, the decode, and the file contract are pinn
 
 - `src/assets/presence.{h,cpp}` — the required-asset manifest and the presence check. Not a
   loader: no decode, no renderer, no window, so it runs before anything is constructed.
-- `src/assets/first_start.{h,cpp}` — the first-start flow: the file dialog and the sequencing
-  around the extraction call.
+- `src/assets/first_start.{h,cpp}` — the first-start flow: the sequencing around the extraction
+  call, and the wait on the file dialog.
+- `src/assets/file_dialog.{h,cpp}` — the file dialog, opened and then polled, shared with the icon
+  editor.
 - `src/assets/extract.{h,cpp}` — the extractor: the ROM identity gate, the tile decode, the
   sound driver span, and the writes into both asset directories.
-- `src/assets/png_writer.{h,cpp}` — the greyscale PNG serialization the extractor saves with.
+- `src/assets/png_writer.{h,cpp}` — the greyscale PNG serialization the extractor saves with, and
+  the indexed one the winner pictures and an exported icon are saved with.
 - `scripts/setup-dev-assets.sh` — POSIX shell; run once after cloning.
 - `scripts/setup-dev-assets.ps1` — Windows equivalent; the same source→destination table.
 - `scripts/check-distributable-clean.sh` — fails if anything but `.gitkeep` is in the asset

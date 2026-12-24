@@ -148,7 +148,7 @@ Step 4 is not optional, and the short-image path is not a substitute for it. A b
 
 `SaveStore::setCurrentVersion` and `registerMigration` are properties of the **store**, and this port keeps every document it saves in the same store — the settings, the controls, the custom palettes and rotations, the player profile ([player-profile.md](player-profile.md#the-save-document)) and the icons a player keeps ([player-profile.md](player-profile.md#the-custom-library)), the top scores, the statistics and the achievements. Declaring one version therefore changes the terms every document in that store is read under.
 
-What keeps them apart is that each loader names its own version immediately before its own read — `loadSettings` sets 12 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1, `loadCustomRotations` sets 1, `loadProfile` sets 2 and registers its own, `loadCustomIcons` sets 1, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's version. Any new document type in this store follows the same rule.
+What keeps them apart is that each loader names its own version immediately before its own read — `loadSettings` sets 12 and registers its chain, `loadControls` sets 1, `loadCustomPalettes` sets 1, `loadCustomRotations` sets 1, `loadProfile` sets 2 and registers its own, `loadCustomIcons` sets 2 and registers its own, `loadTopScores` sets 3 and registers its own — so a document is never read under another document's version. Any new document type in this store follows the same rule.
 
 ## The custom palettes
 

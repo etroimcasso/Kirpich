@@ -4,14 +4,15 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "render/components/arrow.h"
 #include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
 #include "render/components/profile_icon.h"
 #include "render/components/selection_corners.h"
-#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/yes_no_question.h"
 #include "render/screens/icon_library/layout.h"
@@ -22,50 +23,79 @@ using namespace icon_library;
 
 namespace {
 
-// The sheets of the library the grid shows.
+// The sheets of a set.
 std::span<const IconSheet> sheetsOf(kirpich::IconLibraryChoice choice, const IconLibrary& builtIn,
                                     std::span<const IconSheet> customSheets) {
     return choice == kirpich::IconLibraryChoice::CUSTOM ? customSheets : std::span<const IconSheet>(builtIn.sheets);
 }
 
-// The selector under the heading, reading the library shown.
-Sprites LibrarySelector(kirpich::IconLibraryChoice choice, const TileAtlas& atlas, std::uint8_t ramp) {
-    return Selector(selectorLayout(choice), "", libraryWord(choice), static_cast<int>(choice),
-                    kirpich::kIconLibraryChoiceCount, /*locked=*/false, atlas, ramp);
+// The sets screen's content: the heading, the two rows, and the cursor before the one it is on while `blinkOn`.
+retropp::DrawLayer Sets(const kirpich::IconLibraryState& ui, bool blinkOn, const TileAtlas& atlas,
+                        std::uint8_t ramp) {
+    return SpriteLayer("icon-library", kLibraryContentZ,
+                       {
+                           BackButton(ui.mouseHere, atlas, ramp),
+                           Glyphs(kHeading, centeredX(kHeading), kHeadingY, kGlyph, atlas, ramp),
+                           Glyphs(kBuiltInWord, kSetRowX, setRowY(kirpich::IconLibraryChoice::BUILT_IN), kGlyph,
+                                  atlas, ramp),
+                           Glyphs(kCustomWord, kSetRowX, setRowY(kirpich::IconLibraryChoice::CUSTOM), kGlyph, atlas,
+                                  ramp),
+                           blinkOn ? Glyphs(kSetCursor, kSetCursorX, setRowY(ui.library), kGlyph, atlas, ramp)
+                                   : Sprites{},
+                       });
 }
 
-// Every icon of the library in its slot.
-Sprites Grid(std::span<const IconSheet> sheets, const TileAtlas& atlas, std::uint8_t ramp) {
-    Sprites out;
-    for (std::size_t slot = 0; slot < sheets.size(); ++slot) {
+// The page of the set that holds the cursor, each icon in its slot.
+Sprites Page(std::span<const IconSheet> sheets, std::size_t page, const TileAtlas& atlas, std::uint8_t ramp) {
+    Sprites           out;
+    const std::size_t first = page * kPageIcons;
+    for (std::size_t slot = 0; slot < kPageIcons && first + slot < sheets.size(); ++slot) {
         const Sprites icon = ProfileIcon("library-icon-" + std::to_string(slot), slotX(slot), slotY(slot),
-                                         sheets[slot], atlas, ramp);
+                                         sheets[first + slot], atlas, ramp);
         out.insert(out.end(), icon.begin(), icon.end());
     }
     return out;
 }
 
-// The brackets around the selector's word while the cursor is on it, or around the cursor's slot; none while the
-// cursor's blink is off or the slot is empty.
+// The arrow over the icons while a page lies above, and the one under them while one lies below.
+Sprites GridArrows(std::size_t page, std::size_t pages, const TileAtlas& atlas, std::uint8_t ramp) {
+    Sprites out;
+    if (page > 0) {
+        out = Arrow("library-page-up", kPageArrowX, kPageUpArrowY, ArrowDirection::UP, kPageArrowZ, atlas, ramp);
+    }
+    if (page + 1 < pages) {
+        const Sprites down =
+            Arrow("library-page-down", kPageArrowX, kPageDownArrowY, ArrowDirection::DOWN, kPageArrowZ, atlas, ramp);
+        out.insert(out.end(), down.begin(), down.end());
+    }
+    return out;
+}
+
+// The brackets around the cursor's icon; none while the cursor's blink is off or the set is empty.
 Regions Cursor(const kirpich::IconLibraryState& ui, std::size_t icons, bool blinkOn, const TileAtlas& atlas,
                std::uint8_t ramp) {
-    if (!blinkOn) {
+    if (!blinkOn || ui.cursor >= icons) {
         return {};
     }
-    const retropp::Rgba8 ink = shadesOf(atlas, ramp)[0];
-    if (ui.onSelector) {
-        const std::string_view word = libraryWord(ui.library);
-        return SelectionCorners("library-cursor", static_cast<float>(selectorLayout(ui.library).valueX - kSelectMargin),
-                                static_cast<float>(kSelectorY - kSelectMargin),
-                                static_cast<float>(static_cast<int>(word.size()) * kGlyph + 2 * kSelectMargin),
-                                static_cast<float>(kGlyph + 2 * kSelectMargin), ink);
-    }
-    if (ui.cursor >= icons) {
-        return {};
-    }
-    constexpr auto kSide = static_cast<float>(kSlotSide + 2 * kSelectMargin);
-    return SelectionCorners("library-cursor", static_cast<float>(slotX(ui.cursor) - kSelectMargin),
-                            static_cast<float>(slotY(ui.cursor) - kSelectMargin), kSide, kSide, ink);
+    const std::size_t slot  = ui.cursor % kPageIcons;
+    constexpr auto    kSide = static_cast<float>(kSlotSide + 2 * kSelectMargin);
+    return SelectionCorners("library-cursor", static_cast<float>(slotX(slot) - kSelectMargin),
+                            static_cast<float>(slotY(slot) - kSelectMargin), kSide, kSide, shadesOf(atlas, ramp)[0]);
+}
+
+// The grid's content: the set's name, the page, its arrows and the brackets.
+retropp::DrawLayer Grid(const kirpich::IconLibraryState& ui, std::span<const IconSheet> sheets, bool blinkOn,
+                        const TileAtlas& atlas, std::uint8_t ramp) {
+    const std::string_view word = libraryWord(ui.library);
+    const std::size_t      page = pageOf(ui.cursor);
+    return SpriteLayer("icon-library", kLibraryContentZ,
+                       {
+                           BackButton(ui.mouseHere, atlas, ramp),
+                           Glyphs(word, centeredX(word), kHeadingY, kGlyph, atlas, ramp),
+                           Page(sheets, page, atlas, ramp),
+                           GridArrows(page, pageCount(sheets.size()), atlas, ramp),
+                       },
+                       LayerOptions{.regions = Cursor(ui, sheets.size(), blinkOn, atlas, ramp)});
 }
 
 // The question that is up.
@@ -85,20 +115,14 @@ bool iconLibraryShown(kirpich::GameState state) noexcept {
 Layers IconLibraryScreen(const kirpich::IconLibraryState& ui, const IconLibrary& builtIn,
                          std::span<const IconSheet> customSheets, bool blinkOn, const TileAtlas& atlas,
                          std::uint8_t ramp) {
-    const std::span<const IconSheet> sheets = sheetsOf(ui.library, builtIn, customSheets);
-    return {
-        BackgroundLayer("icon-library-backdrop", 0, Backdrop(atlas, ramp)),
-        ui.question != kirpich::IconLibraryQuestion::NONE
-            ? Question(ui, blinkOn, atlas, ramp)
-            : SpriteLayer("icon-library", kLibraryContentZ,
-                          {
-                              BackButton(ui.mouseHere, atlas, ramp),
-                              Glyphs(kHeading, kHeadingX, kHeadingY, kGlyph, atlas, ramp),
-                              LibrarySelector(ui.library, atlas, ramp),
-                              Grid(sheets, atlas, ramp),
-                          },
-                          LayerOptions{.regions = Cursor(ui, sheets.size(), blinkOn, atlas, ramp)}),
-    };
+    retropp::DrawLayer backdrop = BackgroundLayer("icon-library-backdrop", 0, Backdrop(atlas, ramp));
+    if (ui.question != kirpich::IconLibraryQuestion::NONE) {
+        return {std::move(backdrop), Question(ui, blinkOn, atlas, ramp)};
+    }
+    if (ui.view == kirpich::IconLibraryView::SETS) {
+        return {std::move(backdrop), Sets(ui, blinkOn, atlas, ramp)};
+    }
+    return {std::move(backdrop), Grid(ui, sheetsOf(ui.library, builtIn, customSheets), blinkOn, atlas, ramp)};
 }
 
 }  // namespace kirpich::render

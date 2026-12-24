@@ -2,7 +2,7 @@
 
 // The icon editor, as the layers it is.
 //
-// The backdrop (`icon-editor-backdrop`, depth 0) is under one of four pictures:
+// The backdrop (`icon-editor-backdrop`, depth 0) is under one of six pictures:
 //
 //   drawing     The canvas (Canvas, `icon-canvas`), its pixel grid while that is on (PixelGrid, `icon-grid`),
 //               and over them the content (`icon-editor`): the heading
@@ -16,10 +16,14 @@
 //               `controls`, and an arrow after the heading (`icon-menu-right`). The second: `library`, with
 //               `save to library`, `import icon` and `export icon`, and an arrow before the heading
 //               (`icon-menu-left`). The cursor stands before the row it is on; a row with nothing to do is dimmed
-//               (iconMenuRowCanAct).
+//               (iconMenuRowCanAct). It stays drawn while a file row's dialog is up over the window.
 //   the help    The controls page (HelpPage, `icon-editor-help`).
 //   a question  The shared YesNoQuestion (`icon-editor-question`), titled with the row that raised it: `erase` /
 //               `the canvas` under `clear`, and `your icon is` / `not saved` under `revert` and `exit`.
+//   where to    The shared StackedChoiceQuestion (`icon-editor-question`) an icon read in raises: `import icon` /
+//               `import where?`, with `icon editor` over `icon library`.
+//   the notice  The warning icon with `could not read` over `that icon` beside it (WarningNotice,
+//               `icon-editor-notice`), while a file `import icon` chose holds no icon the game can read.
 //
 // Everything draws through the palette `ramp` but the canvas, its cursor and the colored parts of the sidebar's
 // icons, which are in the canvas's own (TileAtlas::preview). Laid out in pixels by layout.h beside this file.

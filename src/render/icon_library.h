@@ -39,9 +39,8 @@ struct IconLibrary {
 [[nodiscard]] std::vector<kirpich::ProfileIcon> libraryIcons(const retropp::LoadedImage& sheet);
 
 // libraryIcons over gameplaySheet (render/face_pixels.h), with each icon uploaded and marked as wearing no
-// shoulders. Empty when there is no sheet to read, which gameplaySheet logs. The screen's grid holds kLibraryCapacity
-// icons (render/screens/icon_library/layout.h); any past it are dropped, with a warning. Throws what
-// Renderer::uploadAtlas throws.
+// shoulders. Empty when there is no sheet to read, which gameplaySheet logs. The screen shows them a page at a time
+// (render/screens/icon_library/layout.h), however many there are. Throws what Renderer::uploadAtlas throws.
 [[nodiscard]] IconLibrary loadIconLibrary(retropp::Renderer& renderer);
 
 // Keep `sheets` in step with `icons`, one sheet an icon in the same order. With at least as many icons as sheets,

@@ -8,6 +8,11 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-24
+
+- **Player profile** ✅ → ✅ — the icon editor's **Import Icon** reads a 16 × 16 PNG and asks **Import Where?**: **Icon Editor** puts it on the canvas, **Icon Library** keeps it and opens the custom icons on it. **Export Icon** writes the canvas as a 16 × 16 PNG. Both use the platform's own file dialog, offering PNG files; a file that cannot be read shows **Could Not Read That Icon**. Grayscale pictures with an alpha channel or a transparent grey are not read yet.
+- **Player profile** ✅ → ✅ — **Icon Library** opens a screen of its two sets, **Built-In** and **Custom**, each opening its own grid. A set has no limit: its grid shows twenty-four icons to a page, with an arrow over the icons and one under them where another page lies. Both screens take the mouse and have the back arrow.
+
 ## 2026-12-23
 
 - **Player profile** ✅ → ✅ — the icon editor's menu has a second page, **Library**, reached by Right and left by Left, whose **Save To Library** keeps the canvas; the icon library shows **Built-In** or **Custom** under a selector, the custom one holding the icons kept, and **Start** on a kept icon asks **Delete Icon?**. A cleared canvas cannot be kept.

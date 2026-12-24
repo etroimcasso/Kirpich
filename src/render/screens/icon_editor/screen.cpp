@@ -9,6 +9,7 @@
 #include "render/components/background_layer.h"
 #include "render/components/glyphs.h"
 #include "render/components/sprite_layer.h"
+#include "render/components/warning_notice.h"
 #include "render/components/yes_no_question.h"
 #include "render/screens/icon_editor/canvas.h"
 #include "render/screens/icon_editor/header_buttons.h"
@@ -138,6 +139,20 @@ Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas
                                 kQuestionFirstLine, kQuestionSecondLine, ui.answerYes, blinkOn, atlas, ramp),
         };
     }
+    if (ui.file == kirpich::IconFileState::IMPORT_WHERE) {
+        return {
+            std::move(backdrop),
+            StackedChoiceQuestion("icon-editor-question", kImportWord, kImportWhereLine, "", kImportToEditorWord,
+                                  kImportToLibraryWord, ui.importToLibrary, blinkOn, atlas, ramp),
+        };
+    }
+    if (ui.file == kirpich::IconFileState::IMPORT_FAILED) {
+        return {
+            std::move(backdrop),
+            SpriteLayer("icon-editor-notice", kContentZ, {WarningNotice(kImportFailedLines, atlas, ramp)}),
+        };
+    }
+    // While a file row's dialog is up the platform's window is over the game's, and the menu stays drawn under it.
     if (ui.menuOpen) {
         return {std::move(backdrop), ui.menuPage == kirpich::IconMenuPage::FIRST
                                          ? FirstPage(ui, custom, blinkOn, atlas, ramp)

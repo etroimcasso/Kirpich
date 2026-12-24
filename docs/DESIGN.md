@@ -117,7 +117,7 @@ Changing any of these means revisiting this document, not just an implementation
 | Decision | Value |
 |---|---|
 | Approach | Modern C++ reimplementation consuming the Polyrhythm engine. Read the disassembly for intent, mechanics, and data; write idiomatic C++ against the `retropp::` surface. Not mechanical translation. |
-| Platform layer | The Polyrhythm engine, consumed as a git submodule via `add_subdirectory(engine)` + `retropp::engine`. SDL3 with the SDL_GPU backend is engine-internal; the port declares no SDL3 of its own (a second provider of `SDL3::SDL3` is a configure-time error). Direct SDL calls are permitted where the engine has no opinion; the first-start ROM picker (`SDL_ShowOpenFileDialog` in `src/assets/first_start.cpp`) is the only one today. |
+| Platform layer | The Polyrhythm engine, consumed as a git submodule via `add_subdirectory(engine)` + `retropp::engine`. SDL3 with the SDL_GPU backend is engine-internal; the port declares no SDL3 of its own (a second provider of `SDL3::SDL3` is a configure-time error). Direct SDL calls are permitted where the engine has no opinion. Two places make them: the file dialog (`src/assets/file_dialog.cpp`), which the first-start ROM picker and the icon editor's import and export open, and the fullscreen chord in `src/main.cpp`, which reads the keyboard's state and watches SDL's events for the window's fullscreen changes. |
 | C++ standard | C++20 |
 | Build | CMake 3.28+ with Ninja |
 | Tests | GoogleTest |

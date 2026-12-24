@@ -5,8 +5,8 @@ so they are never committed and never distributed — the player supplies them f
 the game they own, and the game reads what it needs out of it on first launch.
 
 This page covers the code that makes that work: the manifest of what is required, the check
-that runs at startup, the flow that acquires the files when they are absent, and the gate
-that keeps them out of a packaged build.
+that runs at startup, the flow that acquires the files when they are absent, the file dialog that
+flow shares with the icon editor, and the gate that keeps them out of a packaged build.
 
 ## The model
 
@@ -140,9 +140,9 @@ falls through to the player's directory like any other.
 
 The project tree decides the asset root only. A `portable.txt` beside a development build still
 moves its saves and its log into the `Kirpich_data` folder beside it, while its assets keep coming from
-the checkout. Without that check a development build
-carried its build machine's tree wherever it went, reading assets a player would never see and
-extracting into a directory unrelated to where it was running.
+the checkout. The inside-the-tree check is what keeps a development build copied to another machine
+from reading assets a player would never see, or extracting into a directory unrelated to where it is
+running.
 
 If the player's directory cannot be resolved — an identity the engine never published, or a
 platform that cannot answer — `configureAssetRoot` logs it and leaves the engine's own default in
@@ -201,18 +201,74 @@ that cannot be made is logged and left missing
 ([player-profile.md](player-profile.md#the-winners-shoulders)).
 
 Everything the caller should show the player arrives through `report`, one call per message.
-Today `main()` routes that to the log; once there is a window it can go on screen instead,
-with no change here.
+`main()` routes it to the log, since there is no window yet; a caller with a window could show it
+instead, with no change here.
 
 ### The dialog
 
-`promptForRom()` shows the platform's native file picker via SDL and blocks until the player
-chooses or cancels, returning `std::nullopt` on cancel or on failure to open a dialog. It
-distinguishes the three outcomes internally — chosen, cancelled, failed — because SDL reports
-a failure and a cancellation through the same callback, and telling a player whose dialog
-broke that they declined to pick a file would be worse than saying nothing.
+`promptForRom()` shows the platform's native file dialog, titled *Locate your Game Boy Tetris ROM*
+and listing `Game Boy ROM` (`gb`) and `All files`, and blocks until the player chooses or cancels,
+returning `std::nullopt` on cancel or on failure to open a dialog, which it logs with SDL's reason.
+It blocks because nothing else is running yet: there is no window and no run loop.
 
-The picker requires SDL's dialog subsystem, which the engine leaves off by default. Kirpich
+The dialog itself is `FileDialog` (`src/assets/file_dialog.h`), which the icon editor's
+`import icon` and `export icon` open too ([player-profile.md](player-profile.md#import-and-export)).
+SDL answers a dialog later, perhaps on another thread, so `FileDialog` is opened and then polled:
+
+```cpp
+namespace kirpich::assets {
+
+struct FileFilter {
+    std::string name;      // what the dialog lists
+    std::string pattern;   // SDL's form: `png`, `gb;gbc`, or `*` for every file
+};
+
+enum class FileDialogEnd : std::uint8_t { CHOSEN, CANCELLED, FAILED };
+
+struct FileDialogAnswer {
+    FileDialogEnd         end = FileDialogEnd::CANCELLED;
+    std::filesystem::path path;    // CHOSEN: the file
+    std::string           error;   // FAILED: SDL's reason, or empty when it gave none
+};
+
+class FileDialog {
+public:
+    bool openToRead(std::string_view title, std::span<const FileFilter> filters, SDL_Window* window);
+    bool openToWrite(std::string_view title, std::span<const FileFilter> filters, SDL_Window* window);
+    bool busy() const noexcept;                   // up: opened, and not yet ended
+    std::optional<FileDialogAnswer> poll();       // the answer, once, when the dialog has ended
+};
+
+}
+```
+
+`window` is the window the dialog belongs to, or null for one with no window over it; the icon
+editor passes `platform.sdlWindow()`, and the first-start picker, with no window yet, null. The
+platform's dialog proposes its own folder and, for a file to write, its own name. An open answers
+whether it opened a dialog: one at a time, so it does nothing and answers `false` while one is up.
+A dialog SDL cannot show still counts as opened, and answers `FAILED` on the next poll. An answer
+nobody read is dropped by the next open, and a `FileDialog` destroyed while the platform's window
+is still up is safe: the answer arrives and is thrown away. The path is read from SDL's UTF-8, so a
+name with letters outside ASCII survives on Windows too.
+
+`FileDialogEnd` keeps the three ways a dialog can end apart because SDL reports a failure and a
+cancellation through the same callback, and telling a player whose dialog broke that they declined
+to pick a file would be worse than saying nothing.
+
+`promptForRom` waits on its dialog in a loop of its own:
+
+```cpp
+FileDialog dialog;
+dialog.openToRead("Locate your Game Boy Tetris ROM", filters, nullptr);
+std::optional<FileDialogAnswer> answer = dialog.poll();
+while (!answer) {
+    SDL_PumpEvents();
+    SDL_Delay(10);
+    answer = dialog.poll();
+}
+```
+
+The dialog requires SDL's dialog subsystem, which the engine leaves off by default. Kirpich
 opts in from its own `CMakeLists.txt` before `add_subdirectory(engine)`:
 
 ```cmake
@@ -220,20 +276,22 @@ set(SDL_DIALOG ON CACHE BOOL "" FORCE)
 ```
 
 Without that line SDL links a dummy backend and the call fails with *"SDL not built with
-dialog support"* — so if the picker ever stops appearing, check this option first.
+dialog support"* — so if the dialog ever stops appearing, check this option first.
 
 Three things about it constrain how it can be used:
 
-- **Main thread only.** SDL requires it, and the callback may arrive on a different thread
-  than the one that opened the dialog.
-- **It initializes SDL video and leaves it up.** A dialog is a platform window, so video has
-  to be running; SDL refcounts the request, so asking for it here is safe either way. It is
+- **Main thread only.** SDL requires it, and the answer may arrive on a different thread
+  than the one that opened the dialog; `FileDialog` hands it across under a lock.
+- **Opening one initializes SDL video and leaves it up.** A dialog is a platform window, so video
+  has to be running; SDL refcounts the request, so asking for it is safe either way. It is
   deliberately not torn down afterwards — the panel's completion handler is still unwinding
   when the callback returns, and quitting the subsystem underneath it hangs the process on
-  macOS. Video belongs to the engine from here on regardless. Kirpich has no window of its
-  own this early, so the dialog is parentless, which every platform Kirpich runs on allows.
-- **It pumps events while it waits.** This is required rather than polite: the portal-based
-  dialogs on Linux run over DBus and never complete without it.
+  macOS. Video belongs to the engine from there on regardless.
+- **Events have to be pumped while it is up.** This is required rather than polite: the
+  portal-based dialogs on Linux run over DBus and never complete without it. `promptForRom`
+  pumps in its loop; inside the run loop the engine pumps every frame, so the icon editor polls
+  once a frame and pumps nothing itself. Never wait on a dialog inside the run loop: the frame
+  would stop.
 
 ### Extraction
 
@@ -282,8 +340,10 @@ into a binary, image atlases default to that policy, and the asset root is a run
 that a development build and an installed game point at different places. Kirpich sets the
 root and addresses assets by logical path; there is nothing left for a wrapper to do.
 
-`src/assets/` holds the presence check and the acquisition flow. Those are a different job
-from loading, and it stays that way.
+`src/assets/` holds the presence check, the acquisition flow and what it is built from - the
+asset root, the extractor, the PNG writer and the file dialog - and the files the game makes for
+itself: the winner pictures and the icon as a PNG. None of it loads an asset into the engine, and
+it stays that way.
 
 ## Keeping ROM-derived bytes out of a build
 

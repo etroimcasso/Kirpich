@@ -63,7 +63,9 @@
 #include <kirpich/serial_role.h>
 
 #include "assets/asset_root.h"
+#include "assets/file_dialog.h"
 #include "assets/first_start.h"
+#include "assets/icon_file.h"
 #include "assets/winner_pictures.h"
 #include "render/background.h"
 #include "render/components/back_button.h"
@@ -351,6 +353,11 @@ int main(int /*argc*/, char* /*argv*/[]) {
     retropp::SdlPlatform platform;
     retropp::Renderer    renderer{platform.device(), platform.sdlWindow()};
     retropp::RunLoop     loop{clock};
+
+    // The icon editor's file dialog, over the game's window, and what the last one opened was asked for, kept for
+    // its answer. Both outlive the dispatcher, whose editor polls the dialog a tick at a time while it is up.
+    kirpich::assets::FileDialog                     iconFileDialog;
+    std::optional<kirpich::systems::IconFileRequest> iconFileRequest;
 
     // The clock the statistics time a round against. The engine's is monotonic, so it never runs
     // backwards, and reading it costs nothing on the hot path because nothing reads it per frame -
@@ -822,6 +829,21 @@ int main(int /*argc*/, char* /*argv*/[]) {
         kirpich::render::syncCustomIconSheets(renderer, customSheets, current);
     };
 
+    // The icon library, opened from the same menu, with the game's own faces and the icons the player has kept.
+    const kirpich::systems::IconLibraryWiring iconLibraryWiring{
+        .profile         = &profile,
+        .save            = saveProfileAndIcon,
+        .builtIn         = library.icons,
+        .custom          = &customIcons,
+        .saveCustomIcons = saveCustomIconsAndSheets,
+    };
+    kirpich::systems::installIconLibrary(dispatcher, iconLibraryWiring);
+
+    // What the icon editor's dialogs offer: PNG files alone.
+    const std::array<kirpich::assets::FileFilter, 1> kIconFileFilters{
+        kirpich::assets::FileFilter{.name = "PNG image", .pattern = "png"},
+    };
+
     // The icon editor, opened from the edit profile menu. The palette it shows the canvas under starts as the
     // player's and is the atlas's canvas palette alone, so stepping it changes no setting.
     const kirpich::systems::IconEditorWiring iconEditorWiring{
@@ -836,18 +858,59 @@ int main(int /*argc*/, char* /*argv*/[]) {
             },
         .customIcons     = &customIcons,
         .saveCustomIcons = saveCustomIconsAndSheets,
+        // `import icon` and `export icon`: the platform's dialog for a PNG, the request kept for the answer. A
+        // dialog still up keeps the new request from opening, and that request is answered as cancelled.
+        .openFile =
+            [&iconFileDialog, &iconFileRequest, &platform,
+             &kIconFileFilters](const kirpich::systems::IconFileRequest& request) {
+                const bool opened =
+                    request.kind == kirpich::systems::IconFileKind::IMPORT
+                        ? iconFileDialog.openToRead("Import an icon", kIconFileFilters, platform.sdlWindow())
+                        : iconFileDialog.openToWrite("Export the icon", kIconFileFilters, platform.sdlWindow());
+                iconFileRequest = opened ? std::optional{request} : std::nullopt;
+            },
+        // The answer once the dialog has ended: the file chosen read into an icon, or the canvas written to it,
+        // with `.png` on the end of a name typed without it. What fails is logged.
+        .pollFile = [&iconFileDialog,
+                     &iconFileRequest]() -> std::optional<kirpich::systems::IconFileAnswer> {
+            using kirpich::systems::IconFileAnswer;
+            using kirpich::systems::IconFileOutcome;
+            if (!iconFileRequest) {
+                return IconFileAnswer{.outcome = IconFileOutcome::CANCELLED};
+            }
+            const std::optional<kirpich::assets::FileDialogAnswer> answer = iconFileDialog.poll();
+            if (!answer) {
+                return std::nullopt;
+            }
+            const kirpich::systems::IconFileRequest request = *iconFileRequest;
+            iconFileRequest.reset();
+            switch (answer->end) {
+                case kirpich::assets::FileDialogEnd::CANCELLED:
+                    return IconFileAnswer{.outcome = IconFileOutcome::CANCELLED};
+                case kirpich::assets::FileDialogEnd::FAILED:
+                    spdlog::error("The file dialog could not be opened: {}",
+                                  answer->error.empty() ? "no reason given" : answer->error);
+                    return IconFileAnswer{.outcome = IconFileOutcome::FAILED};
+                case kirpich::assets::FileDialogEnd::CHOSEN:
+                    break;
+            }
+            if (request.kind == kirpich::systems::IconFileKind::IMPORT) {
+                const std::optional<kirpich::ProfileIcon> icon = kirpich::assets::readIconFile(answer->path);
+                return icon ? IconFileAnswer{.outcome = IconFileOutcome::DONE, .icon = *icon}
+                            : IconFileAnswer{.outcome = IconFileOutcome::FAILED};
+            }
+            return IconFileAnswer{.outcome = kirpich::assets::writeIconFile(
+                                                 kirpich::assets::withPngSuffix(answer->path), request.icon)
+                                                 ? IconFileOutcome::DONE
+                                                 : IconFileOutcome::FAILED};
+        },
+        // An import answered `icon library`: the library's custom grid, on the icon.
+        .openCustomIconsAt =
+            [iconLibraryWiring](kirpich::systems::GameContext& g, const kirpich::ProfileIcon& icon) {
+                kirpich::systems::openCustomIconsAt(g, iconLibraryWiring, icon);
+            },
     };
     kirpich::systems::installIconEditor(dispatcher, iconEditorWiring);
-
-    // The icon library, opened from the same menu, with the game's own faces and the icons the player has kept.
-    const kirpich::systems::IconLibraryWiring iconLibraryWiring{
-        .profile         = &profile,
-        .save            = saveProfileAndIcon,
-        .builtIn         = library.icons,
-        .custom          = &customIcons,
-        .saveCustomIcons = saveCustomIconsAndSheets,
-    };
-    kirpich::systems::installIconLibrary(dispatcher, iconLibraryWiring);
 
     // The profile screens, opened by the connection menu's `profile` row, and the notice two-player Start
     // opens while the player has no username. They edit the player's profile and write its document on every

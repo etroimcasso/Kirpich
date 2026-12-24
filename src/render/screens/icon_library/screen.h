@@ -2,13 +2,19 @@
 
 // The icon library, as the layers it is.
 //
-// Two layers: the backdrop (Backdrop) and the content, which is the `icon library` heading over the selector
-// (Selector) reading `built-in` or `custom`, over the grid of the chosen library's icons, each at its own size in
-// the player's colors (ProfileIcon), with the corner brackets (SelectionCorners) around the icon the cursor is on,
-// or around the selector's word while the cursor is there, and the back arrow (BackButton) at the top left while
-// the mouse is here. An empty library has no icons, and its brackets are only the selector's. While the screen asks
-// a question, the shared YesNoQuestion (`icon-library-question`) is the content instead: `replace` / `your icon`
-// before a pick replaces the player's drawing, `delete icon?` before a kept icon goes.
+// Two layers: the backdrop (Backdrop) and the content (`icon-library`), which is one of two screens, with the back
+// arrow (BackButton) at the top left of either while the mouse is here:
+//
+//   the sets screen  the `icon library` heading over the rows `built-in` and `custom`, with the cursor `-` before
+//                    the one it is on, blinking
+//   the grid         the set's name as its heading over the page of its icons that holds the cursor, each at its
+//                    own size in the player's colors (ProfileIcon, keyed `library-icon-<slot>`), with the corner
+//                    brackets (SelectionCorners) around the icon the cursor is on; the arrow `library-page-up` over
+//                    the icons while a page lies above, and `library-page-down` under them while one lies below.
+//                    An empty set's page has no icons and no brackets
+//
+// While the screen asks a question, the shared YesNoQuestion (`icon-library-question`) is the content instead:
+// `replace` / `your icon` before a pick replaces the player's drawing, `delete icon?` before a kept icon goes.
 //
 // Everything draws through the palette `ramp`; laid out in pixels by layout.h beside this file.
 

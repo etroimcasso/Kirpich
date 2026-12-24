@@ -110,6 +110,9 @@ inline constexpr std::size_t kPageDownArrowRow = 16;
 inline constexpr std::size_t kConfirmQuestionFirstRow  = 5;
 inline constexpr std::size_t kConfirmQuestionSecondRow = 7;
 inline constexpr std::size_t kConfirmChoiceRow         = 11;
+// A question whose answers stand one above the other has the upper on kConfirmChoiceRow and the lower two rows
+// under it, as the question's second line stands two rows under its first.
+inline constexpr std::size_t kStackedLowerChoiceRow = kConfirmChoiceRow + 2;
 inline constexpr std::size_t kConfirmCursorGap         = 2;  // cursor to the word it points at
 inline constexpr std::size_t kConfirmChoiceGap         = 2;  // one answer to the next one's cursor
 inline constexpr std::size_t kConfirmScreenCols        = 20;

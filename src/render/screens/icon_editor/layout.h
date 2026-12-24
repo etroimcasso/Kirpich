@@ -18,6 +18,7 @@
 #include <optional>
 #include <string_view>
 
+#include "render/components/warning_notice.h"  // the import notice's column
 #include "render/glyph_extras.h"  // the icons' art
 #include "render/screens/connect/layout.h"  // the menu's columns and pitch
 #include "render/screens/icon_editor/icon_editor_state.h"
@@ -224,9 +225,8 @@ inline constexpr int kMenuArrowReach  = 2;
     return kEditGroupY;
 }
 
-// The row of `page` under a pixel of the screen, or nothing - and nothing over a row the cursor cannot land on
-// (iconMenuRowSelectable). A row is the screen's whole width and its pitch high, so two rows in a group have
-// nothing between them.
+// The row of `page` under a pixel of the screen, or nothing. A row is the screen's whole width and its pitch high,
+// so two rows in a group have nothing between them.
 [[nodiscard]] constexpr std::optional<kirpich::IconMenuRow> menuRowAt(int x, int y,
                                                                        kirpich::IconMenuPage page) noexcept {
     if (x < 0 || x >= kScreenWidth) {
@@ -234,7 +234,7 @@ inline constexpr int kMenuArrowReach  = 2;
     }
     for (std::size_t i = 0; i < kirpich::kIconMenuRowCount; ++i) {
         const auto row = static_cast<kirpich::IconMenuRow>(i);
-        if (kirpich::pageOf(row) != page || !kirpich::iconMenuRowSelectable(row)) {
+        if (kirpich::pageOf(row) != page) {
             continue;
         }
         const int top = menuRowY(row) - (kMenuRowPitch - kGlyph) / 2;
@@ -256,6 +256,16 @@ inline constexpr std::string_view kQuestionFirstLine  = "your icon is";
 inline constexpr std::string_view kQuestionSecondLine = "not saved";
 inline constexpr std::string_view kClearFirstLine     = "erase";
 inline constexpr std::string_view kClearSecondLine    = "the canvas";
+
+// The question `import icon` asks of an icon read in: titled with its row, one line, and the two places it can go,
+// stacked, named as the edit profile menu names the two screens.
+inline constexpr std::string_view kImportWhereLine    = "import where?";
+inline constexpr std::string_view kImportToEditorWord  = profile::kIconEditorWord;
+inline constexpr std::string_view kImportToLibraryWord = profile::kIconLibraryWord;
+
+// The notice `import icon` shows when the file chosen holds no icon the game can read, beside the warning icon
+// (WarningNotice, render/components/warning_notice.h).
+inline constexpr std::array<std::string_view, 2> kImportFailedLines{"could not read", "that icon"};
 
 // ── The controls page ───────────────────────────────────────────────────────────────────────────
 
@@ -381,6 +391,9 @@ static_assert(kMenuRowX + static_cast<int>(kSaveToLibraryWord.size()) * kGlyph <
 static_assert(menuRowY(kirpich::IconMenuRow::EXPORT) + kGlyph <= kScreenHeight,
               "the second page runs off the screen");
 static_assert(kMenuRightArrowX + kGlyph <= kScreenWidth, "the right page arrow runs off the screen");
+static_assert(kWarningNoticeTextX + static_cast<int>(kImportFailedLines[0].size()) * kWarningNoticeGlyphPitch <=
+                  kScreenWidth,
+              "the import notice's first line runs off the screen");
 static_assert(kMenuLeftArrowX >= systems::kBackButtonWidth, "the left page arrow stands on the back arrow's corner");
 static_assert(kMenuHeadingY + kGlyph + kMenuArrowReach <= menuRowY(kirpich::IconMenuRow::UNDO) -
                                                               (kMenuRowPitch - kGlyph) / 2,
