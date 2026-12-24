@@ -2,8 +2,9 @@
 
 // What the icon editor is currently showing: the canvas being drawn, where the cursor is and the shade it
 // carries, which tool is picked, whether the canvas or the sidebar has the focus, the palette the canvas is
-// shown under, whether its pixel grid is drawn, the steps that can be undone and redone, and whether the Start menu, one of its questions or the controls
-// page is up.
+// shown under, whether its pixel grid is drawn, the steps that can be undone and redone, and whether the Start
+// menu, one of its questions, a file row's dialog or notice, or the controls page is up, with the page and the
+// row the menu is on.
 //
 // This is the screen's own state, not the player's. The icon they keep is in state/player_profile.h and
 // changes only when the menu's `save` writes it; what is on the canvas until then is here, and a reset loses
@@ -48,11 +49,37 @@ inline constexpr std::size_t kSidebarItemCount = static_cast<std::size_t>(Sideba
     return static_cast<IconTool>(item);
 }
 
-// The Start menu's rows, top to bottom: UNDO, REDO and CLEAR under the heading `edit`, SAVE, REVERT and EXIT
-// under `file`, and CONTROLS under `help`.
-enum class IconMenuRow : std::uint8_t { UNDO, REDO, CLEAR, SAVE, REVERT, EXIT, CONTROLS };
+// The Start menu's rows, page by page and top to bottom. The first page: UNDO, REDO and CLEAR under the heading
+// `edit`, SAVE, REVERT and EXIT under `file`, and CONTROLS under `help`. The second: SAVE_TO_LIBRARY, IMPORT and
+// EXPORT under `library`.
+enum class IconMenuRow : std::uint8_t {
+    UNDO,
+    REDO,
+    CLEAR,
+    SAVE,
+    REVERT,
+    EXIT,
+    CONTROLS,
+    SAVE_TO_LIBRARY,
+    IMPORT,
+    EXPORT,
+};
 
-inline constexpr std::size_t kIconMenuRowCount = static_cast<std::size_t>(IconMenuRow::CONTROLS) + 1;
+inline constexpr std::size_t kIconMenuRowCount = static_cast<std::size_t>(IconMenuRow::EXPORT) + 1;
+
+// The Start menu's two pages: the first holds `edit`, `file` and `help`; the second `library`. Right turns from
+// the first to the second and Left back.
+enum class IconMenuPage : std::uint8_t { FIRST, SECOND };
+
+// The page a row is on.
+[[nodiscard]] constexpr IconMenuPage pageOf(IconMenuRow row) noexcept {
+    return row >= IconMenuRow::SAVE_TO_LIBRARY ? IconMenuPage::SECOND : IconMenuPage::FIRST;
+}
+
+// What the menu's two file rows have going: a dialog up for a file to read or a file to write, during which the
+// editor takes no press; the question where an icon read in goes; or the notice that a chosen file could not be
+// read.
+enum class IconFileState : std::uint8_t { NONE, IMPORTING, EXPORTING, IMPORT_WHERE, IMPORT_FAILED };
 
 // Whether the controls page is up, and how it got there, which is what closes it and where that leads.
 enum class IconHelp : std::uint8_t {
@@ -86,8 +113,8 @@ struct IconEditorState {
     ProfileIcon saved  = blankProfileIcon();
 
     // The canvas as it was before each step that changed it, oldest first and kIconHistoryDepth at most, and as it
-    // was before each step taken back since. A step is a whole stroke, from the press to the letting go, a clear or
-    // a revert; one that changes nothing is not a step. A new one empties `undone`.
+    // was before each step taken back since. A step is a whole stroke, from the press to the letting go, a clear,
+    // a revert or an import; one that changes nothing is not a step. A new one empties `undone`.
     std::vector<ProfileIcon> history{};
     std::vector<ProfileIcon> undone{};
 
@@ -132,16 +159,29 @@ struct IconEditorState {
     // systems/back_button.h).
     bool mouseHere = false;
 
-    // The Start menu is up in the canvas's place, the row its cursor is on, which it keeps while it is down, the
-    // question it is asking and
-    // the answer that question's cursor is on. A question opens on "no".
-    bool               menuOpen  = false;
-    IconMenuRow        menuRow   = IconMenuRow::UNDO;
+    // The Start menu is up in the canvas's place. It opens on the page and the row it was left on: `menuPage` is
+    // the page it shows, `menuRow` the row its cursor is on on the first page and `libraryRow` on the second, each
+    // kept while the other page or the canvas is shown.
+    bool         menuOpen   = false;
+    IconMenuPage menuPage   = IconMenuPage::FIRST;
+    IconMenuRow  menuRow    = IconMenuRow::UNDO;
+    IconMenuRow  libraryRow = IconMenuRow::SAVE_TO_LIBRARY;
+
+    // The question the menu is asking, and the answer that question's cursor is on. A question opens on "no".
     IconEditorQuestion question  = IconEditorQuestion::NONE;
     bool               answerYes = false;
 
     // The controls page is up in place of everything else.
     IconHelp help = IconHelp::NONE;
+
+    // A file row's dialog is up, the question where an icon read in goes, or the notice that the file chosen could
+    // not be read. The menu stays open under all three.
+    IconFileState file = IconFileState::NONE;
+
+    // While the question is up: the icon read in, and whether its cursor is on `icon library`, the lower answer,
+    // rather than `icon editor`.
+    ProfileIcon imported        = blankProfileIcon();
+    bool        importToLibrary = false;
 
     void reset() { *this = IconEditorState{}; }
 

@@ -95,8 +95,10 @@ one, so an unconfigured build is optimized rather than an unoptimized debug buil
 
 **Kirpich must never declare SDL3 itself.** It arrives through the engine, and a second
 provider of the `SDL3::SDL3` target is a configure-time error. The port may *call* SDL
-directly where the engine has no opinion — the file dialog in `src/assets/first_start.cpp`
-is the one place that does today — but declaring it is a different thing and stays banned.
+directly where the engine has no opinion — the file dialog in `src/assets/file_dialog.cpp`,
+which the first-start ROM picker and the icon editor's import and export open, and the fullscreen
+chord in `src/main.cpp`, which reads the keyboard's state and watches SDL's events for the window's
+fullscreen changes — but declaring it is a different thing and stays banned.
 
 On Windows, build with **ClangCL**: SameBoy's Windows shims use `#include_next`, which MSVC
 rejects.

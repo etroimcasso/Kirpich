@@ -18,7 +18,7 @@
 //   cells 4-7  the dropped-link notice's warning icon, a 16x16 picture in four quarters - top left,
 //           top right, bottom left, bottom right - drawn as one piece of art (kWarningIconArt) and
 //           split into the four cells. It is a picture, not a character: no character maps to it,
-//           and render/screens/link_notice/warning_icon.h draws it;
+//           and render/components/warning_icon.h draws it;
 //   cell 8  the underscore, which marks each place of a text field nothing is written in. It is the
 //           bottom row inked short of both edges, so two side by side stand apart as underscores do;
 //   cell 9  the vertical bar, which stands between one of a game's rules and the next;

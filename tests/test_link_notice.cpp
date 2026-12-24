@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -18,10 +19,11 @@
 #include <kirpich/serial_state.h>
 
 #include "render/components/glyphs.h"
+#include "render/components/warning_icon.h"
+#include "render/components/warning_notice.h"
 #include "render/glyph_extras.h"
 #include "render/screens/link_notice/layout.h"
 #include "render/screens/link_notice/link_notice.h"
-#include "render/screens/link_notice/warning_icon.h"
 #include "render/tile_atlas.h"
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
@@ -320,12 +322,35 @@ TEST(LinkNotice, TheScreenIsTheIconAndTwoWords) {
         EXPECT_TRUE(hasKey(sprites, key)) << key;
     }
     // The words start past the icon: CONNECTION on the icon's top line, DROPPED a line below.
-    EXPECT_EQ(sprites[4].x, render::kLinkNoticeTextX);
-    EXPECT_EQ(sprites[4].y, render::kLinkNoticeIconY);
-    EXPECT_EQ(sprites[14].x, render::kLinkNoticeTextX);
-    EXPECT_EQ(sprites[14].y, render::kLinkNoticeIconY + render::kLinkNoticeLineStep);
-    EXPECT_LE(render::kLinkNoticeTextX + 10 * render::kLinkNoticeGlyphPitch, 160)
+    EXPECT_EQ(sprites[4].x, render::kWarningNoticeTextX);
+    EXPECT_EQ(sprites[4].y, render::kWarningNoticeIconY);
+    EXPECT_EQ(sprites[14].x, render::kWarningNoticeTextX);
+    EXPECT_EQ(sprites[14].y, render::kWarningNoticeIconY + render::kWarningNoticeLineStep);
+    EXPECT_LE(render::kWarningNoticeTextX + 10 * render::kWarningNoticeGlyphPitch, 160)
         << "CONNECTION fits on the screen";
+}
+
+// The warning notice: the icon at x 16, y 56, and the lines from x 40, two starting at the icon's top and three
+// half a line above it, so the block stands centered on the icon.
+TEST(LinkNotice, TheWarningNoticeCentersItsLinesOnTheIcon) {
+    const render::TileAtlas atlas = standInAtlas();
+    EXPECT_EQ(render::kWarningNoticeTextX, 40);
+    EXPECT_EQ(render::warningNoticeFirstY(2), 56);
+    EXPECT_EQ(render::warningNoticeFirstY(3), 50);
+    for (const int count : {2, 3}) {
+        const std::array<std::string_view, 3> words{"one", "two", "six"};
+        const render::Sprites notice = render::WarningNotice(
+            std::span<const std::string_view>{words.data(), static_cast<std::size_t>(count)}, atlas, 0);
+        ASSERT_EQ(notice.size(), 4u + 3u * static_cast<std::size_t>(count)) << count;
+        const render::Sprites icon = render::WarningIcon(16, 56, atlas, 0);
+        for (std::size_t i = 0; i < icon.size(); ++i) {
+            EXPECT_EQ(notice[i].x, icon[i].x) << count;
+            EXPECT_EQ(notice[i].y, icon[i].y) << count;
+        }
+        EXPECT_EQ(notice[4].x, 40) << count;
+        EXPECT_EQ(notice[4].y, count == 2 ? 56 : 50) << count;
+        EXPECT_EQ(notice[7].y, (count == 2 ? 56 : 50) + 12) << count;
+    }
 }
 
 // The icon is four sprites, each a quarter of the picture from the extras sheet, inked as text.

@@ -134,8 +134,11 @@ struct RelayedRoom {
         EXPECT_TRUE(r.host.transport.startRoomMatch(r.host.game));
         r.host.transport.reportResult(r.host.game, false);  // ann, bob, host
         EXPECT_TRUE(r.host.transport.startRoomMatch(r.host.game));
+        // Ann still holds her start of the first match, against the host - nothing here plays the room's screens,
+        // which take a start up - and it names an opponent too, so hers is waited on by what only this match's
+        // has: she clocks it. Bob's first start named nobody, so an opponent is his.
         EXPECT_TRUE(drainAllUntil({&r.host, &ann, &bob}, [&] {
-            return ann.game.room.matchStart && ann.game.room.matchStart->opponentSeat &&
+            return ann.game.room.matchStart && ann.game.room.matchStart->clocks &&
                    bob.game.room.matchStart && bob.game.room.matchStart->opponentSeat;
         }));
         ann.game.flow.gameState = GameState::ROOM_LOBBY;

@@ -61,6 +61,31 @@ TwoChoiceResult twoChoiceFrame(GameContext& game, bool& right) {
     return TwoChoiceResult::ASKING;
 }
 
+StackedChoiceResult stackedChoiceFrame(GameContext& game, bool& lower) {
+    const auto given = [&lower] { return lower ? StackedChoiceResult::LOWER : StackedChoiceResult::UPPER; };
+    if (pressed(game, Action::MenuUp)) {
+        pick(game, lower, false);
+    } else if (pressed(game, Action::MenuDown)) {
+        pick(game, lower, true);
+    } else if (pressed(game, Action::Confirm) || pressed(game, Action::Start)) {
+        return given();
+    } else if (pressed(game, Action::Back)) {
+        return StackedChoiceResult::BACK;
+    } else if (const PointerState& mouse = game.joypad.pointer; mouse.onScreen) {
+        if (mouse.rightClicked) {
+            return StackedChoiceResult::BACK;
+        }
+        const std::optional<bool> answer = stackedAnswerAt(mouse.cursor.x, mouse.cursor.y);
+        if (answer && (mouse.moved || mouse.clicked)) {
+            lower = *answer;
+        }
+        if (answer && mouse.clicked) {
+            return given();
+        }
+    }
+    return StackedChoiceResult::ASKING;
+}
+
 QuestionResult yesNoQuestionFrame(GameContext& game, bool& yes) {
     switch (twoChoiceFrame(game, yes)) {
         case TwoChoiceResult::ASKING: return QuestionResult::ASKING;

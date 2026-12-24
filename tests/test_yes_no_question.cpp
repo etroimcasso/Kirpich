@@ -162,3 +162,67 @@ TEST(YesNoQuestion, EachDrawnAnswerIsItsOwnUnderTheMouse) {
         EXPECT_EQ(seen, left.size() + right.size());
     }
 }
+
+// ── Stacked answers ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+sys::StackedChoiceResult pressStacked(sys::GameContext& game, bool& lower, std::initializer_list<Action> actions,
+                                      sys::PointerState mouse = {}) {
+    game.joypad.pressed = {};
+    for (const Action a : actions) game.joypad.pressed.set(retropp::actionId(a), true);
+    game.joypad.pointer = mouse;
+    game.audioCues      = {};
+    return sys::stackedChoiceFrame(game, lower);
+}
+
+}  // namespace
+
+// Up and Down move between the two, an edge saying nothing; A and Start give the one the cursor is on; B goes back.
+TEST(YesNoQuestion, StackedAnswersTakeUpAndDown) {
+    sys::GameContext game;
+    bool             lower = false;
+    EXPECT_EQ(pressStacked(game, lower, {Action::MenuUp}), sys::StackedChoiceResult::ASKING);
+    EXPECT_FALSE(lower);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_EQ(pressStacked(game, lower, {Action::MenuDown}), sys::StackedChoiceResult::ASKING);
+    EXPECT_TRUE(lower);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_EQ(pressStacked(game, lower, {Action::MenuRight}), sys::StackedChoiceResult::ASKING) << "not its keys";
+    EXPECT_TRUE(lower);
+    EXPECT_EQ(pressStacked(game, lower, {Action::Confirm}), sys::StackedChoiceResult::LOWER);
+    EXPECT_EQ(pressStacked(game, lower, {Action::MenuUp}), sys::StackedChoiceResult::ASKING);
+    EXPECT_EQ(pressStacked(game, lower, {Action::Start}), sys::StackedChoiceResult::UPPER);
+    EXPECT_EQ(pressStacked(game, lower, {Action::Back}), sys::StackedChoiceResult::BACK);
+    EXPECT_EQ(pressStacked(game, lower, {}, {.cursor = {80, 20}, .onScreen = true, .rightClicked = true}),
+              sys::StackedChoiceResult::BACK);
+    EXPECT_EQ(pressStacked(game, lower, {}, {.cursor = {80, 106}, .onScreen = true, .clicked = true}),
+              sys::StackedChoiceResult::LOWER);
+    EXPECT_TRUE(lower);
+}
+
+// The answers one above the other, from one column, the cursor two cells before the one it is on; every pixel of
+// each word answers as it under the mouse.
+TEST(YesNoQuestion, StackedAnswersStandOneAboveTheOther) {
+    const auto layer = kirpich::render::StackedChoiceQuestion("q", "", "", "", "icon editor", "icon library", true,
+                                                              true, {}, 0);
+    const auto sprites = std::get<retropp::SpriteContent>(layer.content).sprites;
+    ASSERT_EQ(sprites.size(), 10u + 11u + 1u) << "a space draws nothing";
+    std::size_t seen = 0;
+    for (const retropp::Sprite& glyph : sprites) {
+        if (seen == sprites.size() - 1) {
+            EXPECT_EQ(glyph.x, 24) << "the cursor";
+            EXPECT_EQ(glyph.y, 104);
+            break;
+        }
+        const bool isLower = seen >= 10;
+        EXPECT_EQ(glyph.y, isLower ? 104 : 88);
+        EXPECT_GE(glyph.x, 40);
+        for (const int corner : {0, 7}) {
+            const auto answer = sys::stackedAnswerAt(glyph.x + corner, glyph.y + corner);
+            ASSERT_TRUE(answer.has_value()) << glyph.x << "," << glyph.y;
+            EXPECT_EQ(*answer, isLower);
+        }
+        ++seen;
+    }
+}

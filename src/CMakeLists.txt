@@ -6,6 +6,8 @@ add_library(kirpich-lib STATIC
     assets/asset_root.cpp
     assets/presence.cpp
     assets/first_start.cpp
+    assets/file_dialog.cpp
+    assets/icon_file.cpp
     assets/extract.cpp
     assets/png_writer.cpp
     assets/winner_pictures.cpp
@@ -14,6 +16,7 @@ add_library(kirpich-lib STATIC
     data/scoring.cpp
     state/achievement_persistence.cpp
     state/controls.cpp
+    state/custom_icons.cpp
     state/custom_palettes.cpp
     state/custom_rotations.cpp
     state/high_score_persistence.cpp
@@ -117,6 +120,8 @@ add_library(kirpich-lib STATIC
     render/components/box_border.cpp
     render/components/player_card.cpp
     render/components/sliding_piece.cpp
+    render/components/warning_icon.cpp
+    render/components/warning_notice.cpp
     render/opponent_field.cpp
     render/watched.cpp
     render/two_player_names.cpp
@@ -145,7 +150,6 @@ add_library(kirpich-lib STATIC
     render/screens/room/screen.cpp
     render/screens/room/spectate_screen.cpp
     render/screens/link_notice/link_notice.cpp
-    render/screens/link_notice/warning_icon.cpp
     render/screens/achievements/screen.cpp
     render/screens/controls/names.cpp
     render/screens/controls/restore_confirm.cpp

@@ -437,18 +437,25 @@ void LinkTransport::pairAsHost(GameContext& game) {
         refuse(hello.peer, *refusal);
     }
 
-    // The joiner's profile is sent behind its HELLO, so it is here by now or a drain later. The host's
-    // player is asked only once it is, with the profile to show.
-    const std::span<const net::Arrived<ProfileFrame>> profiles =
-        link_->arrived<ProfileFrame>(LinkMessage::PROFILE);
-    for (const net::Arrived<ProfileFrame>& profile : profiles) {
-        if (profile.peer != knocking_) {
-            continue;
+    // The joiner's profile is sent behind its HELLO, so it is here by now or a drain later. The two are read one
+    // after the other while the link goes on receiving, so a profile can be read a drain before the HELLO ahead of
+    // it: each is kept, by peer, until its peer is the one knocking or is gone. The host's player is asked only
+    // once the knocking joiner's has arrived, with the profile to show.
+    for (const net::Arrived<ProfileFrame>& profile : link_->arrived<ProfileFrame>(LinkMessage::PROFILE)) {
+        if (link_->peer(profile.peer).connected()) {
+            profiles_[profile.peer] = linkedProfileOf(profile.value);
         }
-        takeProfile(game, profile.value);
-        game.connect.joinerName     = addressPlaces(link_->peer(knocking_).address().host);
-        game.connect.joinerKnocking = true;
     }
+    if (knocking_ >= 0) {
+        if (const auto kept = profiles_.find(knocking_); kept != profiles_.end()) {
+            game.link.opponentProfile     = kept->second;
+            game.link.opponentIconPending = kept->second.iconEdited;
+            game.connect.joinerName       = addressPlaces(link_->peer(knocking_).address().host);
+            game.connect.joinerKnocking   = true;
+            profiles_.erase(kept);
+        }
+    }
+    std::erase_if(profiles_, [this](const auto& kept) { return !link_->peer(kept.first).connected(); });
 
     if (knocking_ >= 0 && !link_->peer(knocking_).connected()) {
         knocking_                   = -1;
@@ -877,8 +884,11 @@ void LinkTransport::serveAsRoom(GameContext& game) {
         refuse(hello.peer, *refusal);
     }
 
+    // A joiner's profile is sent behind its HELLO, but the two are read one after the other while the link goes on
+    // receiving, so a profile can be read a drain before the HELLO ahead of it. It is kept from any peer still
+    // connected, and goes with a peer that is gone and neither held nor a member.
     for (const net::Arrived<ProfileFrame>& profile : link_->arrived<ProfileFrame>(LinkMessage::PROFILE)) {
-        if (isHeld(profile.peer) || isMember(profile.peer)) {
+        if (link_->peer(profile.peer).connected() || isHeld(profile.peer) || isMember(profile.peer)) {
             profiles_[profile.peer] = linkedProfileOf(profile.value);
         }
     }
@@ -889,6 +899,9 @@ void LinkTransport::serveAsRoom(GameContext& game) {
         }
         profiles_.erase(peer);
         return true;
+    });
+    std::erase_if(profiles_, [&](const auto& kept) {
+        return !link_->peer(kept.first).connected() && !isHeld(kept.first) && !isMember(kept.first);
     });
 
     for (const net::Arrived<ConfirmFrame>& confirm : link_->arrived<ConfirmFrame>(LinkMessage::CONFIRM)) {

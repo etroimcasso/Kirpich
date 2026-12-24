@@ -20,7 +20,6 @@
 #include "systems/settings_screen.h"            // blinkScreenCursor, kScreenBlinkFrames
 #include "systems/name_entry.h"
 #include "systems/text_field.h"
-#include "systems/yes_no_question.h"
 
 namespace kirpich::systems {
 
@@ -194,12 +193,6 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
         case EditProfileRow::ICON_LIBRARY:
             if (wiring.openIconLibrary) wiring.openIconLibrary(game);
             return;
-        case EditProfileRow::RESET_ICON:
-            if (wiring.profile != nullptr && iconCanReset(wiring.profile->iconEdited)) {
-                game.profileScreen.askingReset = true;
-                openYesNoQuestion(game, game.profileScreen.answerYes);
-            }
-            return;
         case EditProfileRow::HIDE_STATS:
             setHideStats(game, wiring, !wiring.settings.current().hideSinglePlayerStats);
             return;
@@ -230,23 +223,6 @@ bool editPointerFrame(GameContext& game, const ProfileWiring& wiring) {
         return true;
     }
     return false;
-}
-
-// The question's frame: "yes" takes the icon back to undrawn and saves the profile, and "no" and B leave it. An
-// answer returns to the menu, its cursor still on `reset icon`.
-void resetFrame(GameContext& game, const ProfileWiring& wiring) {
-    ProfileScreenState&  ui     = game.profileScreen;
-    const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
-    if (result == QuestionResult::ASKING) {
-        return;
-    }
-    if (result == QuestionResult::YES && wiring.profile != nullptr) {
-        wiring.profile->iconEdited = false;
-        wiring.profile->icon       = blankProfileIcon();
-        if (wiring.save) wiring.save(*wiring.profile);
-    }
-    ui.askingReset = false;
-    closeYesNoQuestion(game, ui.answerYes);
 }
 
 // ── The name screen ───────────────────────────────────────────────────────────────────────────────
@@ -344,8 +320,6 @@ void dispatch(GameContext& game, const ProfileWiring& wiring, std::span<const Bi
 
 }  // namespace
 
-bool iconCanReset(bool iconEdited) noexcept { return iconEdited; }
-
 void openProfile(GameContext& game) {
     game.profileScreen.reset();
     showCursor(game);
@@ -391,8 +365,6 @@ void editProfile(GameContext& game, const ProfileWiring& wiring) {
     beginFrame(game);
     if (game.profileScreen.naming) {
         namingFrame(game, wiring);
-    } else if (game.profileScreen.askingReset) {
-        resetFrame(game, wiring);
     } else if (!editPointerFrame(game, wiring)) {
         dispatch(game, wiring, kEditBinds);
     }

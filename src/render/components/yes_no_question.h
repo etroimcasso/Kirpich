@@ -1,7 +1,7 @@
 #pragma once
 
-// A question with two answers, as the layer it takes the screen with, and the yes/no one that guards an action that
-// cannot be taken back.
+// A question with two answers, as the layer it takes the screen with - side by side, or one above the other - and
+// the yes/no one that guards an action that cannot be taken back.
 //
 // It stands where every confirm in the settings family stands (systems/settings_screen.h): the title
 // on the heading row, the question on its two lines, and the two answers on the answer line, centered
@@ -34,7 +34,16 @@ inline constexpr std::int32_t kQuestionZ = 10;
                                                    std::string_view left, std::string_view right, bool onRight,
                                                    bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 
-// The same with the answers "no" and "yes", the cursor on the one `yes` names.
+// The same with the answers one above the other, for answers too long to stand side by side: `upper` on the
+// answers' row and `lower` two rows under it, both starting at one column, the cursor kConfirmCursorGap cells
+// before them on the lower while `onLower`, else on the upper, while `blinkOn`. The block of the cursor and the
+// longer answer is centered across the screen. The icon editor's `import where?` asks it.
+[[nodiscard]] retropp::DrawLayer StackedChoiceQuestion(std::string_view key, std::string_view title,
+                                                       std::string_view firstLine, std::string_view secondLine,
+                                                       std::string_view upper, std::string_view lower, bool onLower,
+                                                       bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
+
+// The same as TwoChoiceQuestion with the answers "no" and "yes", the cursor on the one `yes` names.
 [[nodiscard]] retropp::DrawLayer YesNoQuestion(std::string_view key, std::string_view title,
                                                std::string_view firstLine,
                                                std::string_view secondLine, bool yes, bool blinkOn,

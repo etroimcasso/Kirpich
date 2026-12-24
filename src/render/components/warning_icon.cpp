@@ -1,11 +1,10 @@
-#include "render/screens/link_notice/warning_icon.h"
+#include "render/components/warning_icon.h"
 
 #include <array>
 #include <string>
 #include <string_view>
 
 #include "render/glyph_extras.h"  // the icon's four cells
-#include "render/screens/link_notice/layout.h"
 
 namespace kirpich::render {
 
@@ -38,7 +37,7 @@ Sprites WarningIcon(int x, int y, const TileAtlas& atlas, std::uint8_t ramp) {
             .key     = retropp::ObjectKey{std::string{quarter.key}},
             .x       = x + quarter.dx,
             .y       = y + quarter.dy,
-            .z       = kLinkNoticeIconSpriteZ,
+            .z       = kWarningIconSpriteZ,
             .atlas   = atlas.glyphExtras,
             .tile    = quarter.cell,
             .palette = palette,

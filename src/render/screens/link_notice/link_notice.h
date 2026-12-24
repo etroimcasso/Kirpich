@@ -1,8 +1,9 @@
 #pragma once
 
 // The link's two notices, over the plain backdrop: the dropped-link notice - a warning icon and the words
-// CONNECTION DROPPED, or GAME ENDED BY HOST when a room's host closed the room - and the notice a player removed from a room sees - the same icon and the words YOU HAVE
-// BEEN REMOVED BY THE HOST.
+// CONNECTION DROPPED, or GAME ENDED BY HOST when a room's host closed the room - and the notice a player removed
+// from a room sees - the same icon and the words YOU HAVE BEEN REMOVED BY THE HOST. Both draw their icon and words
+// through the warning notice (WarningNotice, render/components/warning_notice.h).
 //
 // Each screen has one state to be in, so nothing here is gated; when either is up and where a press takes the
 // player are systems/link_notice.h's.

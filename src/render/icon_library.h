@@ -1,11 +1,12 @@
 #pragma once
 
-// The icons a player can take as their own without drawing one.
+// The icons a player can take as their own without drawing one, and the sheets of the ones they have kept.
 //
-// They are the cartridge's art, so no picture is in a source file: each is read out of the gameplay sheet
-// extracted from the player's own cartridge (render/face_pixels.h). The host loads the library once, at
-// startup. The icon library screen offers the icons (render/screens/icon_library/icon_library.h) and draws
-// them from their sheets.
+// The built-in icons are the cartridge's art, so no picture is in a source file: each is read out of the gameplay
+// sheet extracted from the player's own cartridge (render/face_pixels.h). The host loads them once, at startup.
+// The icons a player keeps are theirs (CustomIcons, state/custom_icons.h), and the host keeps a sheet for each in
+// step with them (syncCustomIconSheets). The icon library screen offers both (render/screens/icon_library/
+// icon_library.h) and draws them from their sheets.
 
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include <retropp/renderer.h>  // Renderer
 
 #include "render/icon_sheet.h"
+#include "state/custom_icons.h"    // CustomIcons
 #include "state/player_profile.h"  // ProfileIcon
 
 namespace kirpich::render {
@@ -37,9 +39,17 @@ struct IconLibrary {
 [[nodiscard]] std::vector<kirpich::ProfileIcon> libraryIcons(const retropp::LoadedImage& sheet);
 
 // libraryIcons over gameplaySheet (render/face_pixels.h), with each icon uploaded and marked as wearing no
-// shoulders. Empty when there is no sheet to read, which gameplaySheet logs. The screen's grid holds kLibraryCapacity icons
-// (render/screens/icon_library/layout.h); any past it are dropped, with a warning. Throws what
-// Renderer::uploadAtlas throws.
+// shoulders. Empty when there is no sheet to read, which gameplaySheet logs. The screen shows them a page at a time
+// (render/screens/icon_library/layout.h), however many there are. Throws what Renderer::uploadAtlas throws.
 [[nodiscard]] IconLibrary loadIconLibrary(retropp::Renderer& renderer);
+
+// Keep `sheets` in step with `icons`, one sheet an icon in the same order. With at least as many icons as sheets,
+// a sheet is uploaded for each icon past the ones `sheets` has; with fewer - an icon has gone - every sheet is
+// released and every icon uploaded again, since which one went is not known here. The host calls it after the
+// load and after every change to the icons. The kept icons wear shoulders under the big winner, as any icon the
+// player drew does (iconWearsShoulders). Throws what Renderer::uploadAtlas throws, with `sheets` holding the
+// icons uploaded until then.
+void syncCustomIconSheets(retropp::Renderer& renderer, std::vector<IconSheet>& sheets,
+                          const kirpich::CustomIcons& icons);
 
 }  // namespace kirpich::render
