@@ -10,14 +10,16 @@
 //               either side of it (HeaderButtons), the sidebar (Sidebar),
 //               and the one cursor that shows where the buttons act - the canvas's (CanvasCursor) while the
 //               canvas has the focus, the sidebar's brackets (SidebarMarker) while it does.
-//   the menu    The same heading on the edit profile menu's line (`icon-editor-menu`), over `edit`, with
-//               `undo` and `redo` under it, `file`, with `save`, `revert` and `exit`, and `help`, with
-//               `controls`, the cursor before the row it is on, and the
-//               shared back arrow (BackButton) while the mouse is here. A row with nothing to do is dimmed
+//   the menu    The same heading on the edit profile menu's line (`icon-editor-menu`), the shared back arrow
+//               (BackButton) while the mouse is here, and the page the menu is on. The first: `edit`, with
+//               `undo`, `redo` and `clear` under it, `file`, with `save`, `revert` and `exit`, and `help`, with
+//               `controls`, and an arrow after the heading (`icon-menu-right`). The second: `library`, with
+//               `save to library`, `import icon` and `export icon`, and an arrow before the heading
+//               (`icon-menu-left`). The cursor stands before the row it is on; a row with nothing to do is dimmed
 //               (iconMenuRowCanAct).
 //   the help    The controls page (HelpPage, `icon-editor-help`).
-//   a question  The shared YesNoQuestion (`icon-editor-question`), titled with the row that raised it: `your
-//               icon is` / `not saved`.
+//   a question  The shared YesNoQuestion (`icon-editor-question`), titled with the row that raised it: `erase` /
+//               `the canvas` under `clear`, and `your icon is` / `not saved` under `revert` and `exit`.
 //
 // Everything draws through the palette `ramp` but the canvas, its cursor and the colored parts of the sidebar's
 // icons, which are in the canvas's own (TileAtlas::preview). Laid out in pixels by layout.h beside this file.
@@ -28,6 +30,7 @@
 #include <retropp/input.h>  // ControllerType
 
 #include "render/screens/icon_editor/icon_editor_state.h"
+#include "state/custom_icons.h"
 #include "render/tile_atlas.h"
 #include "render/types.h"
 
@@ -36,10 +39,12 @@ namespace kirpich::render {
 // Whether `state` is the one that draws through IconEditorScreen: ICON_EDITOR.
 [[nodiscard]] bool iconEditorShown(kirpich::GameState state) noexcept;
 
-// The screen for the editor's state `ui`; `blinkOn` is the shared cursor's blink, and `padFamily` the player's
-// controller, whose shoulders the controls page names.
+// The screen for the editor's state `ui`; `blinkOn` is the shared cursor's blink, `custom` the icons the player has
+// kept, which decide whether `save to library` is dimmed (null: it is), and `padFamily` the
+// player's controller, whose shoulders the controls page names.
 [[nodiscard]] Layers IconEditorScreen(const kirpich::IconEditorState& ui, bool blinkOn,
                                       const TileAtlas& atlas, std::uint8_t ramp,
+                                      const kirpich::CustomIcons* custom,
                                       retropp::ControllerType padFamily);
 
 }  // namespace kirpich::render

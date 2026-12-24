@@ -3,6 +3,7 @@
 #include <string_view>
 #include <utility>
 
+#include "render/components/arrow.h"
 #include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
@@ -34,9 +35,9 @@ Sprites Asterisk(const IconEditorState& ui, int y, const TileAtlas& atlas, std::
     return systems::iconUnsaved(ui) ? Glyphs("*", kAsteriskX, y, kGlyph, atlas, ramp) : Sprites{};
 }
 
-Sprites MenuRow(std::string_view word, IconMenuRow row, const IconEditorState& ui, const TileAtlas& atlas,
-                std::uint8_t ramp) {
-    return systems::iconMenuRowCanAct(row, ui)
+Sprites MenuRow(std::string_view word, IconMenuRow row, const IconEditorState& ui,
+                const kirpich::CustomIcons* custom, const TileAtlas& atlas, std::uint8_t ramp) {
+    return systems::iconMenuRowCanAct(row, ui, custom)
                ? Glyphs(word, kMenuRowX, menuRowY(row), kGlyph, atlas, ramp)
                : DimGlyphs(word, kMenuRowX, menuRowY(row), kGlyph, atlas, ramp);
 }
@@ -66,25 +67,46 @@ retropp::DrawLayer Content(const IconEditorState& ui, bool blinkOn, const TileAt
                        LayerOptions{.regions = Colored(ui, blinkOn, atlas, ramp)});
 }
 
-retropp::DrawLayer Menu(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas,
-                        std::uint8_t ramp) {
+// The menu's first page: `edit`, `file` and `help`, and the arrow to the second.
+retropp::DrawLayer FirstPage(const IconEditorState& ui, const kirpich::CustomIcons* custom, bool blinkOn,
+                             const TileAtlas& atlas, std::uint8_t ramp) {
     return SpriteLayer(
         "icon-editor-menu", kContentZ,
         {
             Heading(kMenuHeadingY, atlas, ramp),
             Asterisk(ui, kMenuHeadingY, atlas, ramp),
             BackButton(ui.mouseHere, atlas, ramp),
+            Arrow("icon-menu-right", kMenuRightArrowX, kMenuHeadingY, ArrowDirection::RIGHT, kContentZ, atlas, ramp),
             Glyphs(kEditWord, kMenuGroupX, kEditGroupY, kGlyph, atlas, ramp),
-            MenuRow(kUndoWord, IconMenuRow::UNDO, ui, atlas, ramp),
-            MenuRow(kRedoWord, IconMenuRow::REDO, ui, atlas, ramp),
-            MenuRow(kClearWord, IconMenuRow::CLEAR, ui, atlas, ramp),
+            MenuRow(kUndoWord, IconMenuRow::UNDO, ui, custom, atlas, ramp),
+            MenuRow(kRedoWord, IconMenuRow::REDO, ui, custom, atlas, ramp),
+            MenuRow(kClearWord, IconMenuRow::CLEAR, ui, custom, atlas, ramp),
             Glyphs(kFileWord, kMenuGroupX, kFileGroupY, kGlyph, atlas, ramp),
-            MenuRow(kSaveWord, IconMenuRow::SAVE, ui, atlas, ramp),
-            MenuRow(kRevertWord, IconMenuRow::REVERT, ui, atlas, ramp),
-            MenuRow(kExitWord, IconMenuRow::EXIT, ui, atlas, ramp),
+            MenuRow(kSaveWord, IconMenuRow::SAVE, ui, custom, atlas, ramp),
+            MenuRow(kRevertWord, IconMenuRow::REVERT, ui, custom, atlas, ramp),
+            MenuRow(kExitWord, IconMenuRow::EXIT, ui, custom, atlas, ramp),
             Glyphs(kHelpWord, kMenuGroupX, kHelpGroupY, kGlyph, atlas, ramp),
-            MenuRow(kControlsWord, IconMenuRow::CONTROLS, ui, atlas, ramp),
+            MenuRow(kControlsWord, IconMenuRow::CONTROLS, ui, custom, atlas, ramp),
             blinkOn ? Glyphs(kMenuCursor, kMenuCursorX, menuRowY(ui.menuRow), kGlyph, atlas, ramp)
+                    : Sprites{},
+        });
+}
+
+// The menu's second page: `library`, and the arrow back to the first.
+retropp::DrawLayer SecondPage(const IconEditorState& ui, const kirpich::CustomIcons* custom, bool blinkOn,
+                              const TileAtlas& atlas, std::uint8_t ramp) {
+    return SpriteLayer(
+        "icon-editor-menu", kContentZ,
+        {
+            Heading(kMenuHeadingY, atlas, ramp),
+            Asterisk(ui, kMenuHeadingY, atlas, ramp),
+            BackButton(ui.mouseHere, atlas, ramp),
+            Arrow("icon-menu-left", kMenuLeftArrowX, kMenuHeadingY, ArrowDirection::LEFT, kContentZ, atlas, ramp),
+            Glyphs(kLibraryWord, kMenuGroupX, kLibraryGroupY, kGlyph, atlas, ramp),
+            MenuRow(kSaveToLibraryWord, IconMenuRow::SAVE_TO_LIBRARY, ui, custom, atlas, ramp),
+            MenuRow(kImportWord, IconMenuRow::IMPORT, ui, custom, atlas, ramp),
+            MenuRow(kExportWord, IconMenuRow::EXPORT, ui, custom, atlas, ramp),
+            blinkOn ? Glyphs(kMenuCursor, kMenuCursorX, menuRowY(ui.libraryRow), kGlyph, atlas, ramp)
                     : Sprites{},
         });
 }
@@ -96,7 +118,8 @@ bool iconEditorShown(kirpich::GameState state) noexcept {
 }
 
 Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas,
-                        std::uint8_t ramp, retropp::ControllerType padFamily) {
+                        std::uint8_t ramp, const kirpich::CustomIcons* custom,
+                        retropp::ControllerType padFamily) {
     retropp::DrawLayer backdrop = BackgroundLayer("icon-editor-backdrop", 0, Backdrop(atlas, ramp));
     if (ui.help != kirpich::IconHelp::NONE) {
         return {
@@ -116,7 +139,9 @@ Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas
         };
     }
     if (ui.menuOpen) {
-        return {std::move(backdrop), Menu(ui, blinkOn, atlas, ramp)};
+        return {std::move(backdrop), ui.menuPage == kirpich::IconMenuPage::FIRST
+                                         ? FirstPage(ui, custom, blinkOn, atlas, ramp)
+                                         : SecondPage(ui, custom, blinkOn, atlas, ramp)};
     }
     Layers drawing{std::move(backdrop), Canvas(ui.canvas, atlas), Content(ui, blinkOn, atlas, ramp)};
     if (ui.grid) {

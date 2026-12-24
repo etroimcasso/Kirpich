@@ -17,9 +17,7 @@
 #include "render/components/role_face.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
-#include "render/components/yes_no_question.h"
 #include "render/screens/profile/layout.h"
-#include "render/screens/profile/profile.h"  // iconCanReset
 #include "systems/stats.h"  // formatDuration
 
 namespace kirpich::render {
@@ -164,11 +162,9 @@ Sprites HideStatsValue(bool hidden, const TileAtlas& atlas, std::uint8_t ramp) {
     return out;
 }
 
-retropp::DrawLayer EditMenu(const ProfileScreenState& ui, bool iconEdited, bool hideSinglePlayerStats,
-                            bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
+retropp::DrawLayer EditMenu(const ProfileScreenState& ui, bool hideSinglePlayerStats, bool blinkOn,
+                            const TileAtlas& atlas, std::uint8_t ramp) {
     const EditProfileRow row = ui.editRow;
-    const int resetX = kRowX + editRowIndent(EditProfileRow::RESET_ICON);
-    const int resetY = editRowY(EditProfileRow::RESET_ICON);
     return SpriteLayer(
         "profile", kProfileContentZ,
         {
@@ -178,9 +174,6 @@ retropp::DrawLayer EditMenu(const ProfileScreenState& ui, bool iconEdited, bool 
             Row(kUserIconHeading, kUserIconHeadingY, atlas, ramp),
             MenuRow(kIconEditorWord, EditProfileRow::ICON_EDITOR, atlas, ramp),
             MenuRow(kIconLibraryWord, EditProfileRow::ICON_LIBRARY, atlas, ramp),
-            kirpich::systems::iconCanReset(iconEdited)
-                ? MenuRow(kResetIconWord, EditProfileRow::RESET_ICON, atlas, ramp)
-                : DimGlyphs(kResetIconWord, resetX, resetY, kGlyph, atlas, ramp),
             MenuRow(kHideStatsWord, EditProfileRow::HIDE_STATS, atlas, ramp),
             HideStatsValue(hideSinglePlayerStats, atlas, ramp),
             MenuRow(kExitWord, EditProfileRow::EXIT, atlas, ramp),
@@ -239,9 +232,7 @@ Layers ProfileScreen(const ProfileScreenState& ui, GameState state, const Profil
         state == GameState::PROFILE ? Profile(ui, subject, blinkOn, atlas, ramp)
         : ui.naming                 ? NameScreen(ui, blinkOn, atlas, ramp)
         : state == GameState::USERNAME_REQUIRED ? Notice(atlas, ramp)
-        : ui.askingReset ? YesNoQuestion("profile-question", kResetIconWord, kResetFirstLine,
-                                         kResetSecondLine, ui.answerYes, blinkOn, atlas, ramp)
-                         : EditMenu(ui, subject.iconEdited, hideSinglePlayerStats, blinkOn, atlas, ramp),
+                                                : EditMenu(ui, hideSinglePlayerStats, blinkOn, atlas, ramp),
     };
 }
 

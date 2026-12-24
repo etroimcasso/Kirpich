@@ -1,12 +1,13 @@
 # The player profile
 
-The name a player goes by, the icon they draw or choose, the figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link and the setting that hides its one-player figures, the connection menu's `user` group, the Profile screen and its three pages, another player's profile opened from a room's Room menu, the edit profile menu, the notice that a username is required, the name screen, the icon library and the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
+The name a player goes by, the icon they draw or choose, the figures read from their records, the screens that show and edit them, and the card another player sees. This page covers the profile and its save document, the figures, the profile as it crosses the link and the setting that hides its one-player figures, the connection menu's `user` group, the Profile screen and its three pages, another player's profile opened from a room's Room menu, the edit profile menu, the notice that a username is required, the name screen, the icon library with its two libraries and the icons a player keeps, the icon editor, their pictures, the player card, and the name and the icon on the two-player screens.
 
 ## Where it lives
 
 | File | Holds |
 |---|---|
 | `src/state/player_profile.h` / `.cpp` | `PlayerProfile`, `Username`, `ProfileIcon`, `ProfileFigures`, the profile's save document, and `LinkedProfile`, the profile as another copy receives it. |
+| `src/state/custom_icons.h` / `.cpp` | `CustomIcons`, the icons a player keeps, and their save document ([below](#the-custom-library)). |
 | `src/systems/profile_figures.h` / `.cpp` | `profileFigures`, which reads the figures from the records. |
 | `src/systems/link_transport.h` / `.cpp` | `ProfileFrame`, `profileFrame` and `linkedProfileOf`, the profile on the wire, and when it crosses ([two-player.md](two-player.md#the-pairing)). |
 | `src/state/link_state.h` | `LinkState::opponentProfile` and `opponentIconPending`, the other player's. |
@@ -20,7 +21,7 @@ The name a player goes by, the icon they draw or choose, the figures read from t
 | `src/render/components/profile_icon.h` / `.cpp` | `ProfileIcon`, a player's icon at its own size. |
 | `src/render/components/notice_lines.h` / `.cpp` | `NoticeLines`, the centered lines the notice is written in ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/render/icon_sheet.h` / `.cpp` | `IconSheet` and `uploadIcon`, an icon as an uploaded sheet. |
-| `src/render/icon_library.h` / `.cpp` | `IconLibrary`, `libraryIcons` and `loadIconLibrary`, the icons a player can take and their sheets. |
+| `src/render/icon_library.h` / `.cpp` | `IconLibrary`, `libraryIcons` and `loadIconLibrary`, the built-in icons a player can take and their sheets; `syncCustomIconSheets`, the kept icons' sheets. |
 | `src/systems/two_player_names.h` / `.cpp`, `src/render/two_player_names.h` / `.cpp` | The username and the icon on the two-player screens ([below](#on-the-two-player-screens)). |
 | `src/render/screens/profile/layout.h` | Every word and position, in viewport pixels, with the checks that keep them apart. |
 | `src/render/screens/icon_editor/` | The icon editor: its state (`icon_editor_state.h`), its logic (`icon_editor.{h,cpp}`), its layout, its screen function, and the canvas, heading-button, sidebar, tool-icon and controls-page components. |
@@ -33,8 +34,8 @@ The name a player goes by, the icon they draw or choose, the figures read from t
 | `src/assets/winner_pictures.h` / `.cpp` | `ensureWinnerPicturesPresent`, which saves the three shoulders pictures, the raised hand and the raised arm beside the extracted art when any is missing, and `winnerPicturePng`. |
 | `src/render/screens/connect/` | The connection menu, whose `user` group opens the profile ([two-player.md](two-player.md#connecting)). |
 | `src/systems/title_screens.h` / `.cpp` | Two-player Start, and `UsernameSetQuery`, which it asks first ([menu-screens.md](menu-screens.md#title-and-copyright-screens)). |
-| `src/main.cpp` | The load at startup, the icon's upload, the library's load, the three wirings and their saves, the title screen's query, the profile handed to two-player play, and the screens' frames. |
-| `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_winner_arms.cpp`, `tests/test_title_screens.cpp` | The tests. |
+| `src/main.cpp` | The loads at startup, the icon's upload, the library's load and the kept icons' sheets, the three wirings and their saves, the title screen's query, the profile handed to two-player play, and the screens' frames. |
+| `tests/test_player_profile.cpp`, `tests/test_custom_icons.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_winner_arms.cpp`, `tests/test_title_screens.cpp` | The tests. |
 
 ## The profile
 
@@ -208,10 +209,10 @@ The menu draws a row `connectMenuRowSelectable` denies dimmed and its walk steps
 | State | Screen | Presses |
 |---|---|---|
 | `PROFILE` | the `profile` heading, the icon, the username, a page of four figures under the page's word, and `edit profile` | Left and Right step the page, as a click on the arrow either side of its word does, and a click on the word cycles it ([below](#the-profiles-pages)); A or Start opens the edit profile menu, as a click on `edit profile` does; B returns to the connection menu, on `profile`, as a click on the back arrow and the mouse's right button do. Another player's profile is the same state ([below](#another-players-profile)) |
-| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor`, `icon library` and `reset icon`; `hide my 1p stats` with its value, `off` or `on`, on the line under it; and `exit` | Up and Down walk the six rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `reset icon` asks and then [resets it](#resetting-the-icon), on `hide my 1p stats` gives the setting its other value, and on `exit` returns to the profile; on `hide my 1p stats` Left turns it off and Right on; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
+| `EDIT_PROFILE` | the `edit profile` heading over `username`; the heading `user icon` over `icon editor` and `icon library`; `hide my 1p stats` with its value, `off` or `on`, on the line under it; and `exit` | Up and Down walk the five rows, stepping over the heading and stopping at either end; A or Start on `username` raises the name screen, on `icon editor` and `icon library` opens the screen of that name, on `hide my 1p stats` gives the setting its other value, and on `exit` returns to the profile; on `hide my 1p stats` Left turns it off and Right on; B returns to the profile from any row. The mouse puts the cursor on the row it moves onto, its left button chooses that row as A does, and a click on the back arrow and its right button return to the profile |
 | `USERNAME_REQUIRED` | the notice that a username is required | A or Start, or the mouse's left button anywhere but on `b back`, raises the name screen; B, the left button on `b back` or the right button returns to the title screen ([below](#a-username-is-required)) |
 | `EDIT_PROFILE` or `USERNAME_REQUIRED`, naming | the `username` title over the name's eight places | the name's field takes every press ([below](#the-name-screen)) |
-| `ICON_LIBRARY` | a grid of icons, brackets around one | [below](#the-icon-library) |
+| `ICON_LIBRARY` | the selector between `built-in` and `custom` over a grid of the chosen library's icons, brackets around one or around the selector's word | [below](#the-icon-library) |
 | `ICON_EDITOR` | the icon's canvas beside a sidebar of tools | [below](#the-icon-editor) |
 
 `edit profile` is the Profile screen's one row, so the cursor stands on it and no press moves it. A move on the pad cues TINK and one by the mouse nothing, a change of screen cues the screen change, and an end stop says nothing. To the mouse a row is the screen's whole width, `hide my 1p stats` takes its value's line too, and the menu's heading is no row (`editProfileAt` and `editRowAt`, in `layout.h`). The Profile screen, the edit profile menu and the name screen have the shared back arrow at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
@@ -309,10 +310,6 @@ The notice is two sentences and the presses that answer it. A or Start raises [t
 
 A username can be cleared again from the edit profile menu. The next two-player Start then asks for one.
 
-### Resetting the icon
-
-`reset icon`, the last row under `user icon`, puts the icon back to undrawn: `iconEdited` false and every pixel transparent, saved through `save`. The profile shows Mario's face again and the icon editor opens on it. An icon from the library is reset as a drawn one is. It asks first, through the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), and with no icon to reset the row is dimmed and is an end stop; `iconCanReset` answers both. The username, and that the controls page has been seen, stay as they are.
-
 ### The name screen
 
 The name screen is a mode of `EDIT_PROFILE` and of `USERNAME_REQUIRED`, `ProfileScreenState::naming`. It is the shared name screen ([declarative-screens.md](declarative-screens.md#a-name-screen)), `ProfileScreenState::name`, titled `username`: a `TextField` of eight places on `kNameWheel`, walked `IN_ORDER` ([input.md](input.md#a-text-field)), with `confirm` and `cancel` under it — the screen a saved rotation is named on too ([settings.md](settings.md#naming-a-save)). It opens holding the username, the cursor on the field's row with the field not entered — A or a click enters it, as on the connect screens' fields — and the pick on its first place. Each empty place shows an underscore, so all eight places show before anything is written.
@@ -348,30 +345,44 @@ On the menu the cursor is still on `username`.
 
 ### The icon library
 
-`icon library` opens a grid of icons to take in place of drawing one: four rows of six slots, filled a row at a time from the left. It holds Mario's face and Luigi's. The cursor is the corner brackets, and it opens on the profile's icon when that is one of the library's, and on the first otherwise.
+`icon library` opens the icons a player can take in place of drawing one, in two libraries: `built-in`, the game's own faces, Mario's and Luigi's, and `custom`, the icons the player has kept from the icon editor ([below](#the-custom-library)). A selector under the heading chooses which the grid shows, four rows of six slots filled a row at a time from the left. The cursor is the corner brackets, around an icon or around the selector's word.
 
-| Press | Does |
-|---|---|
-| Left, Right | move along the row, stopping at its ends and at the last icon |
-| Up, Down | move to the same place in the row above or below, when an icon is there |
-| A, Start, or the mouse's left button on an icon | takes the icon |
-| B, the mouse's right button, or its left on the back arrow | returns to the edit profile menu with the profile as it was |
+It opens on the library that holds the profile's icon, `built-in` first, with the cursor on that icon; otherwise on `built-in` with the cursor on its first icon. When the library it opens on has no icons, the cursor is on the selector.
 
-Moving the mouse onto an icon puts the cursor there. A slot reaches half the gap past its icon on every side (`slotAt`), so there is no dead space between two of them. The back arrow stands at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)). A move on the pad cues TINK, and the mouse cues nothing until it takes an icon or leaves.
+| Press | On an icon | On the selector |
+|---|---|---|
+| Left, Right | move along the row, stopping at its ends and at the last icon | step between `built-in` and `custom`, stopping at either end |
+| Up | moves to the same place in the row above; from the top row, to the selector | nothing |
+| Down | moves to the same place in the row below, when an icon is there | moves to the grid, onto the icon the cursor was last on, while the library shows any |
+| A | takes the icon | changes to the other library |
+| Start | takes the icon on `built-in`; on `custom`, asks whether to delete it | changes to the other library |
+| B, the mouse's right button, or its left on the back arrow | returns to the edit profile menu with the profile as it was | the same |
 
-Taking an icon makes it the profile's, sets `iconEdited`, calls `save`, and returns to the menu with the cursor on `icon library`. From there it is the player's as a drawn one is: the Profile screen shows it, the card carries it, the icon editor opens on it and `reset icon` takes it back.
+A change of library puts the grid's cursor on its first icon and cues TINK; the cursor stays on the selector. The selector is the shared one (`systems/selector.h`, `render/components/selector.h`): the library's index among the two, laid out by `selectorLayout` with no label, its word centered and an arrow a glyph's space before it while `built-in` lies that way and after it while `custom` does.
 
-**It asks before it replaces a drawing.** An icon of the player's own that `libraryHolds` does not find was drawn in the editor and would be lost, so the shared yes/no question comes first ([declarative-screens.md](declarative-screens.md#a-question)). An icon that came from the library can be taken from it again, so it is replaced at once. One changed in the editor since counts as drawn.
+Moving the mouse onto the selector's row (`selectorRowAt`, the screen's width around the word) or onto an icon puts the cursor there. A slot reaches half the gap past its icon on every side (`slotAt`), so there is no dead space between two of them. A left click on an icon takes it; on the selector's row, a click on an arrow's column steps the library that way, an end stop where no arrow is drawn, and a click anywhere else on the row changes it. The back arrow stands at the top left while the mouse is over the picture ([declarative-screens.md](declarative-screens.md#a-back-arrow)). A move on the pad cues TINK, and the mouse cues nothing until it changes the library, takes an icon or leaves. The mouse has no way to delete an icon.
+
+Taking an icon makes it the profile's, sets `iconEdited`, calls `save`, and returns to the menu with the cursor on `icon library`. From there it is the player's as a drawn one is: the Profile screen shows it, the card carries it, and the icon editor opens on it. Once a player has an icon of their own it stays theirs: a new one replaces it, from the editor or from either library, and nothing makes it undrawn again.
+
+**It asks before it replaces a drawing.** An icon of the player's own that neither library holds (`libraryHolds`) was drawn in the editor and would be lost, so the shared yes/no question comes first ([declarative-screens.md](declarative-screens.md#a-question)): `replace` / `your icon`. An icon that one of the libraries holds - one of the faces, or a drawing the player kept - can be taken again, so it is replaced at once. One changed in the editor since counts as drawn.
+
+**Start on a kept icon asks `delete icon?`** through the same question, with an empty second line, opening on `no`. `yes` takes the icon out of the custom library and calls `saveCustomIcons`; the cursor stays on its place, onto the icon that closes up into it, or goes to the last icon when it was the last, or to the selector when none is left. `no` and B return to the grid with the cursor where it was. The profile's icon is left alone, even when it was the one deleted: it stays the player's, and a later pick over it asks, because no library holds it now. Start on a built-in icon is a pick, as A is.
 
 ```cpp
 struct IconLibraryWiring {                                // src/render/screens/icon_library/icon_library.h
     PlayerProfile*                            profile = nullptr;
-    std::function<void(const PlayerProfile&)> save;       // handed the profile after a pick
-    std::span<const ProfileIcon>              icons;      // in the order shown
+    std::function<void(const PlayerProfile&)> save;            // handed the profile after a pick
+    std::span<const ProfileIcon>              builtIn;         // the game's own faces, in the order shown
+    CustomIcons*                              custom = nullptr;   // the icons the player has kept
+    std::function<void(const CustomIcons&)>   saveCustomIcons;    // handed them after a deletion
 };
-void openIconLibrary(GameContext&, const IconLibraryWiring&);   // the cursor placed, ICON_LIBRARY, the cue
-bool libraryHolds(std::span<const ProfileIcon> icons, const ProfileIcon&) noexcept;   // pixel for pixel
+void openIconLibrary(GameContext&, const IconLibraryWiring&);   // the library and cursor chosen, ICON_LIBRARY, the cue
+bool libraryHolds(std::span<const ProfileIcon> builtIn, const CustomIcons* custom,
+                  const ProfileIcon&) noexcept;                  // in either, pixel for pixel; `custom` may be null
 void installIconLibrary(GameStateDispatcher&, IconLibraryWiring);
+
+enum class IconLibraryChoice : std::uint8_t { BUILT_IN, CUSTOM };       // icon_library_state.h
+enum class IconLibraryQuestion : std::uint8_t { NONE, REPLACE, DELETE };
 
 struct IconLibrary {                                      // src/render/icon_library.h
     std::vector<ProfileIcon> icons;
@@ -381,26 +392,82 @@ struct IconLibrary {                                      // src/render/icon_lib
 std::vector<ProfileIcon> libraryIcons(const retropp::LoadedImage& sheet);   // empty when a face is not on it
 IconLibrary              loadIconLibrary(retropp::Renderer&);
 bool iconWearsShoulders(const IconLibrary&, const ProfileIcon&);   // false for an icon marked to wear none
+void syncCustomIconSheets(retropp::Renderer&, std::vector<IconSheet>& sheets, const CustomIcons&);
 ```
 
-**The two faces wear no shoulders.** Mario's face and Luigi's carry their own shoulders in their bottom rows, so `loadIconLibrary` marks both `false` in `wearsShoulders`, and `iconWearsShoulders` answers `false` for an icon equal to either, pixel for pixel. Any other icon wears them, one drawn on from a face included ([the winner's shoulders](#the-winners-shoulders)).
+**The two faces wear no shoulders.** Mario's face and Luigi's carry their own shoulders in their bottom rows, so `loadIconLibrary` marks both `false` in `wearsShoulders`, and `iconWearsShoulders` answers `false` for an icon equal to either, pixel for pixel. Any other icon wears them, a kept one and one drawn on from a face included ([the winner's shoulders](#the-winners-shoulders)).
 
-The host loads the library once, at startup, and hands the screen its icons. The wiring reads them through a span, so the library has to outlive the dispatcher. Its `save` is the icon editor's, because a pick changes the icon the Profile screen draws:
+The host loads the built-in library once, at startup, and the kept icons' sheets with it, and hands the screen both. The wiring reads the faces through a span and the kept icons through a pointer, so both have to outlive the dispatcher. Its `save` is the icon editor's, because a pick changes the icon the Profile screen draws, and its `saveCustomIcons` is the editor's too:
 
 ```cpp
 const kirpich::render::IconLibrary library = kirpich::render::loadIconLibrary(renderer);
 
+std::vector<kirpich::render::IconSheet> customSheets;
+kirpich::render::syncCustomIconSheets(renderer, customSheets, customIcons);
+
 const kirpich::systems::IconLibraryWiring iconLibraryWiring{
-    .profile = &profile,
-    .save    = saveProfileAndIcon,
-    .icons   = library.icons,
+    .profile         = &profile,
+    .save            = saveProfileAndIcon,
+    .builtIn         = library.icons,
+    .custom          = &customIcons,
+    .saveCustomIcons = saveCustomIconsAndSheets,
 };
 kirpich::systems::installIconLibrary(dispatcher, iconLibraryWiring);
 ```
 
-With no `profile` a pick does nothing, and with no `icons` the grid is empty and only B acts.
+With no `profile` a pick does nothing; with no `builtIn` icons the built-in library is empty; with no `custom` the custom library is empty and nothing can be deleted. An empty library's grid holds nothing, and the cursor is on the selector.
 
-The pictures come from the gameplay sheet extracted from the player's cartridge, so none is in a source file. `loadIconLibrary` reads it through `gameplaySheet`, which answers nothing and logs a warning when the file will not read; the library is then empty.
+The faces come from the gameplay sheet extracted from the player's cartridge, so none is in a source file. `loadIconLibrary` reads it through `gameplaySheet`, which answers nothing and logs a warning when the file will not read; the built-in library is then empty.
+
+### The custom library
+
+The icons a player keeps, saved from the icon editor's `save to library`. They are the player's, like the profile: not game state, kept through a reset and across launches, in a document of their own.
+
+```cpp
+namespace kirpich {                                       // src/state/custom_icons.h
+
+inline constexpr std::size_t kCustomIconsCapacity = 24;   // as many as the library's grid shows
+
+struct CustomIcons {                                      // defaulted ==
+    std::vector<ProfileIcon> icons;                       // oldest first; never more than the capacity
+};
+
+bool customIconsHold(const CustomIcons&, const ProfileIcon&) noexcept;   // pixel for pixel
+bool addCustomIcon(CustomIcons&, const ProfileIcon&);     // appended; false, unchanged, when blank, held or full
+bool removeCustomIcon(CustomIcons&, std::size_t index);   // the rest close up; false, unchanged, past the end
+
+}
+```
+
+An icon is kept at most once: keeping one the library holds already keeps nothing. A blank icon, every pixel transparent, is never kept. The capacity is the grid's (`kLibraryCapacity`, which a check in the library's `layout.h` holds at no fewer), and a full library keeps no more until one is deleted.
+
+The host owns one, loads it beside the profile, and keeps one sheet for each icon in the same order. `syncCustomIconSheets` uploads a sheet for each icon past the ones it has; with fewer icons than sheets, after a deletion, it releases every sheet and uploads every icon again. The two screens that change the kept icons save through one closure that writes the document and keeps the sheets in step:
+
+```cpp
+kirpich::CustomIcons customIcons;
+kirpich::loadCustomIcons(saves, customIcons);   // false when nothing is kept yet
+
+const auto saveCustomIconsAndSheets = [&](const kirpich::CustomIcons& current) {
+    kirpich::saveCustomIcons(current, saves);
+    kirpich::render::syncCustomIconSheets(renderer, customSheets, current);
+};
+```
+
+**The save document.** `"custom-icons"`, **version 1**, 1 + 96 × N bytes for N icons:
+
+| Bytes | Hold |
+|---|---|
+| 0 | N, how many icons follow, at most `kCustomIconsCapacity` |
+| 1 + 96k to 96 + 96k | icon k, oldest first, as `packIcon` packs it ([the profile's document](#the-save-document)) |
+
+```cpp
+std::vector<std::uint8_t> encodeCustomIcons(const CustomIcons&);
+bool decodeCustomIcons(std::span<const std::uint8_t> image, CustomIcons&);   // false, untouched, unless well formed
+bool saveCustomIcons(const CustomIcons&, retropp::SaveStore&);               // the atomic write's result
+bool loadCustomIcons(retropp::SaveStore&, CustomIcons&);
+```
+
+`decodeCustomIcons` refuses an empty image, a count past the capacity, and a length other than the count's. `loadCustomIcons` sets the store's version to 1 immediately before its read ([settings.md](settings.md#one-version-and-one-migration-chain-per-store-not-per-document)), and returns `false`, leaving the value as it was, for an absent document, a corrupt one and a malformed one; the last two are logged and their file is left in place.
 
 ### The icon editor
 
@@ -444,7 +511,7 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 
 **A stroke begins only with a press on the canvas.** The A that chose `icon editor` and a drag that starts off the canvas are already down when the cursor gets there, and draw nothing.
 
-**Start opens a menu in the canvas's place**, and the editor is left from it. It has three headings, `edit`, `file` and `help`, and opens on the row it was left on. Up and Down walk the rows, A or Start takes one, and B or Escape returns to the canvas. The mouse puts the cursor on the row it moves onto, its left button takes the row under it, and the shared back arrow ([declarative-screens.md](declarative-screens.md#a-back-arrow)), standing where the menu button was, closes the menu, as the right button does:
+**Start opens a menu in the canvas's place**, and the editor is left from it. It has two pages. The first has three headings, `edit`, `file` and `help`, and an arrow after the editor's heading pointing to the second; the second has one, `library`, and an arrow before the heading pointing back. Each page keeps its own cursor, and the menu opens on the page and the row it was left on. Up and Down walk the page's rows, stopping at either end; Right turns from the first page to the second and Left back, with the screen-change cue, an end stop the other way; A or Start takes a row, and B or Escape returns to the canvas. The mouse puts the cursor on the row it moves onto, its left button takes the row under it or turns the page on the page arrow, and the shared back arrow ([declarative-screens.md](declarative-screens.md#a-back-arrow)), standing where the menu button was, closes the menu from either page, as the right button does:
 
 | Row | Does |
 |---|---|
@@ -455,8 +522,12 @@ The menu button is drawn only while the mouse is over the picture (`IconEditorSt
 | `revert` | asks, then puts back the icon last saved, or what the editor opened on. The menu stays up |
 | `exit` | returns to the edit profile menu, on `icon editor`, asking first while the canvas is not saved |
 | `controls` | shows the controls page; A, B, Start, Escape or either mouse button returns to the menu |
+| `save to library` | keeps the canvas in the player's custom library and calls the wiring's `saveCustomIcons`, with TINK. It is no step and changes nothing else. The menu stays up. Dimmed while the canvas is blank, while the library already holds it, and while the library is full |
+| `import icon`, `export icon` | nothing yet: drawn dimmed, and passed over by Up, Down and the mouse (`iconMenuRowSelectable`) |
 
 **The controls page** lists what every button does, the shoulders by the names printed on the player's controller. The editor opens on it until the player has closed it once: that first time only A, or the mouse's left button, closes it, onto the canvas, and `iconHelpSeen` is set and the profile saved. `IconEditorState::help` says whether it is up and how it got there, which decides what closes it.
+
+A row with nothing to do is dimmed, and a press on it does nothing; `iconMenuRowCanAct` answers both, and for `save to library` it reads the kept icons it is handed.
 
 `iconUnsaved` compares the canvas with what was last saved. It puts the asterisk after the heading, dims `save` and `revert` when it is false, and decides whether `exit` asks.
 
@@ -472,11 +543,17 @@ struct IconEditorWiring {
     const Settings*                               settings = nullptr;
     const CustomPalettes*                         palettes = nullptr;
     std::function<void(const render::ShadeRamp&)> applyPreview;    // the canvas takes these four colors
+    CustomIcons*                                  customIcons = nullptr;   // the icons the player keeps
+    std::function<void(const CustomIcons&)>       saveCustomIcons;         // handed them after every icon kept
 };
 
 void openIconEditor(GameContext&, const IconEditorWiring&);        // the canvas filled, ICON_EDITOR, the cue
 bool iconUnsaved(const IconEditorState&) noexcept;
-bool iconMenuRowCanAct(IconMenuRow, const IconEditorState&) noexcept;
+bool iconMenuRowCanAct(IconMenuRow, const IconEditorState&, const CustomIcons* custom = nullptr) noexcept;
+
+enum class IconMenuPage : std::uint8_t { FIRST, SECOND };          // icon_editor_state.h
+constexpr IconMenuPage pageOf(IconMenuRow) noexcept;               // SAVE_TO_LIBRARY and after: SECOND
+constexpr bool iconMenuRowSelectable(IconMenuRow) noexcept;        // false for IMPORT and EXPORT
 void applyIconTool(ProfileIcon&, IconTool, CanvasCell at, std::uint8_t& shade);   // the eyedropper writes `shade`
 void installIconEditor(GameStateDispatcher&, IconEditorWiring);
 ```
@@ -490,14 +567,16 @@ const auto saveProfileAndIcon = [&](const kirpich::PlayerProfile& p) {
 };
 
 // in the editor's wiring
-.save          = saveProfileAndIcon,
-.unpaintedIcon = kirpich::render::marioFacePixels,
-.applyPreview  = [&](const kirpich::render::ShadeRamp& s) {
+.save            = saveProfileAndIcon,
+.unpaintedIcon   = kirpich::render::marioFacePixels,
+.applyPreview    = [&](const kirpich::render::ShadeRamp& s) {
     kirpich::render::updatePreviewPalette(renderer, tiles, s);
 },
+.customIcons     = &customIcons,
+.saveCustomIcons = saveCustomIconsAndSheets,
 ```
 
-An unset member reads as nothing there: with no `profile`, `save` does nothing; with no `unpaintedIcon`, or when it answers nothing, the canvas starts blank; with no `settings` it starts under the first palette; with no `palettes` the walk is the built-in palettes alone; with no `applyPreview` the canvas's colors never change.
+An unset member reads as nothing there: with no `profile`, `save` does nothing; with no `unpaintedIcon`, or when it answers nothing, the canvas starts blank; with no `settings` it starts under the first palette; with no `palettes` the walk is the built-in palettes alone; with no `applyPreview` the canvas's colors never change; with no `customIcons`, `save to library` is dimmed and does nothing.
 
 `applyPreview` is called when the editor opens, with the player's own palette, and at each step after that. It changes the canvas's palette and nothing else: the rest of the screen stays in the player's palette and no setting moves.
 
@@ -522,10 +601,12 @@ ProfileSubject subjectOf(const LinkedProfile& other, const IconSheet& sheet, Ser
 Layers  ProfileScreen(const ProfileScreenState& ui, GameState state, const ProfileSubject& subject,
                       bool hideSinglePlayerStats, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 bool    profileScreenShown(GameState) noexcept;      // PROFILE, EDIT_PROFILE and USERNAME_REQUIRED
-Layers  IconLibraryScreen(const IconLibraryState& ui, const IconLibrary& library, bool blinkOn,
-                          const TileAtlas& atlas, std::uint8_t ramp);
+Layers  IconLibraryScreen(const IconLibraryState& ui, const IconLibrary& builtIn,
+                          std::span<const IconSheet> customSheets,   // the kept icons', in the order kept
+                          bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp);
 bool    iconLibraryShown(GameState) noexcept;        // ICON_LIBRARY
 Layers  IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp,
+                         const CustomIcons* custom,              // decides whether `save to library` is dimmed
                          retropp::ControllerType padFamily);   // whose shoulders the controls page names
 bool    iconEditorShown(GameState) noexcept;         // ICON_EDITOR
 
@@ -552,17 +633,17 @@ screen.layers = kirpich::render::ProfileScreen(game.profileScreen, game.flow.gam
                                                tiles, paletteIndex);
 ```
 
-**The Profile screen shows a subject**, a `ProfileSubject`. `ownProfileSubject` is the player's: editable, every page shown, Mario's face for an undrawn icon. `subjectOf` is another player's as their profile crossed the link: not editable, its Single Player page there only while they show those figures, and the face of `role`, the role they take. Another player's profile is the same screen without `edit profile` and its cursor. While they hide their one-player figures it has no Single Player page: All-Time has no left arrow, and a `ui.page` left on `SINGLE_PLAYER` draws All-Time. A room's Room menu opens it for a seated player ([Another player's profile](#another-players-profile)). The edit profile menu, the notice and the name screen are the player's own and read the subject's icon flag alone, and `hideSinglePlayerStats` is the value the menu's `hide my 1p stats` row draws.
+**The Profile screen shows a subject**, a `ProfileSubject`. `ownProfileSubject` is the player's: editable, every page shown, Mario's face for an undrawn icon. `subjectOf` is another player's as their profile crossed the link: not editable, its Single Player page there only while they show those figures, and the face of `role`, the role they take. Another player's profile is the same screen without `edit profile` and its cursor. While they hide their one-player figures it has no Single Player page: All-Time has no left arrow, and a `ui.page` left on `SINGLE_PLAYER` draws All-Time. A room's Room menu opens it for a seated player ([Another player's profile](#another-players-profile)). The edit profile menu, the notice and the name screen are the player's own and read nothing of the subject, and `hideSinglePlayerStats` is the value the menu's `hide my 1p stats` row draws.
 
 On the Profile screen a label starts at `kLabelX` (16) and its value ends at `kValueEndX` (152) on the same line, the statistics pages' shape. The page's word stands centered at `kGroupLineY` (68), with the title screen's underline a pixel clear of the letters (`GlyphUnderline`, [declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)), and an arrow a glyph's space either side of it where another page lies (`pageLeftArrowX`, `pageRightArrowX`, at `kProfileArrowZ`, 30). The page's four rows stand `kFigureRowPitch` (12) apart from `kFigureRowFirstY` (80), the last at `kRecordRowY` (116), and `edit profile` at `kEditProfileRowY` (128). The counts are decimal, the play time reads as the statistics pages' durations do (`formatDuration`): `5m 03s`, or `1h 02m` from an hour up, and the won-lost record is the matches won, a hyphen and the matches lost (`wonLostText`): `12-7`. A player who has set no username reads `player` there.
 
-The rows the cursor stands on, `edit profile` and the menu's, start at `kRowX` (24), a space clear of the cursor as the connect screens' rows are; the three under `user icon` are indented `kGroupIndent` (16) from their heading, and the cursor with them. The menu's lines are `kEditRowPitch` (12) apart from 32. `hide my 1p stats` stands at 92 and its value on the line under it, 104, at `kHideStatsValueX` (80), with one arrow on the side it can step to: right at `kHideStatsRightArrowX` (144) while it reads `off`, left at `kHideStatsLeftArrowX` (72) while it reads `on`, the columns the Game Rules page puts a rule's value and arrows in. `exit` stands at 116.
+The rows the cursor stands on, `edit profile` and the menu's, start at `kRowX` (24), a space clear of the cursor as the connect screens' rows are; the two under `user icon` are indented `kGroupIndent` (16) from their heading, and the cursor with them. The menu's lines are `kEditRowPitch` (12) apart from 32. `hide my 1p stats` stands at 80 and its value on the line under it, 92, at `kHideStatsValueX` (80), with one arrow on the side it can step to: right at `kHideStatsRightArrowX` (144) while it reads `off`, left at `kHideStatsLeftArrowX` (72) while it reads `on`, the columns the Game Rules page puts a rule's value and arrows in. `exit` stands at 104.
 
 The picture at the top is one of three. A player with no username has a question mark, whatever icon they have; one with a username and an icon of their own has the icon; one with a username alone has the face of the subject's role, Mario's on the player's own profile.
 
 The notice has no heading and no cursor. Its two sentences (`kRequiredPassages`) are `NoticeLines` wrapped to `kNoticeWidth` (18) characters, a glyph's margin at each side, `kRequiredLineStep` (12) from line to line, and the presses stand under them, centered.
 
-The icon library is two layers, the backdrop (`icon-library-backdrop`) and the content (`icon-library`, `kLibraryContentZ`, 10): its heading, the back arrow while the mouse is here, a `ProfileIcon` in each slot that holds one, keyed `library-icon-<slot>`, and `SelectionCorners` around the cursor's slot in the layer's regions, blinking with the shared cursor. The question (`icon-library-question`) takes the content's place.
+The icon library is two layers, the backdrop (`icon-library-backdrop`) and the content (`icon-library`, `kLibraryContentZ`, 10): its heading at 16, the back arrow while the mouse is here, the selector at `kSelectorY` (28) reading `built-in` or `custom` with its one arrow, a `ProfileIcon` in each slot of the chosen library's from `kGridY` (44), keyed `library-icon-<slot>`, and `SelectionCorners` in the layer's regions, blinking with the shared cursor: around the cursor's slot, or, while the cursor is on the selector, around its word, `kSelectMargin` (2) clear of it. The built-in icons are drawn from `IconLibrary::sheets` and the kept ones from the sheets the host keeps for them. A question (`icon-library-question`) takes the content's place.
 
 `ProfileIcon` is one 16 × 16 sprite over the icon's sheet, in the four shades of the palette it is drawn through, the lightest included. `uploadIcon` makes `kTransparentPixel` the sheet's one hole, so a transparent pixel draws nothing and whatever the icon stands over shows through it. It is a shared component, so any screen that shows a player can use it. The host keeps the player's own `IconSheet` equal to the profile: uploaded at startup when they have one, and again each time the editor or the library saves.
 
@@ -576,7 +657,7 @@ While the grid is on, `PixelGrid` is a fourth layer (`icon-grid`, `kGridZ`, 6) o
 
 One cursor blinks at a time, where the buttons act. The canvas's is two rings inside the pixel: the outer in the shade the cursor carries and the inner in the canvas palette's far end, so it shows on a pixel already that shade. Carrying transparent, the outer ring is the checkerboard's grey and the inner the darkest. The sidebar's is `SelectionCorners` around its item. The title screen's underline, an icon wide at `kDividerY`, sets the three tools apart from the palette and the grid. The tool in use is in ink and the other two are dim, the grid's icon is in ink while the grid is drawn and dim while it is not, and the palette's name stands under its icon as the Palette screen writes it. Four of the palette icon's dots are the canvas's four colors (`PaletteDots`), so they change as it is stepped, and the pencil's tip, what the dropper holds and the paint the bucket pours are the shade the cursor carries, in those colors (`ToolPaint`). Carrying transparent, they are the canvas's grey and white, a pixel each and alternating, since they are too small for the canvas's squares.
 
-The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the controls page (`icon-editor-help`) each take the canvas's place and draw over the backdrop alone.
+The menu (`icon-editor-menu`), a question (`icon-editor-question`) and the controls page (`icon-editor-help`) each take the canvas's place and draw over the backdrop alone. The menu draws the page it is on: the first with its right arrow (`icon-menu-right`) at `kMenuRightArrowX` (140), a glyph's space past the asterisk's place, the second with its left arrow (`icon-menu-left`) at `kMenuLeftArrowX` (20), a glyph's space before the heading, both on the heading's line. A click turns the page within `kMenuArrowReach` (2) of the arrow's cell (`menuPageArrowAt`), and `menuRowAt` answers only the page's rows that the cursor can land on. The second page's `library` stands where `edit` does, at 32, and its three rows under it 11 apart.
 
 ### The player card
 
@@ -785,7 +866,11 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 - **Looking at the face does not make it an icon.** A canvas nobody has drawn on equals what the editor opened on, so `save` has nothing to do and `iconEdited` stays false.
 - **`naming` means nothing outside `EDIT_PROFILE` and `USERNAME_REQUIRED`.** Ask `profileNaming`, which checks the state too.
 - **A library icon is the player's own once taken.** `iconEdited` does not say whether an icon was drawn or chosen; `libraryHolds` does, by its pixels.
-- **The library can be empty.** With no gameplay sheet to read there is nothing to offer, and the screen has no icons and no brackets.
+- **A library can be empty.** With no gameplay sheet to read the built-in library has nothing to offer, and the custom one has nothing until the player keeps an icon. An empty library's grid has no icons, and the cursor and its brackets are on the selector.
+- **The custom library's capacity is the grid's.** At `kCustomIconsCapacity` `save to library` is dimmed; the grid has no pages.
+- **A drawing kept in the custom library is replaced without asking.** It can be taken back from there; only a drawing neither library holds is asked about.
+- **Deleting a kept icon leaves the profile's icon alone.** The player keeps it; it is then a drawing no library holds, and a later pick over it asks first.
+- **The kept icons' sheets follow the icons, not the screens.** Every change to `CustomIcons` goes through the host's closure, which saves the document and calls `syncCustomIconSheets`; a change that skips it leaves the grid drawing stale sheets.
 - **An icon's sheet has to be uploaded before a frame asks for it.** The two-player screens leave the face out when a side has an icon of its own, and `ProfileIcon` draws nothing with no upload, so the boxes would be empty. The host uploads the player's own when it is loaded or saved, and the other player's on the tick it arrives.
 - **The document is a fixed length.** A change to its shape needs a new `kProfileSchemaVersion` and a migration from the one before, as the settings' does ([settings.md](settings.md#the-save-document)).
 - **A transparent pixel is not the lightest shade.** The two look alike on a light background and nowhere else: the lightest covers what is under the icon, transparent shows it. Erasing on the canvas lays down transparent.
@@ -813,8 +898,12 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 | The rows and what each press does | `EditProfileRow` in `src/render/screens/profile/profile_state.h`, and the dispatch tables in `src/render/screens/profile/profile.cpp`, `src/render/screens/icon_library/icon_library.cpp` and `src/render/screens/icon_editor/icon_editor.cpp` |
 | When a username is asked for | the two-player branch of `handleTitleInput` in `src/systems/title_screens.cpp`, and the query in `src/main.cpp` |
 | Where a finished name goes | `leaveNaming` in `src/render/screens/profile/profile.cpp` |
-| Which icons the library holds | `libraryIcons` in `src/render/icon_library.cpp` |
-| How many it can hold, and where they stand | `kLibraryColumns`, `kLibraryRows` and the constants after them in `src/render/screens/icon_library/layout.h`, which the mouse is read through too |
+| Which icons the built-in library holds | `libraryIcons` in `src/render/icon_library.cpp` |
+| How many icons the grid shows, and where they stand | `kLibraryColumns`, `kLibraryRows` and the constants after them in `src/render/screens/icon_library/layout.h`, which the mouse is read through too |
+| How many icons a player can keep | `kCustomIconsCapacity` in `src/state/custom_icons.h`, which a check holds at no more than the grid shows |
+| The kept icons' document | `encodeCustomIcons` / `decodeCustomIcons` and `kCustomIconsSchemaVersion` in `src/state/custom_icons.{h,cpp}`; a change of shape raises the version and registers a migration in `loadCustomIcons` |
+| The selector's place and words | `kSelectorY`, `kBuiltInWord`, `kCustomWord`, `selectorLayout` and `selectorRowAt` in the library's `layout.h` |
+| The editor menu's pages, and which rows are on each | `IconMenuRow`, `IconMenuPage` and `pageOf` in the editor's `icon_editor_state.h`; their words and places, `menuRowY` and the page arrows in its `layout.h` |
 | What a tool does, or which tools there are | `applyIconTool` and `IconTool`; a new tool is also a `SidebarItem`, in the same order, with its art |
 | Where the canvas and the sidebar stand, or how big a pixel of the icon is | `src/render/screens/icon_editor/layout.h`, which the mouse is read through too |
 | What the controls page says | `kHelpRows` in the editor's `layout.h`, which checks that each row fits |
@@ -822,7 +911,7 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 | How many steps can be undone | `kIconHistoryDepth` in the editor's `icon_editor_state.h`; each step kept is 256 bytes |
 | How strong the pixel grid is | `kGridAlpha` in the editor's `layout.h`; its tile is `kGridTileArt` in `src/render/glyph_extras.h` |
 | What the editor opens on for a player with no icon | `IconEditorWiring::unpaintedIcon` in `src/main.cpp` |
-| Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h` |
+| Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h`; on the editor's menu, `iconMenuRowSelectable` in its `icon_editor_state.h` |
 | How a transparent pixel is shown on the canvas | `kTransparentCell`, `kCheckerSide` and `kCheckerColors` in `src/render/solid_cells.h`; the cursor's ring, `ringColor` in the editor's `canvas.cpp` |
 | What the shoulders look like | `kMarioShouldersArt`, `kLuigiShouldersArt`, `kLuigiArmsUpShouldersArt` and `shouldersFromFace` in `src/render/shoulders_pixels.h`; which picture a pose wears, `shouldersArt` there and `WinnerShoulders` in `src/render/two_player_names.cpp`; the saved file's palette, `kWinnerPicturePaletteGreys` in `src/assets/winner_pictures.h` |
 | What Mario's raised hand looks like | `kMarioRaisedHandArt` and `raisedHandFromTile` in `src/render/raised_hand_pixels.h` |
@@ -835,5 +924,5 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 
 ```
 cmake --build build
-ctest --test-dir build -R '^PlayerProfile\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.|^WinnerRaisedHands\.|^WinnerRaisedArms\.'
+ctest --test-dir build -R '^PlayerProfile\.|^CustomIcons\.|^ProfileScreens\.|^IconLibrary\.|^IconEditor\.|^ProfileIcon\.|^YesNoQuestion\.|^PlayerCard\.|^TwoPlayerNames\.|^WinnerShoulders\.|^WinnerRaisedHands\.|^WinnerRaisedArms\.'
 ```

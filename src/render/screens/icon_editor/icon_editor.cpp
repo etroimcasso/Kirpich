@@ -225,21 +225,60 @@ void ask(GameContext& game, IconEditorQuestion question) {
     openYesNoQuestion(game, game.iconEditor.answerYes);
 }
 
+// The cursor of the page the menu shows.
+IconMenuRow& currentRow(IconEditorState& ui) {
+    return ui.menuPage == IconMenuPage::FIRST ? ui.menuRow : ui.libraryRow;
+}
+
+// Up or Down: to the next row that way the cursor can land on, on the same page, or nowhere at the page's end.
 void walkMenu(GameContext& game, int delta) {
-    const int next = static_cast<int>(game.iconEditor.menuRow) + delta;
-    if (next < 0 || next >= static_cast<int>(kIconMenuRowCount)) {
+    IconEditorState& ui   = game.iconEditor;
+    IconMenuRow&     row  = currentRow(ui);
+    for (int next = static_cast<int>(row) + delta; next >= 0 && next < static_cast<int>(kIconMenuRowCount);
+         next += delta) {
+        const auto candidate = static_cast<IconMenuRow>(next);
+        if (pageOf(candidate) != ui.menuPage) {
+            return;
+        }
+        if (iconMenuRowSelectable(candidate)) {
+            row = candidate;
+            cue(game, SquareSfxId::TINK);
+            return;
+        }
+    }
+}
+
+// Right (+1) from the first page to the second, Left (-1) back, the cursor on the row the page was left on. The
+// other way on either page is an end stop.
+void turnMenuPage(GameContext& game, int delta) {
+    IconEditorState&   ui   = game.iconEditor;
+    const IconMenuPage next = delta > 0 ? IconMenuPage::SECOND : IconMenuPage::FIRST;
+    if (next == ui.menuPage) {
         return;
     }
-    game.iconEditor.menuRow = static_cast<IconMenuRow>(next);
+    ui.menuPage = next;
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+}
+
+// The canvas into the player's custom library, saved.
+void saveToLibrary(GameContext& game, const IconEditorWiring& wiring) {
+    if (wiring.customIcons == nullptr || !addCustomIcon(*wiring.customIcons, game.iconEditor.canvas)) {
+        return;
+    }
+    if (wiring.saveCustomIcons) {
+        wiring.saveCustomIcons(*wiring.customIcons);
+    }
     cue(game, SquareSfxId::TINK);
 }
 
 void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
-    IconEditorState& ui = game.iconEditor;
-    if (!iconMenuRowCanAct(ui.menuRow, ui)) {
+    IconEditorState&  ui  = game.iconEditor;
+    const IconMenuRow row = currentRow(ui);
+    if (!iconMenuRowCanAct(row, ui, wiring.customIcons)) {
         return;
     }
-    switch (ui.menuRow) {
+    switch (row) {
         case IconMenuRow::UNDO:
             // The menu comes down, so the canvas shows what changed.
             if (undo(ui)) closeMenu(game);
@@ -268,6 +307,12 @@ void takeMenuRow(GameContext& game, const IconEditorWiring& wiring) {
             cue(game, SquareSfxId::CHANGE_SCREEN);
             showCursor(game);
             return;
+        case IconMenuRow::SAVE_TO_LIBRARY:
+            saveToLibrary(game, wiring);
+            return;
+        case IconMenuRow::IMPORT:
+        case IconMenuRow::EXPORT:
+            return;  // never reached: iconMenuRowCanAct answers false for both
     }
 }
 
@@ -386,6 +431,8 @@ constexpr std::array kSidebarBinds{
 constexpr std::array kMenuBinds{
     Bind{Action::MenuUp, [](GameContext& g, const IconEditorWiring&) { walkMenu(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const IconEditorWiring&) { walkMenu(g, +1); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const IconEditorWiring&) { turnMenuPage(g, -1); }},
+    Bind{Action::MenuRight, [](GameContext& g, const IconEditorWiring&) { turnMenuPage(g, +1); }},
     Bind{Action::Confirm, takeMenuRow},
     Bind{Action::Start, takeMenuRow},
     Bind{Action::Back, [](GameContext& g, const IconEditorWiring&) { closeMenu(g); }},
@@ -528,13 +575,14 @@ void pointerFrame(GameContext& game, const IconEditorWiring& wiring) {
     }
 }
 
-// The menu's frame: the mouse puts the cursor on the row it moves onto, its left button takes the row under it, and
-// the back arrow, or the right button anywhere, closes it. Then the table.
+// The menu's frame: the mouse puts the cursor on the row it moves onto, its left button takes the row under it or
+// turns the page on the page arrow, and the back arrow, or the right button anywhere, closes it. Then the table.
 void menuFrame(GameContext& game, const IconEditorWiring& wiring) {
+    IconEditorState& ui = game.iconEditor;
     if (const PointerState& mouse = game.joypad.pointer; mouse.onScreen) {
-        const std::optional<IconMenuRow> row = layout::menuRowAt(mouse.cursor.x, mouse.cursor.y);
+        const std::optional<IconMenuRow> row = layout::menuRowAt(mouse.cursor.x, mouse.cursor.y, ui.menuPage);
         if (row && (mouse.moved || mouse.clicked)) {
-            game.iconEditor.menuRow = *row;
+            currentRow(ui) = *row;
             showCursor(game);
         }
         if (mouse.clicked && row) {
@@ -543,6 +591,10 @@ void menuFrame(GameContext& game, const IconEditorWiring& wiring) {
         }
         if (mouseGoesBack(mouse)) {
             closeMenu(game);
+            return;
+        }
+        if (mouse.clicked && layout::menuPageArrowAt(mouse.cursor.x, mouse.cursor.y, ui.menuPage)) {
+            turnMenuPage(game, ui.menuPage == IconMenuPage::FIRST ? +1 : -1);
             return;
         }
     }
@@ -601,7 +653,7 @@ void openIconEditor(GameContext& game, const IconEditorWiring& wiring) {
 
 bool iconUnsaved(const IconEditorState& ui) noexcept { return ui.canvas != ui.saved; }
 
-bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept {
+bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui, const CustomIcons* custom) noexcept {
     switch (row) {
         case IconMenuRow::UNDO:
             return !ui.history.empty();
@@ -615,6 +667,12 @@ bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept {
         case IconMenuRow::EXIT:
         case IconMenuRow::CONTROLS:
             break;
+        case IconMenuRow::SAVE_TO_LIBRARY:
+            return custom != nullptr && ui.canvas != blankProfileIcon() &&
+                   custom->icons.size() < kCustomIconsCapacity && !customIconsHold(*custom, ui.canvas);
+        case IconMenuRow::IMPORT:
+        case IconMenuRow::EXPORT:
+            return iconMenuRowSelectable(row);
     }
     return true;
 }

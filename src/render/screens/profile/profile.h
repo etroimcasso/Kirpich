@@ -19,14 +19,12 @@
 //                      anywhere do. Another player's profile has no `edit profile` and so no cursor: A and
 //                      Start do nothing, and B, the back arrow and the right button return to the Room menu;
 //                      its pages are the ones that player shows (LinkedProfile::singlePlayerShown).
-//   EDIT_PROFILE      The menu: `username`; `icon editor`, `icon library` and `reset icon` under the
-//                      heading `user icon`; `hide my 1p stats`, with its value, off or on, on the line under
-//                      it; and `exit`. Up and Down walk the rows, stopping at either end.
+//   EDIT_PROFILE      The menu: `username`; `icon editor` and `icon library` under the heading `user icon`;
+//                      `hide my 1p stats`, with its value, off or on, on the line under it; and `exit`. Up and
+//                      Down walk the rows, stopping at either end.
 //                      A or Start on `username` raises the name screen; on `icon editor` and
 //                      `icon library` opens the screen of that name, each of which returns here; on
-//                      `reset icon` asks, through the shared yesNoQuestionFrame
-//                      (systems/yes_no_question.h), and then puts the icon back to undrawn, so the profile
-//                      shows Mario's face and the editor opens on it; on `hide my 1p stats` gives the
+//                      `hide my 1p stats` gives the
 //                      setting its other value (Settings::hideSinglePlayerStats), where Left turns it off and
 //                      Right on, each a change of the settings through ProfileWiring::settings
 //                      (changeSettings, systems/settings_screen.h) cueing TINK; and on `exit` returns to the
@@ -77,10 +75,6 @@ struct ProfileWiring {
     std::function<void(GameContext&)>         openIconLibrary;
     SettingsWiring                            settings{};
 };
-
-// Whether the player has an icon of their own to reset (PlayerProfile::iconEdited). `reset icon` is an end stop without one, and its row is
-// dimmed: both ask this.
-[[nodiscard]] bool iconCanReset(bool iconEdited) noexcept;
 
 // Open the Profile screen: the screens' state reset, the cursor shown and the shared blink armed. It
 // writes no background map and no object buffer, and cues nothing.

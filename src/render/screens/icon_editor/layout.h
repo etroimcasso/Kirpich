@@ -3,8 +3,9 @@
 // Where the icon editor puts things, in viewport pixels, and every word it draws.
 //
 // Every position here is a pixel. While drawing, the heading stands over a canvas that fills the left of the
-// screen, and the sidebar's icons stand in the column beside it. The Start menu is a heading over three
-// groups of rows, laid out as the connection menu's are, and takes the screen. So does the controls page, a
+// screen, and the sidebar's icons stand in the column beside it. The Start menu takes the screen on two pages,
+// each a heading over groups of rows laid out as the connection menu's are - three groups on the first, one on the
+// second - with an arrow on the heading's line pointing to the other page. So does the controls page, a
 // heading over a list of what each button does. The checks at the bottom keep them inside the
 // screen and clear of each other. Shared by the logic, which asks what the mouse is over, by the screen
 // function and by the tests.
@@ -170,8 +171,9 @@ inline constexpr int kMarkerMargin = 2;
 
 // ── The Start menu ──────────────────────────────────────────────────────────────────────────────
 
-// Three headings, each over its rows, under the editor's own heading on the edit profile menu's line. The headings,
-// the rows and the cursor stand in the connection menu's columns, its pitch apart.
+// The editor's own heading on the edit profile menu's line, over the page's groups: on the first page three
+// headings, each over its rows, and on the second one. The headings, the rows and the cursor stand in the
+// connection menu's columns, its pitch apart; the second page's group stands where the first page's first does.
 inline constexpr int              kMenuHeadingY = profile::kHeadingY;
 inline constexpr int              kMenuGroupX   = connect::kHeadingX;
 inline constexpr int              kMenuRowX     = connect::kMenuRowX;
@@ -179,9 +181,10 @@ inline constexpr int              kMenuCursorX  = connect::kMenuCursorX;
 inline constexpr std::string_view kMenuCursor   = connect::kCursor;
 inline constexpr int              kMenuRowPitch = connect::kMenuRowPitch;
 
-inline constexpr int kEditGroupY = 32;
-inline constexpr int kFileGroupY = 78;
-inline constexpr int kHelpGroupY = 124;
+inline constexpr int kEditGroupY    = 32;
+inline constexpr int kFileGroupY    = 78;
+inline constexpr int kHelpGroupY    = 124;
+inline constexpr int kLibraryGroupY = kEditGroupY;
 
 inline constexpr std::string_view kEditWord   = "edit";
 inline constexpr std::string_view kUndoWord   = "undo";
@@ -193,6 +196,17 @@ inline constexpr std::string_view kRevertWord = "revert";
 inline constexpr std::string_view kExitWord   = profile::kExitWord;
 inline constexpr std::string_view kHelpWord     = "help";
 inline constexpr std::string_view kControlsWord = "controls";
+inline constexpr std::string_view kLibraryWord       = "library";
+inline constexpr std::string_view kSaveToLibraryWord = "save to library";
+inline constexpr std::string_view kImportWord        = "import icon";
+inline constexpr std::string_view kExportWord        = "export icon";
+
+// The page arrows, on the heading's line: on the first page one pointing right a glyph's space past the asterisk's
+// place, on the second one pointing left a glyph's space before the heading. A click turns the page within
+// kMenuArrowReach of the arrow's cell, which makes it easier to hit than it is big.
+inline constexpr int kMenuRightArrowX = kAsteriskX + 2 * kGlyph;
+inline constexpr int kMenuLeftArrowX  = kHeadingX - 2 * kGlyph;
+inline constexpr int kMenuArrowReach  = 2;
 
 [[nodiscard]] constexpr int menuRowY(kirpich::IconMenuRow row) noexcept {
     switch (row) {
@@ -203,22 +217,37 @@ inline constexpr std::string_view kControlsWord = "controls";
         case kirpich::IconMenuRow::REVERT: return kFileGroupY + 2 * kMenuRowPitch;
         case kirpich::IconMenuRow::EXIT:   return kFileGroupY + 3 * kMenuRowPitch;
         case kirpich::IconMenuRow::CONTROLS: return kHelpGroupY + kMenuRowPitch;
+        case kirpich::IconMenuRow::SAVE_TO_LIBRARY: return kLibraryGroupY + kMenuRowPitch;
+        case kirpich::IconMenuRow::IMPORT:          return kLibraryGroupY + 2 * kMenuRowPitch;
+        case kirpich::IconMenuRow::EXPORT:          return kLibraryGroupY + 3 * kMenuRowPitch;
     }
     return kEditGroupY;
 }
 
-// The row under a pixel of the screen, or nothing. A row is the screen's whole width and its pitch high, so two rows
-// in a group have nothing between them.
-[[nodiscard]] constexpr std::optional<kirpich::IconMenuRow> menuRowAt(int x, int y) noexcept {
+// The row of `page` under a pixel of the screen, or nothing - and nothing over a row the cursor cannot land on
+// (iconMenuRowSelectable). A row is the screen's whole width and its pitch high, so two rows in a group have
+// nothing between them.
+[[nodiscard]] constexpr std::optional<kirpich::IconMenuRow> menuRowAt(int x, int y,
+                                                                       kirpich::IconMenuPage page) noexcept {
     if (x < 0 || x >= kScreenWidth) {
         return std::nullopt;
     }
     for (std::size_t i = 0; i < kirpich::kIconMenuRowCount; ++i) {
         const auto row = static_cast<kirpich::IconMenuRow>(i);
-        const int  top = menuRowY(row) - (kMenuRowPitch - kGlyph) / 2;
+        if (kirpich::pageOf(row) != page || !kirpich::iconMenuRowSelectable(row)) {
+            continue;
+        }
+        const int top = menuRowY(row) - (kMenuRowPitch - kGlyph) / 2;
         if (y >= top && y < top + kMenuRowPitch) return row;
     }
     return std::nullopt;
+}
+
+// Whether a pixel of the screen turns `page` to the other: within kMenuArrowReach of the page's arrow's cell.
+[[nodiscard]] constexpr bool menuPageArrowAt(int x, int y, kirpich::IconMenuPage page) noexcept {
+    const int arrowX = page == kirpich::IconMenuPage::FIRST ? kMenuRightArrowX : kMenuLeftArrowX;
+    return x >= arrowX - kMenuArrowReach && x < arrowX + kGlyph + kMenuArrowReach &&
+           y >= kMenuHeadingY - kMenuArrowReach && y < kMenuHeadingY + kGlyph + kMenuArrowReach;
 }
 
 // What the questions ask. Each one's title is the row that raised it: `revert` and `exit` warn that the icon is not
@@ -347,5 +376,17 @@ static_assert(helpRowY(kHelpRows.size() - 1) + kGlyph <= kHelpPressY, "the list 
 static_assert(kHelpPressY + kGlyph <= kScreenHeight, "the way out runs off the screen");
 static_assert(menuRowY(kirpich::IconMenuRow::CONTROLS) + kGlyph <= kScreenHeight,
               "the menu runs off the screen");
+static_assert(kMenuRowX + static_cast<int>(kSaveToLibraryWord.size()) * kGlyph <= kScreenWidth,
+              "the second page's longest row runs off the screen");
+static_assert(menuRowY(kirpich::IconMenuRow::EXPORT) + kGlyph <= kScreenHeight,
+              "the second page runs off the screen");
+static_assert(kMenuRightArrowX + kGlyph <= kScreenWidth, "the right page arrow runs off the screen");
+static_assert(kMenuLeftArrowX >= systems::kBackButtonWidth, "the left page arrow stands on the back arrow's corner");
+static_assert(kMenuHeadingY + kGlyph + kMenuArrowReach <= menuRowY(kirpich::IconMenuRow::UNDO) -
+                                                              (kMenuRowPitch - kGlyph) / 2,
+              "a page arrow's reach runs into the first row");
+static_assert(kirpich::pageOf(kirpich::IconMenuRow::CONTROLS) == kirpich::IconMenuPage::FIRST &&
+                  kirpich::pageOf(kirpich::IconMenuRow::SAVE_TO_LIBRARY) == kirpich::IconMenuPage::SECOND,
+              "a row is on the wrong page");
 
 }  // namespace kirpich::render::icon_editor

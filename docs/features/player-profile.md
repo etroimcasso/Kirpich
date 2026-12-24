@@ -127,7 +127,7 @@ The name screen has **Confirm** and **Cancel** under the name, and it is one scr
 
 ### User Icon is a heading
 
-*"a new heafer in the edit profile that says "Icon" where Edit Icon currently is, and its items are "Icon Editor" and "Icon Library""*, and then *"yeah the header is "User Icon""*. Once there were two ways to get an icon, one row could not open both. **Reset Icon** joined them, being about the same thing: *"get rid of tools, Reset Icon can go in User Icon now"*. The **Tools** heading it stood under is kept in the layout and not drawn, for a row that belongs there: *"actually wait keep the tools heading, but have it inert in code, as it will be useful later"*.
+*"a new heafer in the edit profile that says "Icon" where Edit Icon currently is, and its items are "Icon Editor" and "Icon Library""*, and then *"yeah the header is "User Icon""*. Once there were two ways to get an icon, one row could not open both. **Reset Icon** joined them, being about the same thing: *"get rid of tools, Reset Icon can go in User Icon now"*, and was later taken out ([An icon can be put back](#an-icon-can-be-put-back)). The **Tools** heading it stood under is kept in the layout and not drawn, for a row that belongs there: *"actually wait keep the tools heading, but have it inert in code, as it will be useful later"*.
 
 ### Icons to choose, not only to draw
 
@@ -137,9 +137,41 @@ The two faces are read from the art extracted from the player's own cartridge, a
 
 A chosen icon becomes the player's own, exactly as a drawn one does, so choosing one and then changing it in the editor works. The library asks before it replaces an icon that was drawn, because a drawing cannot be had back, and replaces one of its own at once, because that can be chosen again.
 
+### An icon can be kept
+
+A drawing does not have to be lost when the player draws another: *"a new feature for the icon editor whereby you can 1. Save your icon to the icon library, in a new "Custom Icons" section of the library, and 2. Import / Export user icons into and out of that user library"*. The editor's **Save To Library** keeps the canvas as it stands, in a document of its own beside the profile's, and the icon library offers it from then on. It keeps an icon once: one the library already holds, pixel for pixel, is not kept again, and the row is dimmed while the canvas is one of them. A cleared canvas, every pixel transparent, is nothing to keep, so the row is dimmed then too, as **Clear** is: *"i was able to save a cleared canvas as an icon. That's a problem"*. It asks nothing, as **Save** does, and the menu stays up.
+
+The kept icons are as many as the library's grid shows, twenty-four. Two ways were on the table for a full library: dim **Save To Library** at the cap, or give the library pages. The cap was taken, the pages left for when they are wanted.
+
+Getting icons in and out as files is the other half of the request, **Import Icon** and **Export Icon**. Until it is built the two rows stand on the menu dimmed, as every unfinished row does ([A third group on the connection menu](#a-third-group-on-the-connection-menu)).
+
+### Two libraries under one selector
+
+The first words were *"a new "Custom Icons" section of the library"*: one grid with a heading over each part. A selector was taken instead: *"I'm thinking the page should gain a selector below the header that lets you select which library to look through: Built-in or Custom"*. Under the **Icon Library** heading a selector reads **Built-In** or **Custom**, and the grid below shows that library alone, so each has the whole grid. It is the one selector every option row uses, its arrows and its clicks the same.
+
+The cursor reaches it with Up from the grid's top row, and Down returns to the icon it left. On the selector the brackets stand around its word, as they stand around an icon, so there is one cursor on the screen. The library opens on whichever library holds the player's icon, the built-in one first, and on the selector when the library it opens on is empty.
+
+A drawing the player has kept can be taken back, so a pick over it does not ask, as a pick over one of the faces does not. Only a drawing neither library holds is asked about.
+
+### The menu's second page
+
+The editor's Start menu had three groups and no room for a fourth. The first form asked for was *"a second page that you access by pressing the RIGHT direction on the start screen. The pages will show the arrow like they do for the up / down page changing elsewhere, just left / right ehre"*, then a heading whose contents page instead, *"so it'll be like File (1/2) >  then < File (2/2)"*. Both were drawn, and the first was taken: *"I editor start menu should have a right arrow that takes you to a second page of stuff it can do, yeah"*. Right turns from the first page to the second and Left back, and an arrow on the heading's line says where the other page lies: after the heading on the first, before it on the second.
+
+The second page's heading was asked: *"what grouping does the icon stuff take"*. **Library**, over **Save To Library**, **Import Icon** and **Export Icon**: *"ok library works"*.
+
+Each page keeps its own cursor, and the menu opens on the page and the row it was left on, as it always opened on the row.
+
+### A kept icon can be deleted
+
+With a cap and no way out, a full library would be full for good. Three places a removal could live were weighed: a row on the library's screen, a press on a kept icon with a question, or a row on the editor's second page. The press was taken: *"pressing start on a highlighted custom icon will bring up a "Delete icon?" yes / no page, with no selected"*. Start on a kept icon asks **Delete Icon?** through the shared question, the cursor on **No**; **Yes** takes it out. Start on one of the faces stays what it was, a pick. The mouse has no delete: the press is what was asked for.
+
+Deleting a kept icon leaves the player's own icon as it is, even when it was that one. It is still theirs; it is only no longer in a library, so a pick over it asks first.
+
 ### An icon can be put back
 
-*"on the "Edit Profile" menu page, under "Exit" give it a header "Tools" and one item for now -- Reset Icon. It resets the icon to the unedited state, so it just shows Mario again and they can edit mario's face as a start once again"*. Without it a player who had drawn anything could never get the face back as a starting point. It asks first, as everything that erases does. It has since moved under [**User Icon**](#user-icon-is-a-heading).
+*"on the "Edit Profile" menu page, under "Exit" give it a header "Tools" and one item for now -- Reset Icon. It resets the icon to the unedited state, so it just shows Mario again and they can edit mario's face as a start once again"*. Without it a player who had drawn anything could never get the face back as a starting point. It asked first, as everything that erases does, and moved under [**User Icon**](#user-icon-is-a-heading).
+
+Once icons could be kept, it was taken out: *"remove the "Reset Icon" menu thing. It's redundant now, with the clear icon and icon library combos"*. The face is one pick away in the built-in library, and a blank canvas is one **Clear** away in the editor, so the menu's rows under **User Icon** are **Icon Editor** and **Icon Library**, and the rows below them close up. A player who has an icon of their own keeps one: a new one replaces it, and nothing makes it undrawn again.
 
 ### The controls are a page, shown once unasked
 
@@ -237,7 +269,9 @@ Mario's shoulders and his raised hand were then redrawn over a run of mock-ups, 
 | Mario's raised hands | `raisedHandFromTile`, `raisedHandFromSheet` and `kMarioRaisedHandArt` (`src/render/raised_hand_pixels.{h,cpp}`), over `linkCableTile` and `linkCableSheet` (`src/render/sheet_tile.{h,cpp}`); `TileAtlas::marioRaisedHand`; `WinnerRaisedHands` and `winnerHandObjects` (`src/render/two_player_names.{h,cpp}`) |
 | Luigi's raised arms | `raisedArmFromTile`, `raisedArmFromSheet` and `kLuigiRaisedArmMask` (`src/render/raised_arm_pixels.{h,cpp}`), over the same tile reader; `TileAtlas::luigiRaisedArm`; `WinnerRaisedArms` (`src/render/two_player_names.{h,cpp}`) |
 | The icon editor | `src/render/screens/icon_editor/` — `IconEditorState` (a member of `GameContext`), `IconEditorWiring`, `openIconEditor`, the tools in `applyIconTool`, and its canvas, sidebar and tool icons |
-| The icon library | `src/render/screens/icon_library/` — `IconLibraryState` (a member of `GameContext`), `IconLibraryWiring`, `openIconLibrary`, `libraryHolds`, its grid and its screen; the icons, `libraryIcons` and `loadIconLibrary` (`src/render/icon_library.{h,cpp}`) |
+| The icon library | `src/render/screens/icon_library/` — `IconLibraryState` (a member of `GameContext`) with `IconLibraryChoice` and `IconLibraryQuestion`, `IconLibraryWiring`, `openIconLibrary`, `libraryHolds`, the selector's layout, its grid and its screen; the built-in icons, `libraryIcons` and `loadIconLibrary`, and the kept icons' sheets, `syncCustomIconSheets` (`src/render/icon_library.{h,cpp}`) |
+| The icons a player keeps | `src/state/custom_icons.{h,cpp}` — `CustomIcons`, `kCustomIconsCapacity` (24), `addCustomIcon`, `removeCustomIcon`, `customIconsHold`; document `"custom-icons"`, version 1, a count byte and 96 bytes an icon |
+| The editor's second page | `IconMenuPage`, `pageOf`, `iconMenuRowSelectable` and the rows `SAVE_TO_LIBRARY`, `IMPORT`, `EXPORT` (`src/render/screens/icon_editor/icon_editor_state.h`); the page arrows and `menuPageArrowAt` (its `layout.h`); `IconEditorWiring::customIcons` and `saveCustomIcons` |
 | The icon's picture | `ProfileIcon` (`src/render/components/profile_icon.{h,cpp}`) over an `IconSheet` (`src/render/icon_sheet.{h,cpp}`) |
 | The canvas's tiles and colors | `TileAtlas::solid` (`src/render/solid_cells.h`), its checkerboard `kTransparentCell` among them, `TileAtlas::preview` and `updatePreviewPalette` (`src/render/tile_atlas.{h,cpp}`) |
 | The faces as pixels | `gameplaySheet`, `faceFromSheet` and `marioFacePixels` (`src/render/face_pixels.{h,cpp}`) |
@@ -246,11 +280,12 @@ Mario's shoulders and his raised hand were then redrawn over a run of mock-ups, 
 | The question | `src/systems/yes_no_question.{h,cpp}`, with its picture in `src/render/components/yes_no_question.{h,cpp}` |
 | The name's wheel | `kNameWheel` in `src/systems/text_field.h`, which a rotation's name shares |
 | Typed text | `profileNaming`, joined by `textFieldFocused` (`src/systems/text_input.h`) |
-| The host | `src/main.cpp` — the load, the icon's upload and the other player's, the profile the link sends, the library's load, the three wirings and their saves, the title screen's query, the profile two-player play reads, the screens' frames |
-| Tests | `tests/test_player_profile.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_winner_arms.cpp`, the name and icon cases in `tests/test_two_player_setup.cpp`, `tests/test_two_player_victory.cpp` and `tests/test_two_player_match.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
+| The host | `src/main.cpp` — the loads, the icon's upload and the other player's, the profile the link sends, the library's load and the kept icons' sheets, the three wirings and their saves, the title screen's query, the profile two-player play reads, the screens' frames |
+| Tests | `tests/test_player_profile.cpp`, `tests/test_custom_icons.cpp`, `tests/test_profile_screens.cpp`, `tests/test_icon_editor.cpp`, `tests/test_icon_library.cpp`, `tests/test_profile_icon.cpp`, `tests/test_yes_no_question.cpp`, `tests/test_player_card.cpp`, `tests/test_two_player_names.cpp`, `tests/test_winner_shoulders.cpp`, `tests/test_winner_hands.cpp`, `tests/test_winner_arms.cpp`, the name and icon cases in `tests/test_two_player_setup.cpp`, `tests/test_two_player_victory.cpp` and `tests/test_two_player_match.cpp`, the username cases in `tests/test_title_screens.cpp`, the profile cases in `tests/test_link_transport.cpp` and the notices' in `tests/test_connect_screens.cpp` |
 
 ## Open questions / future work
 
 - **The mouse on every other menu.**
 - **Which icons join the library.** The seven pieces are the first idea. There is room for twenty-two more.
-- **More than a page of them.** If the library ever outgrows its one page, it *"will have the same up / down arrow arrangement as the other multi-page menus"*.
+- **More than a page of them.** If the library ever outgrows its one page, it *"will have the same up / down arrow arrangement as the other multi-page menus"*. The kept icons stop at a page until then.
+- **Import Icon and Export Icon.** An icon taken out as a picture file and one brought in from a file, into the custom library and onto the canvas; until they are built the two rows are dimmed.

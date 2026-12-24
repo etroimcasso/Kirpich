@@ -14,6 +14,7 @@ add_library(kirpich-lib STATIC
     data/scoring.cpp
     state/achievement_persistence.cpp
     state/controls.cpp
+    state/custom_icons.cpp
     state/custom_palettes.cpp
     state/custom_rotations.cpp
     state/high_score_persistence.cpp

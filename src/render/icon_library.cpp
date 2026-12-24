@@ -1,5 +1,6 @@
 #include "render/icon_library.h"
 
+#include <cstddef>
 #include <optional>
 
 #include <spdlog/spdlog.h>
@@ -41,6 +42,21 @@ IconLibrary loadIconLibrary(retropp::Renderer& renderer) {
     // Every icon here is one of the game's faces.
     library.wearsShoulders.assign(library.icons.size(), false);
     return library;
+}
+
+void syncCustomIconSheets(retropp::Renderer& renderer, std::vector<IconSheet>& sheets,
+                          const kirpich::CustomIcons& icons) {
+    if (icons.icons.size() < sheets.size()) {
+        for (const IconSheet& sheet : sheets) {
+            if (sheet.uploaded) renderer.releaseAtlas(sheet.id);
+        }
+        sheets.clear();
+    }
+    for (std::size_t i = sheets.size(); i < icons.icons.size(); ++i) {
+        IconSheet sheet;
+        uploadIcon(renderer, sheet, icons.icons[i]);
+        sheets.push_back(sheet);
+    }
 }
 
 bool iconWearsShoulders(const IconLibrary& library, const kirpich::ProfileIcon& icon) {

@@ -1,8 +1,9 @@
 #pragma once
 
 // The icon editor's logic: a canvas the player draws their icon on, the sidebar of tools beside it, and the
-// Start menu that takes steps back and saves it. It draws nothing and names no drawing type - the picture is a function of the
-// screen's state, built by IconEditorScreen (screen.h beside this file).
+// Start menu that takes steps back, saves it and keeps it in the icon library. It draws nothing and names no
+// drawing type - the picture is a function of the screen's state, built by IconEditorScreen (screen.h beside this
+// file).
 //
 // It opens from the edit profile menu's `icon editor` and returns there. The canvas starts as the player's
 // icon, or as Mario's face when they have none of their own. Nothing drawn reaches the profile until it is saved.
@@ -49,16 +50,20 @@
 // The heading's line has three buttons for it: the menu at the left, drawn only while the mouse is over the picture,
 // and over the sidebar an arrow that undoes a step and one that redoes it.
 //
-// On the menu the mouse puts the cursor on the row it moves onto and its left button takes the row under it; the
-// shared back arrow (systems/back_button.h) in the menu button's place, and the right button anywhere, close it. On
-// the controls page the left button is A and the right is B.
+// On the menu the mouse puts the cursor on the row it moves onto and its left button takes the row under it, and a
+// click on the page arrow turns the page; the shared back arrow (systems/back_button.h) in the menu button's place,
+// and the right button anywhere, close it. On the controls page the left button is A and the right is B.
 //
 // A stroke begins only with a press on the canvas. A button or the mouse already down when the cursor reaches
 // the canvas draws nothing until it is pressed there.
 //
-// The menu takes the screen: `undo`, `redo` and `clear` under the heading `edit`, `save`, `revert` and `exit` under
-// `file`, and `controls` under `help`. It opens on the row it was left on, the first time on `undo`. Up and Down walk the rows, stopping at
-// either end; A or Start takes the row; B and Escape return to the canvas.
+// The menu takes the screen, on two pages. The first holds `undo`, `redo` and `clear` under the heading `edit`,
+// `save`, `revert` and `exit` under `file`, and `controls` under `help`, with an arrow after the editor's heading
+// that points to the second. The second holds `save to library`, `import icon` and `export icon` under `library`,
+// with an arrow before the heading that points back. Each page keeps its own cursor, and the menu opens on the page
+// and the row it was left on, the first time on `undo`. Up and Down walk the page's rows, stopping at either end;
+// Right turns from the first page to the second and Left back, with the screen-change cue; A or Start takes the
+// row; B and Escape return to the canvas.
 //
 //   undo     takes back the last step and returns to the canvas, which shows it. A step is a whole stroke, a fill,
 //            a clear or a revert; up to kIconHistoryDepth of them can be taken back.
@@ -71,12 +76,18 @@
 //
 //   controls shows the controls page, which lists what every button does. A, B, Start or Escape returns to the menu.
 //
+//   save to library   keeps the canvas in the player's custom library (state/custom_icons.h), which the icon library
+//                     offers under `custom`. The menu stays up.
+//   import icon       and `export icon` do nothing yet: they are drawn dimmed, and Up, Down and the mouse pass over
+//   export icon       them.
+//
 // The editor opens on that page until the player has closed it once (PlayerProfile::iconHelpSeen). That first time only A
 // closes it, by the pad, the keyboard or the mouse's left button, onto the canvas, and the profile is saved so that it is not shown again.
 //
-// A save is no step and leaves the steps alone, so one before it can be undone. A row with nothing to do - `undo`
-// and `redo` with no step that way, `clear` with every pixel already transparent, `save` and `revert` with nothing
-// unsaved - is an end stop. The questions are the shared yesNoQuestionFrame (systems/yes_no_question.h), which the
+// A save is no step and leaves the steps alone, so one before it can be undone; so is keeping the canvas in the
+// library. A row with nothing to do - `undo` and `redo` with no step that way, `clear` with every pixel already
+// transparent, `save` and `revert` with nothing unsaved, `save to library` with the canvas blank, already kept or
+// the library full - is drawn dimmed, and a press on it does nothing. The questions are the shared yesNoQuestionFrame (systems/yes_no_question.h), which the
 // pad, the keyboard and the mouse all answer: "no" and B return to the menu with nothing changed.
 //
 // Input is one dispatch table per mode, so what a button does is data a reader sees in one place. The
@@ -88,6 +99,7 @@
 
 #include "render/palettes.h"  // ShadeRamp
 #include "render/screens/icon_editor/icon_editor_state.h"
+#include "state/custom_icons.h"
 #include "state/custom_palettes.h"
 #include "state/player_profile.h"
 #include "state/settings.h"
@@ -101,7 +113,8 @@ class GameStateDispatcher;
 // reads as nothing there: with no `profile` the canvas opens as `unpaintedIcon` says and `save` does nothing;
 // with no `unpaintedIcon`, or when it answers nothing, a player with no saved icon starts on a blank canvas;
 // with no `settings` the canvas starts under the first palette; with no `palettes` the walk is the built-in
-// palettes alone; and with no `applyPreview` the canvas's colors never change.
+// palettes alone; with no `applyPreview` the canvas's colors never change; and with no `customIcons`
+// `save to library` is dimmed and does nothing. What the pointers name must outlive the dispatcher.
 struct IconEditorWiring {
     PlayerProfile*                              profile = nullptr;
     std::function<void(const PlayerProfile&)>   save;           // handed the profile after every change to it
@@ -109,6 +122,8 @@ struct IconEditorWiring {
     const Settings*                             settings = nullptr;
     const CustomPalettes*                       palettes = nullptr;
     std::function<void(const render::ShadeRamp&)> applyPreview;  // the canvas takes these four colors
+    CustomIcons*                                customIcons = nullptr;  // the icons the player keeps
+    std::function<void(const CustomIcons&)>     saveCustomIcons;        // handed them after every icon kept
 };
 
 // Open the editor: its state reset, the canvas filled, the palette it is shown under set to the player's own,
@@ -120,8 +135,11 @@ void openIconEditor(GameContext& game, const IconEditorWiring& wiring);
 [[nodiscard]] bool iconUnsaved(const IconEditorState& ui) noexcept;
 
 // Whether a menu row would do anything: `undo` and `redo` while there is a step that way, `clear` while a pixel of
-// the canvas is not transparent, `save` and `revert` while the canvas is not saved, `exit` and `controls` always. The menu's press and its dimmed words both ask this.
-[[nodiscard]] bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui) noexcept;
+// the canvas is not transparent, `save` and `revert` while the canvas is not saved, `exit` and `controls` always,
+// `save to library` while `custom` is given and the canvas is not blank, not held and has room, and `import icon` and
+// `export icon` never. The menu's press and its dimmed words both ask this.
+[[nodiscard]] bool iconMenuRowCanAct(IconMenuRow row, const IconEditorState& ui,
+                                     const CustomIcons* custom = nullptr) noexcept;
 
 // Apply `tool` at one pixel of `icon`. The pencil and the fill lay `shade` down; the eyedropper takes the pixel's
 // shade into it and changes nothing on the icon. The fill takes the pixels

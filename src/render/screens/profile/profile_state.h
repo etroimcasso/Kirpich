@@ -19,10 +19,9 @@
 
 namespace kirpich {
 
-// The edit profile menu's rows, top to bottom. ICON_EDITOR, ICON_LIBRARY and RESET_ICON stand under the
-// heading `user icon`. HIDE_STATS is the setting that keeps the one-player figures from other players
+// The edit profile menu's rows, top to bottom. ICON_EDITOR and ICON_LIBRARY stand under the heading `user icon`. HIDE_STATS is the setting that keeps the one-player figures from other players
 // (Settings::hideSinglePlayerStats). EXIT is last: the last row of a menu is its way out.
-enum class EditProfileRow : std::uint8_t { USERNAME, ICON_EDITOR, ICON_LIBRARY, RESET_ICON, HIDE_STATS, EXIT };
+enum class EditProfileRow : std::uint8_t { USERNAME, ICON_EDITOR, ICON_LIBRARY, HIDE_STATS, EXIT };
 
 // How many rows the cursor walks. Tied to the last enumerator so the two cannot drift.
 inline constexpr int kEditProfileRowCount = static_cast<int>(EditProfileRow::EXIT) + 1;
@@ -59,10 +58,6 @@ struct ProfileScreenState {
     // The mouse is over the picture, so the back arrow of the screens that have one is drawn (mouseHereNow,
     // systems/back_button.h): the profile and the name screen.
     bool mouseHere = false;
-
-    // The menu is asking whether to reset the icon, and the answer the cursor is on. It opens on "no".
-    bool askingReset = false;
-    bool answerYes   = false;
 
     void reset() { *this = ProfileScreenState{}; }
 

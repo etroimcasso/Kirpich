@@ -8,6 +8,11 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-23
+
+- **Player profile** ✅ → ✅ — the icon editor's menu has a second page, **Library**, reached by Right and left by Left, whose **Save To Library** keeps the canvas; the icon library shows **Built-In** or **Custom** under a selector, the custom one holding the icons kept, and **Start** on a kept icon asks **Delete Icon?**. A cleared canvas cannot be kept.
+- **Player profile** ✅ → ✅ — **Reset Icon** is gone from the Edit Profile menu: Mario's face is in the icon library and **Clear** empties the canvas. **Hide My 1P Stats** and **Exit** move up a line.
+
 ## 2026-12-20
 
 - **Settings screen** ✅ → ✅ — an **About** page stands above the first page: **Kirpich**, its version, **(c) 2026 etroimcasso** and its license. Up on **Display**, or a click on the up arrow above **Settings 1**, opens it; Down, B, its down arrow and the right button go back.

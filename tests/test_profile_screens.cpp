@@ -314,7 +314,7 @@ TEST(ProfileScreens, TheEditMenuWalksItsRowsAndStops) {
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::USERNAME);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "an end stop says nothing";
     for (const EditProfileRow row : {EditProfileRow::ICON_EDITOR, EditProfileRow::ICON_LIBRARY,
-                                     EditProfileRow::RESET_ICON, EditProfileRow::HIDE_STATS, EditProfileRow::EXIT}) {
+                                     EditProfileRow::HIDE_STATS, EditProfileRow::EXIT}) {
         frame(game, {}, {Action::MenuDown});
         EXPECT_EQ(game.profileScreen.editRow, row);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
@@ -322,9 +322,8 @@ TEST(ProfileScreens, TheEditMenuWalksItsRowsAndStops) {
     frame(game, {}, {Action::MenuDown});
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-    for (const EditProfileRow row : {EditProfileRow::HIDE_STATS, EditProfileRow::RESET_ICON,
-                                     EditProfileRow::ICON_LIBRARY, EditProfileRow::ICON_EDITOR,
-                                     EditProfileRow::USERNAME}) {
+    for (const EditProfileRow row : {EditProfileRow::HIDE_STATS, EditProfileRow::ICON_LIBRARY,
+                                     EditProfileRow::ICON_EDITOR, EditProfileRow::USERNAME}) {
         frame(game, {}, {Action::MenuUp});
         EXPECT_EQ(game.profileScreen.editRow, row);
     }
@@ -338,7 +337,7 @@ TEST(ProfileScreens, ExitAndBackReturnToTheProfile) {
 
     for (const EditProfileRow row :
          {EditProfileRow::USERNAME, EditProfileRow::ICON_EDITOR, EditProfileRow::ICON_LIBRARY,
-          EditProfileRow::RESET_ICON, EditProfileRow::HIDE_STATS, EditProfileRow::EXIT}) {
+          EditProfileRow::HIDE_STATS, EditProfileRow::EXIT}) {
         GameContext back = atEditProfile(row);
         frame(back, {}, {Action::Back});
         EXPECT_EQ(back.flow.gameState, GameState::PROFILE) << static_cast<int>(row);
@@ -392,40 +391,6 @@ TEST(ProfileScreens, IconLibraryOpensTheLibrary) {
     EXPECT_TRUE(player.saved.empty());
 }
 
-// `reset icon` asks first, and "yes" takes the icon back to undrawn and leaves everything else of the profile.
-TEST(ProfileScreens, ResetIconAsksAndTakesTheIconBack) {
-    Player player;
-    player.profile = {.name = nameOf("mario"), .iconEdited = true, .iconHelpSeen = true};
-    player.profile.icon.fill(1);
-    const PlayerProfile drawn = player.profile;
-    const auto          w     = player.wiring();
-    GameContext         game  = atEditProfile(EditProfileRow::RESET_ICON);
-
-    for (const Action no : {Action::Confirm, Action::Back}) {
-        frame(game, w, {Action::Confirm});
-        EXPECT_TRUE(game.profileScreen.askingReset);
-        EXPECT_FALSE(game.profileScreen.answerYes);
-        frame(game, w, {no});
-        EXPECT_FALSE(game.profileScreen.askingReset);
-        EXPECT_EQ(game.flow.gameState, GameState::EDIT_PROFILE);
-        EXPECT_EQ(player.profile, drawn);
-        EXPECT_TRUE(player.saved.empty());
-    }
-
-    frame(game, w, {Action::Start});
-    frame(game, w, {Action::MenuRight});
-    frame(game, w, {Action::Confirm});
-    EXPECT_EQ(player.profile, (PlayerProfile{.name = nameOf("mario"), .iconHelpSeen = true}));
-    ASSERT_EQ(player.saved.size(), 1u);
-    EXPECT_EQ(player.saved[0], player.profile);
-    EXPECT_FALSE(game.profileScreen.askingReset);
-    EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::RESET_ICON);
-
-    frame(game, w, {Action::Confirm});
-    EXPECT_FALSE(game.profileScreen.askingReset) << "with no icon there is nothing to reset";
-    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
-}
-
 // The mouse at (80, `y`), moved there this tick.
 sys::PointerState mouseAt(int y) { return {.cursor = {80, y}, .onScreen = true, .moved = true}; }
 
@@ -435,20 +400,20 @@ TEST(ProfileScreens, TheEditMenuFollowsTheMouse) {
         int            y;
         EditProfileRow row;
     };
-    // The setting's row takes its own line and its value's, 90 to 113.
-    for (const Line& at : {Line{115, EditProfileRow::EXIT}, Line{30, EditProfileRow::USERNAME},
+    // The setting's row takes its own line and its value's, 78 to 101.
+    for (const Line& at : {Line{103, EditProfileRow::EXIT}, Line{30, EditProfileRow::USERNAME},
                            Line{41, EditProfileRow::USERNAME}, Line{54, EditProfileRow::ICON_EDITOR},
-                           Line{66, EditProfileRow::ICON_LIBRARY}, Line{89, EditProfileRow::RESET_ICON},
-                           Line{90, EditProfileRow::HIDE_STATS}, Line{104, EditProfileRow::HIDE_STATS},
-                           Line{113, EditProfileRow::HIDE_STATS}, Line{114, EditProfileRow::EXIT},
-                           Line{125, EditProfileRow::EXIT}}) {
+                           Line{66, EditProfileRow::ICON_LIBRARY}, Line{77, EditProfileRow::ICON_LIBRARY},
+                           Line{78, EditProfileRow::HIDE_STATS}, Line{92, EditProfileRow::HIDE_STATS},
+                           Line{101, EditProfileRow::HIDE_STATS}, Line{102, EditProfileRow::EXIT},
+                           Line{113, EditProfileRow::EXIT}}) {
         game.screens.cursorVisible = false;
         frame(game, {}, {}, {}, mouseAt(at.y));
         EXPECT_EQ(game.profileScreen.editRow, at.row) << at.y;
         EXPECT_TRUE(game.screens.cursorVisible) << "shown where it has gone";
         EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "the mouse cues nothing";
     }
-    for (const int y : {29, 42, 53, 126}) {
+    for (const int y : {29, 42, 53, 114}) {
         frame(game, {}, {}, {}, mouseAt(y));
         EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::EXIT) << "no row is at " << y;
     }
@@ -479,18 +444,13 @@ TEST(ProfileScreens, TheEditMenuTakesAClick) {
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::ICON_LIBRARY) << "the row under it, not the cursor's";
     frame(game, w, {}, {}, click(44));
     EXPECT_EQ(libraries, 1) << "the heading is no row";
-    frame(game, w, {}, {}, click(80));
-    EXPECT_FALSE(game.profileScreen.askingReset) << "dimmed, with no icon to reset";
-    player.profile.iconEdited = true;
-    frame(game, w, {}, {}, click(80));
-    EXPECT_TRUE(game.profileScreen.askingReset);
 
     game = atEditProfile();
     frame(game, w, {}, {}, click(32));
     EXPECT_TRUE(game.profileScreen.naming);
 
     game = atEditProfile();
-    frame(game, w, {}, {}, click(116));
+    frame(game, w, {}, {}, click(104));
     EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
 
     game = atEditProfile(EditProfileRow::ICON_LIBRARY);
@@ -1069,7 +1029,7 @@ TEST(ProfileScreens, TheProfilesCursorBlinksBeforeEditProfile) {
     EXPECT_FALSE(drawn(contentOf({}, GameState::PROFILE, {}, {}, false), cursor));
 }
 
-// The three rows about the icon stand indented under their heading, with the cursor indented as they are; the
+// The two rows about the icon stand indented under their heading, with the cursor indented as they are; the
 // setting's value takes the line under its row, so `exit` stands a line further down.
 TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
     struct Row {
@@ -1081,9 +1041,8 @@ TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
     for (const Row& at : {Row{EditProfileRow::USERNAME, "username", 24, 32},
                           Row{EditProfileRow::ICON_EDITOR, "icon editor", 40, 56},
                           Row{EditProfileRow::ICON_LIBRARY, "icon library", 40, 68},
-                          Row{EditProfileRow::RESET_ICON, "reset icon", 40, 80},
-                          Row{EditProfileRow::HIDE_STATS, "hide my 1p stats", 24, 92},
-                          Row{EditProfileRow::EXIT, "exit", 24, 116}}) {
+                          Row{EditProfileRow::HIDE_STATS, "hide my 1p stats", 24, 80},
+                          Row{EditProfileRow::EXIT, "exit", 24, 104}}) {
         const auto content = contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, player);
         const auto cursor  = Glyphs("-", at.x - 16, at.y, 8, kAtlas, kRamp);
         EXPECT_TRUE(drawn(content, Glyphs("edit profile", 32, 16, 8, kAtlas, kRamp)));
@@ -1093,26 +1052,11 @@ TEST(ProfileScreens, TheEditMenuDrawsItsRowsAndCursor) {
         EXPECT_FALSE(drawn(contentOf({.editRow = at.row}, GameState::EDIT_PROFILE, player, {}, false), cursor))
             << at.word;
         for (const retropp::Sprite& glyph : content) {
-            EXPECT_LE(glyph.y, 116) << "nothing stands under `exit`";
+            EXPECT_LE(glyph.y, 104) << "nothing stands under `exit`";
         }
+        EXPECT_FALSE(drawn(content, Glyphs("reset icon", 40, 80, 8, kAtlas, kRamp)));
+        EXPECT_FALSE(drawn(content, DimGlyphs("reset icon", 40, 80, 8, kAtlas, kRamp))) << "no reset row";
     }
-}
-
-// `reset icon` is dimmed until there is an icon, and its question takes the menu's place.
-TEST(ProfileScreens, TheEditMenuDimsResetIcon) {
-    const ProfileScreenState onReset{.editRow = EditProfileRow::RESET_ICON};
-    auto                     content = contentOf(onReset, GameState::EDIT_PROFILE);
-    EXPECT_TRUE(drawn(content, DimGlyphs("reset icon", 40, 80, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 80, 8, kAtlas, kRamp))) << "the cursor still stands there";
-    content = contentOf(onReset, GameState::EDIT_PROFILE, {.iconEdited = true});
-    EXPECT_TRUE(drawn(content, Glyphs("reset icon", 40, 80, 8, kAtlas, kRamp)));
-
-    const auto asking   = contentOf({.askingReset = true}, GameState::EDIT_PROFILE, {.iconEdited = true});
-    const auto question = std::get<retropp::SpriteContent>(
-        kirpich::render::YesNoQuestion("expected", "reset icon", "erase", "your icon", false, true, kAtlas,
-                                       kRamp).content).sprites;
-    EXPECT_TRUE(drawn(asking, {question.begin(), question.end()}));
-    EXPECT_EQ(asking.size(), question.size());
 }
 
 // The name screen stands in the menu's place: its title and the eight centered places, the picked one
@@ -1133,7 +1077,7 @@ TEST(ProfileScreens, TheNameScreenDrawsTheField) {
     EXPECT_EQ(up->x, 72) << "over the fourth place";
     EXPECT_EQ(up->y, 56);
     EXPECT_TRUE(named(content, "profile-field-down").has_value());
-    EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 116, 8, kAtlas, kRamp))) << "the menu is gone";
+    EXPECT_FALSE(drawn(content, Glyphs("exit", 24, 104, 8, kAtlas, kRamp))) << "the menu is gone";
 
     EXPECT_FALSE(named(content, "back-button").has_value()) << "no mouse";
     ui.name.mouseHere = true;
@@ -1359,20 +1303,20 @@ struct PlayerSettings {
 // its left.
 TEST(ProfileScreens, TheEditMenuDrawsHideMyStats) {
     const auto off = contentOf({.editRow = EditProfileRow::HIDE_STATS}, GameState::EDIT_PROFILE, {}, {}, true, false);
-    EXPECT_TRUE(drawn(off, Glyphs("hide my 1p stats", 24, 92, 8, kAtlas, kRamp)));
-    EXPECT_TRUE(drawn(off, Glyphs("off", 80, 104, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(off, Glyphs("hide my 1p stats", 24, 80, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(off, Glyphs("off", 80, 92, 8, kAtlas, kRamp)));
     const auto right = named(off, "profile-hide-stats-right");
     ASSERT_TRUE(right.has_value());
     EXPECT_EQ(right->x, 144);
-    EXPECT_EQ(right->y, 104);
+    EXPECT_EQ(right->y, 92);
     EXPECT_FALSE(named(off, "profile-hide-stats-left").has_value());
 
     const auto on = contentOf({.editRow = EditProfileRow::HIDE_STATS}, GameState::EDIT_PROFILE, {}, {}, true, true);
-    EXPECT_TRUE(drawn(on, Glyphs("on", 80, 104, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(on, Glyphs("on", 80, 92, 8, kAtlas, kRamp)));
     const auto left = named(on, "profile-hide-stats-left");
     ASSERT_TRUE(left.has_value());
     EXPECT_EQ(left->x, 72);
-    EXPECT_EQ(left->y, 104);
+    EXPECT_EQ(left->y, 92);
     EXPECT_FALSE(named(on, "profile-hide-stats-right").has_value());
 }
 
@@ -1403,7 +1347,7 @@ TEST(ProfileScreens, HideMyStatsTakesThePad) {
     EXPECT_FALSE(player.saved[3].hideSinglePlayerStats);
 
     // On any other row Left and Right do nothing.
-    for (const EditProfileRow row : {EditProfileRow::USERNAME, EditProfileRow::RESET_ICON, EditProfileRow::EXIT}) {
+    for (const EditProfileRow row : {EditProfileRow::USERNAME, EditProfileRow::ICON_LIBRARY, EditProfileRow::EXIT}) {
         GameContext other = atEditProfile(row);
         frame(other, w, {Action::MenuRight});
         EXPECT_FALSE(player.settings.hideSinglePlayerStats) << static_cast<int>(row);
@@ -1422,11 +1366,11 @@ TEST(ProfileScreens, HideMyStatsTakesAClick) {
     PlayerSettings      player;
     const ProfileWiring w    = player.wiring();
     GameContext         game = atEditProfile(EditProfileRow::USERNAME);
-    frame(game, w, {}, {}, {.cursor = {40, 94}, .onScreen = true, .clicked = true});
+    frame(game, w, {}, {}, {.cursor = {40, 82}, .onScreen = true, .clicked = true});
     EXPECT_TRUE(player.settings.hideSinglePlayerStats);
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::HIDE_STATS);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
-    frame(game, w, {}, {}, {.cursor = {84, 106}, .onScreen = true, .clicked = true});
+    frame(game, w, {}, {}, {.cursor = {84, 94}, .onScreen = true, .clicked = true});
     EXPECT_FALSE(player.settings.hideSinglePlayerStats) << "the value is its row's";
 }
 

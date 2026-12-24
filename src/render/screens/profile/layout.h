@@ -150,7 +150,7 @@ inline constexpr std::string_view kLostLabel         = "lost";
 
 // ── The edit profile menu ───────────────────────────────────────────────────────────────────────
 
-// Eight lines kEditRowPitch apart: `username`, the heading `user icon`, the three rows under it, `hide my 1p
+// Seven lines kEditRowPitch apart: `username`, the heading `user icon`, the two rows under it, `hide my 1p
 // stats` and its value on the line under it, and `exit`. The heading stands in the rows' column, and its rows are
 // indented from it with their cursor, as the connection menu's are under their headings.
 inline constexpr int kEditRowFirstY    = 32;
@@ -162,7 +162,6 @@ inline constexpr std::string_view kUsernameWord    = "username";
 inline constexpr std::string_view kUserIconHeading = "user icon";
 inline constexpr std::string_view kIconEditorWord  = "icon editor";
 inline constexpr std::string_view kIconLibraryWord = "icon library";
-inline constexpr std::string_view kResetIconWord   = "reset icon";
 inline constexpr std::string_view kHideStatsWord   = "hide my 1p stats";
 inline constexpr std::string_view kExitWord        = "exit";
 
@@ -198,7 +197,6 @@ inline constexpr int kHideStatsValueY = editRowY(kirpich::EditProfileRow::HIDE_S
     switch (row) {
         case kirpich::EditProfileRow::ICON_EDITOR:
         case kirpich::EditProfileRow::ICON_LIBRARY:
-        case kirpich::EditProfileRow::RESET_ICON:
             return kGroupIndent;
         case kirpich::EditProfileRow::USERNAME:
         case kirpich::EditProfileRow::HIDE_STATS:
@@ -222,10 +220,6 @@ inline constexpr int kHideStatsValueY = editRowY(kirpich::EditProfileRow::HIDE_S
     }
     return std::nullopt;
 }
-
-// What the menu asks before it resets the icon, under the row's own word.
-inline constexpr std::string_view kResetFirstLine  = "erase";
-inline constexpr std::string_view kResetSecondLine = "your icon";
 
 // ── The notice that a username is required ───────────────────────────────────────────────────────
 

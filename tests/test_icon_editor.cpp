@@ -1,7 +1,8 @@
 // The icon editor - behavioral tests over its logic (src/render/screens/icon_editor/icon_editor.h) and its
 // picture (src/render/screens/icon_editor/screen.h).
 //
-// Device-free. The logic reaches the player's profile, palettes and canvas colors only through its wiring, so
+// Device-free. The logic reaches the player's profile, kept icons, palettes and canvas colors only through its
+// wiring, so
 // every case drives the handler with stand-ins that record what they were handed. The pictures are pure
 // functions over the screen's state, so the atlas is a plain value with distinguishable handles.
 
@@ -34,6 +35,7 @@
 #include "render/screens/icon_editor/tool_icon.h"
 #include "render/tile_atlas.h"
 #include "retropp/input.h"
+#include "state/custom_icons.h"
 #include "state/custom_palettes.h"
 #include "state/player_profile.h"
 #include "state/settings.h"
@@ -46,11 +48,13 @@ namespace {
 namespace sys = kirpich::systems;
 using kirpich::Action;
 using kirpich::CanvasCell;
+using kirpich::CustomIcons;
 using kirpich::EditProfileRow;
 using kirpich::GameState;
 using kirpich::IconEditorFocus;
 using kirpich::IconEditorQuestion;
 using kirpich::IconEditorState;
+using kirpich::IconMenuPage;
 using kirpich::IconMenuRow;
 using kirpich::IconTool;
 using kirpich::PlayerProfile;
@@ -82,16 +86,20 @@ struct Player {
     PlayerProfile              profile{.iconHelpSeen = true};
     kirpich::Settings          settings;
     kirpich::CustomPalettes    palettes;
+    CustomIcons                kept;
     std::vector<PlayerProfile> saved;
     std::vector<ShadeRamp>     shown;
+    std::vector<CustomIcons>   keptSaved;
 
     IconEditorWiring wiring() {
-        return {.profile       = &profile,
-                .save          = [this](const PlayerProfile& p) { saved.push_back(p); },
-                .unpaintedIcon = [] { return std::optional{face()}; },
-                .settings      = &settings,
-                .palettes      = &palettes,
-                .applyPreview  = [this](const ShadeRamp& s) { shown.push_back(s); }};
+        return {.profile         = &profile,
+                .save            = [this](const PlayerProfile& p) { saved.push_back(p); },
+                .unpaintedIcon   = [] { return std::optional{face()}; },
+                .settings        = &settings,
+                .palettes        = &palettes,
+                .applyPreview    = [this](const ShadeRamp& s) { shown.push_back(s); },
+                .customIcons     = &kept,
+                .saveCustomIcons = [this](const CustomIcons& c) { keptSaved.push_back(c); }};
     }
 };
 
@@ -1269,6 +1277,185 @@ TEST(IconEditor, TheMenuShowsTheControlsAndAnyWayOutReturnsToIt) {
     }
 }
 
+// ── The menu's second page ──────────────────────────────────────────────────────────────────────
+
+TEST(IconEditor, RightTurnsToTheLibraryPageAndLeftBack) {
+    GameContext game = atMenu({}, IconMenuRow::CLEAR);
+    game.screens.cursorVisible = false;
+    frame(game, {}, {Action::MenuRight});
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::SECOND);
+    EXPECT_EQ(game.iconEditor.libraryRow, IconMenuRow::SAVE_TO_LIBRARY);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    EXPECT_TRUE(game.screens.cursorVisible);
+    frame(game, {}, {Action::MenuRight});
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::SECOND) << "an end stop";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+
+    frame(game, {}, {Action::MenuLeft});
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::FIRST);
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::CLEAR) << "the row the first page was left on";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    frame(game, {}, {Action::MenuLeft});
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::FIRST) << "an end stop";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    EXPECT_TRUE(game.iconEditor.menuOpen);
+}
+
+TEST(IconEditor, TheMenuReopensOnThePageItWasLeftOn) {
+    GameContext game = atMenu({}, IconMenuRow::EXIT);
+    frame(game, {}, {Action::MenuRight});
+    frame(game, {}, {Action::Back});
+    ASSERT_FALSE(game.iconEditor.menuOpen);
+    frame(game, {}, {Action::Start});
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::SECOND);
+    frame(game, {}, {Action::MenuLeft});
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::EXIT);
+}
+
+// `import icon` and `export icon` do nothing yet, so Up and Down find no other row on the page.
+TEST(IconEditor, TheLibraryPageWalksOntoNoUnbuiltRow) {
+    GameContext game = atMenu({}, IconMenuRow::UNDO);
+    frame(game, {}, {Action::MenuRight});
+    for (const Action walk : {Action::MenuDown, Action::MenuUp, Action::MenuDown}) {
+        frame(game, {}, {walk});
+        EXPECT_EQ(game.iconEditor.libraryRow, IconMenuRow::SAVE_TO_LIBRARY);
+        EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    }
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::UNDO) << "the first page's cursor is its own";
+}
+
+TEST(IconEditor, SaveToLibraryKeepsTheCanvasAndStays) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atMenu(w, IconMenuRow::UNDO);
+    const IconEditorState before = game.iconEditor;
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(player.kept.icons, std::vector<ProfileIcon>{before.canvas});
+    ASSERT_EQ(player.keptSaved.size(), 1u);
+    EXPECT_EQ(player.keptSaved[0], player.kept);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_TRUE(game.iconEditor.menuOpen);
+    EXPECT_EQ(game.iconEditor.canvas, before.canvas);
+    EXPECT_EQ(game.iconEditor.history, before.history) << "no step";
+    EXPECT_TRUE(sys::iconUnsaved(game.iconEditor)) << "the profile's icon is another thing";
+    EXPECT_TRUE(player.saved.empty());
+
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::SAVE_TO_LIBRARY, game.iconEditor, &player.kept))
+        << "the library holds it now";
+    frame(game, w, {Action::Confirm});
+    EXPECT_EQ(player.kept.icons.size(), 1u);
+    EXPECT_EQ(player.keptSaved.size(), 1u);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+}
+
+TEST(IconEditor, SaveToLibraryIsDimmedWhenTheLibraryCannotTakeTheCanvas) {
+    const IconEditorState ui{.canvas = face()};
+    CustomIcons           kept;
+    EXPECT_TRUE(sys::iconMenuRowCanAct(IconMenuRow::SAVE_TO_LIBRARY, ui, &kept));
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::SAVE_TO_LIBRARY, ui, nullptr)) << "nothing wired";
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::SAVE_TO_LIBRARY, IconEditorState{}, &kept))
+        << "a blank canvas";
+    for (std::size_t i = 0; i < kirpich::kCustomIconsCapacity; ++i) {
+        ProfileIcon other = blankProfileIcon();
+        other[i]          = 0;
+        kept.icons.push_back(other);
+    }
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::SAVE_TO_LIBRARY, ui, &kept)) << "full";
+
+    Player      player;
+    auto        w    = player.wiring();
+    w.customIcons    = nullptr;
+    GameContext game = atMenu(w, IconMenuRow::UNDO);
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    EXPECT_TRUE(player.keptSaved.empty());
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+}
+
+// A cleared canvas is every pixel transparent: nothing to keep, by the pad or the mouse.
+TEST(IconEditor, ACanvasClearedIsNotKept) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atMenu(w, IconMenuRow::CLEAR);
+    frame(game, w, {Action::Confirm});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    ASSERT_EQ(game.iconEditor.canvas, blankProfileIcon());
+    frame(game, w, {Action::Start});
+    frame(game, w, {Action::MenuRight});
+    frame(game, w, {Action::Confirm});
+    mouse(game, w, {.cursor = {60, 43}, .onScreen = true, .clicked = true});
+    EXPECT_TRUE(player.kept.icons.empty());
+    EXPECT_TRUE(player.keptSaved.empty());
+    EXPECT_FALSE(sys::iconMenuRowCanAct(IconMenuRow::SAVE_TO_LIBRARY, game.iconEditor, &player.kept));
+}
+
+TEST(IconEditor, TheUnbuiltRowsNeverAct) {
+    CustomIcons kept;
+    for (const IconMenuRow row : {IconMenuRow::IMPORT, IconMenuRow::EXPORT}) {
+        EXPECT_FALSE(kirpich::iconMenuRowSelectable(row));
+        EXPECT_FALSE(sys::iconMenuRowCanAct(row, IconEditorState{.canvas = face()}, &kept));
+        EXPECT_EQ(kirpich::pageOf(row), IconMenuPage::SECOND);
+    }
+    EXPECT_TRUE(kirpich::iconMenuRowSelectable(IconMenuRow::SAVE_TO_LIBRARY));
+    EXPECT_EQ(kirpich::pageOf(IconMenuRow::SAVE_TO_LIBRARY), IconMenuPage::SECOND);
+    for (std::size_t i = 0; i <= static_cast<std::size_t>(IconMenuRow::CONTROLS); ++i) {
+        const auto row = static_cast<IconMenuRow>(i);
+        EXPECT_EQ(kirpich::pageOf(row), IconMenuPage::FIRST) << i;
+        EXPECT_TRUE(kirpich::iconMenuRowSelectable(row)) << i;
+    }
+}
+
+TEST(IconEditor, AClickOnAPageArrowTurnsThePage) {
+    GameContext game    = atMenu({}, IconMenuRow::REDO, false);
+    const auto  clickAt = [&](int x, int y) {
+        mouse(game, {}, {.cursor = {x, y}, .onScreen = true, .clicked = true});
+    };
+    clickAt(24, 20);
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::FIRST) << "no left arrow on the first page";
+    clickAt(138, 14);
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::SECOND) << "the right arrow, at its reach";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+    clickAt(144, 20);
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::SECOND) << "no right arrow on the second page";
+    clickAt(29, 25);
+    EXPECT_EQ(game.iconEditor.menuPage, IconMenuPage::FIRST) << "the left arrow, at its reach";
+    EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::REDO);
+    EXPECT_TRUE(game.iconEditor.menuOpen);
+}
+
+TEST(IconEditor, TheLibraryPageClosesAsTheFirstDoes) {
+    for (const bool right : {false, true}) {
+        GameContext game = atMenu({}, IconMenuRow::UNDO);
+        frame(game, {}, {Action::MenuRight});
+        mouse(game, {}, {.cursor = right ? retropp::Vec2i{80, 80} : retropp::Vec2i{6, 6}, .onScreen = true,
+                         .clicked = !right, .rightClicked = right});
+        EXPECT_FALSE(game.iconEditor.menuOpen) << (right ? "the right button" : "the back arrow");
+    }
+    GameContext game = atMenu({}, IconMenuRow::UNDO);
+    frame(game, {}, {Action::MenuRight});
+    mouse(game, {}, {.cursor = {19, 15}, .onScreen = true, .clicked = true});
+    EXPECT_FALSE(game.iconEditor.menuOpen) << "the back arrow keeps its corner over the left arrow's reach";
+}
+
+TEST(IconEditor, TheMousePassesOverTheUnbuiltRows) {
+    Player      player;
+    const auto  w    = player.wiring();
+    GameContext game = atMenu(w, IconMenuRow::UNDO);
+    frame(game, w, {Action::MenuRight});
+    for (const int y : {54, 65, 89}) {
+        mouse(game, w, {.cursor = {60, y}, .onScreen = true});
+        EXPECT_EQ(game.iconEditor.libraryRow, IconMenuRow::SAVE_TO_LIBRARY) << y;
+        mouse(game, w, {.cursor = {60, y}, .onScreen = true, .clicked = true});
+        EXPECT_TRUE(game.iconEditor.menuOpen) << y;
+        EXPECT_TRUE(player.keptSaved.empty()) << y;
+        EXPECT_EQ(game.iconEditor.menuRow, IconMenuRow::UNDO) << "the other page's rows are not here";
+    }
+    mouse(game, w, {.cursor = {60, 43}, .onScreen = true, .clicked = true});
+    EXPECT_EQ(player.keptSaved.size(), 1u) << "a click on save to library";
+}
+
 TEST(IconEditor, TheInstallerFillsTheSlot) {
     Player                   player;
     const auto               w = player.wiring();
@@ -1300,8 +1487,9 @@ kirpich::render::TileAtlas makeAtlas() {
 
 const kirpich::render::TileAtlas kAtlas = makeAtlas();
 
-kirpich::render::Layers screenOf(const IconEditorState& ui, bool blinkOn = true) {
-    return kirpich::render::IconEditorScreen(ui, blinkOn, kAtlas, kRamp,
+kirpich::render::Layers screenOf(const IconEditorState& ui, bool blinkOn = true,
+                                 const kirpich::CustomIcons* custom = nullptr) {
+    return kirpich::render::IconEditorScreen(ui, blinkOn, kAtlas, kRamp, custom,
                                               retropp::ControllerType::PlayStation);
 }
 
@@ -1600,6 +1788,50 @@ TEST(IconEditor, TheMenuDimsWhatHasNothingToDo) {
     EXPECT_TRUE(drawn(content, Glyphs("save", 40, 89, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("revert", 40, 100, 8, kAtlas, kRamp)));
     EXPECT_TRUE(drawn(content, Glyphs("*", 124, 16, 8, kAtlas, kRamp)));
+}
+
+TEST(IconEditor, TheFirstPagePointsToTheSecond) {
+    const auto content = spritesOf(screenOf({.menuOpen = true})[1]);
+    const auto right   = std::find_if(content.begin(), content.end(),
+                                      [](const retropp::Sprite& s) { return s.key.value == "icon-menu-right"; });
+    ASSERT_NE(right, content.end());
+    EXPECT_EQ(right->x, 140);
+    EXPECT_EQ(right->y, 16);
+    EXPECT_FALSE(right->flipX);
+    EXPECT_TRUE(std::none_of(content.begin(), content.end(),
+                             [](const retropp::Sprite& s) { return s.key.value == "icon-menu-left"; }));
+}
+
+TEST(IconEditor, TheSecondPageIsTheLibrarysRows) {
+    IconEditorState ui{.canvas = face(), .menuOpen = true, .menuPage = IconMenuPage::SECOND};
+    CustomIcons     kept;
+    auto            content = spritesOf(screenOf(ui, true, &kept)[1]);
+    EXPECT_TRUE(drawn(content, Glyphs("icon editor", 36, 16, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("library", 24, 32, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("save to library", 40, 43, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("import icon", 40, 54, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, DimGlyphs("export icon", 40, 65, 8, kAtlas, kRamp)));
+    EXPECT_TRUE(drawn(content, Glyphs("-", 24, 43, 8, kAtlas, kRamp))) << "the cursor";
+    EXPECT_FALSE(drawn(content, Glyphs("edit", 24, 32, 8, kAtlas, kRamp))) << "the first page is not drawn";
+    const auto left = std::find_if(content.begin(), content.end(),
+                                   [](const retropp::Sprite& s) { return s.key.value == "icon-menu-left"; });
+    ASSERT_NE(left, content.end());
+    EXPECT_EQ(left->x, 20);
+    EXPECT_EQ(left->y, 16);
+    EXPECT_TRUE(left->flipX);
+    EXPECT_TRUE(std::none_of(content.begin(), content.end(),
+                             [](const retropp::Sprite& s) { return s.key.value == "icon-menu-right"; }));
+
+    kept.icons.push_back(face());
+    content = spritesOf(screenOf(ui, true, &kept)[1]);
+    EXPECT_TRUE(drawn(content, DimGlyphs("save to library", 40, 43, 8, kAtlas, kRamp)))
+        << "the canvas is kept already";
+    EXPECT_TRUE(drawn(spritesOf(screenOf(ui)[1]), DimGlyphs("save to library", 40, 43, 8, kAtlas, kRamp)))
+        << "nothing wired";
+    CustomIcons none;
+    ui.canvas = blankProfileIcon();
+    EXPECT_TRUE(drawn(spritesOf(screenOf(ui, true, &none)[1]), DimGlyphs("save to library", 40, 43, 8, kAtlas, kRamp)))
+        << "a blank canvas";
 }
 
 // Each question is the shared one, titled with the row that raised it and asking about the same thing.
