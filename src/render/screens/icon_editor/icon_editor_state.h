@@ -94,9 +94,9 @@ inline constexpr std::size_t kIconHistoryDepth = 256;
 // What the heading's line offers the mouse: the menu at the left, and a step either way over the sidebar.
 enum class HeaderButton : std::uint8_t { MENU, UNDO, REDO };
 
-// Which question the menu is asking, if any. REVERT and EXIT guard what is on the canvas and not saved; CLEAR
-// guards what is on the canvas.
-enum class IconEditorQuestion : std::uint8_t { NONE, CLEAR, REVERT, EXIT };
+// Which question the menu is asking, if any. REVERT and EXIT guard what is on the canvas and not saved, and so does
+// IMPORT, before an import takes the canvas's place or leaves the editor; CLEAR guards what is on the canvas.
+enum class IconEditorQuestion : std::uint8_t { NONE, CLEAR, REVERT, EXIT, IMPORT };
 
 // One pixel of the canvas, 0-15 each way from the top left.
 struct CanvasCell {

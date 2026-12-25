@@ -1646,6 +1646,7 @@ TEST(IconEditor, ToTheEditorAnImportIsTheCanvasAsAStep) {
         Player      player;
         const auto  w    = player.wiring();
         GameContext game = askedWhere(player, w, stripes());
+        game.iconEditor.saved   = game.iconEditor.canvas;  // nothing to ask about
         const ProfileIcon drawn = game.iconEditor.canvas;
         frame(game, w, {take});
         EXPECT_EQ(game.iconEditor.file, IconFileState::NONE);
@@ -1665,6 +1666,7 @@ TEST(IconEditor, ToTheEditorAnImportIsTheCanvasAsAStep) {
     Player      player;
     const auto  w    = player.wiring();
     GameContext same = atLibraryRow(w, IconMenuRow::IMPORT);
+    same.iconEditor.saved        = same.iconEditor.canvas;
     const IconEditorState before = same.iconEditor;
     frame(same, w, {Action::Confirm});
     player.answer = IconFileAnswer{.outcome = IconFileOutcome::DONE, .icon = before.canvas};
@@ -1674,11 +1676,13 @@ TEST(IconEditor, ToTheEditorAnImportIsTheCanvasAsAStep) {
     EXPECT_FALSE(same.iconEditor.menuOpen);
 }
 
-// `icon library`: the icon is kept, saved, and the library's custom grid opens on it; the canvas is left alone.
+// `icon library` over a saved canvas: the icon is kept, saved, and the library's custom grid opens on it, nothing
+// asked; the canvas is left alone.
 TEST(IconEditor, ToTheLibraryAnImportIsKeptAndTheLibraryOpens) {
     Player      player;
     const auto  w    = player.wiring();
     GameContext game = askedWhere(player, w, stripes());
+    game.iconEditor.saved   = game.iconEditor.canvas;
     const ProfileIcon drawn = game.iconEditor.canvas;
     frame(game, w, {Action::MenuDown});
     frame(game, w, {Action::Confirm});
@@ -1693,6 +1697,7 @@ TEST(IconEditor, ToTheLibraryAnImportIsKeptAndTheLibraryOpens) {
     held.kept.icons.push_back(stripes());
     const auto  hw    = held.wiring();
     GameContext again = askedWhere(held, hw, stripes());
+    again.iconEditor.saved = again.iconEditor.canvas;
     frame(again, hw, {Action::MenuDown});
     frame(again, hw, {Action::Start});
     EXPECT_EQ(held.kept.icons.size(), 1u) << "held already: not kept twice";
@@ -1703,12 +1708,75 @@ TEST(IconEditor, ToTheLibraryAnImportIsKeptAndTheLibraryOpens) {
     auto       aw     = alone.wiring();
     aw.openCustomIconsAt = nullptr;
     GameContext stays = askedWhere(alone, aw, stripes());
+    stays.iconEditor.saved = stays.iconEditor.canvas;
     frame(stays, aw, {Action::MenuDown});
     frame(stays, aw, {Action::Confirm});
     EXPECT_EQ(alone.kept.icons, std::vector<ProfileIcon>{stripes()});
     EXPECT_TRUE(stays.iconEditor.menuOpen) << "no library to open: the menu";
     EXPECT_EQ(stays.iconEditor.file, IconFileState::NONE);
     EXPECT_EQ(stays.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+}
+
+// Either answer over a canvas not saved asks first, the editor's own unsaved question titled with the row: "no" and
+// B return to where the import goes, still on the answer chosen, and "yes" takes the import there.
+TEST(IconEditor, AnImportAsksFirstWhileTheCanvasIsNotSaved) {
+    for (const bool toLibrary : {false, true}) {
+        Player      player;
+        const auto  w    = player.wiring();
+        GameContext game = askedWhere(player, w, stripes());
+        ASSERT_TRUE(sys::iconUnsaved(game.iconEditor));
+        const ProfileIcon drawn = game.iconEditor.canvas;
+        if (toLibrary) frame(game, w, {Action::MenuDown});
+
+        for (const Action no : {Action::Confirm, Action::Back}) {
+            frame(game, w, {Action::Confirm});
+            EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::IMPORT) << toLibrary;
+            EXPECT_FALSE(game.iconEditor.answerYes) << "it opens on no";
+            EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
+            EXPECT_EQ(game.iconEditor.file, IconFileState::IMPORT_WHERE) << "the import is held";
+            EXPECT_EQ(game.iconEditor.canvas, drawn) << "nothing replaced yet";
+            EXPECT_TRUE(player.kept.icons.empty());
+            EXPECT_TRUE(player.openedAt.empty());
+            frame(game, w, {no});
+            EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+            EXPECT_EQ(game.iconEditor.file, IconFileState::IMPORT_WHERE) << "back to where the import goes";
+            EXPECT_EQ(game.iconEditor.importToLibrary, toLibrary) << "still on the answer chosen";
+            EXPECT_EQ(game.iconEditor.imported, stripes());
+            EXPECT_EQ(game.iconEditor.canvas, drawn);
+        }
+
+        frame(game, w, {Action::Confirm});
+        frame(game, w, {Action::MenuRight});
+        frame(game, w, {Action::Confirm});
+        EXPECT_EQ(game.iconEditor.question, IconEditorQuestion::NONE);
+        EXPECT_EQ(game.iconEditor.file, IconFileState::NONE);
+        if (toLibrary) {
+            EXPECT_EQ(player.kept.icons, std::vector<ProfileIcon>{stripes()});
+            EXPECT_EQ(player.openedAt, std::vector<ProfileIcon>{stripes()});
+            EXPECT_EQ(game.iconEditor.canvas, drawn);
+        } else {
+            EXPECT_EQ(game.iconEditor.canvas, stripes());
+            EXPECT_FALSE(game.iconEditor.menuOpen);
+            EXPECT_TRUE(player.kept.icons.empty());
+            EXPECT_TRUE(player.openedAt.empty());
+            frame(game, w, {Action::Undo});
+            EXPECT_EQ(game.iconEditor.canvas, drawn) << "undo takes it back";
+        }
+    }
+
+    // Back on the question where the import goes, after a "no", B there still imports nothing.
+    Player      other;
+    const auto  ow    = other.wiring();
+    GameContext again = askedWhere(other, ow, stripes());
+    const ProfileIcon drawn = again.iconEditor.canvas;
+    frame(again, ow, {Action::Confirm});
+    frame(again, ow, {Action::Back});
+    frame(again, ow, {Action::Back});
+    EXPECT_EQ(again.iconEditor.file, IconFileState::NONE);
+    EXPECT_TRUE(again.iconEditor.menuOpen);
+    EXPECT_EQ(again.iconEditor.canvas, drawn);
+    EXPECT_TRUE(other.kept.icons.empty());
+    EXPECT_TRUE(other.openedAt.empty());
 }
 
 // B or the right button: back to the menu, its cursor on `import icon`, nothing imported.
@@ -1739,6 +1807,7 @@ TEST(IconEditor, TheQuestionTakesTheMouse) {
     Player      player;
     const auto  w    = player.wiring();
     GameContext game = askedWhere(player, w, stripes());
+    game.iconEditor.saved = game.iconEditor.canvas;
     mouse(game, w, {.cursor = {60, 106}, .onScreen = true});
     EXPECT_TRUE(game.iconEditor.importToLibrary);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE) << "the mouse cues nothing";
@@ -1748,8 +1817,10 @@ TEST(IconEditor, TheQuestionTakesTheMouse) {
     EXPECT_EQ(game.iconEditor.canvas, stripes()) << "a click on icon editor";
 
     GameContext toLibrary = askedWhere(player, w, iconWith(2));
+    toLibrary.iconEditor.saved = toLibrary.iconEditor.canvas;
     mouse(toLibrary, w, {.cursor = {20, 115}, .onScreen = true, .clicked = true});
-    EXPECT_EQ(player.openedAt.back(), iconWith(2)) << "a click on icon library";
+    ASSERT_EQ(player.openedAt.size(), 1u) << "a click on icon library";
+    EXPECT_EQ(player.openedAt.back(), iconWith(2));
 
     EXPECT_EQ(sys::stackedAnswerAt(0, 80), false);
     EXPECT_EQ(sys::stackedAnswerAt(159, 99), false);
@@ -2280,6 +2351,20 @@ TEST(IconEditor, TheImportQuestionStacksItsAnswers) {
     EXPECT_FALSE(drawn(spritesOf(screenOf(ui, false)[1]), Glyphs("-", 24, 104, 8, kAtlas, kRamp))) << "it blinks";
     ui.importToLibrary = false;
     EXPECT_TRUE(drawn(spritesOf(screenOf(ui)[1]), Glyphs("-", 24, 88, 8, kAtlas, kRamp)));
+}
+
+// The question before an import leaves an unsaved canvas is the unsaved one, titled with `import icon`.
+TEST(IconEditor, TheImportsUnsavedQuestionIsTitledWithItsRow) {
+    IconEditorState ui{.menuOpen = true, .menuPage = IconMenuPage::SECOND, .libraryRow = IconMenuRow::IMPORT,
+                       .question = IconEditorQuestion::IMPORT};
+    ui.file           = IconFileState::IMPORT_WHERE;
+    const auto layers = screenOf(ui);
+    ASSERT_EQ(layers.size(), 2u);
+    EXPECT_EQ(std::string_view{layers[1].key.value}, "icon-editor-question");
+    const auto want     = kirpich::render::YesNoQuestion("expected", "import icon", "your icon is", "not saved", false,
+                                                         true, kAtlas, kRamp);
+    const auto question = spritesOf(want);
+    EXPECT_TRUE(drawn(spritesOf(layers[1]), {question.begin(), question.end()}));
 }
 
 // Each question is the shared one, titled with the row that raised it and asking about the same thing.

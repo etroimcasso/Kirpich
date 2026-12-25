@@ -374,40 +374,70 @@ void fileAnswered(GameContext& game, const IconFileAnswer& answer) {
     showCursor(game);
 }
 
+// The question where an import goes comes down, and the icon read in goes with it.
+void endImport(IconEditorState& ui) {
+    ui.file            = IconFileState::NONE;
+    ui.imported        = blankProfileIcon();
+    ui.importToLibrary = false;
+}
+
+// An import answered `icon library`: kept in the custom library, and the library's custom grid opened on it, which
+// leaves the editor; with no grid to open, back to the menu.
+void importToLibrary(GameContext& game, const IconEditorWiring& wiring) {
+    const ProfileIcon icon = game.iconEditor.imported;
+    endImport(game.iconEditor);
+    if (wiring.customIcons != nullptr && addCustomIcon(*wiring.customIcons, icon) && wiring.saveCustomIcons) {
+        wiring.saveCustomIcons(*wiring.customIcons);
+    }
+    if (wiring.openCustomIconsAt) {
+        wiring.openCustomIconsAt(game, icon);
+        return;
+    }
+    cue(game, SquareSfxId::CHANGE_SCREEN);
+    showCursor(game);
+}
+
+// An import answered `icon editor`: the canvas, as a step, keeping nothing, the menu coming down so the canvas
+// shows it.
+void importToEditor(GameContext& game) {
+    IconEditorState&  ui   = game.iconEditor;
+    const ProfileIcon icon = ui.imported;
+    endImport(ui);
+    if (icon != ui.canvas) {
+        recordStep(ui, ui.canvas);
+        ui.canvas = icon;
+    }
+    closeMenu(game);
+}
+
+// The import to where the question's cursor is, `importToLibrary` saying which.
+void takeImport(GameContext& game, const IconEditorWiring& wiring) {
+    if (game.iconEditor.importToLibrary) {
+        importToLibrary(game, wiring);
+    } else {
+        importToEditor(game);
+    }
+}
+
 // The question where an icon read in goes. `icon editor` makes it the canvas, as a step, and keeps nothing, the
-// menu coming down so the canvas shows it; `icon library` keeps it in the custom library and opens the library's
-// custom grid on it; going back returns to the menu with nothing imported.
+// menu coming down so the canvas shows it; `icon library` leaves the editor for the library. Either asks first
+// while the canvas is not saved. Going back returns to the menu with nothing imported.
 void importWhereFrame(GameContext& game, const IconEditorWiring& wiring) {
     IconEditorState&          ui     = game.iconEditor;
     const StackedChoiceResult result = stackedChoiceFrame(game, ui.importToLibrary);
-    if (result == StackedChoiceResult::ASKING) {
-        return;
-    }
-    const ProfileIcon icon = ui.imported;
-    ui.file                = IconFileState::NONE;
-    ui.imported            = blankProfileIcon();
-    ui.importToLibrary     = false;
     switch (result) {
-        case StackedChoiceResult::UPPER:
-            if (icon != ui.canvas) {
-                recordStep(ui, ui.canvas);
-                ui.canvas = icon;
-            }
-            closeMenu(game);
+        case StackedChoiceResult::ASKING:
             return;
+        case StackedChoiceResult::UPPER:
         case StackedChoiceResult::LOWER:
-            if (wiring.customIcons != nullptr && addCustomIcon(*wiring.customIcons, icon) && wiring.saveCustomIcons) {
-                wiring.saveCustomIcons(*wiring.customIcons);
+            if (iconUnsaved(ui)) {
+                ask(game, IconEditorQuestion::IMPORT);
+            } else {
+                takeImport(game, wiring);
             }
-            if (wiring.openCustomIconsAt) {
-                wiring.openCustomIconsAt(game, icon);
-                return;
-            }
-            cue(game, SquareSfxId::CHANGE_SCREEN);
-            showCursor(game);
             return;
         case StackedChoiceResult::BACK:
-        case StackedChoiceResult::ASKING:
+            endImport(ui);
             cue(game, SquareSfxId::CHANGE_SCREEN);
             showCursor(game);
             return;
@@ -443,7 +473,10 @@ void importNoticeFrame(GameContext& game) {
     showCursor(game);
 }
 
-void questionFrame(GameContext& game) {
+// A question's frame. "yes" to CLEAR empties the canvas and brings the menu down, to REVERT puts back the icon last
+// saved, to EXIT leaves the editor, and to IMPORT takes the import where it was answered to go; "no" and B return to
+// where the question was asked from - the menu, or, for IMPORT, the question where the import goes.
+void questionFrame(GameContext& game, const IconEditorWiring& wiring) {
     IconEditorState&     ui     = game.iconEditor;
     const QuestionResult result = yesNoQuestionFrame(game, ui.answerYes);
     if (result == QuestionResult::ASKING) {
@@ -461,6 +494,11 @@ void questionFrame(GameContext& game) {
         } else if (ui.question == IconEditorQuestion::REVERT) {
             recordStep(ui, ui.canvas);
             ui.canvas = ui.saved;
+        } else if (ui.question == IconEditorQuestion::IMPORT) {
+            ui.question = IconEditorQuestion::NONE;
+            closeYesNoQuestion(game, ui.answerYes);
+            takeImport(game, wiring);
+            return;
         } else {
             leave(game);
         }
@@ -811,7 +849,7 @@ void iconEditor(GameContext& game, const IconEditorWiring& wiring) {
     if (game.iconEditor.help != IconHelp::NONE) {
         helpFrame(game, wiring);
     } else if (game.iconEditor.question != IconEditorQuestion::NONE) {
-        questionFrame(game);
+        questionFrame(game, wiring);
     } else if (game.iconEditor.file == IconFileState::IMPORT_FAILED) {
         importNoticeFrame(game);
     } else if (game.iconEditor.file == IconFileState::IMPORT_WHERE) {
