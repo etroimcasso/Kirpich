@@ -250,8 +250,8 @@ inline constexpr int kMenuArrowReach  = 2;
            y >= kMenuHeadingY - kMenuArrowReach && y < kMenuHeadingY + kGlyph + kMenuArrowReach;
 }
 
-// What the questions ask. Each one's title is the row that raised it: `revert` and `exit` warn that the icon is not
-// saved, and `clear` says what it does.
+// What the questions ask. Each one's title is the row that raised it: `revert`, `exit` and `import icon` warn that
+// the icon is not saved, and `clear` says what it does.
 inline constexpr std::string_view kQuestionFirstLine  = "your icon is";
 inline constexpr std::string_view kQuestionSecondLine = "not saved";
 inline constexpr std::string_view kClearFirstLine     = "erase";

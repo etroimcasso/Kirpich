@@ -135,7 +135,9 @@ Layers IconEditorScreen(const IconEditorState& ui, bool blinkOn, const TileAtlas
                 ? YesNoQuestion("icon-editor-question", kClearWord, kClearFirstLine, kClearSecondLine,
                                 ui.answerYes, blinkOn, atlas, ramp)
                 : YesNoQuestion("icon-editor-question",
-                                ui.question == IconEditorQuestion::REVERT ? kRevertWord : kExitWord,
+                                ui.question == IconEditorQuestion::REVERT   ? kRevertWord
+                                : ui.question == IconEditorQuestion::IMPORT ? kImportWord
+                                                                            : kExitWord,
                                 kQuestionFirstLine, kQuestionSecondLine, ui.answerYes, blinkOn, atlas, ramp),
         };
     }

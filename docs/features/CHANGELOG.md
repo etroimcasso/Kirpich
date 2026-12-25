@@ -8,6 +8,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-25
+
+- **Player profile** ✅ → ✅ — both answers to **Import Where?** ask first while the canvas is not saved: **Your Icon Is Not Saved**, under **Import Icon**; **No** returns to the question.
+
 ## 2026-12-24
 
 - **Player profile** ✅ → ✅ — the icon editor's **Import Icon** reads a 16 × 16 PNG and asks **Import Where?**: **Icon Editor** puts it on the canvas, **Icon Library** keeps it and opens the custom icons on it. **Export Icon** writes the canvas as a 16 × 16 PNG. Both use the platform's own file dialog, offering PNG files; a file that cannot be read shows **Could Not Read That Icon**. Grayscale pictures with an alpha channel or a transparent grey are not read yet.

@@ -537,7 +537,7 @@ A row with nothing to do is dimmed, and a press on it does nothing; `iconMenuRow
 
 A step is a whole stroke, from the press to the letting go, a clear, a revert or an import; one that changes nothing is not a step. `IconEditorState::history` holds the canvas from before each, `kIconHistoryDepth` (256) at most, the oldest dropped for the newest, and `undone` holds the ones taken back. Drawing after an undo empties `undone`. A save is not a step, so one made before it can still be undone, and the canvas then counts as not saved. `undo` and `redo` are dimmed with no step that way.
 
-The three questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it: `revert` and `exit` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed; `yes` to `clear` returns to the canvas.
+The four questions are the shared yes/no question ([declarative-screens.md](declarative-screens.md#a-question)), which the pad, the keyboard and the mouse all answer, each titled with the row that raised it (`IconEditorQuestion`): `revert`, `exit` and `import icon` say `your icon is` / `not saved`, and `clear` says `erase` / `the canvas` (`kClearFirstLine`, `kClearSecondLine` in `layout.h`). `no` and B return to the menu with nothing changed - for `import icon`, to the question where the import goes ([below](#import-and-export)); `yes` to `clear` returns to the canvas.
 
 ```cpp
 struct IconEditorWiring {
@@ -672,7 +672,9 @@ Its `pollFile` answers nothing until `iconFileDialog.poll()` has the dialog's en
 | Answer | Does |
 |---|---|
 | `icon editor` | the icon is the canvas, as a step `undo` takes back, unless the canvas is that icon already; nothing is kept; the menu comes down with the screen-change cue, so the canvas shows it |
-| `icon library` | the icon is kept in the custom library through `addCustomIcon`, and `saveCustomIcons` called, unless the library holds it already or it is blank; then `openCustomIconsAt` opens the icon library's custom grid on it. The canvas is left as it was, unsaved drawing included. With no `openCustomIconsAt`, the menu, with the screen-change cue |
+| `icon library` | the icon is kept in the custom library through `addCustomIcon`, and `saveCustomIcons` called, unless the library holds it already or it is blank, and `openCustomIconsAt` opens the icon library's custom grid on it, which leaves the editor. With no `openCustomIconsAt`, the menu, with the screen-change cue |
+
+**Either answer asks first while the canvas is not saved** (`iconUnsaved`): the question `import icon` / `your icon is` / `not saved` (`IconEditorQuestion::IMPORT`), opening on `no`. `yes` takes the import where it was answered to go; `no` and B return to `import where?` with its cursor still on that answer, the import held. Over a saved canvas nothing is asked.
 | back | the menu as it was, its cursor on `import icon`, nothing imported, with the screen-change cue |
 
 ```cpp
@@ -970,7 +972,7 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 - **A library icon is the player's own once taken.** `iconEdited` does not say whether an icon was drawn or chosen; `libraryHolds` does, by its pixels.
 - **A set can be empty.** With no gameplay sheet to read the built-in set has nothing to offer, and the custom one has nothing until the player keeps an icon. An empty set's grid is one page with no icons and no brackets.
 - **There is no limit, so there are pages.** The cursor is an index across every page, and the page drawn is the one that holds it; a page arrow click and Up and Down across a page's edge only move the cursor.
-- **An import answered `icon library` leaves the editor.** What is on the canvas and not saved is gone, as it is when the editor is left any other way but `exit`.
+- **An import asks first over a canvas not saved, either way.** `icon editor` replaces the canvas, as a step, and `icon library` leaves the editor; both ask, as `exit` does, before what is on the canvas and not saved is replaced or left.
 - **A drawing kept in the custom library is replaced without asking.** It can be taken back from there; only a drawing neither library holds is asked about.
 - **Deleting a kept icon leaves the profile's icon alone.** The player keeps it; it is then a drawing no library holds, and a later pick over it asks first.
 - **The file dialog is polled, never waited on, inside the run loop.** Waiting on it would stop the frame; the first-start picker waits only because nothing else is running yet.

@@ -19,7 +19,8 @@
 //               (iconMenuRowCanAct). It stays drawn while a file row's dialog is up over the window.
 //   the help    The controls page (HelpPage, `icon-editor-help`).
 //   a question  The shared YesNoQuestion (`icon-editor-question`), titled with the row that raised it: `erase` /
-//               `the canvas` under `clear`, and `your icon is` / `not saved` under `revert` and `exit`.
+//               `the canvas` under `clear`, and `your icon is` / `not saved` under `revert`, `exit` and `import
+//               icon`, the last before an import takes the place of an unsaved canvas or leaves it.
 //   where to    The shared StackedChoiceQuestion (`icon-editor-question`) an icon read in raises: `import icon` /
 //               `import where?`, with `icon editor` over `icon library`.
 //   the notice  The warning icon with `could not read` over `that icon` beside it (WarningNotice,

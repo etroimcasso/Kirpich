@@ -84,8 +84,10 @@
 //                     `icon editor` (StackedChoiceQuestion, systems/yes_no_question.h): `icon editor` makes it the
 //                     canvas as a step `undo` takes back, keeping nothing, with the menu down so the canvas shows
 //                     it - one the same as the canvas is no step; `icon library` keeps it in the custom library, as
-//                     `save to library` keeps the canvas, and opens the icon library's custom grid on it; B or the
-//                     right button returns to the menu with nothing imported. A file that holds no icon the game can
+//                     `save to library` keeps the canvas, and opens the icon library's custom grid on it, which
+//                     leaves the editor. While the canvas is not saved either answer asks first, IMPORT ICON / YOUR
+//                     ICON IS / NOT SAVED, and "no" or B returns to the question where the import goes, on the answer
+//                     chosen; B or the right button there returns to the menu with nothing imported. A file that holds no icon the game can
 //                     read shows the notice COULD NOT READ / THAT ICON beside the warning icon, and A, B, Start,
 //                     Escape, the left button or the right button returns to the menu, its cursor on `import icon`.
 //   export icon       opens the platform's dialog for a file to write, and writes the canvas there as a 16 x 16 PNG,
@@ -174,7 +176,7 @@ struct IconEditorWiring {
 void openIconEditor(GameContext& game, const IconEditorWiring& wiring);
 
 // Whether what is on the canvas differs from what was last saved. The menu's rows, its questions and the
-// heading's asterisk all ask this.
+// heading's asterisk all ask this, and so does `import where?` before either of its answers.
 [[nodiscard]] bool iconUnsaved(const IconEditorState& ui) noexcept;
 
 // Whether a menu row would do anything: `undo` and `redo` while there is a step that way, `clear` while a pixel of
