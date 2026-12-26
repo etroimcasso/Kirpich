@@ -27,6 +27,25 @@ bool settingsOverSpectating(const GameContext& game) noexcept {
 
 Picture pictureFor(const GameContext& game) noexcept {
     switch (game.flow.gameState) {
+        // Two-player Start leaves the title for the connection menu, or for the notice that asks a player with no
+        // username for one first; from there to the title screen every two-player screen is in this picture.
+        case GameState::CONNECT_MENU:
+        case GameState::CONNECT_DIRECT:
+        case GameState::CONNECT_SEARCH:
+        case GameState::HOST_SETUP:
+        case GameState::HOST_ROOM_SETUP:
+        case GameState::HOST_WAITING:
+        case GameState::GAME_RULES:
+        case GameState::HOST_APPROVAL:
+        case GameState::JOIN_WAITING:
+        case GameState::JOIN_CONFIRM:
+        case GameState::USERNAME_REQUIRED:
+        case GameState::PROFILE:
+        case GameState::EDIT_PROFILE:
+        case GameState::ICON_EDITOR:
+        case GameState::ICON_LIBRARY:
+        case GameState::ROOM_LOBBY:
+        case GameState::ROOM_MENU:
         case GameState::INIT_2P_MUSIC_SELECTION:
         case GameState::SELECT_2P_MUSIC:
         case GameState::INIT_2P_DIFFICULTY:
@@ -55,15 +74,6 @@ Picture pictureFor(const GameContext& game) noexcept {
         case GameState::INIT_GAME_OVER:
         case GameState::GAME_OVER_CURTAIN:
             return game.multiplayer.isMultiplayer ? Picture::TWO_PLAYER : Picture::GAME_BOY;
-        // The Room menu, and another player's profile opened from it, are in the picture of the screen the menu
-        // opened from: the watched match's or the host's round's, or the lobby's.
-        case GameState::ROOM_MENU:
-        case GameState::PROFILE: {
-            const GameState from      = game.roomScreen.menu.returnTo;
-            const bool      fromMatch = from == GameState::SPECTATING || from == GameState::TWO_PLAYER_GAME;
-            const bool      onMenu    = game.flow.gameState == GameState::ROOM_MENU || game.profileScreen.viewingSeat;
-            return onMenu && fromMatch ? Picture::TWO_PLAYER : Picture::GAME_BOY;
-        }
         default:
             return settingsOverTwoPlayerRound(game) || settingsOverSpectating(game) ? Picture::TWO_PLAYER
                                                                                      : Picture::GAME_BOY;

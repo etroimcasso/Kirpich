@@ -724,7 +724,7 @@ void forgetOldOpponentField(GameContext& game);
 
 ### Where it is drawn
 
-Two-player play is drawn into a wider picture, 256 × 144, from the music screen on ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)). During a round the player's own screen is at the left, unchanged, and the added 96 pixels hold the opponent's side:
+Two-player play is drawn into a wider picture, 256 × 144, from the connection menu on, so the window keeps one size from two-player Start to the title ([rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)). During a round the player's own screen is at the left, unchanged, and the added 96 pixels hold the opponent's side:
 
 ```cpp
 [[nodiscard]] Cells   OpponentField(const FieldFrame& field, const TileAtlas& atlas, std::uint8_t ramp);
@@ -742,7 +742,10 @@ Both draw through the player's own palette, not the opponent's.
 
 | On this copy | The player's side | The opponent's side |
 |---|---|---|
-| The music and height screens | centered in the wider picture | — |
+| The connection menu, or the username notice two-player Start shows in its place, and every connect screen | centered in the wider picture | — |
+| The profile screens, the icon editor and the icon library | centered | — |
+| A room's lobby, and the Room menu over it | centered | — |
+| The music and height screens | centered | — |
 | A round, from the countdown to the final board's hold | at the left | their field |
 | The settings screen, or any it opens, over a pause | centered | — |
 | The victory and defeat screens, the end-of-match screen and Room Updates, the two notices | centered | — |

@@ -21,6 +21,8 @@ The guide is [`../engine/player-profile.md`](../engine/player-profile.md).
 
 The first thing to go behind **Settings** was **Hide My 1P Stats**, on a screen of its own: *"use the Settings thing in User on the 2P screen, with one option for now: Hide 1P Stats, default off"*. Built, it read better on the profile itself: *"I think the "Settings" thing might be better under "Edit Profile""*, as *"its own row"*, and the menu's row went: *"just remove the settings thing there for now"*, off the menu rather than dimmed. **User** holds **Profile** alone, and the setting is a row of the Edit Profile menu ([below](#hide-my-1p-stats)).
 
+The profile screens, the icon editor, the icon library and the notice that asks for a username are two-player screens: they are centered in two-player play's wider picture with black margins, as the connection menu is ([`multiplayer.md`](multiplayer.md#the-opponents-field-in-a-wider-picture)).
+
 ### The Profile screen shows, and one row edits
 
 *"the top header is "Profile" then the profile image, centered. If it's not been edited, it's the Mario face. Then there's Username, the two stats I mentioned, and then at the bottom of the page, always, is "Edit Profile," which then brings you to a screen with a menu: Username / User Icon / Exit"*. Everything on the page but **Edit Profile** is there to be read, so it is the one row the cursor stands on. The menu has grown since under its own heading ([below](#user-icon-is-a-heading)); **Exit** is its last row, and B goes back too.

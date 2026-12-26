@@ -32,7 +32,7 @@ At every choice each Game Boy pixel is drawn as a solid block, with no smoothing
 
 ### The two-player picture
 
-Two-player play is drawn into a wider picture, 256 × 144, with the opponent's field beside the player's ([`multiplayer.md`](multiplayer.md)). That is 16:9 with square pixels, so `aspect` has nothing to choose there and every pixel is square. A window is 256 × 144 per step of `wndw size`, the size a `wide` window already has: a player at `wide` sees the window stay as it is when two-player play starts, and a player at `square` sees it widen. Fullscreen, `fit` fills a 16:9 screen exactly and `integer` draws the largest whole multiple, 1792 × 1008 on a 1920 × 1080 screen.
+Two-player play is drawn into a wider picture, 256 × 144, with the opponent's field beside the player's ([`multiplayer.md`](multiplayer.md)). That is 16:9 with square pixels, so `aspect` has nothing to choose there and every pixel is square. A window is 256 × 144 per step of `wndw size`, the size a `wide` window already has: a player at `wide` sees the window stay as it is when two-player play starts at the connection menu, and a player at `square` sees it widen there, and narrow again at the title. The screens between, the connect, profile and room screens among them, are drawn with square pixels and centered, whatever `aspect` holds. Fullscreen, `fit` fills a 16:9 screen exactly and `integer` draws the largest whole multiple, 1792 × 1008 on a 1920 × 1080 screen.
 
 ## Design decisions
 
