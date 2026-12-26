@@ -113,10 +113,19 @@ constexpr PaletteChoice kFirstStop{.custom = false, .value = 0};
 
 }  // namespace
 
+PaletteWalkPlace paletteWalkPlaceOf(std::optional<PaletteChoice> at, const CustomPalettes* palettes) noexcept {
+    const auto next = [palettes](const PaletteChoice& stop) { return nextPaletteChoice(stop, palettes, +1); };
+    return walkPlace(at, kFirstStop, next, isSlot);
+}
+
+std::optional<PaletteChoice> paletteChoiceAtPlaceOf(bool offWalk, const CustomPalettes* palettes, int index) noexcept {
+    const auto next = [palettes](const PaletteChoice& stop) { return nextPaletteChoice(stop, palettes, +1); };
+    return choiceAtPlace(offWalk, kFirstStop, next, isSlot, index);
+}
+
 PaletteWalkPlace paletteWalkPlace(const Settings& settings, const CustomPalettes* palettes,
                                   std::optional<int> kept) noexcept {
-    const auto next  = [palettes](const PaletteChoice& at) { return nextPaletteChoice(at, palettes, +1); };
-    PaletteWalkPlace place = walkPlace(paletteChoiceOf(settings, palettes), kFirstStop, next, isSlot);
+    PaletteWalkPlace place = paletteWalkPlaceOf(paletteChoiceOf(settings, palettes), palettes);
     if (kept && *kept >= 0 && *kept < place.count) {
         place.index = *kept;
     }
@@ -124,14 +133,12 @@ PaletteWalkPlace paletteWalkPlace(const Settings& settings, const CustomPalettes
 }
 
 int palettePlaceOf(const PaletteChoice& stop, const CustomPalettes* palettes) noexcept {
-    const auto next = [palettes](const PaletteChoice& at) { return nextPaletteChoice(at, palettes, +1); };
-    return walkPlace(std::optional<PaletteChoice>{stop}, kFirstStop, next, isSlot).index;
+    return paletteWalkPlaceOf(stop, palettes).index;
 }
 
 std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings& settings, const CustomPalettes* palettes,
                                                   int index) noexcept {
-    const auto next = [palettes](const PaletteChoice& at) { return nextPaletteChoice(at, palettes, +1); };
-    return choiceAtPlace(!paletteChoiceOf(settings, palettes).has_value(), kFirstStop, next, isSlot, index);
+    return paletteChoiceAtPlaceOf(!paletteChoiceOf(settings, palettes).has_value(), palettes, index);
 }
 
 std::string paletteChoiceText(std::optional<PaletteChoice> choice) {

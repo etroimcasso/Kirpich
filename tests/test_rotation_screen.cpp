@@ -1,6 +1,6 @@
 // The rotation screen - behavioral tests over its logic (src/render/screens/palette_rotation/
-// rotation_screen.h), its picture (screen.h beside it and the grid components there), and the two
-// shared components it adds (src/render/components/color_swatch.h, level_selector.h).
+// rotation_screen.h), its picture (screen.h beside it and the grid components there), and the shared
+// component it adds (src/render/components/color_swatch.h).
 //
 // Device-free. The logic is pure state over the game aggregate and the wirings' seams, and the
 // components are pure functions returning primitives, so the atlas here is a plain value with
@@ -27,7 +27,6 @@
 #include "render/components/arrow.h"
 #include "render/components/color_swatch.h"
 #include "render/components/glyphs.h"
-#include "render/components/level_selector.h"
 #include "render/components/page_arrows.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
@@ -876,25 +875,35 @@ TEST(RotationScreen, ThePreviewsParts) {
         const auto heading  = kirpich::render::Glyphs(layout::kHeading, layout::kHeadingX,
                                                       layout::kHeadingY, 8, kAtlas, kRotationRamp);
         const auto preview  = kirpich::render::PalettePreview(kAtlas, kRotationRamp);
-        const auto selector = kirpich::render::LevelSelector(
-            "preview-level", level, kirpich::render::kPalettePreviewLevelX,
-            kirpich::render::kPalettePreviewLevelY, kAtlas, kRotationRamp);
         expectSprites(content, heading, "heading");
         expectSprites(content, preview, "palette preview");
-        expectSprites(content, selector, "level item");
-        EXPECT_EQ(content.size(), heading.size() + preview.size() + selector.size());
 
-        expectSprites(content,
-                      kirpich::render::Glyphs(std::to_string(level),
-                                              kirpich::render::kPalettePreviewLevelX +
-                                                  kirpich::render::kLevelSelectorNumberDx,
-                                              kirpich::render::kPalettePreviewLevelY, 8, kAtlas,
-                                              kRotationRamp),
-                      "the level's number");
+        // The `level` item, at the pixels it has always stood at: the word at (48, 128), the number six glyphs
+        // on, the left and right arrows either side of the number and the up and down arrows over and under it,
+        // the left and down arrows while the level can step back and the right and up while it can step on.
+        const auto word   = kirpich::render::Glyphs("level", 48, 128, 8, kAtlas, kRotationRamp);
+        const auto number = kirpich::render::Glyphs(std::to_string(level), 96, 128, 8, kAtlas, kRotationRamp);
+        expectSprites(content, word, "the item's word");
+        expectSprites(content, number, "the level's number");
+        using kirpich::render::ArrowDirection;
+        const auto arrow = [&](std::string key, int ax, int ay, ArrowDirection d) {
+            return kirpich::render::Arrow(std::move(key), ax, ay, d, 30, kAtlas, kRotationRamp);
+        };
+        if (level > 0) {
+            expectSprites(content, arrow("preview-level-left", 88, 128, ArrowDirection::LEFT), "left");
+            expectSprites(content, arrow("preview-level-down", 96, 136, ArrowDirection::DOWN), "down");
+        }
+        if (level < 9) {
+            expectSprites(content, arrow("preview-level-right", 104, 128, ArrowDirection::RIGHT), "right");
+            expectSprites(content, arrow("preview-level-up", 96, 120, ArrowDirection::UP), "up");
+        }
         EXPECT_EQ(named(content, "preview-level-left").has_value(), level > 0);
         EXPECT_EQ(named(content, "preview-level-down").has_value(), level > 0);
         EXPECT_EQ(named(content, "preview-level-right").has_value(), level < 9);
         EXPECT_EQ(named(content, "preview-level-up").has_value(), level < 9);
+        const std::size_t arrows = (level > 0 ? 2u : 0u) + (level < 9 ? 2u : 0u);
+        EXPECT_EQ(content.size(), heading.size() + preview.size() + word.size() + number.size() + arrows)
+            << "the heading, the preview, and the item's word, number and arrows";
 
         EXPECT_FALSE(named(content, "rotation-down"));
         EXPECT_FALSE(named(content, "rotation-left"));
@@ -946,10 +955,9 @@ TEST(RotationScreen, EveryFrameNamesEachObjectOnceAndStaysOnScreen) {
 
 // ── The shared components ─────────────────────────────────────────────────────────────────────────
 
-// (18) ColorSwatch is four abutting opaque squares from (x, y), named `<stem>-<i>`; LevelSelector is
-// the word, the number and the arrows at their offsets, its arrows present only where a step exists,
-// and kLevelSelectorWidth reaches the right arrow's right edge.
-TEST(RotationScreen, TheColorSwatchAndTheLevelSelector) {
+// (18) ColorSwatch is four abutting opaque squares from (x, y), named `<stem>-<i>`. (The `level` item is the
+// shared selector; its places are in ThePreviewsParts.)
+TEST(RotationScreen, TheColorSwatch) {
     const std::array<retropp::Rgba8, 4> colors{
         retropp::Rgba8{.r = 1, .g = 2, .b = 3, .a = 0}, retropp::Rgba8{.r = 4, .g = 5, .b = 6, .a = 9},
         retropp::Rgba8{.r = 7, .g = 8, .b = 9, .a = 128},
@@ -969,41 +977,6 @@ TEST(RotationScreen, TheColorSwatchAndTheLevelSelector) {
         want.a              = 255;
         EXPECT_EQ(r.effects[0].fill, want) << "opaque whatever the color's own alpha";
     }
-
-    constexpr int x = 20;
-    constexpr int y = 60;
-    for (const std::uint8_t level : {std::uint8_t{0}, std::uint8_t{4}, std::uint8_t{9}}) {
-        const kirpich::render::Sprites item =
-            kirpich::render::LevelSelector("probe", level, x, y, kAtlas, kPlayerRamp);
-        const int numberX = x + kirpich::render::kLevelSelectorNumberDx;
-        expectSprites(item, kirpich::render::Glyphs("level", x, y, 8, kAtlas, kPlayerRamp), "word");
-        expectSprites(item,
-                      kirpich::render::Glyphs(std::to_string(level), numberX, y, 8, kAtlas,
-                                              kPlayerRamp),
-                      "number");
-        using kirpich::render::ArrowDirection;
-        const auto arrow = [&](std::string key, int ax, int ay, ArrowDirection d) {
-            return kirpich::render::Arrow(std::move(key), ax, ay, d,
-                                          kirpich::render::kLevelSelectorArrowZ, kAtlas, kPlayerRamp);
-        };
-        if (level > 0) {
-            expectSprites(item, arrow("probe-left", numberX - 8, y, ArrowDirection::LEFT), "left");
-            expectSprites(item, arrow("probe-down", numberX, y + 8, ArrowDirection::DOWN), "down");
-        }
-        if (level < 9) {
-            expectSprites(item, arrow("probe-right", numberX + 8, y, ArrowDirection::RIGHT), "right");
-            expectSprites(item, arrow("probe-up", numberX, y - 8, ArrowDirection::UP), "up");
-        }
-        EXPECT_EQ(named(item, "probe-left").has_value(), level > 0);
-        EXPECT_EQ(named(item, "probe-down").has_value(), level > 0);
-        EXPECT_EQ(named(item, "probe-right").has_value(), level < 9);
-        EXPECT_EQ(named(item, "probe-up").has_value(), level < 9);
-        const std::size_t arrows = (level > 0 ? 2u : 0u) + (level < 9 ? 2u : 0u);
-        EXPECT_EQ(item.size(), 5u + 1u + arrows) << "the word, the digit and the arrows";
-    }
-    EXPECT_EQ(kirpich::render::kLevelSelectorWidth, (x + kirpich::render::kLevelSelectorNumberDx + 8 +
-                                                     8) -
-                                                        x);
 }
 
 // ── The mouse ─────────────────────────────────────────────────────────────────────────────────────

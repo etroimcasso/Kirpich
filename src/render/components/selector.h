@@ -9,9 +9,14 @@
 // option alike, with no arrows, because it takes no change; the option alone can be dimmed - an empty slot, which
 // the selector still steps onto - or drawn in the selected ink, and it can be underlined. The label stands on the
 // option's line unless the layout gives it a line of its own, and a selector with no label draws the option and
-// its arrows alone. A screen lays it out with a SelectorLayout and changes it through systems/selector.h: Left and
-// Right step through the options, a click on an arrow steps that way, and a click anywhere else on its row cycles
-// to the next.
+// its arrows alone. A layout can add an up arrow, drawn with the right arrow, and a down arrow, drawn with the
+// left, for a selector a player also steps with Up and Down:
+//
+//     level  <5>        with an up arrow over the 5 and a down arrow under it
+//
+// A screen lays it out with a SelectorLayout and changes it through systems/selector.h: Left and Right step
+// through the options, a click on an arrow steps that way, and a click anywhere else on its row cycles to the
+// next.
 
 #include <cstdint>
 #include <optional>
@@ -23,9 +28,17 @@
 
 namespace kirpich::render {
 
+// Where an up or a down arrow stands: its top-left, in viewport pixels.
+struct SelectorArrowSpot {
+    int x = 0;
+    int y = 0;
+
+    friend constexpr bool operator==(const SelectorArrowSpot&, const SelectorArrowSpot&) = default;
+};
+
 // Where a selector stands, in viewport pixels: the label's left edge, the left arrow's, the option's and the
-// right arrow's; the option's line `y`, which the arrows share, and the label's line `labelY`, the option's
-// unless given; and the arrows' depth.
+// right arrow's; the option's line `y`, which the left and right arrows share, and the label's line `labelY`,
+// the option's unless given; the arrows' depth; and, when given, the up arrow's place and the down arrow's.
 //
 //     hide my 1p stats           labelY: the label on the line above
 //            < on                y: the option and its arrows
@@ -37,6 +50,12 @@ struct SelectorLayout {
     int          y           = 0;
     std::int32_t arrowZ      = 30;
     int          labelY      = y;
+
+    // `<key>-up`, a step forward, drawn exactly when the right arrow is.
+    std::optional<SelectorArrowSpot> upArrow{};
+
+    // `<key>-down`, a step back, drawn exactly when the left arrow is.
+    std::optional<SelectorArrowSpot> downArrow{};
 };
 
 // The ink the option is drawn in while the selector is not locked: the font's (Glyphs), dimmed (DimGlyphs) for an
@@ -55,14 +74,15 @@ struct SelectorLook {
     // An underline under the option, as Glyphs draws one.
     std::optional<GlyphUnderline> underline{};
 
-    // The arrows' names, `<key>-left` and `<key>-right`; the label's when empty.
+    // The arrows' names, `<key>-left`, `<key>-right`, `<key>-up` and `<key>-down`; the label's when empty.
     std::string_view key{};
 };
 
 // The selector reading `label` and `option`, the option at `index` of `count`, drawn as `look` says: the left
-// arrow while `index` is past the first, the right while it is before the last. The label and the option are
-// named by position, as Glyphs names them, so a row keeps its identity as it dims, brightens or is selected; an
-// empty label draws nothing.
+// arrow, and the down arrow where the layout has one, while `index` is past the first; the right arrow, and the
+// up arrow where the layout has one, while it is before the last. The label and the option are named by
+// position, as Glyphs names them, so a row keeps its identity as it dims, brightens or is selected; an empty
+// label draws nothing.
 [[nodiscard]] Sprites Selector(const SelectorLayout& layout, std::string_view label, std::string_view option,
                                int index, int count, const SelectorLook& look, const TileAtlas& atlas,
                                std::uint8_t ramp);
@@ -82,6 +102,23 @@ inline constexpr int kSelectorArrowWidth = 8;
     }
     if (x >= layout.rightArrowX && x < layout.rightArrowX + kSelectorArrowWidth) {
         return +1;
+    }
+    return 0;
+}
+
+// Which way a left click at (x, y) on one of a selector's up and down arrows changes it: +1 on the up arrow's
+// glyph square, -1 on the down arrow's, and 0 anywhere else or on a layout with neither. As with the columns, an
+// arrow's square answers its step whether or not the arrow is drawn.
+[[nodiscard]] constexpr int selectorArrowAt(const SelectorLayout& layout, int x, int y) noexcept {
+    const auto on = [x, y](const std::optional<SelectorArrowSpot>& spot) {
+        return spot && x >= spot->x && x < spot->x + kSelectorArrowWidth && y >= spot->y &&
+               y < spot->y + kSelectorArrowWidth;
+    };
+    if (on(layout.upArrow)) {
+        return +1;
+    }
+    if (on(layout.downArrow)) {
+        return -1;
     }
     return 0;
 }

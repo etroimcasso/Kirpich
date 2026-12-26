@@ -274,3 +274,121 @@ TEST(Selector, AClickOnAnArrowStepsThatWay) {
     EXPECT_FALSE(changeSelector(game, index, 3, selectorClick(layout, 106))) << "the left arrow's column at the start";
     EXPECT_EQ(index, 0);
 }
+
+// A layout's up arrow is drawn exactly when the right arrow is and its down arrow exactly when the left arrow is, at
+// the places the layout gives them, turned up and down, named by the key; a layout with neither draws neither.
+TEST(Selector, TheUpAndDownArrowsStandWithTheirTwins) {
+    using kirpich::render::SelectorArrowSpot;
+    constexpr SelectorLayout fourWays{.labelX      = 48,
+                                      .leftArrowX  = 88,
+                                      .valueX      = 96,
+                                      .rightArrowX = 104,
+                                      .y           = 128,
+                                      .arrowZ      = 30,
+                                      .upArrow     = SelectorArrowSpot{.x = 96, .y = 120},
+                                      .downArrow   = SelectorArrowSpot{.x = 96, .y = 136}};
+    for (int index = 0; index < 10; ++index) {
+        const auto row  = Selector(fourWays, "level", "5", index, 10, {.key = "item"}, kAtlas, kRamp);
+        const auto up   = named(row, "item-up");
+        const auto down = named(row, "item-down");
+        EXPECT_EQ(up.has_value(), named(row, "item-right").has_value()) << index;
+        EXPECT_EQ(down.has_value(), named(row, "item-left").has_value()) << index;
+        EXPECT_EQ(up.has_value(), index < 9) << index;
+        EXPECT_EQ(down.has_value(), index > 0) << index;
+        if (up) {
+            EXPECT_EQ(up->x, 96);
+            EXPECT_EQ(up->y, 120);
+            EXPECT_EQ(up->z, 30);
+            EXPECT_EQ(up->rotation, retropp::Rotation::Rot270);
+        }
+        if (down) {
+            EXPECT_EQ(down->x, 96);
+            EXPECT_EQ(down->y, 136);
+            EXPECT_EQ(down->rotation, retropp::Rotation::Rot90);
+        }
+    }
+    const auto locked = Selector(fourWays, "level", "5", 5, 10, {.locked = true, .key = "item"}, kAtlas, kRamp);
+    EXPECT_FALSE(named(locked, "item-up") || named(locked, "item-down")) << "a locked selector draws no arrows";
+    const auto plain = Selector(kLayout, "level", "5", 5, 10, {.key = "item"}, kAtlas, kRamp);
+    EXPECT_FALSE(named(plain, "item-up") || named(plain, "item-down")) << "a layout with neither";
+}
+
+// selectorArrowAt finds the up arrow's glyph square as +1 and the down arrow's as -1, whether or not the arrow is
+// drawn, and answers 0 off them and on a layout with neither.
+TEST(Selector, TheMouseFindsTheUpAndDownArrowsOnTheirSquares) {
+    using kirpich::render::SelectorArrowSpot;
+    using kirpich::render::selectorArrowAt;
+    constexpr SelectorLayout fourWays{.labelX      = 16,
+                                      .leftArrowX  = 32,
+                                      .valueX      = 40,
+                                      .rightArrowX = 64,
+                                      .y           = 68,
+                                      .upArrow     = SelectorArrowSpot{.x = 48, .y = 60},
+                                      .downArrow   = SelectorArrowSpot{.x = 48, .y = 75}};
+    static_assert(selectorArrowAt(fourWays, 48, 60) == +1 && selectorArrowAt(fourWays, 55, 67) == +1);
+    static_assert(selectorArrowAt(fourWays, 47, 60) == 0 && selectorArrowAt(fourWays, 56, 60) == 0);
+    static_assert(selectorArrowAt(fourWays, 48, 59) == 0);
+    static_assert(selectorArrowAt(fourWays, 48, 75) == -1 && selectorArrowAt(fourWays, 55, 82) == -1);
+    static_assert(selectorArrowAt(fourWays, 48, 83) == 0);
+    static_assert(selectorArrowAt(fourWays, 40, 68) == 0, "the option is no arrow");
+    static_assert(selectorArrowAt(kLayout, 80, 40) == 0 && selectorArrowAt(kLayout, 80, 56) == 0,
+                  "a layout with neither");
+    EXPECT_EQ(selectorArrowAt(fourWays, 50, 62), +1);
+}
+
+// A step of several options goes as far as there are options that way and stops at the end; it is an end stop -
+// nothing changes and nothing is said - only when the index already stands at that end. A step of one is the step
+// Left and Right make.
+TEST(Selector, AStepOfSeveralClampsAtTheEnd) {
+    using kirpich::systems::changeSelector;
+    using kirpich::systems::selectorPress;
+    static_assert(selectorPress(+10).step == +10 && selectorPress(-1).step == -1);
+    GameContext game;
+    int         index = 3;
+    EXPECT_TRUE(changeSelector(game, index, 20, selectorPress(+10)));
+    EXPECT_EQ(index, 13);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    EXPECT_TRUE(changeSelector(game, index, 20, selectorPress(+10)));
+    EXPECT_EQ(index, 19) << "as far as there is to go";
+    game.audioCues = {};
+    EXPECT_FALSE(changeSelector(game, index, 20, selectorPress(+10)));
+    EXPECT_EQ(index, 19);
+    EXPECT_NE(game.audioCues.square, SquareSfxId::TINK) << "an end stop says nothing";
+    EXPECT_TRUE(changeSelector(game, index, 20, selectorPress(-10)));
+    EXPECT_EQ(index, 9);
+    EXPECT_TRUE(changeSelector(game, index, 20, selectorPress(-10)));
+    EXPECT_EQ(index, 0) << "back as far as the first";
+    EXPECT_FALSE(changeSelector(game, index, 20, selectorPress(-10)));
+    EXPECT_EQ(index, 0);
+    int beyond = 25;
+    EXPECT_FALSE(changeSelector(game, beyond, 20, selectorPress(+1))) << "a step never turns around";
+    EXPECT_EQ(beyond, 25);
+}
+
+// A click on a layout's up or down arrow steps the screen's vertical step on or back; anywhere else it is what a
+// click at that column is on the row: a step on the left or right arrow's column, a cycle elsewhere.
+TEST(Selector, AClickOnAnUpOrDownArrowStepsTheVerticalStep) {
+    using kirpich::render::SelectorArrowSpot;
+    using kirpich::systems::changeSelector;
+    using kirpich::systems::selectorClick;
+    using kirpich::systems::SelectorInput;
+    constexpr SelectorLayout fourWays{.labelX      = 16,
+                                      .leftArrowX  = 32,
+                                      .valueX      = 40,
+                                      .rightArrowX = 64,
+                                      .y           = 68,
+                                      .upArrow     = SelectorArrowSpot{.x = 48, .y = 60},
+                                      .downArrow   = SelectorArrowSpot{.x = 48, .y = 75}};
+    static_assert(selectorClick(fourWays, 50, 62, 10) == SelectorInput{.step = +10});
+    static_assert(selectorClick(fourWays, 50, 80, 10) == SelectorInput{.step = -10});
+    static_assert(selectorClick(fourWays, 34, 70, 10) == SelectorInput{.step = -1});
+    static_assert(selectorClick(fourWays, 66, 70, 10) == SelectorInput{.step = +1});
+    static_assert(selectorClick(fourWays, 20, 70, 10) == SelectorInput{.step = 0}, "the label cycles");
+
+    GameContext game;
+    int         index = 5;
+    EXPECT_TRUE(changeSelector(game, index, 12, selectorClick(fourWays, 50, 62, 10)));
+    EXPECT_EQ(index, 11) << "ten on, clamped at the last";
+    EXPECT_TRUE(changeSelector(game, index, 12, selectorClick(fourWays, 50, 80, 10)));
+    EXPECT_EQ(index, 1);
+}

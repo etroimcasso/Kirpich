@@ -138,13 +138,12 @@ bool pointerFrame(GameContext& game, const SettingsWiring& wiring, const Rotatio
 
 // ── The held preview ──────────────────────────────────────────────────────────────────────────────
 
+// The held preview's `level` item is the shared selector over the ten levels.
 void stepLevel(GameContext& game, int delta) {
-    const int next = static_cast<int>(game.rotationScreen.previewLevel) + delta;
-    if (next < 0 || next >= static_cast<int>(kRotationLevelCount)) {
-        return;
+    int index = game.rotationScreen.previewLevel;
+    if (changeSelector(game, index, static_cast<int>(kRotationLevelCount), selectorPress(delta))) {
+        game.rotationScreen.previewLevel = static_cast<std::uint8_t>(index);
     }
-    game.rotationScreen.previewLevel = static_cast<std::uint8_t>(next);
-    cue(game, SquareSfxId::TINK);
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────

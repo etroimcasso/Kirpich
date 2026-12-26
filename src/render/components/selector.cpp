@@ -38,9 +38,17 @@ Sprites Selector(const SelectorLayout& layout, std::string_view label, std::stri
     const std::string stem{look.key.empty() ? label : look.key};
     if (index > 0) {
         add(Arrow(stem + "-left", layout.leftArrowX, layout.y, ArrowDirection::LEFT, layout.arrowZ, atlas, ramp));
+        if (layout.downArrow) {
+            add(Arrow(stem + "-down", layout.downArrow->x, layout.downArrow->y, ArrowDirection::DOWN, layout.arrowZ,
+                      atlas, ramp));
+        }
     }
     if (index < count - 1) {
         add(Arrow(stem + "-right", layout.rightArrowX, layout.y, ArrowDirection::RIGHT, layout.arrowZ, atlas, ramp));
+        if (layout.upArrow) {
+            add(Arrow(stem + "-up", layout.upArrow->x, layout.upArrow->y, ArrowDirection::UP, layout.arrowZ, atlas,
+                      ramp));
+        }
     }
     return out;
 }
