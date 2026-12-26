@@ -81,7 +81,7 @@ public:
                         ramp_));
     }
     void selector(int y, std::string_view label, std::string_view option, int index, int count) {
-        add(Selector(selectorAt(y), label, option, index, count, /*locked=*/false, atlas_, ramp_));
+        add(Selector(selectorAt(y), label, option, index, count, {}, atlas_, ramp_));
     }
     void arrow(std::string key, int x, int y, ArrowDirection direction) {
         add(Arrow(std::move(key), x, y, direction, kArrowZ, atlas_, ramp_));

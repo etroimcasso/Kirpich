@@ -1273,13 +1273,22 @@ TEST(ProfileScreens, AnotherPlayersProfileIsTheSameScreenToView) {
     EXPECT_TRUE(drawn(stale, Glyphs("1234", 120, 80, 8, kAtlas, kRamp)));
 }
 
-TEST(ProfileScreens, APageStepsOnlyWhereOneLies) {
-    EXPECT_TRUE(kirpich::pageCanStep(ProfilePage::ALL_TIME, true, -1));
-    EXPECT_FALSE(kirpich::pageCanStep(ProfilePage::ALL_TIME, false, -1)) << "no Single Player page to step to";
-    EXPECT_TRUE(kirpich::pageCanStep(ProfilePage::ALL_TIME, false, +1));
-    EXPECT_FALSE(kirpich::pageCanStep(ProfilePage::SINGLE_PLAYER, true, -1));
-    EXPECT_FALSE(kirpich::pageCanStep(ProfilePage::MULTIPLAYER, true, +1));
-    EXPECT_TRUE(kirpich::pageCanStep(ProfilePage::MULTIPLAYER, false, -1));
+// A page's place among the pages there are, and the page at a place: three pages while Single Player is shown, two
+// from All-Time while it is not.
+TEST(ProfileScreens, APageHasItsPlaceAmongThePagesThereAre) {
+    using kirpich::ProfilePagePlace;
+    EXPECT_EQ(kirpich::profilePagePlace(ProfilePage::SINGLE_PLAYER, true), (ProfilePagePlace{.index = 0, .count = 3}));
+    EXPECT_EQ(kirpich::profilePagePlace(ProfilePage::ALL_TIME, true), (ProfilePagePlace{.index = 1, .count = 3}));
+    EXPECT_EQ(kirpich::profilePagePlace(ProfilePage::MULTIPLAYER, true), (ProfilePagePlace{.index = 2, .count = 3}));
+    EXPECT_EQ(kirpich::profilePagePlace(ProfilePage::ALL_TIME, false), (ProfilePagePlace{.index = 0, .count = 2}))
+        << "no Single Player page before it";
+    EXPECT_EQ(kirpich::profilePagePlace(ProfilePage::MULTIPLAYER, false), (ProfilePagePlace{.index = 1, .count = 2}));
+    for (const bool shown : {true, false}) {
+        for (const ProfilePage page : {ProfilePage::ALL_TIME, ProfilePage::MULTIPLAYER}) {
+            EXPECT_EQ(kirpich::profilePageAt(kirpich::profilePagePlace(page, shown).index, shown), page);
+        }
+    }
+    EXPECT_EQ(kirpich::profilePageAt(0, true), ProfilePage::SINGLE_PLAYER);
 }
 
 // ── Hide My 1P Stats ────────────────────────────────────────────────────────────────────────────
@@ -1361,17 +1370,36 @@ TEST(ProfileScreens, HideMyStatsTakesThePad) {
     EXPECT_EQ(unwired.audioCues.square, SquareSfxId::NONE);
 }
 
-// A click on the setting's row or on its value gives it its other value and puts the cursor there.
+// The setting is the shared selector: a click on its word or on its value gives it its other value and puts the
+// cursor there, a click on the drawn arrow steps that way, and a click where the other arrow would stand is an end
+// stop. The arrows are on the value's line, so on the word's line every column is the word's.
 TEST(ProfileScreens, HideMyStatsTakesAClick) {
     PlayerSettings      player;
-    const ProfileWiring w    = player.wiring();
-    GameContext         game = atEditProfile(EditProfileRow::USERNAME);
-    frame(game, w, {}, {}, {.cursor = {40, 82}, .onScreen = true, .clicked = true});
+    const ProfileWiring w     = player.wiring();
+    GameContext         game  = atEditProfile(EditProfileRow::USERNAME);
+    const auto          click = [](int x, int y) {
+        return sys::PointerState{.cursor = {x, y}, .onScreen = true, .clicked = true};
+    };
+    frame(game, w, {}, {}, click(40, 82));
     EXPECT_TRUE(player.settings.hideSinglePlayerStats);
     EXPECT_EQ(game.profileScreen.editRow, EditProfileRow::HIDE_STATS);
     EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
-    frame(game, w, {}, {}, {.cursor = {84, 94}, .onScreen = true, .clicked = true});
+    frame(game, w, {}, {}, click(84, 94));
     EXPECT_FALSE(player.settings.hideSinglePlayerStats) << "the value is its row's";
+
+    frame(game, w, {}, {}, click(74, 94));  // where the left arrow would stand while `off`
+    EXPECT_FALSE(player.settings.hideSinglePlayerStats) << "an end stop";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, w, {}, {}, click(146, 94));  // the right arrow, drawn while `off`
+    EXPECT_TRUE(player.settings.hideSinglePlayerStats);
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    frame(game, w, {}, {}, click(146, 94));  // where the right arrow would stand while `on`
+    EXPECT_TRUE(player.settings.hideSinglePlayerStats) << "an end stop";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
+    frame(game, w, {}, {}, click(146, 82));  // the word's line, over the right arrow's column
+    EXPECT_FALSE(player.settings.hideSinglePlayerStats) << "the word cycles";
+    EXPECT_EQ(game.audioCues.square, SquareSfxId::TINK);
+    ASSERT_EQ(player.saved.size(), 4u) << "one save a change";
 }
 
 // The setting is the player's own: it changes what crosses to another player, never their own profile, which

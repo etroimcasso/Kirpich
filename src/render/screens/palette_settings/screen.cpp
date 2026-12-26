@@ -44,7 +44,8 @@ Layers PaletteSettingsScreen(const kirpich::PaletteSettingsState& ui, const kirp
         BackgroundLayer("palette-backdrop", 0, Backdrop(atlas, index)),
         SpriteLayer("palette-content", kContentZ, {
             Glyphs(kHeading, kHeadingX, kHeadingY, kPitch, atlas, index),
-            Selector(kPaletteRowLayout, kPaletteLabel, value, place.index, place.count, locked, atlas, index),
+            Selector(kPaletteRowLayout, kPaletteLabel, value, place.index, place.count, {.locked = locked}, atlas,
+                     index),
             blinkOn ? Glyphs("-", kCursorX, kCursorY, kPitch, atlas, index) : Sprites{},
             PiecePreview("palette-piece", atlas, index),
             PageArrows("palette", /*up=*/true, /*down=*/true, atlas, index),

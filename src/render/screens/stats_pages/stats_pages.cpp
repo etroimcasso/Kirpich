@@ -403,7 +403,7 @@ render::Sprites pickerSprites(const ScreenUiState& ui, const StatsState& stats, 
 
         const std::size_t count = axisCount(branch, row, heartUnlocked);
         add(render::Selector(layout, pickerLabel(branch, row), text.view(), static_cast<int>(axisPosition(value, count)),
-                             static_cast<int>(count) + 1, /*locked=*/false, atlas, ramp));
+                             static_cast<int>(count) + 1, {}, atlas, ramp));
 
         // A heart position wears the heart in the cell after its value.
         if (isHeartPosition(branch, row, value, heartUnlocked)) {

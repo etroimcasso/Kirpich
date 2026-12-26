@@ -125,7 +125,7 @@ Sprites NumberEntry(std::string_view key, const kirpich::systems::NumberEntry& e
                     NumberEntryLayout layout, NumberEntryLook look,
                     const TileAtlas& atlas, std::uint8_t ramp);
 Sprites Selector(const SelectorLayout& layout, std::string_view label, std::string_view option,
-                 int index, int count, bool locked, const TileAtlas& atlas, std::uint8_t ramp);
+                 int index, int count, const SelectorLook& look, const TileAtlas& atlas, std::uint8_t ramp);
 Sprites WarningIcon(int x, int y, const TileAtlas& atlas, std::uint8_t ramp);
 Sprites WarningNotice(std::span<const std::string_view> lines, const TileAtlas& atlas, std::uint8_t ramp);
 ```
@@ -203,12 +203,22 @@ std::optional<NumberEntryHit> numberEntryHit(const NumberEntryLayout&, const kir
 
 A `FOCUSED` entry, one being entered, draws its digits through `SelectedGlyphs`, with up to four arrows, each only where it acts: `<key>-left` a glyph before the digits while the pick can move left, `<key>-right` just after them while it can move right, and `<key>-up` and `<key>-down` `kNumberEntryArrowRise` (8) over and under the picked digit while a step that way changes the value. No place blinks: the selected ink says the value is entered and the arrows say which place is picked. A `PLAIN` entry draws through `Glyphs` and a `DIMMED` one through `DimGlyphs`, neither with arrows. `numberEntryHit` says which digit or arrow of a focused entry is under a pixel, reading the same arrows the picture draws; `clickNumberEntry` acts on a left click with it. The palette editor's channels are entries.
 
-`Selector` is a row reading one of a list of options, any number of them: the label, the option, and an arrow either side of the option while there is an option that way - `<label>-left` while `index` is past the first, `<label>-right` while it is before the last. A `locked` selector draws through `DimGlyphs` with no arrows.
+`Selector` is a row reading one of a list of options, any number of them: the label, the option, and an arrow either side of the option while there is an option that way - `<key>-left` while `index` is past the first, `<key>-right` while it is before the last, both on the option's line. The label and the option are named by position, as `Glyphs` names them, so a row keeps its identity as its look changes.
 
 ```cpp
 struct SelectorLayout {
-    int labelX = 0, leftArrowX = 0, valueX = 0, rightArrowX = 0, y = 0;   // all on the line at y
+    int labelX = 0, leftArrowX = 0, valueX = 0, rightArrowX = 0, y = 0;   // the option and its arrows on the line at y
     std::int32_t arrowZ = 30;
+    int labelY = y;                                                      // the label's line; the option's unless given
+};
+
+enum class SelectorInk : std::uint8_t { INK, DIM, SELECTED };   // the option through Glyphs, DimGlyphs or SelectedGlyphs
+
+struct SelectorLook {
+    bool                          locked = false;              // the whole row dimmed, no arrows
+    SelectorInk                   option = SelectorInk::INK;   // the option's ink while not locked
+    std::optional<GlyphUnderline> underline{};                 // under the option
+    std::string_view              key{};                       // the arrows' names; the label's when empty
 };
 
 constexpr int selectorClickStep(const SelectorLayout&, int x) noexcept;   // -1, +1 on an arrow's column, 0 elsewhere
@@ -220,15 +230,27 @@ constexpr SelectorInput selectorClick(const SelectorLayout&, int x) noexcept;
 bool changeSelector(GameContext&, int& index, int count, SelectorInput);    // true when it changed
 ```
 
-Its input is beside it (`src/systems/selector.h`), one function every selector changes through: `changeSelector`, handed a press or a click. Left and Right (`selectorPress`) step through the options in their order with an end stop at each end that does nothing and says nothing. A left click (`selectorClick`, at the layout the row is drawn with) on one of its arrows' columns steps that way, and does nothing at the end that arrow names; a left click anywhere else on the row - the label, the option - cycles to the next option, from the last back to the first, so a click on the words of a selector of two gives it its other option. Each change cues TINK. The screen holds the index - or a value it maps to one - finds which row a press or a click is for, hands it to `changeSelector`, and writes back the option it lands on. Every option row in the game is one: the connect screens' mode, the Game Rules page's ghost piece and room mode, every row of the settings, Display, Palette and DMG screens, the enable row of the carousels and the new-modes screen, and the statistics pages' picker rows. A row with nothing to read is a selector with an empty option: a settings row that opens a screen is one at the first of two places, so it carries a right arrow alone. The settings family lays its selectors on the cell grid through `optionRowLayout(line)` and `wideOptionRowLayout(line)` (`src/render/components/cell_grid.h`):
+`SelectorLook{}` draws the label and the option in ink with nothing underlined and names the arrows after the label. A `locked` row takes no change: label and option draw through `DimGlyphs` with no arrows, whatever `option` names. `option` dims the option alone - a slot that holds nothing yet, which the selector still steps onto - or draws it through `SelectedGlyphs`, for an option being edited; the label stays in ink. `underline` draws a `GlyphUnderline` under the option, as `Glyphs` draws one. `key` names the arrows where the label would make a poor name or there is no label: an empty label draws nothing, so a row that is only its option - the Profile screen's page word - is a selector with no label and a key of its own. A layout with a `labelY` of its own stands the label on that line and the option and the arrows on `y`: Hide My 1P Stats has its word on the edit profile menu's row and its value on the line under it.
+
+```cpp
+// the Profile screen's page word: no label, underlined, the arrows `profile-page-left` and `-right`
+Selector(pageSelectorLayout(page), {}, pageWord(page), place.index, place.count,
+         {.underline = GlyphUnderline{.offset = {.y = 1}}, .key = "profile-page"}, atlas, ramp)
+
+// the palette editor's preset row: an empty slot's number dimmed, the label and the arrows as they are
+Selector(kPresetLayout, "preset", padded(preset, 2), static_cast<int>(preset) - 1,
+         static_cast<int>(kirpich::kCustomPaletteSlotCount),
+         {.option = empty ? SelectorInk::DIM : SelectorInk::INK}, atlas, ramp)
+```
+
+Its input is beside it (`src/systems/selector.h`), one function every selector changes through: `changeSelector`, handed a press or a click. Left and Right (`selectorPress`) step through the options in their order with an end stop at each end that does nothing and says nothing. A left click (`selectorClick`, at the layout the row is drawn with) on one of its arrows' columns steps that way, and does nothing at the end that arrow names; a left click anywhere else on the row - the label, the option - cycles to the next option, from the last back to the first, so a click on the words of a selector of two gives it its other option. Each change cues TINK. The screen holds the index - or a value it maps to one - finds which row a press or a click is for, hands it to `changeSelector`, and writes back the option it lands on. Every option row in the game is one: the connect screens' mode, the Game Rules page's ghost piece and room mode, every row of the settings, Display, Palette and DMG screens, the enable row of the carousels and the new-modes screen, the statistics pages' picker rows, the Profile screen's page word and the edit profile menu's Hide My 1P Stats. A row whose label has a line of its own carries its arrows on the option's line, and the screen answers a click on the label's line as a cycle. A row with nothing to read is a selector with an empty option: a settings row that opens a screen is one at the first of two places, so it carries a right arrow alone. The settings family lays its selectors on the cell grid through `optionRowLayout(line)` and `wideOptionRowLayout(line)` (`src/render/components/cell_grid.h`):
 
 ```cpp
 int index = ui.rules.ghost ? 1 : 0;
 if (changeSelector(game, index, 2, selectorPress(+1))) ui.rules.ghost = index == 1;                        // Right
 if (changeSelector(game, index, 2, selectorClick(selectorAt(y), mouse.cursor.x))) ui.rules.ghost = index == 1;  // a click
 
-Selector(selectorAt(y), "ghost", ui.rules.ghost ? "on" : "off", ui.rules.ghost ? 1 : 0, 2,
-         /*locked=*/false, atlas, ramp)
+Selector(selectorAt(y), "ghost", ui.rules.ghost ? "on" : "off", ui.rules.ghost ? 1 : 0, 2, {}, atlas, ramp)
 ```
 
 `wrapText` breaks a passage into lines of at most `width` characters on word boundaries, for a caller that then draws each line with `Glyphs`. A word longer than the width is cut into pieces of it. The lines point into the text it was given, so that text has to outlive them.

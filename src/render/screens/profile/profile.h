@@ -10,9 +10,10 @@
 // opens from two-player Start on the title screen while that is so (systems/title_screens.h).
 //
 //   PROFILE            Shows the icon, the username and a page of figures: Single Player, All-Time - which it
-//                      opens on - or Multiplayer (ProfileScreenState::page). Left and Right step the page,
-//                      with TINK, stopping at the first and the last, as a click on the arrow either side of
-//                      the page's word does. `edit profile` is its one row, so the cursor stands on it and
+//                      opens on - or Multiplayer (ProfileScreenState::page). The page row is the shared
+//                      selector: Left and Right step the page, with TINK, stopping at the first and the last,
+//                      as a click on the arrow either side of the page's word does, and a click on the word
+//                      cycles it. `edit profile` is its one row, so the cursor stands on it and
 //                      nothing moves it: A or Start opens the edit profile menu, as the mouse's left button
 //                      on it does, and B returns to the connection menu with the cursor on `profile`, as a
 //                      click on the back arrow at the top left (systems/back_button.h) and the right button
@@ -24,14 +25,16 @@
 //                      Down walk the rows, stopping at either end.
 //                      A or Start on `username` raises the name screen; on `icon editor` and
 //                      `icon library` opens the screen of that name, each of which returns here; on
-//                      `hide my 1p stats` gives the
-//                      setting its other value (Settings::hideSinglePlayerStats), where Left turns it off and
-//                      Right on, each a change of the settings through ProfileWiring::settings
-//                      (changeSettings, systems/settings_screen.h) cueing TINK; and on `exit` returns to the
-//                      profile, as B does from any row. The mouse puts the cursor on the row it moves onto -
-//                      the setting's value is its row's - its left button chooses that row, as A does, and a
-//                      click on the back arrow and the right button anywhere return to the profile. Moving
-//                      it cues nothing.
+//                      `hide my 1p stats` gives the setting its other value (Settings::hideSinglePlayerStats);
+//                      and on `exit` returns to the profile, as B does from any row. `hide my 1p stats` is the
+//                      shared selector (systems/selector.h) over `off` and `on`: Left and Right on its row step
+//                      it with an end stop at each end, each change a change of the settings through
+//                      ProfileWiring::settings (changeSettings, systems/settings_screen.h) cueing TINK. The
+//                      mouse puts the cursor on the row it moves onto - the setting's value is its row's - and
+//                      its left button chooses that row, as A does, except on the setting's value line, where a
+//                      click on an arrow's column steps that way, an end stop where no arrow is drawn. A click
+//                      on the back arrow and the right button anywhere return to the profile. Moving it cues
+//                      nothing.
 //   USERNAME_REQUIRED  The notice that a username is required. A or Start raises the name screen, as the mouse's
 //                      left button anywhere but on `b back` does; B returns to the title screen, as the left
 //                      button on `b back` and the right button anywhere do (requiredBackAt, layout.h).

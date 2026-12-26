@@ -34,8 +34,9 @@ Sprites SettingsRows(std::uint8_t page, const kirpich::Settings& s, bool overTwo
         }
         const bool    opens = systems::settingsRowReach(row, s, overTwoPlayerRound).right;
         const Sprites item  = Selector(optionRowLayout(systems::settingsRowLine(row)), systems::settingsRowLabel(row),
-                                       {}, 0, opens ? 2 : 1, systems::settingsRowLocked(row, s, overTwoPlayerRound),
-                                       atlas, ramp);
+                                       {}, 0, opens ? 2 : 1,
+                                       {.locked = systems::settingsRowLocked(row, s, overTwoPlayerRound)}, atlas,
+                                       ramp);
         rows.insert(rows.end(), item.begin(), item.end());
     }
     return rows;

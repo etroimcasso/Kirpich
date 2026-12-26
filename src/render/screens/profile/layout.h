@@ -35,6 +35,10 @@ inline constexpr int kScreenHeight = 144;
 // A glyph's side, and so the distance from one character of a run to the next.
 inline constexpr int kGlyph = 8;
 
+// The content draws over the backdrop; the selectors' arrows stand above the glyphs inside it.
+inline constexpr std::int32_t kProfileContentZ = 10;
+inline constexpr std::int32_t kProfileArrowZ   = 30;
+
 // ── The headings ────────────────────────────────────────────────────────────────────────────────
 
 // Each screen's heading, centered on the heading line. The name screen's is the row that raised it. The shared
@@ -131,7 +135,8 @@ inline constexpr std::string_view kLostLabel         = "lost";
                           .leftArrowX  = pageLeftArrowX(page),
                           .valueX      = centeredX(pageWord(page)),
                           .rightArrowX = pageRightArrowX(page),
-                          .y           = kGroupLineY};
+                          .y           = kGroupLineY,
+                          .arrowZ      = kProfileArrowZ};
 }
 
 // Whether a pixel of the screen is on the page selector's line: the screen's width, from a couple of pixels above
@@ -186,6 +191,17 @@ inline constexpr std::string_view kToolsHeading = "tools";
 
 // The line the setting's value stands on, under its row.
 inline constexpr int kHideStatsValueY = editRowY(kirpich::EditProfileRow::HIDE_STATS) + kEditRowPitch;
+
+// The setting as the shared selector lays it out (render/components/selector.h): its word on the row's own line,
+// its value and the arrows on the line under it, so the one arrow drawn is the one on the side the value can step
+// to - right while it reads `off`, left while it reads `on`.
+inline constexpr SelectorLayout kHideStatsLayout{.labelX      = kRowX,
+                                                 .leftArrowX  = kHideStatsLeftArrowX,
+                                                 .valueX      = kHideStatsValueX,
+                                                 .rightArrowX = kHideStatsRightArrowX,
+                                                 .y           = kHideStatsValueY,
+                                                 .arrowZ      = kProfileArrowZ,
+                                                 .labelY      = editRowY(kirpich::EditProfileRow::HIDE_STATS)};
 
 // How many lines a row takes: the setting's two, every other row one.
 [[nodiscard]] constexpr int editRowLines(kirpich::EditProfileRow row) noexcept {
@@ -256,10 +272,6 @@ inline constexpr int kRequiredPressesSplitX =
 // ── The name screen ─────────────────────────────────────────────────────────────────────────────
 
 // The name screen is the shared one (render/components/name_entry.h), titled kUsernameTitle.
-
-// The content draws over the backdrop; the page arrows stand above the glyphs inside it.
-inline constexpr std::int32_t kProfileContentZ = 10;
-inline constexpr std::int32_t kProfileArrowZ   = 30;
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────────────────
 

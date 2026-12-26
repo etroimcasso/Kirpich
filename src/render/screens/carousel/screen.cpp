@@ -42,7 +42,7 @@ Layers CarouselScreen(const kirpich::ScreenUiState& ui, const systems::CarouselW
             option != nullptr ? Glyphs(option->title, titleX(option->title.size()), kTitleY, kPitch, atlas, ramp)
                               : Sprites{},
             option != nullptr ? Selector(kEnableRowLayout, kEnableLabel, enableOption(enabled), enableIndex(enabled),
-                                         kEnableOptionCount, /*locked=*/false, atlas, ramp)
+                                         kEnableOptionCount, {}, atlas, ramp)
                               : Sprites{},
             option != nullptr ? BodyLines(option->body, kBodyFirstLine, kBodyRows, atlas, ramp) : Sprites{},
             BackButton(ui.carouselMouseHere, atlas, ramp),

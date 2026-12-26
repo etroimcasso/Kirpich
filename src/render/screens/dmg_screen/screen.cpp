@@ -40,7 +40,8 @@ using kirpich::DmgScreenRow;
 Sprites Row(const kirpich::Settings& s, DmgScreenRow row, std::string_view label, std::string_view option,
             const TileAtlas& atlas, std::uint8_t ramp) {
     const kirpich::DmgRowOptions options = kirpich::dmgRowOptions(s, row);
-    return Selector(selectorLayout(row), label, option, options.index, options.count, options.locked, atlas, ramp);
+    return Selector(selectorLayout(row), label, option, options.index, options.count, {.locked = options.locked}, atlas,
+                    ramp);
 }
 
 // A part's row: `off` or `on`.

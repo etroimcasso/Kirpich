@@ -99,8 +99,8 @@ Sprites PresetSelector(std::uint8_t preset, const kirpich::CustomPalettes& palet
     const bool empty = preset < 1 || preset > kirpich::kCustomPaletteSlotCount ||
                        !palettes.slots[preset - 1].present;
     return Selector(kPresetLayout, "preset", padded(preset, 2), static_cast<int>(preset) - 1,
-                    static_cast<int>(kirpich::kCustomPaletteSlotCount), /*locked=*/false, atlas, ramp,
-                    /*optionDimmed=*/empty);
+                    static_cast<int>(kirpich::kCustomPaletteSlotCount),
+                    {.option = empty ? SelectorInk::DIM : SelectorInk::INK}, atlas, ramp);
 }
 
 // One action's label, dimmed while the action can do nothing.
