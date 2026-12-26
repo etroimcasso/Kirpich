@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-26
 
+- **Multiplayer**, **Connecting**, **Rooms** and **Player profile** ✅ → ✅ — two-player play keeps one picture size from start to finish. The window widens once as two-player Start leaves the title and stays that size until the title comes back: the connection menu, every connect screen, the profile screens, the icon editor and library, a room's lobby and the Room menu are centered in it with black margins, as the music screen is, so the window no longer changes size between a room's screens and its matches.
 - **Palette rotation** ✅ → ✅ — the rotation editor's open level number and the **Level** item under every held preview are the selector every option row is. With a level's number open, a click anywhere on its cell away from its arrows moves it to the next palette, from the last back to the first ramp, as a click on any selector's words does; a click under its left or right arrow, beside the level's colors, steps it that way as the arrow does.
 
 ## 2026-12-25

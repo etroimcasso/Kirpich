@@ -3,10 +3,10 @@
 // Which picture the game is drawn into, and what shares it.
 //
 // There are two pictures. The Game Boy's is 160 x 144 and holds every one-player screen. Two-player
-// play is drawn into a wider one, 256 x 144 (render/picture.h), from the music screen to the notice or
-// the title that ends it: the Game Boy's own screen, and beside it the side the opponent's field is
-// drawn on. A round is drawn at the left, beside that side; every other two-player screen stands alone
-// and is centered.
+// play is drawn into a wider one, 256 x 144 (render/picture.h), from the connection menu to the title
+// that ends it: the Game Boy's own screen, and beside it the side the opponent's field is drawn on. A
+// round is drawn at the left, beside that side; every other two-player screen stands alone and is
+// centered, so the window keeps one size from two-player Start to the title.
 //
 // The game state names the handler the NEXT tick runs, so it is not always the screen that is up. A
 // state whose handler has not run yet still shows the screen of the state before it, and the functions
@@ -26,15 +26,15 @@ enum class Picture : std::uint8_t {
     TWO_PLAYER,  // 256 x 144
 };
 
-// The picture the game is drawn into. TWO_PLAYER in every two-player state, the setup and result screens,
-// the dropped-link notice and the notice a removed player sees included; on the end-of-match screen and a
-// room's Room Updates, tie-breaker screen and choice screen; while a seated player watches a room's match
-// (SPECTATING); in the two game-over states while the round is a two-player one; under the settings
-// screen, or any screen it opens, over a paused two-player round or over a match being watched; and on the Room
-// menu, and another player's profile opened from it, while the menu was opened from the watched match or over the
-// host's paused round. GAME_BOY otherwise. The title screen, the connect screens - Host Room's page among them - a
-// room's lobby, the Room menu opened from it, and the profile screens are GAME_BOY whatever the title's cursor is
-// on.
+// The picture the game is drawn into. TWO_PLAYER from the connection menu - or the notice two-player Start
+// shows in its place while no username is set - to the title screen: the connect screens, Host Room's page
+// among them; the profile screens, the player's own and another player's; a room's lobby and the Room menu,
+// whatever it was opened over; the setup, match and result screens; the end-of-match screen and a room's Room
+// Updates, tie-breaker screen and choice screen; a seated player watching a room's match (SPECTATING); and the
+// dropped-link notice and the notice a removed player sees. In the two game-over states it is TWO_PLAYER while
+// the round is a two-player one, and under the settings screen, or any screen it opens, while they are over a
+// paused two-player round or a match being watched. GAME_BOY otherwise: the title screen whatever its cursor is
+// on, the first launch's question, and every one-player screen.
 [[nodiscard]] Picture pictureFor(const GameContext& game) noexcept;
 
 // Whether a two-player round's own screen is the one up - the field, the panel and the gauge - and so

@@ -95,6 +95,8 @@ The lobby, approved in the rows form, is the heading, the room's mode and count 
 
 **Select opens the Room menu** from the lobby, the host's and a joiner's alike ([The Room menu](#the-room-menu)).
 
+**The lobby is in the match's picture.** The lobby, the Room menu and another player's profile are centered in two-player play's wider picture, as the end-of-match screens are, so the window keeps its size between the lobby and a match: *"2P mode needs to have a fixed viewport size, it's really annoying how it keeps changing like this"* ([`multiplayer.md`](multiplayer.md#the-opponents-field-in-a-wider-picture)).
+
 **The page above the host's lobby.** Hosting a room, the host had nowhere to read what the joiners need: *"the "Host ROom" waiting page on the host side ... doesn't show you what the connection info is, needs an up arrow and a second page"*. Drawn and approved (*"yep that's all good"*), the host's lobby has a page above the roster holding the address, the port and the password as Host Game's waiting screen shows them, drawn by the same lines. Up from the roster's top, or a click on the page arrow, goes to it; Down, or the arrow under it, comes back. The page arrow stands above the heading: *"up arrow is in the wrong spot dude. It goes ABOVE the page header, like EVERYWHERE ELSE"*. The roster keeps its own arrows for scrolling when it overflows: *"the arrow you've placed above the user list is actualy something that should appear though, like up and down arrows for that list to scroll through it when it overflows"*.
 
 **A room shows no wins** on the lobby, the search screen or the confirm screen: a room has none.

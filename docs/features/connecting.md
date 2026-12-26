@@ -31,6 +31,10 @@ A field being written stays entered while the mouse moves: the keys go on writin
 
 Going back from the two screens that ask is a no, as B is.
 
+### The screens stand in the two-player picture
+
+Every screen here, from the connection menu to the music screen, is centered in two-player play's wider picture with black margins, as the music screen is, so the window widens once as two-player Start leaves the title and keeps that size until the title comes back ([`multiplayer.md`](multiplayer.md#the-opponents-field-in-a-wider-picture)).
+
 ### Hosting opens a setup screen first
 
 Picking Game opens a setup screen, and the waiting screen comes after it: *"when you select 'host ___' the screen that configures it should be the one that has this stuff … the waiting screen comes AFTER that"*. The setup screen began as *"'Open | Password' with entry, and a 'Start hosting' button"* — a `mode` row reading `open` or `password`, the password field (dimmed while open), and `start hosting` last. The on-screen word is **password**. Starting to host has since moved to the Game Rules page, which the setup screen's last row opens ([below](#game-rules-a-page-of-their-own-where-hosting-starts)). The waiting screen shows the address and port another copy dials, and the password while the host wants one, so the host can read them out.

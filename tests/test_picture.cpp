@@ -100,26 +100,23 @@ TEST(Picture, ARoomsEndOfMatchScreensTakeTheWiderPicture) {
     EXPECT_EQ(pictureFor(at(GameState::ROOM_CHOICE)), Picture::TWO_PLAYER);
 }
 
-// The Room menu, and another player's profile opened from it, take the picture of the screen the menu opened from:
-// the wide one over the watched match, the Game Boy's over the lobby. The player's own profile is the Game Boy's
-// whatever the menu last held.
-TEST(Picture, TheRoomMenuTakesThePictureItOpenedFrom) {
-    GameContext menu = at(GameState::ROOM_MENU);
-    menu.roomScreen.menu.returnTo = GameState::SPECTATING;
-    EXPECT_EQ(pictureFor(menu), Picture::TWO_PLAYER);
-    EXPECT_FALSE(twoPlayerRoundOnScreen(menu)) << "centered";
-    menu.roomScreen.menu.returnTo = GameState::ROOM_LOBBY;
-    EXPECT_EQ(pictureFor(menu), Picture::GAME_BOY);
+// The Room menu, and any profile, take the wide picture, centered, whatever the menu was opened over - the lobby,
+// the watched match or the host's round - and the player's own profile with them.
+TEST(Picture, TheRoomMenuAndAnyProfileTakeTheWiderPicture) {
+    for (const GameState from : {GameState::ROOM_LOBBY, GameState::SPECTATING, GameState::TWO_PLAYER_GAME}) {
+        GameContext menu              = at(GameState::ROOM_MENU);
+        menu.roomScreen.menu.returnTo = from;
+        EXPECT_EQ(pictureFor(menu), Picture::TWO_PLAYER) << static_cast<int>(from);
+        EXPECT_FALSE(twoPlayerRoundOnScreen(menu)) << "centered, " << static_cast<int>(from);
 
-    GameContext profile                  = at(GameState::PROFILE);
-    profile.roomScreen.menu.returnTo     = GameState::SPECTATING;
-    profile.profileScreen.viewingSeat    = 1;
-    EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER);
-    profile.roomScreen.menu.returnTo = GameState::ROOM_LOBBY;
-    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY);
-    profile.roomScreen.menu.returnTo = GameState::SPECTATING;
-    profile.profileScreen.viewingSeat.reset();
-    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
+        GameContext profile               = at(GameState::PROFILE);
+        profile.roomScreen.menu.returnTo  = from;
+        profile.profileScreen.viewingSeat = 1;
+        EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER) << static_cast<int>(from);
+        EXPECT_FALSE(twoPlayerRoundOnScreen(profile)) << "centered, " << static_cast<int>(from);
+        profile.profileScreen.viewingSeat.reset();
+        EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER) << "the player's own, " << static_cast<int>(from);
+    }
 }
 
 // Over the host's paused round the menu, and another player's profile opened from it, take the wide picture,
@@ -138,7 +135,7 @@ TEST(Picture, TheRoomMenuOverTheHostsRoundTakesTheWiderPicture) {
     EXPECT_FALSE(twoPlayerRoundOnScreen(profile)) << "centered";
     EXPECT_TRUE(kirpich::systems::roomMenuOverTwoPlayerRound(profile));
     profile.profileScreen.viewingSeat.reset();
-    EXPECT_EQ(pictureFor(profile), Picture::GAME_BOY) << "the player's own";
+    EXPECT_EQ(pictureFor(profile), Picture::TWO_PLAYER) << "the player's own";
     EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(profile));
 
     for (const GameState from : {GameState::ROOM_LOBBY, GameState::SPECTATING}) {
@@ -151,20 +148,39 @@ TEST(Picture, TheRoomMenuOverTheHostsRoundTakesTheWiderPicture) {
     EXPECT_FALSE(kirpich::systems::roomMenuOverTwoPlayerRound(round)) << "the round itself";
 }
 
-// The title screen's two-player flag is its cursor, so it says nothing about the picture.
-TEST(Picture, TheScreensBeforeAMatchTakeTheGameBoys) {
+// The title screen's two-player flag is its cursor, so it says nothing about the picture: the title, the first
+// launch's question, the copyright screen and one-player play are the Game Boy's with it on either.
+TEST(Picture, TheScreensBeforeTwoPlayerStartTakeTheGameBoys) {
     for (const bool cursorOnTwoPlayers : {false, true}) {
         for (const GameState state :
-             {GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::HOST_WAITING,
-              GameState::GAME_RULES, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
-              GameState::JOIN_CONFIRM, GameState::PROFILE, GameState::EDIT_PROFILE,
-              GameState::ICON_EDITOR, GameState::ICON_LIBRARY, GameState::USERNAME_REQUIRED,
-              GameState::HOST_ROOM_SETUP, GameState::ROOM_LOBBY, GameState::NORMAL_GAMEPLAY}) {
+             {GameState::FIRST_LAUNCH, GameState::INIT_COPYRIGHT, GameState::COPYRIGHT_SCREEN,
+              GameState::INIT_TITLE_SCREEN, GameState::TITLE_SCREEN, GameState::NORMAL_GAMEPLAY}) {
             EXPECT_EQ(pictureFor(at(state, cursorOnTwoPlayers)), Picture::GAME_BOY)
                 << static_cast<int>(state);
         }
     }
     EXPECT_EQ(pictureFor(GameContext{}), Picture::GAME_BOY) << "boot";
+}
+
+// From two-player Start every screen is in the wide picture, so the window keeps its size to the title: the
+// connection menu or the username notice shown in its place, every connect screen, the profile screens, a room's
+// lobby and the Room menu. None of them is a round, so each stands centered with no opponent's field beside it.
+TEST(Picture, EveryScreenFromTwoPlayerStartTakesTheWiderPicture) {
+    for (const bool cursorOnTwoPlayers : {false, true}) {
+        for (const GameState state :
+             {GameState::CONNECT_MENU, GameState::CONNECT_DIRECT, GameState::CONNECT_SEARCH,
+              GameState::HOST_SETUP, GameState::HOST_ROOM_SETUP, GameState::HOST_WAITING,
+              GameState::GAME_RULES, GameState::HOST_APPROVAL, GameState::JOIN_WAITING,
+              GameState::JOIN_CONFIRM, GameState::USERNAME_REQUIRED, GameState::PROFILE,
+              GameState::EDIT_PROFILE, GameState::ICON_EDITOR, GameState::ICON_LIBRARY,
+              GameState::ROOM_LOBBY, GameState::ROOM_MENU}) {
+            const GameContext game  = at(state, cursorOnTwoPlayers);
+            const bool        round = twoPlayerRoundOnScreen(game);
+            EXPECT_EQ(pictureFor(game), Picture::TWO_PLAYER) << static_cast<int>(state);
+            EXPECT_FALSE(round) << static_cast<int>(state);
+            EXPECT_EQ(kirpich::render::screenOffsetX(kTwoPlayerPicture, round), 48) << static_cast<int>(state);
+        }
+    }
 }
 
 // The curtain's two states are shared with one-player play.
