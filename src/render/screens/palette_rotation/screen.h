@@ -16,8 +16,8 @@
 //
 // While Select is held (RotationScreenState::previewing) the held preview takes the screen: the
 // backdrop with a brick wall down each edge (PreviewBackdrop), and a layer keyed `rotation-preview`
-// holding the heading, the palette editor's words and pieces (PalettePreview) and the `level` item
-// (LevelSelector) for RotationScreenState::previewLevel. It draws through the rotation set,
+// holding the heading, the palette editor's words and pieces (PalettePreview) and the `level` item,
+// PalettePreview's shared selector, for RotationScreenState::previewLevel. It draws through the rotation set,
 // kRotationRamp, which holds the mode's palette at that level while the preview is up
 // (systems/frame_palette.h) - or through the player's palette while the mode is `off`. Laid out in
 // pixels by layout.h beside this file.

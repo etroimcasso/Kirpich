@@ -30,7 +30,6 @@
 #include "render/components/arrow.h"
 #include "render/components/backdrop.h"
 #include "render/components/glyphs.h"
-#include "render/components/level_selector.h"
 #include "render/components/palette_preview.h"
 #include "render/components/preview_backdrop.h"
 #include "render/components/yes_no_question.h"
@@ -1114,12 +1113,13 @@ TEST(RotationEditor, ACellsParts) {
                                                             kAtlas, kPlayerRamp),
                           number);
         }
+        // The arrows stand exactly where the palette walk can step from the entered number.
         const auto left  = named(content, "rotation-editor-number-left");
         const auto right = named(content, "rotation-editor-number-right");
         EXPECT_EQ(left.has_value(),
-                  kirpich::systems::enteredNumberCanStep(ui, &probe.palettes, -1));
+                  ui.entering && kirpich::systems::nextPaletteChoice(ui.entered, &probe.palettes, -1).has_value());
         EXPECT_EQ(right.has_value(),
-                  kirpich::systems::enteredNumberCanStep(ui, &probe.palettes, +1));
+                  ui.entering && kirpich::systems::nextPaletteChoice(ui.entered, &probe.palettes, +1).has_value());
         if (left) {
             EXPECT_EQ(left->x, layout::cellX(ui.level) + layout::kCellLeftArrowDx);
             EXPECT_EQ(left->y, layout::cellY(ui.level));
@@ -1434,9 +1434,8 @@ TEST(RotationEditor, ThePreviewShowsTheLevelAsEveryPreviewDoes) {
 
         expectSprites(content,
                       kirpich::render::Glyphs(std::to_string(level),
-                                              kirpich::render::kPalettePreviewLevelX +
-                                                  kirpich::render::kLevelSelectorNumberDx,
-                                              kirpich::render::kPalettePreviewLevelY, 8, kAtlas,
+                                              kirpich::render::kPalettePreviewLevelLayout.valueX,
+                                              kirpich::render::kPalettePreviewLevelLayout.y, 8, kAtlas,
                                               kRotationRamp),
                       "the level's number");
         EXPECT_EQ(named(content, "preview-level-left").has_value(), level > 0);
@@ -2244,8 +2243,10 @@ TEST(RotationEditor, AClickOnAnActionActsAndOnACellEntersIt) {
 }
 
 // With a number entered: a click on its left or right arrow steps it one stop and on its up or down arrow ten; a
-// click on its cell stays in it; the right button puts it back without leaving; and a click anywhere else keeps it
-// and then acts where it landed.
+// click anywhere else on its cell cycles it to the next stop, as a click on any selector's words does - an arrow's
+// column steps on the whole of the cell, the swatch's line too - and from the walk's last stop back to the first
+// ramp; the right button puts it back without leaving; and a click anywhere else keeps it and then acts where it
+// landed.
 TEST(RotationEditor, TheMouseOnAnEnteredNumber) {
     Probe probe;
     probe.rotations.working.levels[2] = rampColors(5);
@@ -2266,8 +2267,19 @@ TEST(RotationEditor, TheMouseOnAnEnteredNumber) {
     EXPECT_EQ(probe.rotations.working.levels[2], rampColors(5)) << "the left arrow, one back";
 
     mouseFrame(s, clickAt(x + layout::kCellLevelDx, y));
-    EXPECT_TRUE(s.ui().entering) << "a click on its own cell stays in it";
-    EXPECT_EQ(s.sound(), SquareSfxId::NONE) << "and keeps nothing: keeping would cue";
+    EXPECT_TRUE(s.ui().entering) << "a click on its own cell's words stays in it";
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(6)) << "and cycles it to the next stop";
+    EXPECT_EQ(s.sound(), SquareSfxId::TINK);
+    mouseFrame(s, clickAt(x + layout::kCellRightArrowDx, layout::cellSwatchY(2)));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(7)) << "the right arrow's column on the swatch's line";
+    mouseFrame(s, clickAt(x + layout::kCellLeftArrowDx, layout::cellSwatchY(2)));
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(6)) << "the left arrow's column on the swatch's line";
+
+    s.ui().entered = PaletteChoice{.custom = true, .value = 7};  // the probe's last saved palette
+    mouseFrame(s, clickAt(cellNumberX(2), y));
+    EXPECT_TRUE(s.ui().entering);
+    EXPECT_EQ(s.ui().entered, (PaletteChoice{.custom = false, .value = 0})) << "the last stop cycles to the first ramp";
+    EXPECT_EQ(probe.rotations.working.levels[2], rampColors(0));
 
     mouseFrame(s, clickAt(x + layout::kCellRightArrowDx, y));
     mouseFrame(s, rightClickAt(100, 100));

@@ -86,7 +86,7 @@ inline constexpr int kCellNumberMaxGlyphs = 3;
 inline constexpr int kCellRightArrowDx    = 64;
 
 // The entered number's up and down arrows, for its ten-steps, centered over and under the number's
-// field. They stand where the cells' ink leaves room rather than a whole glyph clear: the rows are
+// field (cellSelectorLayout, below). They stand where the cells' ink leaves room rather than a whole glyph clear: the rows are
 // closer together than a glyph's height above and below a number. A glyph inks rows 0 to 6 of its
 // cell. The selector turned up inks rows 3 to 6, and turned down rows 1 to 4. So the up arrow's cell
 // starts a glyph above the number and the down arrow's a row short of a glyph below it, and each
@@ -185,20 +185,25 @@ inline constexpr int kCellBandRise = 2;
     return std::nullopt;
 }
 
-// Which of an entered number's four arrows, standing in level `level`'s cell, is under the point (x, y), as the step
-// it makes on the palette walk: -1 the left arrow, +1 the right, +10 the up and -10 the down. Each is a glyph square,
-// found whether or not it is drawn; a step that cannot move is an end stop.
+// How many stops of the palette walk Up and Down, and the up and down arrows, move an entered number.
 inline constexpr int kNumberTenStep = 10;
 
-[[nodiscard]] constexpr std::optional<int> numberArrowAt(std::size_t level, int x, int y) noexcept {
-    const auto on = [x, y](int ax, int ay) { return x >= ax && x < ax + kGlyph && y >= ay && y < ay + kGlyph; };
-    const int  cx = cellX(level);
-    const int  cy = cellY(level);
-    if (on(cx + kCellLeftArrowDx, cy)) return -1;
-    if (on(cx + kCellRightArrowDx, cy)) return +1;
-    if (on(cx + kCellVerticalArrowDx, cy + kCellUpArrowDy)) return +kNumberTenStep;
-    if (on(cx + kCellVerticalArrowDx, cy + kCellDownArrowDy)) return -kNumberTenStep;
-    return std::nullopt;
+// Level `level`'s cell while its number is entered, as the shared selector (render/components/selector.h): the
+// level's digit and colon its label, the number its option, an arrow either side of the number, and an arrow over
+// and under it. The mouse reads its arrows through the same layout (systems/selector.h's selectorClick).
+[[nodiscard]] constexpr SelectorLayout cellSelectorLayout(std::size_t level) noexcept {
+    const int x = cellX(level);
+    const int y = cellY(level);
+    return SelectorLayout{
+        .labelX      = x + kCellLevelDx,
+        .leftArrowX  = x + kCellLeftArrowDx,
+        .valueX      = x + kCellNumberDx,
+        .rightArrowX = x + kCellRightArrowDx,
+        .y           = y,
+        .arrowZ      = kArrowZ,
+        .upArrow     = SelectorArrowSpot{.x = x + kCellVerticalArrowDx, .y = y + kCellUpArrowDy},
+        .downArrow   = SelectorArrowSpot{.x = x + kCellVerticalArrowDx, .y = y + kCellDownArrowDy},
+    };
 }
 
 // The rows above the grid.
@@ -262,12 +267,14 @@ static_assert(spotAt(0, kPresetY) == kirpich::RotationEditorSpot{.row = kirpich:
                       kirpich::RotationEditorSpot{.row = kirpich::RotationEditorRow::LEVELS, .level = 0} &&
                   !spotAt(0, kHeadingY) && !spotAt(0, kClearY + kGlyph) && !spotAt(kScreenWidth, kPresetY),
               "the mouse finds each row and cell on its band");
-static_assert(numberArrowAt(3, cellX(3) + kCellLeftArrowDx, cellY(3)) == -1 &&
-                  numberArrowAt(3, cellX(3) + kCellRightArrowDx + kGlyph - 1, cellY(3)) == +1 &&
-                  numberArrowAt(3, cellX(3) + kCellVerticalArrowDx, cellY(3) + kCellUpArrowDy) == +kNumberTenStep &&
-                  numberArrowAt(3, cellX(3) + kCellVerticalArrowDx, cellY(3) + kCellDownArrowDy + kGlyph - 1) ==
-                      -kNumberTenStep &&
-                  !numberArrowAt(3, cellX(3) + kCellNumberDx, cellY(3)),
+static_assert(selectorClickStep(cellSelectorLayout(3), cellX(3) + kCellLeftArrowDx) == -1 &&
+                  selectorClickStep(cellSelectorLayout(3), cellX(3) + kCellRightArrowDx + kGlyph - 1) == +1 &&
+                  selectorArrowAt(cellSelectorLayout(3), cellX(3) + kCellVerticalArrowDx, cellY(3) + kCellUpArrowDy) ==
+                      +1 &&
+                  selectorArrowAt(cellSelectorLayout(3), cellX(3) + kCellVerticalArrowDx,
+                                  cellY(3) + kCellDownArrowDy + kGlyph - 1) == -1 &&
+                  selectorClickStep(cellSelectorLayout(3), cellX(3) + kCellNumberDx) == 0 &&
+                  selectorArrowAt(cellSelectorLayout(3), cellX(3) + kCellNumberDx, cellY(3)) == 0,
               "the mouse finds each of an entered number's arrows on its square");
 
 // The name screen.

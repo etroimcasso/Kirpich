@@ -28,8 +28,8 @@ Layers DisplaySettingsScreen(const kirpich::DisplaySettingsState& ui, const kirp
     // A row as its selector, reading `option`, with the options the settings give it (displayRowOptions).
     const auto row = [&](kirpich::DisplaySettingsRow which, std::string_view label, std::string_view option) {
         const kirpich::DisplayRowOptions options = kirpich::displayRowOptions(s, which, twoPlayerPicture);
-        return Selector(selectorLayout(which), label, option, options.index, options.count, options.locked, atlas,
-                        index);
+        return Selector(selectorLayout(which), label, option, options.index, options.count,
+                        {.locked = options.locked}, atlas, index);
     };
     const auto optionOf = [&](kirpich::DisplaySettingsRow which, const auto& options) {
         return options[static_cast<std::size_t>(kirpich::displayRowOptions(s, which, twoPlayerPicture).index)];

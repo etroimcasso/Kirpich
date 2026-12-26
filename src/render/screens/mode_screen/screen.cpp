@@ -27,7 +27,7 @@ Layers ModeScreen(const kirpich::ScreenUiState& ui, const systems::ModeScreenWir
         SpriteLayer("mode-content", kContentZ, {
             Glyphs(content.title, titleX(content.title.size()), kTitleY, kPitch, atlas, ramp),
             Selector(kEnableRowLayout, kEnableLabel, enableOption(enabled), enableIndex(enabled), kEnableOptionCount,
-                     /*locked=*/false, atlas, ramp),
+                     {}, atlas, ramp),
             BodyLines(content.body, kBodyFirstLine, kBodyRows, atlas, ramp),
             wiring.preview ? wiring.preview(atlas, ramp) : Sprites{},
             BackButton(ui.modeScreenMouseHere, atlas, ramp),

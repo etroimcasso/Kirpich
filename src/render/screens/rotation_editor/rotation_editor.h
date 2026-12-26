@@ -28,12 +28,12 @@
 //
 // An action that would change nothing is an end stop: it asks nothing and cues nothing.
 //
-// While a number is entered, Left and Right step it one stop along the palette walk
-// (systems/palette_walk.h) - the eighty ramps, then the player's saved palettes - and Up and Down ten
-// stops, repeating while held on the game's own key repeat. A ten-step clamps: it runs as far as the
-// walk goes and stops at its end. Every step copies that stop's colors into the level and writes the
-// rotations out through the wiring's `save`. A keeps the number; B puts back the palette the level wore
-// when it was entered.
+// While a number is entered it is the shared selector (systems/selector.h) over the palette walk
+// (systems/palette_walk.h) - the eighty ramps, then the player's saved palettes. Left and Right step it
+// one stop and Up and Down ten, repeating while held on the game's own key repeat. A ten-step clamps: it
+// runs as far as the walk goes and stops at its end. Every change copies that stop's colors into the
+// level and writes the rotations out through the wiring's `save`. A keeps the number; B puts back the
+// palette the level wore when it was entered.
 //
 // The name screen is one text field (systems/text_field.h) of seven places on kNameWheel, walked
 // TextFieldEntry::IN_ORDER, so the pad writes it as it does a top-score name and the keyboard types into
@@ -53,8 +53,8 @@
 // click on the preset row is its selector's click - an arrow steps that way, anywhere else on the row moves to the
 // next stop, from slot 99 back to `hotter` - a click on an action does what A does there, and a click on a cell
 // enters its number. While a number is entered a click on one of its four arrows steps it as that direction does,
-// a click on its cell stays in it, the right button puts it back as B does, and a click anywhere else keeps it, as
-// A does, and then acts where it landed; moving the mouse leaves the number entered and draws the cursor where the
+// a click anywhere else on its cell cycles it to the next stop, from the last back to the first ramp, the right
+// button puts it back as B does, and a click anywhere else keeps it, as A does, and then acts where it landed; moving the mouse leaves the number entered and draws the cursor where the
 // next click lands. The back arrow at the top left, drawn while the mouse is over the editor, leaves the screen, as
 // does the right button while nothing is entered. The name screen and the questions take the mouse as every name
 // screen and question does; the held preview takes none.
@@ -121,11 +121,6 @@ void openRotationEditor(GameContext& game, const CustomRotations* rotations);
                                                               const CustomRotations&      rotations,
                                                               const CustomPalettes*       palettes,
                                                               std::size_t level) noexcept;
-
-// Whether the entered number has a stop one step in `delta`'s direction on the palette walk. False
-// while no number is entered. The screen's step and its arrows both ask this.
-[[nodiscard]] bool enteredNumberCanStep(const RotationEditorState& ui, const CustomPalettes* palettes,
-                                        int delta) noexcept;
 
 // One frame: blink the cursor, record whether Select is held as RotationEditorState::previewing, and bring
 // the mouse's presence up to date. While Select is held the held preview's table runs in the walk and nothing

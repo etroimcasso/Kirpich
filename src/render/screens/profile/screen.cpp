@@ -4,7 +4,6 @@
 #include <string>
 #include <string_view>
 
-#include "render/components/arrow.h"
 #include "render/components/back_button.h"
 #include "render/components/backdrop.h"
 #include "render/components/background_layer.h"
@@ -15,6 +14,7 @@
 #include "render/components/profile_icon.h"
 #include "render/components/question_mark.h"
 #include "render/components/role_face.h"
+#include "render/components/selector.h"
 #include "render/components/sprite_layer.h"
 #include "render/components/text_field.h"
 #include "render/screens/profile/layout.h"
@@ -100,21 +100,12 @@ std::array<FigureRow, kFigureRows> pageRows(ProfilePage page, const ProfileFigur
              {kRoundsLabel, std::to_string(f.twoPlayerRounds)}}};
 }
 
-// The page's word, underlined, with an arrow either side where another page lies.
+// The page's word as the shared selector draws it, with no label: underlined, with an arrow either side where
+// another page lies.
 Sprites PageSelector(ProfilePage page, bool singlePlayerShown, const TileAtlas& atlas, std::uint8_t ramp) {
-    const std::string_view word = pageWord(page);
-    Sprites out = Glyphs(word, centeredX(word), kGroupLineY, kGlyph, atlas, ramp,
-                         GlyphUnderline{.offset = kAllTimeLineOffset});
-    const auto add = [&out](const Sprites& part) { out.insert(out.end(), part.begin(), part.end()); };
-    if (kirpich::pageCanStep(page, singlePlayerShown, -1)) {
-        add(Arrow("profile-page-left", pageLeftArrowX(page), kGroupLineY, ArrowDirection::LEFT, kProfileArrowZ,
-                  atlas, ramp));
-    }
-    if (kirpich::pageCanStep(page, singlePlayerShown, +1)) {
-        add(Arrow("profile-page-right", pageRightArrowX(page), kGroupLineY, ArrowDirection::RIGHT,
-                  kProfileArrowZ, atlas, ramp));
-    }
-    return out;
+    const kirpich::ProfilePagePlace place = kirpich::profilePagePlace(page, singlePlayerShown);
+    return Selector(pageSelectorLayout(page), {}, pageWord(page), place.index, place.count,
+                    {.underline = GlyphUnderline{.offset = kAllTimeLineOffset}, .key = "profile-page"}, atlas, ramp);
 }
 
 Sprites PageRows(ProfilePage page, const ProfileFigures& figures, const TileAtlas& atlas, std::uint8_t ramp) {
@@ -149,17 +140,11 @@ retropp::DrawLayer Profile(const ProfileScreenState& ui, const ProfileSubject& s
         });
 }
 
-// The setting's value under its row, and the one arrow on the side it can step to: right while it is off, left
-// while it is on.
-Sprites HideStatsValue(bool hidden, const TileAtlas& atlas, std::uint8_t ramp) {
-    Sprites out = Glyphs(hidden ? kOnWord : kOffWord, kHideStatsValueX, kHideStatsValueY, kGlyph, atlas, ramp);
-    const Sprites arrow =
-        hidden ? Arrow("profile-hide-stats-left", kHideStatsLeftArrowX, kHideStatsValueY, ArrowDirection::LEFT,
-                       kProfileArrowZ, atlas, ramp)
-               : Arrow("profile-hide-stats-right", kHideStatsRightArrowX, kHideStatsValueY, ArrowDirection::RIGHT,
-                       kProfileArrowZ, atlas, ramp);
-    out.insert(out.end(), arrow.begin(), arrow.end());
-    return out;
+// The setting as the shared selector draws it: its word on the row's line, and its value, `off` or `on`, on the
+// line under it with the one arrow on the side it can step to.
+Sprites HideStatsSelector(bool hidden, const TileAtlas& atlas, std::uint8_t ramp) {
+    return Selector(kHideStatsLayout, kHideStatsWord, hidden ? kOnWord : kOffWord, hidden ? 1 : 0, 2,
+                    {.key = "profile-hide-stats"}, atlas, ramp);
 }
 
 retropp::DrawLayer EditMenu(const ProfileScreenState& ui, bool hideSinglePlayerStats, bool blinkOn,
@@ -174,8 +159,7 @@ retropp::DrawLayer EditMenu(const ProfileScreenState& ui, bool hideSinglePlayerS
             Row(kUserIconHeading, kUserIconHeadingY, atlas, ramp),
             MenuRow(kIconEditorWord, EditProfileRow::ICON_EDITOR, atlas, ramp),
             MenuRow(kIconLibraryWord, EditProfileRow::ICON_LIBRARY, atlas, ramp),
-            MenuRow(kHideStatsWord, EditProfileRow::HIDE_STATS, atlas, ramp),
-            HideStatsValue(hideSinglePlayerStats, atlas, ramp),
+            HideStatsSelector(hideSinglePlayerStats, atlas, ramp),
             MenuRow(kExitWord, EditProfileRow::EXIT, atlas, ramp),
             Cursor(blinkOn, editRowY(row), atlas, ramp, editRowIndent(row)),
         });

@@ -84,7 +84,7 @@ Sprites PresetSelector(RotationChoice preset, const kirpich::CustomRotations& ro
                         !rotations.slots[preset.slot - 1].present);
     const systems::WalkPlace place = systems::rotationEditorPresetPlace(preset, &rotations);
     return Selector(kPresetLayout, "preset", systems::rotationPresetText(preset, rotations), place.index,
-                    place.count, /*locked=*/false, atlas, ramp, /*optionDimmed=*/empty);
+                    place.count, {.option = empty ? SelectorInk::DIM : SelectorInk::INK}, atlas, ramp);
 }
 
 // One action's label, dimmed while the action can do nothing.

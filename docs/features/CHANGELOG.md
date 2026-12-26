@@ -8,8 +8,13 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-26
+
+- **Palette rotation** ✅ → ✅ — the rotation editor's open level number and the **Level** item under every held preview are the selector every option row is. With a level's number open, a click anywhere on its cell away from its arrows moves it to the next palette, from the last back to the first ramp, as a click on any selector's words does; a click under its left or right arrow, beside the level's colors, steps it that way as the arrow does.
+
 ## 2026-12-25
 
+- **Player profile** ✅ → ✅ — **Hide My 1P Stats** and the Profile screen's page word are the selector every option row is. A click where **Hide My 1P Stats** has no arrow does nothing; a click on its drawn arrow steps it, and a click on its words gives it its other value as before.
 - **Player profile** ✅ → ✅ — both answers to **Import Where?** ask first while the canvas is not saved: **Your Icon Is Not Saved**, under **Import Icon**; **No** returns to the question.
 
 ## 2026-12-24

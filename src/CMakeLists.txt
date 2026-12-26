@@ -102,7 +102,6 @@ add_library(kirpich-lib STATIC
     render/components/palette_preview.cpp
     render/components/preview_backdrop.cpp
     render/components/color_swatch.cpp
-    render/components/level_selector.cpp
     render/components/yes_no_question.cpp
     render/components/back_button.cpp
     render/components/forward_button.cpp

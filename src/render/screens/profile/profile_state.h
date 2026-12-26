@@ -32,13 +32,30 @@ enum class ProfilePage : std::uint8_t { SINGLE_PLAYER, ALL_TIME, MULTIPLAYER };
 
 inline constexpr int kProfilePageCount = static_cast<int>(ProfilePage::MULTIPLAYER) + 1;
 
-// Whether the page can step `delta` pages (negative is left) from `page`: the first and the last are end stops,
-// and with the one-player figures hidden (`singlePlayerShown` false) there is no SINGLE_PLAYER page, so ALL_TIME
-// is the first. The step and the arrows both ask this.
-[[nodiscard]] constexpr bool pageCanStep(ProfilePage page, bool singlePlayerShown, int delta) noexcept {
-    const int next  = static_cast<int>(page) + delta;
-    const int first = singlePlayerShown ? 0 : static_cast<int>(ProfilePage::ALL_TIME);
-    return next >= first && next < kProfilePageCount;
+// Where a page stands among the pages there are, as the page row's selector reads it: `index` of `count`. With the
+// one-player figures hidden (`singlePlayerShown` false) there is no SINGLE_PLAYER page, so ALL_TIME is the first
+// and the count is two. The row's picture and its step both read it, so an arrow stands exactly where a press
+// would move.
+struct ProfilePagePlace {
+    int index = 0;
+    int count = kProfilePageCount;
+
+    friend constexpr bool operator==(const ProfilePagePlace&, const ProfilePagePlace&) = default;
+};
+
+[[nodiscard]] constexpr int firstProfilePage(bool singlePlayerShown) noexcept {
+    return singlePlayerShown ? 0 : static_cast<int>(ProfilePage::ALL_TIME);
+}
+
+// The place of `page`, which must be one of the pages there are.
+[[nodiscard]] constexpr ProfilePagePlace profilePagePlace(ProfilePage page, bool singlePlayerShown) noexcept {
+    const int first = firstProfilePage(singlePlayerShown);
+    return {.index = static_cast<int>(page) - first, .count = kProfilePageCount - first};
+}
+
+// The page at place `index`, which must be inside the count.
+[[nodiscard]] constexpr ProfilePage profilePageAt(int index, bool singlePlayerShown) noexcept {
+    return static_cast<ProfilePage>(index + firstProfilePage(singlePlayerShown));
 }
 
 struct ProfileScreenState {

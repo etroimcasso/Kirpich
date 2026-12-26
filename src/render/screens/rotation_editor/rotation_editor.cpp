@@ -261,36 +261,37 @@ void choose(GameContext& game, const RotationWiring& wiring, const CustomPalette
 // How many stops of the palette walk Up and Down move an entered number: the up and down arrows' step.
 constexpr int kNumberTenStep = layout::kNumberTenStep;
 
-// `delta` stops along the palette walk (negative is back), from where the entered number stands -
-// never from a stop read back off the level's colors, which would put a slot holding a ramp's colors
-// back on that ramp and leave every slot after it out of reach. A move of several stops clamps: it
-// runs as far as the walk goes and stops at its end, and is an end stop only when it cannot move at
-// all.
-void stepNumber(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes,
-                int delta) {
+// The entered number is the shared selector over the palette walk, its index the place where the entered
+// number stands (paletteWalkPlaceOf) - never a stop read back off the level's colors, which would put a slot
+// holding a ramp's colors back on that ramp and leave every slot after it out of reach. A press steps it,
+// clamped as the selector clamps; a click on its words cycles it. On a change the stop it lands on gives the
+// level its colors and the rotations are written.
+void changeNumber(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes,
+                  SelectorInput input) {
     RotationEditorState& ui = game.rotationEditor;
     if (wiring.rotations == nullptr) {
         return;
     }
-    const int                    direction = delta < 0 ? -1 : +1;
-    std::optional<PaletteChoice> target;
-    std::optional<PaletteChoice> at = ui.entered;
-    for (int i = 0; i < (delta < 0 ? -delta : delta); ++i) {
-        const std::optional<PaletteChoice> next = nextPaletteChoice(at, palettes, direction);
-        if (!next) {
-            break;
-        }
-        target = next;
-        at     = next;
+    const PaletteWalkPlace place = paletteWalkPlaceOf(ui.entered, palettes);
+    int                    index = place.index;
+    if (!changeSelector(game, index, place.count, input)) {
+        return;
     }
+    // A change always leaves the place it started from, and only that place - the `C` alone - is off the walk, so
+    // the selector lands on a stop.
+    const std::optional<PaletteChoice> target = paletteChoiceAtPlaceOf(!ui.entered.has_value(), palettes, index);
     if (!target) {
         return;
     }
     ui.entered = target;
-    wiring.rotations->working.levels[ui.level] =
-        colorsOf(*target, palettes != nullptr ? *palettes : kNoPalettes);
+    wiring.rotations->working.levels[ui.level] = colorsOf(*target, palettes != nullptr ? *palettes : kNoPalettes);
     writeDocument(wiring);
-    cue(game, SquareSfxId::TINK);
+}
+
+// `delta` stops along the palette walk (negative is back), clamped at its ends.
+void stepNumber(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes,
+                int delta) {
+    changeNumber(game, wiring, palettes, selectorPress(delta));
 }
 
 void keepNumber(GameContext& game) {
@@ -422,16 +423,19 @@ void clickSpot(GameContext& game, const RotationWiring& wiring, const CustomPale
     choose(game, wiring, palettes);
 }
 
-// The mouse while a number is entered. The right button puts the number back, as B does. A click on one of the
-// entered cell's arrows steps the number that way, and a click on the cell itself stays in it; a click anywhere
-// else keeps the number, as A does, then acts where it landed. Moving leaves the number entered and points the
-// cursor where the next click lands. Answers whether one of its buttons was the frame's.
+// The mouse while a number is entered, the cell being its selector (layout::cellSelectorLayout). The right button
+// puts the number back, as B does. A click on one of the number's four arrows steps it that way - one stop left or
+// right, ten up or down - and a click anywhere else on its cell cycles it to the next stop, as a click on any
+// selector's words does; a click anywhere else keeps the number, as A does, then acts where it landed. Moving leaves
+// the number entered and points the cursor where the next click lands. Answers whether one of its buttons was the
+// frame's.
 bool enteredPointerFrame(GameContext& game, const RotationWiring& wiring, const CustomPalettes* palettes) {
-    RotationEditorState&                    ui    = game.rotationEditor;
-    const PointerState&                     mouse = game.joypad.pointer;
-    const int                               x     = mouse.cursor.x;
-    const int                               y     = mouse.cursor.y;
-    const std::optional<RotationEditorSpot> over  = layout::spotAt(x, y);
+    RotationEditorState&                    ui     = game.rotationEditor;
+    const PointerState&                     mouse  = game.joypad.pointer;
+    const int                               x      = mouse.cursor.x;
+    const int                               y      = mouse.cursor.y;
+    const std::optional<RotationEditorSpot> over   = layout::spotAt(x, y);
+    const render::SelectorLayout            number = layout::cellSelectorLayout(ui.level);
     const RotationEditorSpot entered{.row = RotationEditorRow::LEVELS, .level = ui.level};
     if (mouse.rightClicked) {
         ui.pointed.reset();
@@ -440,11 +444,9 @@ bool enteredPointerFrame(GameContext& game, const RotationWiring& wiring, const 
     }
     if (mouse.clicked) {
         ui.pointed.reset();
-        if (const std::optional<int> step = layout::numberArrowAt(ui.level, x, y)) {
-            stepNumber(game, wiring, palettes, *step);
-            return true;
-        }
-        if (over == entered) {
+        // An up or a down arrow can stand in the band of the cell above or below, so the arrows are found first.
+        if (render::selectorArrowAt(number, x, y) != 0 || over == entered) {
+            changeNumber(game, wiring, palettes, selectorClick(number, x, y, layout::kNumberTenStep));
             return true;
         }
         keepNumber(game);
@@ -454,7 +456,7 @@ bool enteredPointerFrame(GameContext& game, const RotationWiring& wiring, const 
         return true;
     }
     if (mouse.moved) {
-        const bool onArrow = layout::numberArrowAt(ui.level, x, y).has_value();
+        const bool onArrow = render::selectorArrowAt(number, x, y) != 0;
         ui.pointed         = !over || *over == entered || onArrow ? std::nullopt : over;
         if (ui.pointed) {
             showRowCursor(game);
@@ -495,13 +497,12 @@ bool pointerFrame(GameContext& game, const RotationWiring& wiring, const CustomP
 
 // ── The held preview ──────────────────────────────────────────────────────────────────────────────
 
+// The held preview's `level` item is the shared selector over the ten levels; the cursor follows it.
 void stepPreviewLevel(GameContext& game, int delta) {
-    const int next = static_cast<int>(game.rotationEditor.level) + delta;
-    if (next < 0 || next >= static_cast<int>(kRotationLevelCount)) {
-        return;
+    int index = game.rotationEditor.level;
+    if (changeSelector(game, index, static_cast<int>(kRotationLevelCount), selectorPress(delta))) {
+        game.rotationEditor.level = static_cast<std::uint8_t>(index);
     }
-    game.rotationEditor.level = static_cast<std::uint8_t>(next);
-    cue(game, SquareSfxId::TINK);
 }
 
 // ── The tables ────────────────────────────────────────────────────────────────────────────────────
@@ -714,11 +715,6 @@ std::optional<PaletteChoice> levelPaletteChoice(const RotationEditorState& ui,
         return ui.entered;
     }
     return paletteChoiceOfColors(rotations.working.levels[level], palettes);
-}
-
-bool enteredNumberCanStep(const RotationEditorState& ui, const CustomPalettes* palettes,
-                          int delta) noexcept {
-    return ui.entering && nextPaletteChoice(ui.entered, palettes, delta).has_value();
 }
 
 void rotationEditor(GameContext& game, const SettingsWiring& settings,

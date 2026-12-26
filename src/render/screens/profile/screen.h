@@ -9,7 +9,8 @@
 //                      role they take (RoleFace) while they have none of their own, or a question mark
 //                      (QuestionMark) while they have set no username, whatever icon they have; `username`
 //                      and their name, or `player` while they have none; the page's word, centered and
-//                      underlined, with an arrow either side where another page lies; the page's four
+//                      underlined, with an arrow either side where another page lies (Selector, with no
+//                      label); the page's four
 //                      figures; and, on the player's own profile, `edit profile` with the cursor before it.
 //                      The back arrow (BackButton) is at the top left while the mouse is here.
 //
@@ -21,7 +22,7 @@
 //                      and while they hide their one-player figures it has no single player page.
 //   EDIT_PROFILE       The `edit profile` heading over `username`, then the heading `user icon` over
 //                      `icon editor` and `icon library`, then `hide my 1p stats` and on the line under it its value, `off` or
-//                      `on`, with an arrow on the side it can step to (Arrow), in the columns the Game Rules
+//                      `on`, with an arrow on the side it can step to (Selector), in the columns the Game Rules
 //                      page puts a rule's, then `exit`, with the cursor before the row it is on, and the back
 //                      arrow as the profile has it.
 //   USERNAME_REQUIRED  The notice: its two sentences, centered (NoticeLines), over the presses that answer

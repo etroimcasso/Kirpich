@@ -7,9 +7,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "render/palettes.h"
 #include "state/custom_palettes.h"
@@ -268,4 +270,79 @@ TEST(PaletteWalk, TheStopAtAPlaceIsTheStopWhosePlaceItIs) {
     EXPECT_EQ(paletteChoiceAtPlace(Settings{.shadeRamp = 3}, &p, kRamps), slot(1)) << "on the walk, no off-walk place";
     EXPECT_EQ(paletteChoiceAtPlace(Settings{.shadeRamp = 3}, nullptr, kRamps - 1), ramp(kLastRamp));
     EXPECT_EQ(paletteChoiceAtPlace(Settings{.shadeRamp = 3}, nullptr, kRamps), std::nullopt);
+}
+
+// (10) The place of a position: every ramp at its own place and every present slot after the ramps by its own
+// number - two slots holding the same colors are two places - with no off-walk place while the position is a stop;
+// and the stop at each place reads back that position. A step of the place's index lands where nextPaletteChoice
+// lands, one stop or several.
+TEST(PaletteWalk, ThePlaceOfAPosition) {
+    using kirpich::systems::nextPaletteChoice;
+    using kirpich::systems::paletteChoiceAtPlaceOf;
+    using kirpich::systems::PaletteWalkPlace;
+    using kirpich::systems::paletteWalkPlaceOf;
+    constexpr int  kRamps = static_cast<int>(kirpich::render::kShadeRampCount);
+    CustomPalettes p      = seeded();
+    p.slots[6].shades     = p.slots[3].shades;  // slots 4 and 7 hold the same colors
+
+    EXPECT_EQ(paletteWalkPlaceOf(ramp(0), &p), (PaletteWalkPlace{.index = 0, .count = kRamps + 3}));
+    EXPECT_EQ(paletteWalkPlaceOf(ramp(kLastRamp), &p), (PaletteWalkPlace{.index = kRamps - 1, .count = kRamps + 3}));
+    EXPECT_EQ(paletteWalkPlaceOf(slot(1), &p), (PaletteWalkPlace{.index = kRamps, .count = kRamps + 3}));
+    EXPECT_EQ(paletteWalkPlaceOf(slot(4), &p).index, kRamps + 1);
+    EXPECT_EQ(paletteWalkPlaceOf(slot(7), &p).index, kRamps + 2) << "the same colors, its own place";
+    EXPECT_EQ(paletteWalkPlaceOf(ramp(12), nullptr), (PaletteWalkPlace{.index = 12, .count = kRamps}));
+
+    std::vector<PaletteChoice> stops;
+    for (std::uint8_t r = 0; r <= kLastRamp; ++r) {
+        stops.push_back(ramp(r));
+    }
+    for (const std::uint8_t s : {std::uint8_t{1}, std::uint8_t{4}, std::uint8_t{7}}) {
+        stops.push_back(slot(s));
+    }
+    for (const PaletteChoice& stop : stops) {
+        const PaletteWalkPlace place = paletteWalkPlaceOf(stop, &p);
+        EXPECT_EQ(paletteChoiceAtPlaceOf(false, &p, place.index), stop);
+        for (const int delta : {-10, -1, +1, +10}) {
+            std::optional<PaletteChoice> walked = stop;
+            for (int i = 0; i < (delta < 0 ? -delta : delta); ++i) {
+                if (const auto next = nextPaletteChoice(walked, &p, delta < 0 ? -1 : +1)) {
+                    walked = next;
+                }
+            }
+            const int index = std::clamp(place.index + delta, 0, place.count - 1);
+            EXPECT_EQ(paletteChoiceAtPlaceOf(false, &p, index), walked)
+                << kirpich::systems::paletteChoiceText(stop) << " by " << delta;
+        }
+    }
+}
+
+// (11) The `C` alone - nothing - takes the off-walk place between the last ramp and the first slot, after the last
+// ramp when there is no slot; a step of its index lands where nextPaletteChoice from nothing lands, and the
+// settings' forms agree with the position's.
+TEST(PaletteWalk, TheCAloneTakesTheOffWalkPlace) {
+    using kirpich::systems::nextPaletteChoice;
+    using kirpich::systems::paletteChoiceAtPlace;
+    using kirpich::systems::paletteChoiceAtPlaceOf;
+    using kirpich::systems::PaletteWalkPlace;
+    using kirpich::systems::paletteWalkPlace;
+    using kirpich::systems::paletteWalkPlaceOf;
+    constexpr int        kRamps = static_cast<int>(kirpich::render::kShadeRampCount);
+    const CustomPalettes p      = seeded();
+    const CustomPalettes empty;
+
+    const PaletteWalkPlace off = paletteWalkPlaceOf(std::nullopt, &p);
+    EXPECT_EQ(off, (PaletteWalkPlace{.index = kRamps, .count = kRamps + 4}));
+    EXPECT_EQ(off, paletteWalkPlace(Settings{.customPalette = true}, &p)) << "the settings' form agrees";
+    EXPECT_EQ(paletteChoiceAtPlaceOf(true, &p, off.index), std::nullopt);
+    EXPECT_EQ(paletteChoiceAtPlaceOf(true, &p, off.index - 1), nextPaletteChoice(std::nullopt, &p, -1));
+    EXPECT_EQ(paletteChoiceAtPlaceOf(true, &p, off.index + 1), nextPaletteChoice(std::nullopt, &p, +1));
+    EXPECT_EQ(paletteChoiceAtPlaceOf(true, &p, off.index - 10), ramp(static_cast<std::uint8_t>(kLastRamp - 9)))
+        << "ten back from the C";
+    EXPECT_EQ(paletteChoiceAtPlaceOf(true, &p, off.count - 1), slot(7));
+    EXPECT_EQ(paletteChoiceAtPlaceOf(true, &p, off.index - 1),
+              paletteChoiceAtPlace(Settings{.customPalette = true}, &p, off.index - 1));
+
+    EXPECT_EQ(paletteWalkPlaceOf(std::nullopt, &empty), (PaletteWalkPlace{.index = kRamps, .count = kRamps + 1}))
+        << "after the last ramp when there is no slot";
+    EXPECT_EQ(nextPaletteChoice(std::nullopt, &empty, +1), std::nullopt) << "so no right arrow, as the walk says";
 }

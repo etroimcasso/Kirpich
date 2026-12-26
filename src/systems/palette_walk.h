@@ -77,6 +77,19 @@ using PaletteWalkPlace = WalkPlace;
 [[nodiscard]] std::optional<PaletteChoice> paletteChoiceAtPlace(const Settings& settings, const CustomPalettes* palettes,
                                                                 int index) noexcept;
 
+// Where position `at` stands on the walk, laid out as paletteWalkPlace lays out the settings' position: every
+// stop its own place, a slot by its number, so two slots holding the same colors are two places; nothing - the
+// `C` alone - the off-walk place between the last ramp and the first slot. For a selector that holds a position
+// on the walk rather than the settings, as the rotation editor's entered number does.
+[[nodiscard]] PaletteWalkPlace paletteWalkPlaceOf(std::optional<PaletteChoice> at,
+                                                  const CustomPalettes*        palettes) noexcept;
+
+// The stop at place `index` of the walk as paletteWalkPlaceOf lays it out, `offWalk` being whether the position
+// it was laid out from is nothing: a ramp, a present slot, or nothing - for the off-walk place, or an index past
+// the last place.
+[[nodiscard]] std::optional<PaletteChoice> paletteChoiceAtPlaceOf(bool offWalk, const CustomPalettes* palettes,
+                                                                  int index) noexcept;
+
 // The place of `stop` on the walk once the settings hold it: every stop its own place, a slot by its number, so
 // two slots holding the same colors are two places. What a selector keeps after landing on `stop`.
 [[nodiscard]] int palettePlaceOf(const PaletteChoice& stop, const CustomPalettes* palettes) noexcept;

@@ -103,14 +103,15 @@ ProfilePage shownPage(const GameContext& game) {
     return page == ProfilePage::SINGLE_PLAYER && !singlePlayerShown(game) ? ProfilePage::ALL_TIME : page;
 }
 
-// The page selector changed by `input`, the shared selector (systems/selector.h): its index is the shown page's
-// among the pages there are - Single Player only while it is shown - and its count is how many there are. Left
-// and Right step with an end stop at each end; a click on an arrow steps, and a click on the word cycles round.
+// The page selector changed by `input`, the shared selector (systems/selector.h), at the shown page's place among
+// the pages there are (profilePagePlace) - Single Player only while it is shown. Left and Right step with an end
+// stop at each end; a click on an arrow steps, and a click on the word cycles round.
 void changePage(GameContext& game, SelectorInput input) {
-    const int first = singlePlayerShown(game) ? 0 : static_cast<int>(ProfilePage::ALL_TIME);
-    int       index = static_cast<int>(shownPage(game)) - first;
-    if (changeSelector(game, index, kProfilePageCount - first, input)) {
-        game.profileScreen.page = static_cast<ProfilePage>(index + first);
+    const bool             shown = singlePlayerShown(game);
+    const ProfilePagePlace place = profilePagePlace(shownPage(game), shown);
+    int                    index = place.index;
+    if (changeSelector(game, index, place.count, input)) {
+        game.profileScreen.page = profilePageAt(index, shown);
     }
 }
 
@@ -153,18 +154,35 @@ void walkRows(GameContext& game, int delta) {
 
 void leaveEditMenu(GameContext& game, const ProfileWiring&) { moveTo(game, GameState::PROFILE); }
 
-// Hide My 1P Stats to `on`, through the wiring's settings, with TINK; on the value it already holds, an end stop.
-void setHideStats(GameContext& game, const ProfileWiring& wiring, bool on) {
-    Settings next              = wiring.settings.current();
-    next.hideSinglePlayerStats = on;
-    changeSettings(game, wiring.settings, next);
+// Hide My 1P Stats changed by `input`, the shared selector (systems/selector.h) over `off` and `on`: a step with an
+// end stop at each end, or a cycle to the other value. A change is written through the wiring's settings, with
+// TINK; with no settings wired nothing changes and nothing cues.
+void changeHideStats(GameContext& game, const ProfileWiring& wiring, SelectorInput input) {
+    if (wiring.settings.settings == nullptr) {
+        return;
+    }
+    Settings next  = wiring.settings.current();
+    int      index = next.hideSinglePlayerStats ? 1 : 0;
+    if (changeSelector(game, index, 2, input)) {
+        next.hideSinglePlayerStats = index == 1;
+        changeSettings(game, wiring.settings, next);
+    }
 }
 
-// Left and Right on the setting's row turn it off and on; on any other row they do nothing.
-void stepHideStats(GameContext& game, const ProfileWiring& wiring, bool on) {
+// Left and Right on the setting's row step it; on any other row they do nothing.
+void stepHideStats(GameContext& game, const ProfileWiring& wiring, int delta) {
     if (game.profileScreen.editRow == EditProfileRow::HIDE_STATS) {
-        setHideStats(game, wiring, on);
+        changeHideStats(game, wiring, selectorPress(delta));
     }
+}
+
+// A left click at (x, y) on the setting's row. The arrows stand on the value's line, so there a click on an
+// arrow's column steps that way; anywhere else on the row - the value, or the label's line above it - it cycles.
+SelectorInput hideStatsClick(int x, int y) {
+    const render::SelectorLayout& layout = render::profile::kHideStatsLayout;
+    return y >= layout.y - (render::profile::kEditRowPitch - render::profile::kGlyph) / 2
+               ? selectorClick(layout, x)
+               : SelectorInput{};
 }
 
 // Raise the name screen, holding the player's username, the pick on its first place.
@@ -194,7 +212,7 @@ void chooseRow(GameContext& game, const ProfileWiring& wiring) {
             if (wiring.openIconLibrary) wiring.openIconLibrary(game);
             return;
         case EditProfileRow::HIDE_STATS:
-            setHideStats(game, wiring, !wiring.settings.current().hideSinglePlayerStats);
+            changeHideStats(game, wiring, SelectorInput{});
             return;
         case EditProfileRow::EXIT:
             leaveEditMenu(game, wiring);
@@ -217,6 +235,10 @@ bool editPointerFrame(GameContext& game, const ProfileWiring& wiring) {
     if (row && (mouse.moved || mouse.clicked)) {
         game.profileScreen.editRow = *row;
         showCursor(game);
+    }
+    if (mouse.clicked && row == EditProfileRow::HIDE_STATS) {
+        changeHideStats(game, wiring, hideStatsClick(mouse.cursor.x, mouse.cursor.y));
+        return true;
     }
     if (mouse.clicked && row) {
         chooseRow(game, wiring);
@@ -295,8 +317,8 @@ constexpr std::array kProfileBinds{
 constexpr std::array kEditBinds{
     Bind{Action::MenuUp, [](GameContext& g, const ProfileWiring&) { walkRows(g, -1); }},
     Bind{Action::MenuDown, [](GameContext& g, const ProfileWiring&) { walkRows(g, +1); }},
-    Bind{Action::MenuLeft, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, false); }},
-    Bind{Action::MenuRight, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, true); }},
+    Bind{Action::MenuLeft, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, -1); }},
+    Bind{Action::MenuRight, [](GameContext& g, const ProfileWiring& w) { stepHideStats(g, w, +1); }},
     Bind{Action::Confirm, chooseRow},
     Bind{Action::Start, chooseRow},
     Bind{Action::Back, leaveEditMenu},
