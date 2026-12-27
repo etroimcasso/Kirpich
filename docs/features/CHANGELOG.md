@@ -8,6 +8,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-27
+
+- **Multiplayer**, **Connecting**, **Rooms** and **Player profile** ✅ → ✅ — the one picture size for two-player play is withdrawn. The connection menu, the connect screens, the profile screens, the icon editor and library, a room's lobby and the Room menu over it are drawn in the Game Boy's picture again, and the wider picture begins at the music screen, as before.
+
 ## 2026-12-26
 
 - **Multiplayer**, **Connecting**, **Rooms** and **Player profile** ✅ → ✅ — two-player play keeps one picture size from start to finish. The window widens once as two-player Start leaves the title and stays that size until the title comes back: the connection menu, every connect screen, the profile screens, the icon editor and library, a room's lobby and the Room menu are centered in it with black margins, as the music screen is, so the window no longer changes size between a room's screens and its matches.
