@@ -28,6 +28,7 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
 
 **Contents**
 
+- [Coming soon](#coming-soon)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Download](#download)
@@ -40,6 +41,12 @@ A native reimplementation of **Tetris** for the Game Boy (DMG), running as ordin
   - [Repository layout](#repository-layout)
   - [Building](#building)
 - [License](#license)
+
+## Coming soon
+
+In the next release:
+
+- **Android support.**
 
 ## Features
 
@@ -154,7 +161,7 @@ Kirpich distributes no playable copyrighted content: no ROM data, no extracted a
 
 - **Tournaments** — and a standalone server for hosting them.
 - **RetroAchievements support** — in their Casual mode.
-- **Android support.**
+- **iOS and iPadOS support.**
 
 ---
 
