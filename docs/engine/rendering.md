@@ -329,7 +329,7 @@ const auto submit = [&renderer, &settings, &game, &touchControls,
         frame, picture,
         kirpich::render::screenOffsetX(picture, kirpich::systems::twoPlayerRoundOnScreen(game)));
     if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-        kirpich::render::putDmgLook(frame, *look, picture.size(), renderer.canvas());
+        frame.postEffects.push_back(*look);
     }
     touchControls.draw(frame, renderer);
     renderer.renderFrame(frame);
@@ -338,7 +338,7 @@ const auto submit = [&renderer, &settings, &game, &touchControls,
 
 `renderer.viewport()` is the size in force for the frame being drawn. The closure places the frame in it, puts in the DMG look while the player has the look on ([dmg-mode.md](dmg-mode.md#how-the-host-uses-it--srcmaincpp)), and appends the on-screen buttons' layer ([input.md](input.md#the-buttons-on-the-screen)), so no screen knows which picture it is in and the look covers every screen or none. The buttons go in after the placing, which would otherwise move their layer with the screen. A new submission site calls `submit`, not `renderFrame`.
 
-**The canvas.** Where the buttons are on the screen — `kControlsOnTheScreen` (`src/state/platform.h`), true on Android — the config sets `Canvas::Output` with `PicturePlacement::Auto`: the frame covers the whole screen, the picture centered on a wide one and at the top of a tall one, and the buttons sit in the room beside or below it. Everywhere else the canvas is `Canvas::Picture`, the frame the picture alone and the rest of the screen bars. Under `Canvas::Output` an object partly past the picture's edge draws its overhang in the room, since a layer's size does not clip what it draws. The DMG look keeps to the picture and measures it ([dmg-mode.md](dmg-mode.md#putdmglookframe-look-picture-canvas)).
+**The canvas.** The config sets `Canvas::Output` with `PicturePlacement::Auto`: the canvas is the whole screen, the picture centered on a wide one and at the top of a tall one. Everything the game draws — every layer, the DMG look and its history — stays in the picture and measures it, and an object partly past the picture's edge is cut there. The room around the picture holds the on-screen buttons alone, drawn over the finished picture and its effects where they are on the screen ([input.md](input.md#the-buttons-on-the-screen)), and is black where there are none; so on the desktop, where no buttons are drawn, the screen is the picture with bars around it, every pixel as under `Canvas::Picture`.
 
 The engine's run loop owns pacing at the true Game Boy rate; the port sets no rate of its own. See [dispatcher.md](dispatcher.md) for what one game frame is.
 

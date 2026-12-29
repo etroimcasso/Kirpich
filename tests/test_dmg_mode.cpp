@@ -2,22 +2,38 @@
 // selection's derivations in src/state/settings.h, and the palette lock the tint holds
 // (paletteLocked, paletteIndexOf, and framePaletteIndex in src/systems/frame_palette.h).
 //
-// Device-free: no renderer, no stage registration. The stage id is a plain value cast from an
-// integer, since dmgModeEffect only carries it through. What the shader draws is judged by eye; what
-// is pinned here is what the frame is told to draw.
+// Every case but the last needs no renderer: the stage id is a plain value cast from an integer, since
+// dmgModeEffect only carries it through, and what is pinned is what the frame is told to draw. The last
+// draws on a GPU device and compares the output under the two canvases pixel for pixel; what the shader
+// draws is otherwise judged by eye.
 
 #include <gtest/gtest.h>
 
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_init.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
+#include <string>
+#include <vector>
 
 #include <kirpich/game_state.h>
 
 #include <retropp/draw_state.h>
 #include <retropp/geometry.h>
 #include <retropp/output.h>
+#include <retropp/palette.h>
+#include <retropp/renderer.h>
+#include <retropp/viewport.h>
 
 #include "render/dmg_mode.h"
 #include "render/palettes.h"
+#include "render/picture.h"  // kTwoPlayerPicture
 #include "state/custom_rotations.h"
 #include "state/settings.h"
 #include "systems/frame_palette.h"
@@ -291,36 +307,144 @@ TEST(DmgMode, TheLockHoldsARoundOverItsRotation) {
 }
 
 
-// Under the picture canvas the frame is the picture alone, and the look is a whole-frame effect, as it is on the
-// desktop.
-TEST(DmgMode, UnderThePictureCanvasTheLookCoversTheFrame) {
-    const auto effect = dmgModeEffect(look(DmgEnabled::ALL), kStage);
-    ASSERT_TRUE(effect.has_value());
+// ── On a GPU: the output canvas leaves the picture as the picture canvas draws it ──────────────────────
+
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+inline constexpr bool kDeviceOptional = true;
+#else
+inline constexpr bool kDeviceOptional = false;
+#endif
+
+class DmgModeDevice : public ::testing::Test {
+protected:
+    static inline SDL_GPUDevice* device_ = nullptr;
+    static inline std::string    initError_;
+
+    static void SetUpTestSuite() {
+        if (!SDL_Init(SDL_INIT_VIDEO)) {
+            initError_ = std::string("SDL_Init(SDL_INIT_VIDEO) failed: ") + SDL_GetError();
+            return;
+        }
+        device_ = SDL_CreateGPUDevice(
+            SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_METALLIB,
+            /*debug_mode=*/false, /*name=*/nullptr);
+        if (!device_) initError_ = std::string("SDL_CreateGPUDevice failed: ") + SDL_GetError();
+    }
+
+    static void TearDownTestSuite() {
+        if (device_) {
+            SDL_DestroyGPUDevice(device_);
+            device_ = nullptr;
+        }
+        SDL_Quit();
+    }
+
+    void SetUp() override {
+        if (!device_) {
+            if (kDeviceOptional) {
+                GTEST_SKIP() << "Windows on ARM has no GPU backend in CI; the D3D12 path is covered by the "
+                                "Windows x64 job. ("
+                             << initError_ << ")";
+            }
+            FAIL() << "no GPU device reachable - " << initError_
+                   << ". On a headless runner, install a GPU driver (a software rasterizer suffices) and set "
+                      "SDL_VIDEODRIVER=offscreen.";
+        }
+    }
+};
+
+// One frame of the game under the look, drawn by a renderer of its own so no capture reads another's
+// history: a field of one shade and three objects - one inside the picture, one across its right edge and
+// one across its bottom - under every part of the look, on the grid the look asks for. Returns what an
+// output of `out` shows under `canvas` and `fill`.
+std::vector<retropp::Rgba8> captureUnderTheLook(SDL_GPUDevice* device, retropp::ViewportResolution picture,
+                                                retropp::Canvas canvas, retropp::ScaleMode fill,
+                                                retropp::PixelSize out) {
+    retropp::Renderer renderer{device, nullptr, picture};
+    renderer.canvas(canvas);
+    renderer.picturePlacement(retropp::PicturePlacement::Auto);
+    renderer.scaleMode(fill);
+    const Settings settings = look(DmgEnabled::ALL);
+    renderer.evaluationGrid(kirpich::render::evaluationGridFor(settings));
+    const retropp::PostProcessStageId stage = kirpich::render::registerDmgModeStage(renderer);
+
+    // An 8 x 16 sheet: tile 0 the objects' shade, tile 1 the field's.
+    std::array<std::uint8_t, 8 * 16> indices{};
+    for (std::size_t i = 0; i < indices.size(); ++i) indices[i] = i < 64 ? 1 : 2;
+    const retropp::AtlasId atlas = renderer.uploadAtlas(indices.data(), 8, 16).atlasId;
+    const std::array<retropp::Rgba8, 3> shades{{{0, 0, 0, 255}, {48, 98, 48, 255}, {155, 188, 15, 255}}};
+    const retropp::PaletteId palette = renderer.uploadPalette(std::span<const retropp::Rgba8>(shades));
+
+    const int columns = picture.width / 8;
+    const int rows    = picture.height / 8;
+    std::vector<retropp::TileCell> cells(static_cast<std::size_t>(columns * rows),
+                                         retropp::TileCell{.atlas = atlas, .tile = 1, .palette = palette});
+    const std::vector<retropp::Sprite> objects{
+        retropp::Sprite{.key = "inside", .x = 40, .y = 40, .atlas = atlas, .tile = 0, .palette = palette},
+        retropp::Sprite{.key = "right", .x = picture.width - 4, .y = 60, .atlas = atlas,
+                        .tile = 0, .palette = palette},
+        retropp::Sprite{.key = "bottom", .x = 80, .y = picture.height - 4, .atlas = atlas,
+                        .tile = 0, .palette = palette},
+    };
+
     retropp::FrameDrawState frame;
-    kirpich::render::putDmgLook(frame, *effect, {160, 144}, retropp::Canvas::Picture);
-    ASSERT_EQ(frame.postEffects.size(), 1u);
-    EXPECT_EQ(frame.postEffects.front().customShader, kStage);
-    EXPECT_TRUE(frame.regions.empty());
+    frame.layers = {
+        retropp::DrawLayer{.key     = "field",
+                           .z       = 0,
+                           .size    = picture.size(),
+                           .content = retropp::TileContent{.widthInTiles  = columns,
+                                                           .heightInTiles = rows,
+                                                           .cells = std::span<const retropp::TileCell>(cells)}},
+        retropp::DrawLayer{.key     = "objects",
+                           .z       = 10,
+                           .size    = picture.size(),
+                           .content = retropp::SpriteContent{.sprites = std::span<const retropp::Sprite>(objects)}},
+    };
+    frame.postEffects.push_back(*dmgModeEffect(settings, stage));
+    return renderer.captureOutput(frame, out);
 }
 
-// Under the output canvas the look is one region shaped over the picture in force - the Game Boy's and
-// two-player play's - that measures its shape, so the stage reads the picture as it does under the
-// picture canvas and the room around it, where the buttons are, stays as it is.
-TEST(DmgMode, UnderTheOutputCanvasTheLookStaysOnThePicture) {
-    const auto effect = dmgModeEffect(look(DmgEnabled::ALL), kStage);
-    ASSERT_TRUE(effect.has_value());
-    for (const retropp::PixelSize picture : {retropp::PixelSize{160, 144}, retropp::PixelSize{256, 144}}) {
-        retropp::FrameDrawState frame;
-        kirpich::render::putDmgLook(frame, *effect, picture, retropp::Canvas::Output);
-        EXPECT_TRUE(frame.postEffects.empty()) << picture.width;
-        ASSERT_EQ(frame.regions.size(), 1u) << picture.width;
-        EXPECT_EQ(frame.regions.front().shape,
-                  retropp::ShapePoints::rectangle({0.0f, 0.0f}, static_cast<float>(picture.width),
-                                                  static_cast<float>(picture.height)))
-            << picture.width;
-        EXPECT_EQ(frame.regions.front().measure, retropp::RegionMeasure::Shape) << picture.width;
-        ASSERT_EQ(frame.regions.front().effects.size(), 1u) << picture.width;
-        EXPECT_EQ(frame.regions.front().effects.front().customShader, kStage) << picture.width;
+// Every pixel of two captures of `out` agrees; on the first that does not, where it is and both colors.
+::testing::AssertionResult sameCapture(const std::vector<retropp::Rgba8>& got,
+                                       const std::vector<retropp::Rgba8>& want, retropp::PixelSize out) {
+    const auto pixels = static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height);
+    if (got.size() != pixels || want.size() != pixels) {
+        return ::testing::AssertionFailure() << "sizes " << got.size() << " and " << want.size() << ", want "
+                                             << pixels;
+    }
+    for (std::size_t i = 0; i < pixels; ++i) {
+        if (got[i] == want[i]) continue;
+        return ::testing::AssertionFailure()
+               << "at " << i % static_cast<std::size_t>(out.width) << "," << i / static_cast<std::size_t>(out.width)
+               << ": {" << +got[i].r << ", " << +got[i].g << ", " << +got[i].b << ", " << +got[i].a << "}, want {"
+               << +want[i].r << ", " << +want[i].g << ", " << +want[i].b << ", " << +want[i].a << "}";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// With no on-screen buttons in the frame, as on the desktop, a frame under the output canvas is the frame
+// under the picture canvas, every pixel of the output, with the whole look on: in the Game Boy's picture and
+// in two-player play's, at whole multiples with bars on every side and at the fill that fits a wide output.
+TEST_F(DmgModeDevice, UnderTheOutputCanvasTheLookAndThePictureAreAsThePictureCanvasDrawsThem) {
+    struct Fill {
+        retropp::ScaleMode mode;
+        retropp::PixelSize out;
+    };
+    for (const retropp::ViewportResolution picture :
+         {retropp::ViewportResolution::GameBoy, kirpich::render::kTwoPlayerPicture}) {
+        for (const Fill fill : {Fill{retropp::ScaleMode::Integer, {600, 320}},
+                                Fill{retropp::ScaleMode::Fractional, {640, 300}}}) {
+            const std::vector<retropp::Rgba8> alone =
+                captureUnderTheLook(device_, picture, retropp::Canvas::Picture, fill.mode, fill.out);
+            const std::vector<retropp::Rgba8> output =
+                captureUnderTheLook(device_, picture, retropp::Canvas::Output, fill.mode, fill.out);
+            ASSERT_FALSE(alone.empty());
+            EXPECT_NE(std::count(alone.begin(), alone.end(), retropp::Rgba8{0, 0, 0, 255}),
+                      static_cast<std::ptrdiff_t>(alone.size()))
+                << "the capture drew nothing";
+            EXPECT_TRUE(sameCapture(output, alone, fill.out))
+                << picture.width << " wide, " << (fill.mode == retropp::ScaleMode::Integer ? "integer" : "fractional");
+        }
     }
 }
 

@@ -130,7 +130,7 @@
 #include "state/custom_palettes.h"
 #include "state/high_score_persistence.h"
 #include "state/custom_rotations.h"
-#include "state/platform.h"  // kControlsOnTheScreen, kWindowIsTheScreen
+#include "state/platform.h"  // kWindowIsTheScreen
 #include "state/player_profile.h"
 #include "state/settings.h"
 #include "state/stats_persistence.h"
@@ -324,10 +324,10 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // Where the window is the screen (Android), the system bars are its chrome: they are hidden from the first
     // frame, and the screen follows the device as it turns. On the desktop the window keeps its own chrome.
-    // Where the Game Boy's buttons are on the screen (Android), the frame covers the whole screen, with the
-    // picture centered on a wide one and at the top of a tall one, so the buttons sit in the room beside or
-    // below it. On the desktop the frame is the picture alone. Under the whole-screen frame an object partly
-    // past the picture's edge draws its overhang in the room.
+    // The canvas is the whole screen, with the picture centered on a wide one and at the top of a tall one, so
+    // the Game Boy's buttons, where they are on the screen, sit in the room beside or below it. Everything the
+    // game draws stays in the picture and is cut at its edge, and the room holds the buttons alone, black
+    // where there are none - so a frame with no buttons in it is the picture with bars around it.
     const retropp::EngineConfig config{
         .identity     = identity,
         .window       = {.title                      = "Kirpich",
@@ -339,7 +339,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
                          .fullscreen  = settings.fullscreen,
                          .scale       = startupFill.scale,
                          .pixelAspect = startupFill.aspect,
-                         .canvas = kirpich::kControlsOnTheScreen ? retropp::Canvas::Output : retropp::Canvas::Picture,
+                         .canvas           = retropp::Canvas::Output,
                          .picturePlacement = retropp::PicturePlacement::Auto},
         // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid
         // or its texture, the viewport grid otherwise (src/render/dmg_mode.h).
@@ -1247,8 +1247,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // one that is: at the left in the Game Boy's picture and for a two-player round, centered for every
     // other two-player screen (src/render/picture.h). The DMG look goes over the picture, on every screen
     // or on none, the DMG screen included. The on-screen buttons go in last, after the placing, which
-    // would otherwise move them with the screen; they sit in the room around the picture, which the look
-    // leaves as it is (putDmgLook).
+    // would otherwise move them with the screen; the renderer draws them over the finished picture and
+    // its effects, so the look never covers them.
     const auto submit = [&renderer, &settings, &game, &touchControls,
                          dmgStage](retropp::FrameDrawState& frame) {
         const retropp::ViewportResolution picture = renderer.viewport();
@@ -1256,7 +1256,7 @@ int main(int /*argc*/, char* /*argv*/[]) {
             frame, picture,
             kirpich::render::screenOffsetX(picture, kirpich::systems::twoPlayerRoundOnScreen(game)));
         if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-            kirpich::render::putDmgLook(frame, *look, picture.size(), renderer.canvas());
+            frame.postEffects.push_back(*look);
         }
         touchControls.draw(frame, renderer);
         renderer.renderFrame(frame);

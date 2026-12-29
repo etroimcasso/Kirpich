@@ -53,9 +53,9 @@ The buttons are the engine's on-screen controls for the Game Boy's picture, at i
 
 They are shown while a finger is the active device and hidden while a key or a controller is, the engine's default, so a player who picks up a controller gets the whole screen back. On the desktop they are neither shown nor pressed, and a touchscreen there stays the pointer.
 
-### The frame reaches the room around the picture on Android
+### The room around the picture
 
-The buttons sit in the room beside or below the picture, which the frame reaches only under the engine's output canvas. On Android the canvas is the output, with the picture centered on a wide screen and at the top of a tall one; on the desktop it stays the picture, so nothing a desktop player sees changes. The DMG look is kept to the picture — it goes in one region shaped over the picture that the stage measures, so it reads the picture's edges as on the desktop, and the room and the buttons are drawn plain. Under the output canvas, at the engine as it stands, an object partly past the picture's edge draws its overhang in the room, since a layer's size does not clip what it draws. The output canvas on every platform waits on the engine clipping a layer to the picture; the desktop keeps the picture canvas until then.
+The buttons sit in the room beside or below the picture, which is the engine's output canvas: the canvas is the whole screen, with the picture centered on a wide screen and at the top of a tall one. It is the canvas on every platform. Everything the game draws stays in the picture — every layer and the DMG look, which reads the picture's edges — and an object partly past the picture's edge is cut there, as on the handheld. The room holds the buttons alone, over the finished picture and its effects, so the look never tints them, and is black where there are none: on the desktop, where no buttons are drawn, a player sees the picture with bars around it, every pixel as the picture canvas draws it.
 
 ## Implementation details
 
@@ -64,7 +64,7 @@ The buttons sit in the room beside or below the picture, which the frame reaches
 | The program declaration, the Android defaults | `src/CMakeLists.txt` — `retropp_add_program`, `OUTPUT_NAME` off Android, the lean link off Android, `KIRPICH_DEV_ASSET_ROOT` off on Android; `CMakeLists.txt` — the `android` platform, `-Wno-missing-designated-field-initializers` on Clang 19 and later, `tests/` off Android |
 | The platform's facts | `src/state/platform.h` — `kWindowIsTheScreen`, `kFingerIsThePointer`, `kControlsOnTheScreen` |
 | The buttons on the screen | `src/systems/controls.{h,cpp}` — `touchSourceFor`, the third source in `actionMapFor`; `src/systems/touch_controls.{h,cpp}` — `touchControlsFor`; `src/main.cpp` — the controls handed to the platform, updated in the tick and drawn last in `submit` ([`../engine/input.md`](../engine/input.md#the-buttons-on-the-screen)) |
-| The canvas and the DMG look | `src/main.cpp` — `Canvas::Output` and `PicturePlacement::Auto` where the buttons are on the screen; `src/render/dmg_mode.{h,cpp}` — `putDmgLook` ([`../engine/dmg-mode.md`](../engine/dmg-mode.md)) |
+| The canvas | `src/main.cpp` — `Canvas::Output` and `PicturePlacement::Auto` on every platform ([`../engine/rendering.md`](../engine/rendering.md#the-host--srcmaincpp)) |
 | The display laws | `src/state/settings.h` — `fullscreenInForce`, `windowScaleLocked`, `scalingLocked`, `aspectLocked`; `src/render/display_fill.h` — `drawsWide`, `displayFillFor`; `src/render/screens/display_settings/row_options.h` — `displayRowOptions`, the Fullscreen row |
 | The mouse here | `src/systems/back_button.h` — `mouseHereOnOpening`, `mouseHereNow` |
 | The Controls row | `src/systems/settings_screen.{h,cpp}` — `controlsRowLocked`, `SettingsWiring::padConnected`, `settingsRowLocked`'s fourth parameter; `src/render/screens/settings/screen.{h,cpp}` — `SettingsScreen`'s `controlsLocked` |
@@ -74,7 +74,6 @@ The buttons sit in the room beside or below the picture, which the frame reaches
 
 ## Open questions / future work
 
-- **The output canvas everywhere.** Once a layer stops at the picture's edge under the output canvas, the canvas is the output on every platform.
 - **The buttons' design.** Their places, sizes, colors and art, and whether a player may move them.
 - **A keyboard counts as a controller.** On Android the engine counts a keyboard with arrow keys as a connected controller — an emulator's own keyboard among them — so such a keyboard brings the **Controls** row back.
 - **Shipping.** A signed, versioned APK with an icon, built by a job and offered as a download, with the packaging check reading the archive's entries. Waits on the engine's release pieces for an APK — a signing identity, a version, an icon — and on a runner with the SDK.

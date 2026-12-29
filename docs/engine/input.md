@@ -219,7 +219,7 @@ loop.simTick([&](const retropp::InputState& in) {
 });
 ```
 
-A rebinding hands over a new map whose control rows are the same, so the controls are never handed over again. The buttons sit in the room around the picture, which the frame reaches only where they are on the screen ([rendering.md](rendering.md#the-host--srcmaincpp)), and a finger on one lies off the picture, so the screens that take the pointer read it as off the screen ([The pointer](#the-pointer)).
+A rebinding hands over a new map whose control rows are the same, so the controls are never handed over again. The buttons sit in the room around the picture, drawn over the finished picture and its effects ([rendering.md](rendering.md#the-host--srcmaincpp)), and a finger on one lies off the picture, so the screens that take the pointer read it as off the screen ([The pointer](#the-pointer)).
 
 ## Using the snapshot
 
