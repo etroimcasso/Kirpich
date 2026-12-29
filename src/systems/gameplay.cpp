@@ -368,6 +368,39 @@ void normalGameplay(GameContext& game, const GameplayDemoHooks& demo, const Soft
     }
 }
 
+namespace {
+
+// Pause a one-player round, as Start does (tetris.asm:4448-4483). Both branches of the original leave through the
+// same pair of redraws (:4482-4483), which is what makes the status change visible.
+void enterPause(GameContext& game, const NowNanos& now) {
+    game.flow.paused = true;
+    // Show the second map: the panel, no field, and the PAUSE message (tetris.asm:4461).
+    game.display.displayed = DisplayedMap::SECOND;
+    // Paused time is not played time, and a screen opened from the pause is on the far side of
+    // this too: the round is already banked before that screen can be reached.
+    pauseRound(game, nowFrom(now));
+    game.audioCues.pause = AudioPauseCommand::PAUSE;
+    // The line count reaches the second map only here, which is why the paused screen shows the
+    // count as it stands now rather than as it stood at the last clear (:4464-4476).
+    copyLinesToSecondMap(game);
+    setPieceSpritesHidden(game.spriteRenderer, kHidden);
+    renderActivePieceSprite(game);
+    renderPreviewPieceSprite(game);
+}
+
+}  // namespace
+
+bool onePlayerRoundInPlay(const GameContext& game) noexcept {
+    return game.flow.gameState == GameState::NORMAL_GAMEPLAY && !game.flow.paused &&
+           !game.multiplayer.isMultiplayer && game.demo.activeDemo == ActiveDemo::NONE;
+}
+
+void pauseOnePlayerRoundInPlay(GameContext& game, const NowNanos& now) {
+    if (onePlayerRoundInPlay(game)) {
+        enterPause(game, now);
+    }
+}
+
 bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const NowNanos& now) {
     // The frame dispatcher tests this same chord each tick and this tests it again — the original does
     // both (tetris.asm:4441-4444).
@@ -433,25 +466,12 @@ bool handleStartSelect(GameContext& game, const SoftResetHook& softReset, const 
         return true;
     }
 
-    game.flow.paused = !game.flow.paused;
-    if (game.flow.paused) {
-        // Show the second map: the panel, no field, and the PAUSE message (tetris.asm:4461).
-        game.display.displayed = DisplayedMap::SECOND;
-        // Paused time is not played time, and a screen opened from the pause is on the far side of
-        // this too: the round is already banked before that screen can be reached.
-        pauseRound(game, nowFrom(now));
-        game.audioCues.pause = AudioPauseCommand::PAUSE;
-        // The line count reaches the second map only here, which is why the paused screen shows the
-        // count as it stands now rather than as it stood at the last clear (:4464-4476).
-        copyLinesToSecondMap(game);
-        setPieceSpritesHidden(game.spriteRenderer, kHidden);
-        // Both branches leave through the same pair of redraws (:4482-4483), which is what makes
-        // the status change visible.
-        renderActivePieceSprite(game);
-        renderPreviewPieceSprite(game);
+    if (!game.flow.paused) {
+        enterPause(game, now);
         return true;
     }
 
+    game.flow.paused       = false;
     game.display.displayed = DisplayedMap::FIRST;  // (:4487)
     resumeRound(game, nowFrom(now));
     game.audioCues.pause = AudioPauseCommand::UNPAUSE;

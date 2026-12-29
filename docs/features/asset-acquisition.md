@@ -4,7 +4,7 @@
 2026-08-03 (first-start ROM selection replaces the manual tool step); revised 2026-08-07
 (graphics extraction implemented); revised 2026-08-17 (the sound driver image joins the
 extraction and the presence check); revised 2026-08-19 (extracted assets move to the player's
-own data directory)
+own data directory); revised 2026-12-28 (the ROM read through SDL, for the content URI Android's picker answers with)
 **Status:** Complete — the presence check, the first-start flow, and extraction of both the tile
 graphics and the sound driver image
 
@@ -156,7 +156,7 @@ packaging, retaining the `.gitkeep` placeholders so the structure ships.
 ### Extraction
 
 The extractor is part of the game — `src/assets/extract.{h,cpp}`, called by the first-start flow
-with the ROM path the player chose. There is no standalone entry point.
+with the ROM path the player chose: a filesystem path, or on Android the `content://` URI the system's picker answers with. The file is read through SDL, which opens either, rather than the standard library, which opens only the first. There is no standalone entry point.
 
 - Verifies the size (exactly 32,768 bytes) and the SHA1
   (`74591cc9501af93873f9a5d3eb12da12c0723bbc`) and refuses anything else before writing a byte.

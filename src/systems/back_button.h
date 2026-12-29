@@ -5,7 +5,9 @@
 // It is the mouse's way to do what B does, so it is there only while the mouse is over the picture. A screen
 // keeps whether it is in one field of its own state. It sets the field when it opens (mouseHereOnOpening),
 // brings it up to date every frame (mouseHereNow), and goes back when the mouse asks it to (mouseGoesBack), which
-// is a click on the arrow or the right button anywhere:
+// is a click on the arrow or the right button anywhere. Where the pointer is a finger (kFingerIsThePointer,
+// state/platform.h) the mouse is here from the frame a screen opens and stays, so a touchscreen shows the arrow,
+// and everything else drawn while the mouse is over the picture, before the first tap:
 //
 //     ui.mouseHere = mouseHereNow(ui.mouseHere, game.joypad.pointer);
 //     if (mouseGoesBack(game.joypad.pointer)) leave(game);
@@ -17,7 +19,8 @@
 
 #include <retropp/geometry.h>  // Vec2i
 
-#include "systems/input.h"  // PointerState
+#include "state/platform.h"  // kFingerIsThePointer
+#include "systems/input.h"   // PointerState
 
 namespace kirpich::systems {
 
@@ -34,15 +37,17 @@ inline constexpr int kBackButtonHeight = 16;
 }
 
 // Whether the mouse is here as a screen opens: over the picture, and anywhere but the corner (0, 0), which is
-// where a mouse that has never moved is reported.
-[[nodiscard]] constexpr bool mouseHereOnOpening(const PointerState& mouse) noexcept {
-    return mouse.onScreen && mouse.cursor != retropp::Vec2i{};
+// where a mouse that has never moved is reported. Always, when the pointer is a finger (`fingerIsThePointer`).
+[[nodiscard]] constexpr bool mouseHereOnOpening(const PointerState& mouse,
+                                                bool fingerIsThePointer = kFingerIsThePointer) noexcept {
+    return fingerIsThePointer || (mouse.onScreen && mouse.cursor != retropp::Vec2i{});
 }
 
 // Whether it is here this frame, given whether it was on the last: from its first move over the picture until it
-// leaves it.
-[[nodiscard]] constexpr bool mouseHereNow(bool wasHere, const PointerState& mouse) noexcept {
-    return mouse.onScreen && (wasHere || mouse.moved);
+// leaves it. Always, when the pointer is a finger (`fingerIsThePointer`).
+[[nodiscard]] constexpr bool mouseHereNow(bool wasHere, const PointerState& mouse,
+                                          bool fingerIsThePointer = kFingerIsThePointer) noexcept {
+    return fingerIsThePointer || (mouse.onScreen && (wasHere || mouse.moved));
 }
 
 // Whether the left button was pressed on the arrow this frame.

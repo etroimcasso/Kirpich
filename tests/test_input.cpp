@@ -137,14 +137,15 @@ TEST(Input, ConstantsPins) {
 
 // DefaultMapRows — the default bindings: every (action, source) pair present, and no rows for any
 // action beyond the seventeen bound actions (the five piece actions, Start / Select, the six menu
-// actions, the field move on the pad's Select and Tab, the way out of a field on Escape, and undo and redo on
-// the pad's shoulders).
+// actions, the field move on the pad's Select, the on-screen Select and Tab, the way out of a field on
+// Escape, and undo and redo on the pad's shoulders). The on-screen controls' rows are checked one by one
+// in test_controls.cpp.
 TEST(Input, DefaultMapRows) {
     const auto map = kirpich::systems::defaultActionMap();
     const auto rows = map.rows();
-    // Thirteen actions keyboard + gamepad each, NextField's two, and one each for LeaveField,
-    // Undo and Redo.
-    ASSERT_EQ(rows.size(), 31u);
+    // Thirteen actions keyboard + gamepad + on-screen control each, NextField's three, and one each
+    // for LeaveField, Undo and Redo.
+    ASSERT_EQ(rows.size(), 45u);
 
     auto hasKey = [&](Action a, SDL_Scancode k) {
         return std::any_of(rows.begin(), rows.end(), [&](const retropp::ActionBinding& r) {

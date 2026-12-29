@@ -290,4 +290,36 @@ TEST(DmgMode, TheLockHoldsARoundOverItsRotation) {
         << "with the tint not drawn the rotation holds";
 }
 
+
+// Under the picture canvas the frame is the picture alone, and the look is a whole-frame effect, as it is on the
+// desktop.
+TEST(DmgMode, UnderThePictureCanvasTheLookCoversTheFrame) {
+    const auto effect = dmgModeEffect(look(DmgEnabled::ALL), kStage);
+    ASSERT_TRUE(effect.has_value());
+    retropp::FrameDrawState frame;
+    kirpich::render::putDmgLook(frame, *effect, {160, 144}, retropp::Canvas::Picture);
+    ASSERT_EQ(frame.postEffects.size(), 1u);
+    EXPECT_EQ(frame.postEffects.front().customShader, kStage);
+    EXPECT_TRUE(frame.regions.empty());
+}
+
+// Under the output canvas the look is one region shaped over the picture in force - the Game Boy's and
+// two-player play's - so the room around it, where the buttons are, stays as it is.
+TEST(DmgMode, UnderTheOutputCanvasTheLookStaysOnThePicture) {
+    const auto effect = dmgModeEffect(look(DmgEnabled::ALL), kStage);
+    ASSERT_TRUE(effect.has_value());
+    for (const retropp::PixelSize picture : {retropp::PixelSize{160, 144}, retropp::PixelSize{256, 144}}) {
+        retropp::FrameDrawState frame;
+        kirpich::render::putDmgLook(frame, *effect, picture, retropp::Canvas::Output);
+        EXPECT_TRUE(frame.postEffects.empty()) << picture.width;
+        ASSERT_EQ(frame.regions.size(), 1u) << picture.width;
+        EXPECT_EQ(frame.regions.front().shape,
+                  retropp::ShapePoints::rectangle({0.0f, 0.0f}, static_cast<float>(picture.width),
+                                                  static_cast<float>(picture.height)))
+            << picture.width;
+        ASSERT_EQ(frame.regions.front().effects.size(), 1u) << picture.width;
+        EXPECT_EQ(frame.regions.front().effects.front().customShader, kStage) << picture.width;
+    }
+}
+
 }  // namespace

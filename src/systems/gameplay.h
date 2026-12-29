@@ -132,6 +132,16 @@ void state0CUnknown(GameContext& game);
 [[nodiscard]] bool handleStartSelect(GameContext& game, const SoftResetHook& softReset = {},
                                      const NowNanos& now = {});
 
+// Whether a one-player round is in play: in NORMAL_GAMEPLAY, not paused, and no demo playing - the round Start
+// pauses (handleStartSelect). A two-player round is not one, since its pause is a message to the other copy.
+[[nodiscard]] bool onePlayerRoundInPlay(const GameContext& game) noexcept;
+
+// Pause a one-player round in play exactly as Start pauses it; anything else is left as it is. `now` is when the
+// round stopped being played, which its played time is banked up to. The host calls it as the program comes back
+// to the screen, with the time it left, so a player who looked away comes back to the pause and the time away is
+// not played time.
+void pauseOnePlayerRoundInPlay(GameContext& game, const NowNanos& now = {});
+
 // Put a two-player pause into effect: the round is paused while either copy holds it so
 // (LinkState::pausedHere, pausedThere). On the change to paused, the round's played time is banked, the
 // music pauses and PAUSE is printed over the panel of the map in play (printTwoPlayerPause), which the

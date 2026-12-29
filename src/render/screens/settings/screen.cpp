@@ -24,7 +24,7 @@ namespace {
 // label on its line, and its right arrow while it opens a screen - a selector at the first of two places - or
 // no arrow on a row that asks a question - a selector of one place. A locked row is the selector locked, its
 // label dimmed.
-Sprites SettingsRows(std::uint8_t page, const kirpich::Settings& s, bool overTwoPlayerRound,
+Sprites SettingsRows(std::uint8_t page, const kirpich::Settings& s, bool overTwoPlayerRound, bool controlsLocked,
                      const TileAtlas& atlas, std::uint8_t ramp) {
     Sprites rows;
     for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
@@ -32,10 +32,12 @@ Sprites SettingsRows(std::uint8_t page, const kirpich::Settings& s, bool overTwo
         if (kirpich::settingsPageOf(row) != page) {
             continue;
         }
-        const bool    opens = systems::settingsRowReach(row, s, overTwoPlayerRound).right;
+        const bool    opens = systems::settingsRowReach(row, s, overTwoPlayerRound, controlsLocked).right;
         const Sprites item  = Selector(optionRowLayout(systems::settingsRowLine(row)), systems::settingsRowLabel(row),
                                        {}, 0, opens ? 2 : 1,
-                                       {.locked = systems::settingsRowLocked(row, s, overTwoPlayerRound)}, atlas,
+                                       {.locked = systems::settingsRowLocked(row, s, overTwoPlayerRound,
+                                                                             controlsLocked)},
+                                       atlas,
                                        ramp);
         rows.insert(rows.end(), item.begin(), item.end());
     }
@@ -54,7 +56,7 @@ bool settingsScreenShown(kirpich::GameState state) noexcept {
 }
 
 Layers SettingsScreen(const kirpich::ScreenUiState& ui, const kirpich::Settings& s, bool overTwoPlayerRound,
-                      bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
+                      bool controlsLocked, bool blinkOn, const TileAtlas& atlas, std::uint8_t ramp) {
     const std::uint8_t page        = kirpich::settingsPageOf(ui.settingsRow);
     const bool         displayPage = pageHolds(page, kirpich::SettingsRow::DISPLAY);
     const bool         palettePage = pageHolds(page, kirpich::SettingsRow::PALETTE);
@@ -65,7 +67,7 @@ Layers SettingsScreen(const kirpich::ScreenUiState& ui, const kirpich::Settings&
             // Every page has one above it: the page before, and above the first the About page.
             PageArrows("settings-page", /*up=*/true, page + 1 < kirpich::kSettingsPageCount, atlas, ramp),
             Glyphs(systems::settingsPageTitle(page), titleX(page), kTitleY, kPitch, atlas, ramp),
-            SettingsRows(page, s, overTwoPlayerRound, atlas, ramp),
+            SettingsRows(page, s, overTwoPlayerRound, controlsLocked, atlas, ramp),
             displayPage ? DmgNote(s, kDmgNoteX, kDmgNoteY, kPitch, atlas, ramp) : Sprites{},
             !palettePage                ? Sprites{}
             : kirpich::paletteLocked(s) ? DmgTintNote(s, kPaletteNoteX, kPaletteNoteY, kPitch, atlas, ramp)

@@ -129,4 +129,38 @@ TEST(DisplayFill, ATwoPlayerPictureFullscreenDrawsSquarePixels) {
               (IntRect{0, 0, 1920, 1080}));
 }
 
+// (6) Where the window is the screen, the picture is fullscreen whatever the setting holds: the defaults, and a
+// stored fullscreen of off, fill the screen at fit with the Game Boy's pixel.
+TEST(DisplayFill, WhereTheWindowIsTheScreenTheDefaultsFillItAtFit) {
+    const DisplayFill fitSquare{.scale = ScaleMode::Fractional, .aspect = PixelAspect::GameBoy};
+    EXPECT_EQ(displayFillFor(Settings{}, Picture::GAME_BOY, /*windowIsScreen=*/true), fitSquare);
+    const Settings windowed{
+        .fullscreen = false, .scaling = FullscreenScaling::FIT, .aspect = FullscreenAspect::SQUARE};
+    EXPECT_EQ(displayFillFor(windowed, Picture::GAME_BOY, /*windowIsScreen=*/true), fitSquare);
+    EXPECT_TRUE(kirpich::fullscreenInForce(windowed, /*windowIsScreen=*/true));
+    EXPECT_FALSE(kirpich::fullscreenInForce(windowed, /*windowIsScreen=*/false));
+}
+
+// (7) Where the window is the screen, integer is whole multiples with square pixels whatever the aspect says, as
+// fullscreen is.
+TEST(DisplayFill, WhereTheWindowIsTheScreenIntegerIsWholeMultiples) {
+    for (const FullscreenAspect aspect : {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
+        const Settings integer{.fullscreen = false, .scaling = FullscreenScaling::INTEGER, .aspect = aspect};
+        EXPECT_EQ(displayFillFor(integer, Picture::GAME_BOY, /*windowIsScreen=*/true),
+                  (DisplayFill{.scale = ScaleMode::Integer, .aspect = PixelAspect::GameBoy}))
+            << "aspect " << static_cast<int>(aspect);
+        EXPECT_FALSE(kirpich::render::drawsWide(integer, Picture::GAME_BOY, /*windowIsScreen=*/true));
+    }
+}
+
+// (8) Where the window is the screen, wide at fit draws the wide pixel, and the two-player picture draws square
+// pixels whatever the aspect says.
+TEST(DisplayFill, WhereTheWindowIsTheScreenWideAtFitDrawsTheWidePixel) {
+    const Settings wide{.fullscreen = false, .scaling = FullscreenScaling::FIT, .aspect = FullscreenAspect::WIDE};
+    EXPECT_EQ(displayFillFor(wide, Picture::GAME_BOY, /*windowIsScreen=*/true),
+              (DisplayFill{.scale = ScaleMode::Fractional, .aspect = kWidePixelAspect}));
+    EXPECT_EQ(displayFillFor(wide, Picture::TWO_PLAYER, /*windowIsScreen=*/true),
+              (DisplayFill{.scale = ScaleMode::Fractional, .aspect = PixelAspect::GameBoy}));
+}
+
 }  // namespace

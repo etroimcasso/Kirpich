@@ -102,6 +102,7 @@ one — the log, the save store and the asset root — without naming either loc
 |---|---|
 | Normally | the per-user data directory: `~/Library/Application Support/Kirpich/Kirpich/` on macOS, `%APPDATA%\Kirpich\Kirpich\` on Windows, `$XDG_DATA_HOME/Kirpich/Kirpich/` on Linux |
 | With `portable.txt` beside the application | `Kirpich_data/` beside the application: beside the executable on Windows and Linux, beside `Kirpich.app` on macOS |
+| On Android | the application's own files directory, `/data/data/com.kirpich.kirpich/files/`, reached through the package identifier |
 
 The per-user directory is the same wherever the binary itself sits, so a copy in a downloads
 folder and a copy in an applications folder read the same extracted assets, and a program
@@ -118,6 +119,8 @@ because the engine's default placement allows it before the config is published.
 A portable run never asks the platform for the per-user directory, so it creates nothing there —
 which is what lets the first start of a portable install, ROM prompt and extraction included,
 happen entirely in the folder beside the application.
+
+A portable install is a desktop arrangement. On Android the application's directory is read-only and holds no `portable.txt`, so every file is in the files directory above.
 
 **A development build reads its project tree instead**, so a developer who has run
 `scripts/setup-dev-assets` exercises the shipped load path against the files in their checkout.
@@ -227,7 +230,7 @@ enum class FileDialogEnd : std::uint8_t { CHOSEN, CANCELLED, FAILED };
 
 struct FileDialogAnswer {
     FileDialogEnd         end = FileDialogEnd::CANCELLED;
-    std::filesystem::path path;    // CHOSEN: the file
+    std::filesystem::path path;    // CHOSEN: the file — a filesystem path; on Android a content URI
     std::string           error;   // FAILED: SDL's reason, or empty when it gave none
 };
 
@@ -250,6 +253,8 @@ A dialog SDL cannot show still counts as opened, and answers `FAILED` on the nex
 nobody read is dropped by the next open, and a `FileDialog` destroyed while the platform's window
 is still up is safe: the answer arrives and is thrown away. The path is read from SDL's UTF-8, so a
 name with letters outside ASCII survives on Windows too.
+
+On Android the dialog is the system's document picker. A filter is turned into a MIME type by its extension, so `gb`, which has none, adds nothing and `*` shows every file, which is what a ROM wants; the title is not shown. The answer is a `content://` URI — text the C++ standard library cannot open — so whatever reads a chosen file reads it through SDL ([Extraction](#extraction)).
 
 `FileDialogEnd` keeps the three ways a dialog can end apart because SDL reports a failure and a
 cancellation through the same callback, and telling a player whose dialog broke that they declined
@@ -299,7 +304,7 @@ Three things about it constrain how it can be used:
 anything else before a byte is written — then produces every required file. It prepares all of
 them in memory first, so a failure partway cannot leave a half-populated install, and every run
 rewrites every file. Its messages are player-facing in both directions: what was written and
-where, or why the file was refused and that nothing was written.
+where, or why the file was refused and that nothing was written. It reads the file through `SDL_LoadFile`, which takes the path as UTF-8 and opens what the dialog hands back on every platform — a filesystem path, or on Android a content URI; a refusal names the path as it was given.
 
 Two kinds of output come out of one pass:
 

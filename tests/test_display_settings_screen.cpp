@@ -29,6 +29,7 @@
 #include "render/components/page_arrows.h"
 #include "render/palettes.h"
 #include "render/screens/display_settings/layout.h"
+#include "render/screens/display_settings/row_options.h"
 #include "render/screens/display_settings/screen.h"
 #include "render/screens/dmg_screen/dmg_screen.h"
 #include "retropp/input.h"
@@ -580,6 +581,42 @@ TEST(DisplaySettingsScreen, TheAspectIsLockedInTheTwoPlayerPicture) {
         EXPECT_FALSE(named(content, "aspect-left"));
         EXPECT_FALSE(named(content, "aspect-right"));
     }
+}
+
+// Where the window is the screen, the Fullscreen row reads on and is locked, whatever the stored setting holds: the
+// picture is fullscreen there and the row has nothing to choose.
+TEST(DisplaySettingsScreen, WhereTheWindowIsTheScreenFullscreenReadsOnAndIsLocked) {
+    for (const bool stored : {false, true}) {
+        Settings s;
+        s.fullscreen = stored;
+        EXPECT_EQ(kirpich::displayRowOptions(s, DisplaySettingsRow::FULLSCREEN, false, /*windowIsScreen=*/true),
+                  (kirpich::DisplayRowOptions{.index = 1, .count = 2, .locked = true}))
+            << "stored " << stored;
+        EXPECT_EQ(kirpich::displayRowOptions(s, DisplaySettingsRow::FULLSCREEN, false, /*windowIsScreen=*/false),
+                  (kirpich::DisplayRowOptions{.index = stored ? 1 : 0, .count = 2, .locked = false}))
+            << "on the desktop the row reads the setting: stored " << stored;
+    }
+}
+
+// Where the window is the screen, the rows lock as they do fullscreen: the window size locked, the scaling live, and
+// the aspect live at fit and locked at integer.
+TEST(DisplaySettingsScreen, WhereTheWindowIsTheScreenTheRowsLockAsFullscreen) {
+    using kirpich::FullscreenScaling;
+    Settings fit;
+    fit.scaling = FullscreenScaling::FIT;
+    EXPECT_TRUE(kirpich::windowScaleLocked(fit, /*windowIsScreen=*/true));
+    EXPECT_FALSE(kirpich::scalingLocked(fit, /*windowIsScreen=*/true));
+    EXPECT_FALSE(kirpich::aspectLocked(fit, false, /*windowIsScreen=*/true));
+    EXPECT_TRUE(kirpich::displayRowOptions(fit, DisplaySettingsRow::WINDOW_SCALE, false, true).locked);
+    EXPECT_FALSE(kirpich::displayRowOptions(fit, DisplaySettingsRow::SCALING, false, true).locked);
+    EXPECT_FALSE(kirpich::displayRowOptions(fit, DisplaySettingsRow::ASPECT, false, true).locked);
+
+    Settings integer;
+    integer.scaling = FullscreenScaling::INTEGER;
+    EXPECT_TRUE(kirpich::aspectLocked(integer, false, /*windowIsScreen=*/true));
+    EXPECT_TRUE(kirpich::displayRowOptions(integer, DisplaySettingsRow::ASPECT, false, true).locked);
+    EXPECT_FALSE(kirpich::aspectLocked(integer, false, /*windowIsScreen=*/false))
+        << "in a window the scaling never reaches the aspect";
 }
 
 // B goes back to the settings screen, painted again, with its cursor on the Display row.

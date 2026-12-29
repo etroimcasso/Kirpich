@@ -271,6 +271,22 @@ TEST(TileGraphics, TruncatedRomIsRefused) {
     EXPECT_FALSE(fs::exists(root.path() / "assets"));
 }
 
+// 6a. A file that cannot be opened is refused before anything is written, the refusal naming it as it was
+//     given. Needs no ROM: the file is not there.
+TEST(TileGraphics, UnreadableRomIsRefused) {
+    const TempRoot root{"unreadable-rom"};
+    const fs::path missingPath = root.path() / "no such rom.gb";
+
+    const ScopedAssetRoot  scoped{root.path()};
+    const ExtractionResult result = extractFromRom(missingPath);
+
+    EXPECT_FALSE(result.succeeded);
+    EXPECT_NE(result.message.find("could not be read"), std::string::npos) << result.message;
+    EXPECT_NE(result.message.find("no such rom.gb"), std::string::npos) << result.message;
+    EXPECT_NE(result.message.find("Nothing was written"), std::string::npos) << result.message;
+    EXPECT_FALSE(fs::exists(root.path() / "assets"));
+}
+
 // 7. The save step round-trips: synthetic index grids at both bit depths encode and decode back
 //    through the engine's loader to the identical samples, at byte-aligned widths and at widths
 //    whose rows end mid-byte.

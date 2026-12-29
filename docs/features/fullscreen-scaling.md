@@ -1,6 +1,6 @@
 # Fullscreen scaling
 
-**Date:** 2026-11-30
+**Date:** 2026-11-30; revised 2026-12-28 (the window that is the screen)
 **Status:** Complete
 
 ## Concept
@@ -60,8 +60,12 @@ Three rows lock while they mean nothing, and a locked row is drawn dimmed, with 
 | `scaling` | in a window | a window is sized to its picture |
 | `aspect` | fullscreen at `integer` | whole multiples draw square pixels |
 | `aspect` | over a two-player pause | the two-player picture is 16:9 with square pixels |
+| `fullscreen` | where the window is the screen (Android) | there is nothing else to be; the row reads `on` |
+| `wndw size` | where the window is the screen | there is no window to size |
 
 A locked row keeps its value and unlocks at it: leaving fullscreen brings the window back at its size, and returning to `fit`, or to one-player play, brings a wide aspect back. In a window the scaling is locked, so it never locks the aspect — a window can be wide while the dimmed scaling reads `integer`.
+
+On Android the window is the screen. Every display law reads the picture as fullscreen there whatever the stored setting says, so the picture fills the screen at the player's scaling — `fit` by default — and the Fullscreen row reads `on`, locked, with the Window Size row locked beside it; the Scaling and Aspect rows are live and lock as they do fullscreen. The setting itself is not written: the laws read the fact of the platform, not the byte, so a settings document carried between a phone and a desktop means the same on both.
 
 Two other ways of keeping `integer` and `wide` apart were rejected. Leaving every row editable and letting an inert combination simply draw square left two settings that disagreed on screen. Having each choice move the other — `integer` setting the aspect to `square`, `wide` setting the scaling to `fit` — was built and tried, and felt like something was wrong.
 
@@ -79,7 +83,8 @@ The choice reaches the renderer and the window when it changes, through the same
 
 | Piece | Where |
 |---|---|
-| The settings | `src/state/settings.h` — `FullscreenScaling`, `FullscreenAspect`, `fullscreenScalingOf`, `fullscreenAspectOf`, `Settings::scaling` and `Settings::aspect` (the settings document's eleventh and twelfth bytes), and the three locks `windowScaleLocked`, `scalingLocked`, `aspectLocked` |
+| The settings | `src/state/settings.h` — `FullscreenScaling`, `FullscreenAspect`, `fullscreenScalingOf`, `fullscreenAspectOf`, `Settings::scaling` and `Settings::aspect` (the settings document's eleventh and twelfth bytes), `fullscreenInForce`, and the three locks `windowScaleLocked`, `scalingLocked`, `aspectLocked`, each taking whether the window is the screen as a defaulted last parameter |
+| The platform's fact | `src/state/platform.h` — `kWindowIsTheScreen`, true on Android and false on the desktop |
 | The fill and the window's picture | `src/render/display_fill.h` — `DisplayFill`, `kWidePixelAspect` (8:5), `drawsWide`, `displayFillFor`, `windowPictureFor`, each taking the picture that is up |
 | The two pictures | `src/systems/picture.{h,cpp}` — which is up; `src/render/picture.{h,cpp}` — their sizes, and where a screen sits in the wider one |
 | The rows | `src/state/display_settings_state.h` — `DisplaySettingsRow::SCALING`, `ASPECT`; `src/systems/display_settings_screen.cpp` — what Left and Right do on them, and the locks |

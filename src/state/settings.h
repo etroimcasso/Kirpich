@@ -26,6 +26,8 @@
 
 #include <retropp/save_store.h>
 
+#include "state/platform.h"  // kWindowIsTheScreen
+
 namespace kirpich {
 
 // The window scales the settings screen offers, in screen pixels per Game Boy pixel. The default is
@@ -130,6 +132,8 @@ struct DmgMode {
 };
 
 struct Settings {
+    // Whether the player has asked for fullscreen. Where the window is the screen the picture is
+    // fullscreen whatever this holds (fullscreenInForce, below), and this is left as it is.
     bool         fullscreen  = false;
     std::uint8_t windowScale = kDefaultWindowScale;
 
@@ -202,18 +206,30 @@ struct Settings {
     friend bool operator==(const Settings&, const Settings&) = default;
 };
 
+// Whether the picture is fullscreen: the player has asked for it, or the window is the screen
+// (`windowIsScreen`, kWindowIsTheScreen in state/platform.h), where there is no other way to be. Every
+// display law reads fullscreen through this, so on a device whose window is its screen the picture
+// fills it at the player's scaling whatever the stored setting says. The stored setting is left as it
+// is.
+[[nodiscard]] constexpr bool fullscreenInForce(const Settings& settings,
+                                               bool            windowIsScreen = kWindowIsTheScreen) noexcept {
+    return settings.fullscreen || windowIsScreen;
+}
+
 // Whether the window size is locked: fullscreen, where there is no window to size. While it holds,
 // the size keeps the value it holds, the Display screen draws its row dimmed and takes no change on
 // it, and the window returns at that size when fullscreen is left.
-[[nodiscard]] constexpr bool windowScaleLocked(const Settings& settings) noexcept {
-    return settings.fullscreen;
+[[nodiscard]] constexpr bool windowScaleLocked(const Settings& settings,
+                                               bool            windowIsScreen = kWindowIsTheScreen) noexcept {
+    return fullscreenInForce(settings, windowIsScreen);
 }
 
 // Whether the scaling is locked: a window is sized to its picture, so the scaling has nothing to
 // choose there. While it holds, the scaling keeps the value it holds, the Display screen draws its
 // row dimmed and takes no change on it, and the picture ignores it.
-[[nodiscard]] constexpr bool scalingLocked(const Settings& settings) noexcept {
-    return !settings.fullscreen;
+[[nodiscard]] constexpr bool scalingLocked(const Settings& settings,
+                                           bool            windowIsScreen = kWindowIsTheScreen) noexcept {
+    return !fullscreenInForce(settings, windowIsScreen);
 }
 
 // Whether the aspect is locked: fullscreen at integer scaling, where every pixel is square, and while
@@ -222,10 +238,10 @@ struct Settings {
 // so the Game Boy's picture leaves it open there whatever the scaling holds. While it holds, the aspect
 // keeps the value it holds, the Display screen draws its row dimmed and takes no change on it, and the
 // picture draws square pixels whatever it says.
-[[nodiscard]] constexpr bool aspectLocked(const Settings& settings,
-                                          bool            twoPlayerPicture = false) noexcept {
+[[nodiscard]] constexpr bool aspectLocked(const Settings& settings, bool twoPlayerPicture = false,
+                                          bool windowIsScreen = kWindowIsTheScreen) noexcept {
     return twoPlayerPicture ||
-           (!scalingLocked(settings) && settings.scaling == FullscreenScaling::INTEGER);
+           (!scalingLocked(settings, windowIsScreen) && settings.scaling == FullscreenScaling::INTEGER);
 }
 
 // Whether CUSTOM is offered: once the player's custom parts differ from every part on, which is what

@@ -12,6 +12,9 @@
 // draws them whatever the aspect says. Every Game Boy pixel is drawn as a solid block, with no
 // smoothing.
 //
+// Fullscreen is the one fullscreenInForce reads (state/settings.h): the player's setting, or a window
+// that is the screen, as on Android, where the picture fills the screen at the player's scaling.
+//
 // The host applies it when a setting changes, when the window enters or leaves fullscreen and when the
 // picture changes (src/main.cpp). It is a pure function of the settings and the picture, so every way
 // either changes reaches the screen alike.
@@ -41,10 +44,12 @@ static_assert(retropp::ViewportResolution::GameBoy.width * kWidePixelAspect.widt
 
 // Whether `picture` is drawn with the wide pixel: the aspect says WIDE and is not locked
 // (kirpich::aspectLocked - fullscreen at INTEGER, and the two-player picture, every pixel is square).
-[[nodiscard]] constexpr bool drawsWide(
-    const kirpich::Settings& s, systems::Picture picture = systems::Picture::GAME_BOY) noexcept {
+// `windowIsScreen` is whether the window is the screen (kirpich::kWindowIsTheScreen).
+[[nodiscard]] constexpr bool drawsWide(const kirpich::Settings& s,
+                                       systems::Picture         picture        = systems::Picture::GAME_BOY,
+                                       bool                     windowIsScreen = kirpich::kWindowIsTheScreen) noexcept {
     return s.aspect == kirpich::FullscreenAspect::WIDE &&
-           !kirpich::aspectLocked(s, picture == systems::Picture::TWO_PLAYER);
+           !kirpich::aspectLocked(s, picture == systems::Picture::TWO_PLAYER, windowIsScreen);
 }
 
 // The fill the settings ask for while `picture` is up. Square pixels in a window, or fullscreen at
@@ -52,13 +57,15 @@ static_assert(retropp::ViewportResolution::GameBoy.width * kWidePixelAspect.widt
 // whole multiples, so it is set to the one those multiples draw. Wide pixels in a window: the
 // fractional fit with kWidePixelAspect, which fills a window sized by windowPictureFor exactly.
 // Fullscreen at FIT: the fractional fit, with the Game Boy's pixel where pixels are square and
-// kWidePixelAspect where they are wide.
-[[nodiscard]] constexpr DisplayFill displayFillFor(
-    const kirpich::Settings& s, systems::Picture picture = systems::Picture::GAME_BOY) noexcept {
-    if (drawsWide(s, picture)) {
+// kWidePixelAspect where they are wide. `windowIsScreen` is whether the window is the screen
+// (kirpich::kWindowIsTheScreen), which is fullscreen whatever the setting holds.
+[[nodiscard]] constexpr DisplayFill displayFillFor(const kirpich::Settings& s,
+                                                   systems::Picture picture        = systems::Picture::GAME_BOY,
+                                                   bool             windowIsScreen = kirpich::kWindowIsTheScreen) noexcept {
+    if (drawsWide(s, picture, windowIsScreen)) {
         return DisplayFill{.scale = retropp::ScaleMode::Fractional, .aspect = kWidePixelAspect};
     }
-    if (!s.fullscreen || s.scaling == kirpich::FullscreenScaling::INTEGER) {
+    if (!kirpich::fullscreenInForce(s, windowIsScreen) || s.scaling == kirpich::FullscreenScaling::INTEGER) {
         return DisplayFill{};
     }
     return DisplayFill{.scale = retropp::ScaleMode::Fractional, .aspect = retropp::PixelAspect::GameBoy};

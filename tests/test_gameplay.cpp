@@ -529,6 +529,55 @@ TEST(Gameplay, EscapePausesAsStartDoes) {
     }
 }
 
+// The round the program pauses as it comes back to the screen is the one Start pauses: a one-player round in
+// NORMAL_GAMEPLAY, not paused, and no demo. Not a paused round, a two-player round, a demo, or another screen.
+TEST(Gameplay, AOnePlayerRoundInPlayIsTheRoundStartPauses) {
+    using kirpich::systems::onePlayerRoundInPlay;
+    GameContext inPlay;
+    inPlay.flow.gameState = GameState::NORMAL_GAMEPLAY;
+    EXPECT_TRUE(onePlayerRoundInPlay(inPlay));
+
+    GameContext paused = inPlay;
+    paused.flow.paused = true;
+    EXPECT_FALSE(onePlayerRoundInPlay(paused));
+
+    GameContext twoPlayer                = inPlay;
+    twoPlayer.multiplayer.isMultiplayer = true;
+    EXPECT_FALSE(onePlayerRoundInPlay(twoPlayer));
+
+    GameContext demo     = inPlay;
+    demo.demo.activeDemo = ActiveDemo::TYPE_A;
+    EXPECT_FALSE(onePlayerRoundInPlay(demo));
+
+    GameContext title     = inPlay;
+    title.flow.gameState = GameState::TITLE_SCREEN;
+    EXPECT_FALSE(onePlayerRoundInPlay(title));
+}
+
+// Coming back to the screen pauses a round in play exactly as Start does, its played time banked up to the moment
+// it left; anything else is left as it is.
+TEST(Gameplay, ComingBackPausesARoundInPlayAsStartDoes) {
+    GameContext game;
+    game.flow.gameState         = GameState::NORMAL_GAMEPLAY;
+    game.stats.round.active     = true;
+    game.stats.round.stampNanos = 1'000;
+    kirpich::systems::pauseOnePlayerRoundInPlay(game, [] { return std::uint64_t{5'000}; });
+
+    EXPECT_TRUE(game.flow.paused);
+    EXPECT_EQ(game.audioCues.pause, AudioPauseCommand::PAUSE);
+    EXPECT_EQ(game.display.displayed, kirpich::DisplayedMap::SECOND);
+    EXPECT_TRUE(game.spriteRenderer.slots[kActive].hidden);
+    EXPECT_TRUE(game.spriteRenderer.slots[kPreview].hidden);
+    EXPECT_EQ(game.stats.round.bankedNanos, 4'000U) << "played up to the moment it left";
+
+    GameContext twoPlayer;
+    twoPlayer.flow.gameState            = GameState::NORMAL_GAMEPLAY;
+    twoPlayer.multiplayer.isMultiplayer = true;
+    kirpich::systems::pauseOnePlayerRoundInPlay(twoPlayer, [] { return std::uint64_t{5'000}; });
+    EXPECT_FALSE(twoPlayer.flow.paused);
+    EXPECT_EQ(twoPlayer.audioCues.pause, AudioPauseCommand::NONE);
+}
+
 // ── Test 5: GameOverChainVectors ────────────────────────────────────────────────────────────────────
 // GameState_01 / _0D (tetris.asm:4577-4593, 4917-4942): the curtain and the screen it paints.
 TEST(Gameplay, GameOverChainVectors) {

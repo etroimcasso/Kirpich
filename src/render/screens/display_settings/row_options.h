@@ -11,7 +11,9 @@
 //
 // A row is locked while it has nothing to choose (windowScaleLocked, scalingLocked, aspectLocked,
 // state/settings.h): the size fullscreen, the scaling in a window, the aspect fullscreen at integer and in the
-// two-player picture. A locked row takes no change.
+// two-player picture. Where the window is the screen (kWindowIsTheScreen, state/platform.h) the fullscreen row
+// reads on and is locked too, since the picture is fullscreen there whatever it says (fullscreenInForce). A
+// locked row takes no change.
 
 #include <cstdint>
 
@@ -28,24 +30,30 @@ struct DisplayRowOptions {
     friend constexpr bool operator==(const DisplayRowOptions&, const DisplayRowOptions&) = default;
 };
 
-// The options `row` offers with the settings `s`; `twoPlayerPicture` is whether the two-player picture is up.
+// The options `row` offers with the settings `s`; `twoPlayerPicture` is whether the two-player picture is up, and
+// `windowIsScreen` whether the window is the screen.
 [[nodiscard]] constexpr DisplayRowOptions displayRowOptions(const Settings& s, DisplaySettingsRow row,
-                                                            bool twoPlayerPicture) noexcept {
+                                                            bool twoPlayerPicture,
+                                                            bool windowIsScreen = kWindowIsTheScreen) noexcept {
     switch (row) {
         case DisplaySettingsRow::FULLSCREEN:
-            return {.index = s.fullscreen ? 1 : 0, .count = 2};
+            return {.index  = fullscreenInForce(s, windowIsScreen) ? 1 : 0,
+                    .count  = 2,
+                    .locked = windowIsScreen};
         case DisplaySettingsRow::WINDOW_SCALE:
             return {.index  = static_cast<int>(s.windowScale) - kMinWindowScale,
                     .count  = kMaxWindowScale - kMinWindowScale + 1,
-                    .locked = windowScaleLocked(s)};
+                    .locked = windowScaleLocked(s, windowIsScreen)};
         case DisplaySettingsRow::SCALING:
-            return {.index = s.scaling == FullscreenScaling::FIT ? 0 : 1, .count = 2, .locked = scalingLocked(s)};
+            return {.index  = s.scaling == FullscreenScaling::FIT ? 0 : 1,
+                    .count  = 2,
+                    .locked = scalingLocked(s, windowIsScreen)};
         case DisplaySettingsRow::ASPECT:
             break;
     }
     return {.index  = s.aspect == FullscreenAspect::SQUARE ? 0 : 1,
             .count  = 2,
-            .locked = aspectLocked(s, twoPlayerPicture)};
+            .locked = aspectLocked(s, twoPlayerPicture, windowIsScreen)};
 }
 
 // The settings `s` with `row` reading its option at `index`.

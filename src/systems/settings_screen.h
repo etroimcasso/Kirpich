@@ -27,6 +27,7 @@
 
 #include "state/achievement_state.h"
 #include "state/high_score_state.h"
+#include "state/platform.h"  // kWindowIsTheScreen
 #include "state/settings.h"
 #include "state/stats_state.h"
 #include "systems/game_context.h"
@@ -164,6 +165,10 @@ struct SettingsWiring {
     // is the host's business, and a build without one simply has an Exit row that does nothing.
     std::function<void()> exit;
 
+    // Whether a controller is connected now. The Controls row reads it where the window is the screen
+    // (controlsRowLocked, below); unset, no controller is.
+    std::function<bool()> padConnected;
+
     // The settings as they stand, or the defaults when the host installed none. Every screen reads
     // them through this, so a build with no settings behind it draws the defaults rather than
     // needing a null check of its own.
@@ -171,6 +176,12 @@ struct SettingsWiring {
         return settings != nullptr ? *settings : Settings{};
     }
 };
+
+// Whether the Controls row is locked: where the window is the screen (`windowIsScreen`, kWindowIsTheScreen in
+// state/platform.h) and no controller is connected (SettingsWiring::padConnected). There a player may have no
+// keyboard and no controller, and the Controls screen binds only a key or a controller button, so the screen has
+// nothing to wait for. On the desktop it never locks.
+[[nodiscard]] bool controlsRowLocked(const SettingsWiring& wiring, bool windowIsScreen = kWindowIsTheScreen);
 
 // ── Shared with the screens the settings screen opens ─────────────────────────────────────────────
 
@@ -250,9 +261,10 @@ void settingsScreen(GameContext& game, const SettingsWiring& wiring);
 // Whether a row of the settings screen is locked, because what it opens cannot act. The palette row is
 // while the DMG look holds the palette (paletteLocked, state/settings.h). The ghost row is while the
 // screen is over a two-player round (settingsOverTwoPlayerRound, systems/picture.h), where the game's
-// own rule decides the shadow (GameRules::ghost, state/game_rules.h). No other row locks.
-[[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings,
-                                     bool overTwoPlayerRound) noexcept;
+// own rule decides the shadow (GameRules::ghost, state/game_rules.h). The Controls row is while
+// `controlsLocked` holds (controlsRowLocked). No other row locks.
+[[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings, bool overTwoPlayerRound,
+                                     bool controlsLocked) noexcept;
 
 // Which arrows a row of the settings screen carries. No row holds a value, so a row never has a left arrow; a row
 // that opens a screen has the right one, saying there is a screen through it, unless it is locked. An action row -
@@ -261,8 +273,8 @@ struct SettingsRowReach {
     bool left  = false;
     bool right = false;
 };
-[[nodiscard]] SettingsRowReach settingsRowReach(SettingsRow row, const Settings& settings,
-                                                bool overTwoPlayerRound) noexcept;
+[[nodiscard]] SettingsRowReach settingsRowReach(SettingsRow row, const Settings& settings, bool overTwoPlayerRound,
+                                                bool controlsLocked) noexcept;
 
 // The label a row reads on the settings screen.
 [[nodiscard]] std::string_view settingsRowLabel(SettingsRow row);

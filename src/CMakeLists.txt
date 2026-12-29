@@ -55,6 +55,7 @@ add_library(kirpich-lib STATIC
     systems/number_entry.cpp
     systems/selector.cpp
     systems/text_input.cpp
+    systems/touch_controls.cpp
     systems/two_player_names.cpp
     systems/two_player_round.cpp
     systems/two_player_setup.cpp
@@ -208,8 +209,15 @@ target_include_directories(kirpich-lib PUBLIC
 # scripts/setup-dev-assets exercises the shipped load path against the real files without
 # copying anything next to the binary. A distributable turns this off, and assets resolve to the
 # player's own directory — the same place their save file goes, per-user or portable, which is where
-# the extractor writes them.
-option(KIRPICH_DEV_ASSET_ROOT "Resolve the asset root to the project tree (development builds)" ON)
+# the extractor writes them. Off by default on Android, where the project tree cannot be reached from the
+# device and its path does not belong in the APK.
+if(ANDROID)
+    set(kirpich_dev_asset_root_default OFF)
+else()
+    set(kirpich_dev_asset_root_default ON)
+endif()
+option(KIRPICH_DEV_ASSET_ROOT "Resolve the asset root to the project tree (development builds)"
+       ${kirpich_dev_asset_root_default})
 if(KIRPICH_DEV_ASSET_ROOT)
     target_compile_definitions(kirpich-lib PUBLIC KIRPICH_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 endif()
@@ -236,19 +244,28 @@ retropp_autocompile_shaders(kirpich-lib)
 
 # Port binary
 #
+# Declared as a program, the same line on every platform: an executable on macOS, Windows and Linux,
+# and on Android the shared library SDL's activity loads, packaged as build-android/android/kirpich.apk
+# with the install-kirpich and start-kirpich targets beside it (docs/engine/build.md § Android). The
+# package is the bundle identifier, chosen once and never changed: on Android it names the directory
+# the player's saves and extracted assets live in, /data/data/com.kirpich.kirpich/files/.
+#
 # The routine bake above generates a registry translation unit that nothing references. The engine
 # anchors it with an undefined-symbol link option of its own, so an ordinary link keeps it and the
 # baked routines ship in the binary. Symbol check: `nm` on the built executable (`build/Kirpich`, or
 # `build/Kirpich.app/Contents/MacOS/Kirpich` on macOS) piped through `grep retropp_routine_` must
 # not be empty.
-add_executable(kirpich main.cpp)
+retropp_add_program(kirpich PACKAGE com.kirpich.kirpich LABEL "Kirpich" SOURCES main.cpp)
 target_link_libraries(kirpich PRIVATE kirpich-lib)
 target_compile_features(kirpich PRIVATE cxx_std_20)
 target_compile_definitions(kirpich PRIVATE KIRPICH_VERSION="${PROJECT_VERSION}")
 
 # The name a player sees. The CMake target stays lowercase because that is what the build refers to
-# everywhere; the artifact is a proper noun.
-set_target_properties(kirpich PROPERTIES OUTPUT_NAME "Kirpich")
+# everywhere; the artifact is a proper noun. Not on Android, where the activity loads the library by
+# the target's name, libkirpich.so, and the launcher shows the label above.
+if(NOT ANDROID)
+    set_target_properties(kirpich PROPERTIES OUTPUT_NAME "Kirpich")
+endif()
 
 # ── A game, not a command-line program ────────────────────────────────────────
 # Both desktop platforms decide what an executable IS from how it is built, and the default on each
@@ -265,7 +282,9 @@ if(APPLE)
         MACOSX_BUNDLE_BUNDLE_NAME "Kirpich"
         MACOSX_BUNDLE_EXECUTABLE_NAME "Kirpich"
         # Chosen once and never changed: the player's saves and extracted assets are found under
-        # this identity, and a notarization ticket is bound to it. Changing it strands both.
+        # this identity, and a notarization ticket is bound to it. Changing it strands both. It is
+        # the Android package too (the program's declaration above), where it names the directory
+        # those files live in.
         MACOSX_BUNDLE_GUI_IDENTIFIER "com.kirpich.kirpich"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
@@ -294,8 +313,10 @@ endif()
 # the guard that the routines still register.
 #
 # MSVC is left alone — its Release link already drops unreferenced code (/OPT:REF /OPT:ICF) and puts
-# symbols in a separate .pdb rather than in the executable.
-if(NOT MSVC)
+# symbols in a separate .pdb rather than in the executable. So is Android, where the program's
+# declaration makes the library lean itself: no debug information in Release, an export list of the
+# names SDL's activity resolves, and a strip of everything else.
+if(NOT MSVC AND NOT ANDROID)
     if(APPLE)
         # ld64 reaches unreferenced code without per-function sections; the other linkers need to be
         # given the granularity first, which is why the flag pair below is compiled into the library.

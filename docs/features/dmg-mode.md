@@ -115,6 +115,10 @@ With five parts the screen has seven rows. They start directly under the heading
 
 The look was first drawn only over the preview, between the walls below the rows, with the frame's own look left off on this screen, so the rows would read plain while the player set them. It was widened to take the walls in, and then drawn over the whole screen like every other screen, so the player sees the look on everything — the rows included — while setting it. The screen is then one more screen under the frame's look, with nothing of its own to keep in step.
 
+### On Android, the look keeps to the picture
+
+On Android the frame covers the whole screen, so the Game Boy's buttons can sit in the room beside or below the picture ([`android.md`](android.md#the-frame-reaches-the-room-around-the-picture-on-android)). The look stays on the picture there, in one region shaped over it, so the room and the buttons are drawn plain; covering the whole screen was the alternative, and it would also have tinted the buttons. Under that frame the stage's coordinates span the whole screen, so the texture's light, the shadow's first row and column, and the grid's and grain's alignment follow the screen's edges rather than the picture's. On the desktop the frame is the picture and the look is as it is everywhere.
+
 ### Something moving in the preview
 
 The ghosting shows only on something that moves, so the screen carries a piece sliding along the bottom of the preview — the square, which reads as a block — one pixel a tick, turning at either end. It moves whether or not anything is pressed. It now and then jumps on a display whose refresh is not the tick rate; that is the engine's to settle (below).

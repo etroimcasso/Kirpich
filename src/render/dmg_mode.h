@@ -28,8 +28,9 @@
 #include <cstdint>
 #include <optional>
 
-#include <retropp/draw_state.h>  // PostProcessStageId, ScreenSpaceEffect
-#include <retropp/output.h>      // EvaluationGrid
+#include <retropp/draw_state.h>  // FrameDrawState, PostProcessStageId, ScreenSpaceEffect
+#include <retropp/geometry.h>    // PixelSize
+#include <retropp/output.h>      // Canvas, EvaluationGrid
 
 #include "render/palettes.h"  // kShadeRamps, ShadeRamp
 #include "state/settings.h"   // Settings, DmgMode
@@ -98,5 +99,14 @@ static_assert(kDmgGreenRamp.lightest == retropp::Rgba8{.r = 155, .g = 188, .b = 
 // OFF. Pure: the same settings give the same effect.
 [[nodiscard]] std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(
     const kirpich::Settings& s, retropp::PostProcessStageId stage);
+
+// Puts the look into `frame`, after the frame has been placed in the picture (placeInPicture,
+// render/picture.h), which would otherwise move it with the screen. Under Canvas::Picture, where the
+// frame is the picture alone, the look is a whole-frame effect. Under Canvas::Output, where the frame
+// covers the whole screen, the look goes in one frame region shaped over the picture - its corner at
+// {0, 0}, its size `picture` - so the screen around the picture, and the buttons drawn there, stay as
+// they are.
+void putDmgLook(retropp::FrameDrawState& frame, const retropp::ScreenSpaceEffect& look,
+                retropp::PixelSize picture, retropp::Canvas canvas);
 
 }  // namespace kirpich::render

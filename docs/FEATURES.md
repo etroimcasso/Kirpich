@@ -19,6 +19,7 @@ Status registry — one row per feature. `features/CHANGELOG.md` records every s
 | Asset acquisition | ✅ | [`features/asset-acquisition.md`](features/asset-acquisition.md) — graphics and the sound driver image |
 | ROM extraction tool | ✅ | [`features/tile-graphics.md`](features/tile-graphics.md) — graphics; audio byte spans ride the audio backend |
 | Continuous integration | ✅ | [`features/ci.md`](features/ci.md) — every push to a `ci/**` branch built and tested on Linux x64 and ARM64, macOS ARM64, and Windows x64 and ARM64, with the parsers' own tests in a sixth job, and a runnable build uploaded from each platform |
+| Android support | 🟡 | [`features/android.md`](features/android.md) — the game as an Android application: the window is the screen, a finger is the mouse, the ROM through the system's picker, a round paused when the program is put away, and play by touch through the Game Boy's buttons on the screen |
 | Distributable build | ✅ | [`features/distributable-build.md`](features/distributable-build.md) — one workflow that builds, checks and packages the five downloads: a zip for each Linux and Windows, and a signed, notarized disk image for macOS, none of them carrying a byte of the ROM |
 
 ## Data

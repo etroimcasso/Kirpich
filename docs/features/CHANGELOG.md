@@ -8,6 +8,11 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-28
+
+- **Android support** ⬜ → 🟡 — the game builds as an Android application. The window is the screen: the picture fills it at the player's scaling, **Fullscreen** reads **On** and is locked with **Wndw Size** beside it, and **Scaling** and **Aspect** lock and unlock as they do fullscreen. The first finger is the mouse, so every screen that takes the mouse takes a finger, with the back arrow and the other arrows shown from the frame a screen opens. The ROM is chosen through the system's own picker. **Controls** is dimmed while no controller is connected. Leaving the screen writes the statistics, and coming back pauses a one-player round in play. Play by touch comes next.
+- **Android support** 🟡 → 🟡 — play by touch. The Game Boy's buttons are drawn on the screen while a finger is in use, below the picture upright and beside it turned, each doing everything its button does. The frame covers the whole screen on Android so the buttons have room, and the DMG look keeps to the picture. On the desktop nothing changes.
+
 ## 2026-12-27
 
 - **Multiplayer**, **Connecting**, **Rooms** and **Player profile** ✅ → ✅ — the one picture size for two-player play is withdrawn. The connection menu, the connect screens, the profile screens, the icon editor and library, a room's lobby and the Room menu over it are drawn in the Game Boy's picture again, and the wider picture begins at the music screen, as before.
