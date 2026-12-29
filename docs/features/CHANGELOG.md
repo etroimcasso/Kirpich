@@ -8,6 +8,10 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ---
 
+## 2026-12-29
+
+- **Android support** 🟡 → 🟡 — an object partly past the picture's edge is cut there, as on the handheld, and the room around the picture holds the on-screen buttons alone. The whole-screen frame is the canvas on every platform; on the desktop the screen is the picture with bars around it, as before.
+
 ## 2026-12-28
 
 - **Android support** ⬜ → 🟡 — the game builds as an Android application. The window is the screen: the picture fills it at the player's scaling, **Fullscreen** reads **On** and is locked with **Wndw Size** beside it, and **Scaling** and **Aspect** lock and unlock as they do fullscreen. The first finger is the mouse, so every screen that takes the mouse takes a finger, with the back arrow and the other arrows shown from the frame a screen opens. The ROM is chosen through the system's own picker. **Controls** is dimmed while no controller is connected. Leaving the screen writes the statistics, and coming back pauses a one-player round in play. Play by touch comes next.

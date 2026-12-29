@@ -25,9 +25,8 @@ inline constexpr bool kFingerIsThePointer = false;
 #endif
 
 // Whether the Game Boy's buttons are drawn on the screen for a finger to press: true on Android, where a touchscreen
-// may be the only control a player has, false on the desktop. While it holds, the frame covers the whole screen, so
-// the buttons sit in the room below or beside the picture (the config's canvas, src/main.cpp), and the buttons are
-// shown while a finger is the active device (touchControlsFor, systems/touch_controls.h).
+// may be the only control a player has, false on the desktop. While it holds, the buttons are shown while a finger is
+// the active device, in the room below or beside the picture (touchControlsFor, systems/touch_controls.h).
 #ifdef __ANDROID__
 inline constexpr bool kControlsOnTheScreen = true;
 #else
