@@ -104,8 +104,9 @@ static_assert(kDmgGreenRamp.lightest == retropp::Rgba8{.r = 155, .g = 188, .b = 
 // render/picture.h), which would otherwise move it with the screen. Under Canvas::Picture, where the
 // frame is the picture alone, the look is a whole-frame effect. Under Canvas::Output, where the frame
 // covers the whole screen, the look goes in one frame region shaped over the picture - its corner at
-// {0, 0}, its size `picture` - so the screen around the picture, and the buttons drawn there, stay as
-// they are.
+// {0, 0}, its size `picture` - that measures its shape, so the stage reads the picture's coordinates
+// and size as it does under Canvas::Picture, and the screen around the picture, and the buttons drawn
+// there, stay as they are.
 void putDmgLook(retropp::FrameDrawState& frame, const retropp::ScreenSpaceEffect& look,
                 retropp::PixelSize picture, retropp::Canvas canvas);
 

@@ -304,7 +304,8 @@ TEST(DmgMode, UnderThePictureCanvasTheLookCoversTheFrame) {
 }
 
 // Under the output canvas the look is one region shaped over the picture in force - the Game Boy's and
-// two-player play's - so the room around it, where the buttons are, stays as it is.
+// two-player play's - that measures its shape, so the stage reads the picture as it does under the
+// picture canvas and the room around it, where the buttons are, stays as it is.
 TEST(DmgMode, UnderTheOutputCanvasTheLookStaysOnThePicture) {
     const auto effect = dmgModeEffect(look(DmgEnabled::ALL), kStage);
     ASSERT_TRUE(effect.has_value());
@@ -317,6 +318,7 @@ TEST(DmgMode, UnderTheOutputCanvasTheLookStaysOnThePicture) {
                   retropp::ShapePoints::rectangle({0.0f, 0.0f}, static_cast<float>(picture.width),
                                                   static_cast<float>(picture.height)))
             << picture.width;
+        EXPECT_EQ(frame.regions.front().measure, retropp::RegionMeasure::Shape) << picture.width;
         ASSERT_EQ(frame.regions.front().effects.size(), 1u) << picture.width;
         EXPECT_EQ(frame.regions.front().effects.front().customShader, kStage) << picture.width;
     }

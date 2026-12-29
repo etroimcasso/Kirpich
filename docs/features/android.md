@@ -55,7 +55,7 @@ They are shown while a finger is the active device and hidden while a key or a c
 
 ### The frame reaches the room around the picture on Android
 
-The buttons sit in the room beside or below the picture, which the frame reaches only under the engine's output canvas. On Android the canvas is the output, with the picture centered on a wide screen and at the top of a tall one; on the desktop it stays the picture, so nothing a desktop player sees changes. Under the output canvas, at the engine as it stands, two things reach past the picture: a custom stage's coordinates span the whole screen, so the DMG look's light falloff, its shadow's first row and column, and its grid and grain follow the screen's edges rather than the picture's; and an object partly past the picture's edge draws its overhang in the room. The DMG look is optional and off by default, and the look itself is kept to the picture — it goes in one region shaped over the picture, so the room and the buttons are drawn plain. The output canvas on every platform waits on the engine resolving both; the desktop keeps the picture canvas until then.
+The buttons sit in the room beside or below the picture, which the frame reaches only under the engine's output canvas. On Android the canvas is the output, with the picture centered on a wide screen and at the top of a tall one; on the desktop it stays the picture, so nothing a desktop player sees changes. The DMG look is kept to the picture — it goes in one region shaped over the picture that the stage measures, so it reads the picture's edges as on the desktop, and the room and the buttons are drawn plain. Under the output canvas, at the engine as it stands, an object partly past the picture's edge draws its overhang in the room, since a layer's size does not clip what it draws. The output canvas on every platform waits on the engine clipping a layer to the picture; the desktop keeps the picture canvas until then.
 
 ## Implementation details
 
@@ -74,7 +74,7 @@ The buttons sit in the room beside or below the picture, which the frame reaches
 
 ## Open questions / future work
 
-- **The output canvas everywhere.** Once a custom stage measures the picture under the output canvas and a layer stops at the picture's edge, the canvas is the output on every platform and the DMG look reads the picture's edges on Android too.
+- **The output canvas everywhere.** Once a layer stops at the picture's edge under the output canvas, the canvas is the output on every platform.
 - **The buttons' design.** Their places, sizes, colors and art, and whether a player may move them.
 - **A keyboard counts as a controller.** On Android the engine counts a keyboard with arrow keys as a connected controller — an emulator's own keyboard among them — so such a keyboard brings the **Controls** row back.
 - **Shipping.** A signed, versioned APK with an icon, built by a job and offered as a download, with the packaging check reading the archive's entries. Waits on the engine's release pieces for an APK — a signing identity, a version, an icon — and on a runner with the SDK.

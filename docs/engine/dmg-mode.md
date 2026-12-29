@@ -192,7 +192,7 @@ The four colors are filled whether or not the tint is on; `tintOn` decides wheth
 
 ### `putDmgLook(frame, look, picture, canvas)`
 
-Puts the look into the frame, called after the frame is placed in the picture (`placeInPicture`, [rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), which would otherwise move it with the screen. Under `Canvas::Picture` the frame is the picture alone and the look is a whole-frame effect, `frame.postEffects`. Under `Canvas::Output` the frame covers the whole screen, and the look goes in one frame region, keyed `"dmg-look"`, shaped over the picture — `ShapePoints::rectangle({0, 0}, picture.width, picture.height)` — so the room around the picture, and the on-screen buttons drawn there, stay as they are. The stage's history is kept inside the region.
+Puts the look into the frame, called after the frame is placed in the picture (`placeInPicture`, [rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), which would otherwise move it with the screen. Under `Canvas::Picture` the frame is the picture alone and the look is a whole-frame effect, `frame.postEffects`. Under `Canvas::Output` the frame covers the whole screen, and the look goes in one frame region, keyed `"dmg-look"`, shaped over the picture — `ShapePoints::rectangle({0, 0}, picture.width, picture.height)` — at `RegionMeasure::Shape`, so the stage's `uv` runs across the picture and `uViewportW` / `uViewportH` read the picture's size, as under `Canvas::Picture`, and the room around the picture, and the on-screen buttons drawn there, stay as they are. The stage's history is kept inside the region.
 
 ### `evaluationGridFor(settings)` and `dmgDrawsInsidePixels(settings)`
 
@@ -345,5 +345,3 @@ One call in `src/CMakeLists.txt`, after the routine scan. It reads the target's 
 ## Status
 
 Complete. The look is `OFF` by default and is set from the DMG screen.
-
-On Android, under `Canvas::Output`, the stage's coordinates and viewport size span the whole screen rather than the picture, so the texture's light falloff, the shadow's first row and column, and the grid's and the grain's alignment follow the screen's edges, not the picture's. The look's reach is the picture there all the same.

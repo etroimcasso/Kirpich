@@ -326,10 +326,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // frame, and the screen follows the device as it turns. On the desktop the window keeps its own chrome.
     // Where the Game Boy's buttons are on the screen (Android), the frame covers the whole screen, with the
     // picture centered on a wide one and at the top of a tall one, so the buttons sit in the room beside or
-    // below it. On the desktop the frame is the picture alone. Under the whole-screen frame two things reach
-    // past the picture: the DMG look's stage measures the whole screen, so its light falloff, its grid and its
-    // grain are laid over the screen rather than the picture, and an object partly past the picture's edge
-    // draws its overhang in the room.
+    // below it. On the desktop the frame is the picture alone. Under the whole-screen frame an object partly
+    // past the picture's edge draws its overhang in the room.
     const retropp::EngineConfig config{
         .identity     = identity,
         .window       = {.title                      = "Kirpich",

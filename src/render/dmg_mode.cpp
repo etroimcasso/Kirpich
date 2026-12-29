@@ -54,6 +54,7 @@ void putDmgLook(retropp::FrameDrawState& frame, const retropp::ScreenSpaceEffect
         .shape   = retropp::ShapePoints::rectangle({0.0f, 0.0f}, static_cast<float>(picture.width),
                                                    static_cast<float>(picture.height)),
         .effects = {look},
+        .measure = retropp::RegionMeasure::Shape,
     });
 }
 
