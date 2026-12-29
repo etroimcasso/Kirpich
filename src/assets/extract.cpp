@@ -2,11 +2,13 @@
 
 #include <array>
 #include <cstddef>
-#include <fstream>
-#include <iterator>
 #include <span>
+#include <string>
 
 #include "assets/png_writer.h"
+
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_stdinc.h>
 
 #include <retropp/asset_registry.h>
 #include <retropp/user_files.h>
@@ -179,20 +181,27 @@ std::span<const std::uint8_t> soundDriverImage(std::span<const std::uint8_t> rom
 
 ExtractionResult extractFromRom(const std::filesystem::path& romPath) {
     // Identify before anything is decoded, refuse before anything is written.
-    std::ifstream in{romPath, std::ios::binary};
-    if (!in) {
-        return refused("The file you chose (" + romPath.string() + ") could not be read.");
+    //
+    // The file is read through SDL, which takes the path as UTF-8 and opens what the platform's file dialog hands
+    // back: a filesystem path on the desktop, a content URI on Android, which the C++ standard library cannot open.
+    const std::u8string utf8 = romPath.u8string();
+    const std::string   path{utf8.begin(), utf8.end()};
+    std::size_t         size  = 0;
+    void* const         bytes = SDL_LoadFile(path.c_str(), &size);
+    if (bytes == nullptr) {
+        return refused("The file you chose (" + path + ") could not be read.");
     }
-    const std::vector<std::uint8_t> rom{std::istreambuf_iterator<char>{in},
-                                        std::istreambuf_iterator<char>{}};
+    const auto* const               first = static_cast<const std::uint8_t*>(bytes);
+    const std::vector<std::uint8_t> rom{first, first + size};
+    SDL_free(bytes);
     if (rom.size() != kRomSize) {
-        return refused("The file you chose (" + romPath.string() + ") is " +
-                       std::to_string(rom.size()) + " bytes, so it is not the expected ROM.");
+        return refused("The file you chose (" + path + ") is " + std::to_string(rom.size()) +
+                       " bytes, so it is not the expected ROM.");
     }
     const std::string actualSha1 = sha1Hex(rom);
     if (actualSha1 != kRomSha1) {
-        return refused("The file you chose (" + romPath.string() +
-                       ") is not the expected ROM (its SHA-1 is " + actualSha1 + ").");
+        return refused("The file you chose (" + path + ") is not the expected ROM (its SHA-1 is " + actualSha1 +
+                       ").");
     }
 
     // Prepare every output in memory before the first file is written, so a failure partway cannot

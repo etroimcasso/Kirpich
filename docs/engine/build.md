@@ -12,6 +12,8 @@ How Kirpich is put together, what the targets are, and how to build, run, and te
 `ccache` is used automatically if it is on `PATH` (not on MSVC, which it does not integrate
 with).
 
+An Android build adds the Android SDK with its NDK, build tools and platform, a JDK 17 or later, and a device or an emulator to install on — [Android](#android) below.
+
 ## First build
 
 ```sh
@@ -38,8 +40,8 @@ scripts/setup-dev-assets.sh
 | Target | What it is |
 |---|---|
 | `kirpich-lib` | Static library holding everything except `main()`. Links `retropp::engine` and `spdlog::spdlog_header_only` publicly, so anything linking it sees both surfaces. Consumers must whole-archive it — see [Linking `kirpich-lib`](#linking-kirpich-lib). |
-| `kirpich` | The executable. `main.cpp` plus `kirpich-lib`. |
-| `kirpich-tests` | GoogleTest runner, registered with CTest. |
+| `kirpich` | The program: `main.cpp` plus `kirpich-lib`. An executable named `Kirpich` on macOS, Windows and Linux; on Android the shared library SDL's activity loads, `libkirpich.so`, packaged as an APK ([Android](#android)). |
+| `kirpich-tests` | GoogleTest runner, registered with CTest. Not built for Android, where its cases cannot be listed: the discovery runs the binary on the build machine. |
 
 `main()` is deliberately kept out of the library so the tests can link the whole port
 without pulling in a second entry point.
@@ -75,13 +77,45 @@ as one opaque binary.
 
 | Option | Default | Effect |
 |---|---|---|
-| `KIRPICH_DEV_ASSET_ROOT` | `ON` | Defines `KIRPICH_PROJECT_ROOT` to the source directory, which `main()` uses to resolve the asset root to the project tree — for a binary still inside that tree. Turn it **off for a distributable**: the definition disappears and every build resolves the per-user data directory, which is where a player's extracted assets live either way. |
-| `BUILD_TESTING` | `ON` | Standard CTest option. Off skips the `tests/` subdirectory entirely. |
+| `KIRPICH_DEV_ASSET_ROOT` | `ON`; `OFF` on Android | Defines `KIRPICH_PROJECT_ROOT` to the source directory, which `main()` uses to resolve the asset root to the project tree — for a binary still inside that tree. Turn it **off for a distributable**: the definition disappears and every build resolves the per-user data directory, which is where a player's extracted assets live either way. Off by default on Android, where the project tree cannot be reached from the device and its path does not belong in the APK. |
+| `BUILD_TESTING` | `ON` | Standard CTest option. Off skips the `tests/` subdirectory entirely, and so does an Android configure whatever it holds. |
 
 `CMAKE_BUILD_TYPE` defaults to `Release` when neither it nor a multi-config generator sets
 one, so an unconfigured build is optimized rather than an unoptimized debug build.
 
 `compile_commands.json` is always exported, for clangd and IDE include resolution.
+
+## Android
+
+Android is a configure of the same tree under the NDK's toolchain file, run from macOS or Linux into a build directory of its own. The machine needs the Android SDK with an NDK, the build tools and a platform, a JDK 17 or later, and `adb` with a device or an emulator; the engine's own guide covers setting them up (`engine/docs/guide/environment-setup.md`, its Android section).
+
+```sh
+# SDK is the Android SDK root, e.g. ~/Library/Android/sdk
+cmake -S . -B build-android -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$SDK/ndk/<version>/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 -DANDROID_HOME="$SDK"
+cmake --build build-android
+```
+
+`JAVA_HOME` names the JDK when more than one is installed. The configure prints `kirpich: platform = android`, and the build writes `build-android/android/kirpich.apk`, signed with the build tree's own debug key, holding `lib/arm64-v8a/libkirpich.so` and no `assets/` entry: the graphics come out of the player's ROM on the device, as everywhere else. Two targets reach a connected device or a running emulator:
+
+```sh
+cmake --build build-android --target install-kirpich   # adb install -r
+cmake --build build-android --target start-kirpich     # starts the activity
+```
+
+The program is declared with the engine's `retropp_add_program` (`src/CMakeLists.txt`), which is `add_executable` on the desktop and the library plus the APK on Android. Its package is `com.kirpich.kirpich`, the identifier the macOS bundle carries; on Android it names the directory the player's saves and extracted assets live in, `/data/data/com.kirpich.kirpich/files/` ([assets.md](assets.md#the-asset-root)). The artifact name `Kirpich` is not applied on Android, where the activity loads the library by the target's name, and the lean link is the engine's there: no debug information in Release, an export list of the names the activity resolves, and a strip of everything else.
+
+What differs on Android, and where each is described:
+
+- **The window is the screen.** The picture fills it at the player's scaling, the Fullscreen and Window Size rows are locked, and every display law reads the picture as fullscreen whatever the stored setting says — [settings.md](settings.md#the-values).
+- **The pointer is a finger.** The first finger on the screen is the mouse: every screen that takes the mouse takes it, and shows what it shows while the mouse is over the picture from the frame it opens — [input.md](input.md#the-pointer).
+- **The ROM comes back as a content URI**, which the extractor reads through SDL — [assets.md](assets.md#the-dialog).
+- **The Controls row is locked while no controller is connected** — [settings.md](settings.md#rows-and-pages).
+- **Leaving the screen writes the statistics, and coming back pauses a one-player round** — [statistics.md](statistics.md#where-each-call-is-wired), [gameplay.md](gameplay.md#pausing).
+- **The suite is not built, and the development asset root is off** — the two options above.
+
+A Release build writes its log into the app's files, `/data/data/com.kirpich.kirpich/files/kirpich.log`, which `adb root` reads on an emulator and nothing reads on a device; a Debug configure keeps the console logger, and the port's lines appear in `adb logcat -s stdout:* stderr:* retropp:*` beside the engine's. A ROM reaches an emulator with `adb push <rom> /sdcard/Download/`, where the picker finds it.
 
 ## Dependencies
 
@@ -96,9 +130,9 @@ one, so an unconfigured build is optimized rather than an unoptimized debug buil
 **Kirpich must never declare SDL3 itself.** It arrives through the engine, and a second
 provider of the `SDL3::SDL3` target is a configure-time error. The port may *call* SDL
 directly where the engine has no opinion — the file dialog in `src/assets/file_dialog.cpp`,
-which the first-start ROM picker and the icon editor's import and export open, and the fullscreen
+which the first-start ROM picker and the icon editor's import and export open, the fullscreen
 chord in `src/main.cpp`, which reads the keyboard's state and watches SDL's events for the window's
-fullscreen changes — but declaring it is a different thing and stays banned.
+fullscreen changes, and the ROM read in `src/assets/extract.cpp`, which opens the file the dialog hands back — a path, or on Android a content URI — through SDL — but declaring it is a different thing and stays banned.
 
 On Windows, build with **ClangCL**: SameBoy's Windows shims use `#include_next`, which MSVC
 rejects.
@@ -131,3 +165,5 @@ force.
 
 Port sources build warning-free, and that is the standard to hold. The engine and its
 vendored third-party trees produce their own warnings; those are not yours to fix from here.
+
+Clang 19 and later raise `-Wmissing-designated-field-initializers` under `-Wextra` for a designated initializer that leaves a defaulted field unnamed, which the port's initializers do on purpose: they name the fields that matter and leave the engine's defaulted ones to their defaults. That one warning is turned off where a compiler raises it; the NDK's Clang is one, so the standard holds on Android too.

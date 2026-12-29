@@ -339,7 +339,7 @@ TEST(CarouselScreen, BackReturnsToTheSettingsScreen) {
     // The settings screen's heading, "settings 1", is what is drawn: the page the cursor is on.
     namespace layout = kirpich::render::settings_screen;
     const kirpich::render::TileAtlas atlas;
-    const auto layers  = kirpich::render::SettingsScreen(game.screens, settings, false, true, atlas, 0);
+    const auto layers  = kirpich::render::SettingsScreen(game.screens, settings, false, false, true, atlas, 0);
     const auto heading = kirpich::render::Glyphs("settings 1", layout::titleX(0), layout::kTitleY,
                                                  layout::kPitch, atlas, 0);
     EXPECT_TRUE(has(contentOf(layers), heading));

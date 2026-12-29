@@ -33,6 +33,27 @@ TEST(BackButton, TheMouseIsHereFromItsFirstMoveUntilItLeaves) {
     EXPECT_FALSE(mouseHereOnOpening({.cursor = {50, 50}}));
 }
 
+// Where the pointer is a finger, the mouse is here as a screen opens wherever the cursor was left, even off the
+// picture and at the corner, and before any tap.
+TEST(BackButton, WhereTheFingerIsThePointerTheMouseIsHereOnOpening) {
+    using kirpich::systems::mouseHereOnOpening;
+    EXPECT_TRUE(mouseHereOnOpening({.onScreen = true}, /*fingerIsThePointer=*/true));
+    EXPECT_TRUE(mouseHereOnOpening({}, /*fingerIsThePointer=*/true));
+    EXPECT_TRUE(mouseHereOnOpening({.cursor = {50, 50}, .onScreen = true}, /*fingerIsThePointer=*/true));
+    EXPECT_FALSE(mouseHereOnOpening({}, /*fingerIsThePointer=*/false));
+}
+
+// Where the pointer is a finger, the mouse stays here every frame, whether or not it moved or is over the picture.
+TEST(BackButton, WhereTheFingerIsThePointerTheMouseStaysHere) {
+    using kirpich::systems::mouseHereNow;
+    for (const bool wasHere : {false, true}) {
+        EXPECT_TRUE(mouseHereNow(wasHere, {}, /*fingerIsThePointer=*/true)) << "was here " << wasHere;
+        EXPECT_TRUE(mouseHereNow(wasHere, {.onScreen = true}, /*fingerIsThePointer=*/true));
+        EXPECT_TRUE(mouseHereNow(wasHere, {.moved = true}, /*fingerIsThePointer=*/true));
+    }
+    EXPECT_FALSE(mouseHereNow(true, {}, /*fingerIsThePointer=*/false));
+}
+
 TEST(BackButton, AClickInTheCornerIsItsOwn) {
     using kirpich::systems::backButtonClicked;
     for (const retropp::Vec2i at : {retropp::Vec2i{0, 0}, {4, 4}, {19, 15}}) {

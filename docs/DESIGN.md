@@ -8,7 +8,7 @@ A behavior-preserving native C++ port of the Game Boy (DMG) release of Tetris, b
 
 Two behaviors depend on cycle-exact execution of the original machine code and cannot be reproduced by re-implementation: gameplay randomization and the original music/sound driver. Both run on the engine's ROM-less SM83 virtual machine host (§10).
 
-The shipped artifact is a game binary plus tooling that runs on macOS, Linux, and Windows and reproduces the original ROM's observable behavior given the same inputs.
+The shipped artifact is a game binary plus tooling that runs on macOS, Linux, and Windows, and as an application on Android, and reproduces the original ROM's observable behavior given the same inputs.
 
 ## 2. What this project is NOT
 
@@ -105,7 +105,7 @@ The original keeps top scores in RAM only: a power cycle clears them, while a so
 | What persists | The two top-score tables only (Type B and Type A). In-session score-entry state does not persist. |
 | Storage | The engine's durable save store — one named, schema-versioned document, written atomically to the player's directory: the per-user one, or with `portable.txt` beside the application a `Kirpich_data` folder beside it (the engine's portable install, at its default). No file I/O is written port-side. |
 | Format | The exact top-score table image (1890 bytes), schema version 1. |
-| Save identity | `Kirpich` / `Kirpich` — the per-user directory is `<platform data dir>/Kirpich/Kirpich/`, and a portable install's is `Kirpich_data/` beside the application. Locked permanently (a changed identity strands players' existing saves). |
+| Save identity | `Kirpich` / `Kirpich` — the per-user directory is `<platform data dir>/Kirpich/Kirpich/`, and a portable install's is `Kirpich_data/` beside the application; on Android it is the application's files directory, `/data/data/com.kirpich.kirpich/files/`, reached through the package identifier, which is the bundle identifier. Locked permanently (a changed identity, or a changed package, strands players' existing saves). |
 | Corrupt-save policy | A corrupt or wrong-length save is never treated as absent and never silently overwritten: the game runs with no saved scores and leaves the damaged file in place until a new top score is earned. |
 
 See [`features/high-score-state.md`](features/high-score-state.md) and [`contracts/high-score-state.md`](contracts/high-score-state.md).
@@ -117,7 +117,7 @@ Changing any of these means revisiting this document, not just an implementation
 | Decision | Value |
 |---|---|
 | Approach | Modern C++ reimplementation consuming the Polyrhythm engine. Read the disassembly for intent, mechanics, and data; write idiomatic C++ against the `retropp::` surface. Not mechanical translation. |
-| Platform layer | The Polyrhythm engine, consumed as a git submodule via `add_subdirectory(engine)` + `retropp::engine`. SDL3 with the SDL_GPU backend is engine-internal; the port declares no SDL3 of its own (a second provider of `SDL3::SDL3` is a configure-time error). Direct SDL calls are permitted where the engine has no opinion. Two places make them: the file dialog (`src/assets/file_dialog.cpp`), which the first-start ROM picker and the icon editor's import and export open, and the fullscreen chord in `src/main.cpp`, which reads the keyboard's state and watches SDL's events for the window's fullscreen changes. |
+| Platform layer | The Polyrhythm engine, consumed as a git submodule via `add_subdirectory(engine)` + `retropp::engine`. SDL3 with the SDL_GPU backend is engine-internal; the port declares no SDL3 of its own (a second provider of `SDL3::SDL3` is a configure-time error). Direct SDL calls are permitted where the engine has no opinion. Three places make them: the file dialog (`src/assets/file_dialog.cpp`), which the first-start ROM picker and the icon editor's import and export open; the fullscreen chord in `src/main.cpp`, which reads the keyboard's state and watches SDL's events for the window's fullscreen changes; and the ROM read in `src/assets/extract.cpp`, which opens what the dialog hands back — a path, or on Android a content URI — through SDL. |
 | C++ standard | C++20 |
 | Build | CMake 3.28+ with Ninja |
 | Tests | GoogleTest |

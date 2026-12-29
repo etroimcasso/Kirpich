@@ -16,6 +16,7 @@
 #include <fstream>
 #include <set>
 #include <span>
+#include <string>
 #include <tuple>
 
 #include <SDL3/SDL_gamepad.h>
@@ -40,28 +41,52 @@ using kirpich::Controls;
 using kirpich::GbButton;
 using kirpich::kDefaultControls;
 using kirpich::kGbButtonCount;
+using retropp::ControlPart;
 using retropp::ControllerType;
 using retropp::PadButton;
+using retropp::VirtualControl;
 
-// A row reduced to what identifies it: the action, the source kind, and the key or pad button.
-using Row = std::tuple<int, int, int>;
+// A row reduced to what identifies it: the action, the source kind, the key, the pad button or the
+// on-screen control's part, and the on-screen control's key (empty for a key or a pad button).
+using Row = std::tuple<int, int, int, std::string>;
 
 std::set<Row> rowsOf(const retropp::ActionMap& map) {
     std::set<Row> rows;
     for (const retropp::ActionBinding& r : map.rows()) {
-        const int value = r.source.kind == retropp::Source::Kind::Key
-                              ? static_cast<int>(r.source.key)
-                              : static_cast<int>(r.source.pad);
-        rows.insert({r.action, static_cast<int>(r.source.kind), value});
+        switch (r.source.kind) {
+            case retropp::Source::Kind::Key:
+                rows.insert({r.action, static_cast<int>(r.source.kind), static_cast<int>(r.source.key), ""});
+                break;
+            case retropp::Source::Kind::VirtualControl:
+                rows.insert({r.action, static_cast<int>(r.source.kind), static_cast<int>(r.source.part),
+                             r.source.control});
+                break;
+            default:
+                rows.insert({r.action, static_cast<int>(r.source.kind), static_cast<int>(r.source.pad), ""});
+                break;
+        }
     }
     return rows;
 }
 
 Row keyRow(Action a, SDL_Scancode k) {
-    return {retropp::actionId(a), static_cast<int>(retropp::Source::Kind::Key), static_cast<int>(k)};
+    return {retropp::actionId(a), static_cast<int>(retropp::Source::Kind::Key), static_cast<int>(k), ""};
 }
 Row padRow(Action a, PadButton p) {
-    return {retropp::actionId(a), static_cast<int>(retropp::Source::Kind::Pad), static_cast<int>(p)};
+    return {retropp::actionId(a), static_cast<int>(retropp::Source::Kind::Pad), static_cast<int>(p), ""};
+}
+Row controlRow(Action a, const VirtualControl& c) {
+    return {retropp::actionId(a), static_cast<int>(retropp::Source::Kind::VirtualControl),
+            static_cast<int>(c.part), c.control};
+}
+
+// The on-screen control rows of a map: every row whose source is a virtual control.
+std::set<Row> controlRowsOf(const retropp::ActionMap& map) {
+    std::set<Row> rows;
+    for (const Row& row : rowsOf(map)) {
+        if (std::get<1>(row) == static_cast<int>(retropp::Source::Kind::VirtualControl)) rows.insert(row);
+    }
+    return rows;
 }
 
 GbButton buttonAt(std::size_t i) { return static_cast<GbButton>(i); }
@@ -83,9 +108,10 @@ SDL_GamepadButton physical(PadButton p, ControllerType family) {
     return retropp::resolvePadButton(p, family);
 }
 
-// (1) The default controls produce exactly the default bindings: the 26 rows of the thirteen button
-// actions, keyboard and pad each; NextField on Select's pad button and on Tab; LeaveField on Escape; Undo
-// and Redo on the pad's shoulders - and defaultActionMap is that same map.
+// (1) The default controls produce exactly the default bindings: the 39 rows of the thirteen button
+// actions, keyboard, pad and on-screen control each; NextField on Select's pad button, on the on-screen
+// Select and on Tab; LeaveField on Escape; Undo and Redo on the pad's shoulders - and defaultActionMap is
+// that same map.
 TEST(Controls, DefaultsReproduceTheShippedMap) {
     const std::set<Row> expected = {
         keyRow(Action::MoveLeft, SDL_SCANCODE_LEFT),
@@ -114,7 +140,21 @@ TEST(Controls, DefaultsReproduceTheShippedMap) {
         padRow(Action::Confirm, PadButton::FaceLabelA),
         keyRow(Action::Back, SDL_SCANCODE_Z),
         padRow(Action::Back, PadButton::FaceLabelB),
+        controlRow(Action::MoveLeft, {"dpad", ControlPart::Left}),
+        controlRow(Action::MoveRight, {"dpad", ControlPart::Right}),
+        controlRow(Action::SoftDrop, {"dpad", ControlPart::Down}),
+        controlRow(Action::RotateClockwise, {"a"}),
+        controlRow(Action::RotateCounterClockwise, {"b"}),
+        controlRow(Action::Start, {"start"}),
+        controlRow(Action::Select, {"select"}),
+        controlRow(Action::MenuUp, {"dpad", ControlPart::Up}),
+        controlRow(Action::MenuDown, {"dpad", ControlPart::Down}),
+        controlRow(Action::MenuLeft, {"dpad", ControlPart::Left}),
+        controlRow(Action::MenuRight, {"dpad", ControlPart::Right}),
+        controlRow(Action::Confirm, {"a"}),
+        controlRow(Action::Back, {"b"}),
         padRow(Action::NextField, PadButton::Select),
+        controlRow(Action::NextField, {"select"}),
         keyRow(Action::NextField, SDL_SCANCODE_TAB),
         keyRow(Action::LeaveField, SDL_SCANCODE_ESCAPE),
         padRow(Action::Undo, PadButton::ShoulderL),
@@ -122,15 +162,15 @@ TEST(Controls, DefaultsReproduceTheShippedMap) {
     };
 
     const retropp::ActionMap derived = kirpich::systems::actionMapFor(kDefaultControls);
-    EXPECT_EQ(derived.rows().size(), 31u);
+    EXPECT_EQ(derived.rows().size(), 45u);
     EXPECT_EQ(rowsOf(derived), expected);
 
     const retropp::ActionMap shipped = kirpich::systems::defaultActionMap();
     EXPECT_EQ(rowsOf(shipped), expected);
 }
 
-// (2) Every action carries exactly its own button's key and pad button, and nothing else — swept with
-// a set whose sixteen sources are all different from the defaults and from each other.
+// (2) Every action carries exactly its own button's key, pad button and on-screen control, and nothing
+// else — swept with a set whose sixteen sources are all different from the defaults and from each other.
 TEST(Controls, EachActionFollowsItsButton) {
     const std::array<SDL_Scancode, kGbButtonCount> keys = {
         SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D,
@@ -150,10 +190,12 @@ TEST(Controls, EachActionFollowsItsButton) {
         for (const Action a : kirpich::systems::actionsFor(buttonAt(i))) {
             expected.insert(keyRow(a, keys[i]));
             expected.insert(padRow(a, pads[i]));
+            expected.insert(controlRow(a, kirpich::systems::touchSourceFor(buttonAt(i))));
         }
     }
     expected.insert(keyRow(Action::NextField, kirpich::kNextFieldKey));
     expected.insert(padRow(Action::NextField, controls[GbButton::SELECT].pad));
+    expected.insert(controlRow(Action::NextField, kirpich::systems::touchSourceFor(GbButton::SELECT)));
     expected.insert(keyRow(Action::LeaveField, kirpich::kCancelKey));
     EXPECT_EQ(rowsOf(kirpich::systems::actionMapFor(controls)), expected);
 
@@ -189,6 +231,39 @@ TEST(Controls, TabAndThePadsSelectMoveBetweenFields) {
     EXPECT_TRUE(rows.contains(padRow(Action::NextField, PadButton::ShoulderL)));
     EXPECT_FALSE(rows.contains(padRow(Action::NextField, PadButton::Select)));
     EXPECT_FALSE(rows.contains(keyRow(Action::NextField, SDL_SCANCODE_Q)));
+}
+
+// Each Game Boy button is one on-screen control: the D-pad's four directions and the buttons keyed a, b,
+// start and select. The rows on them are the same whatever keys and controller buttons the player has
+// moved, since the Controls screen never rebinds them.
+TEST(Controls, EachButtonIsItsOnScreenControlOnEverySetOfControls) {
+    using kirpich::systems::touchSourceFor;
+    const auto is = [](const VirtualControl& got, const char* key, ControlPart part) {
+        return got.control == key && got.part == part;
+    };
+    EXPECT_TRUE(is(touchSourceFor(GbButton::UP), "dpad", ControlPart::Up));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::DOWN), "dpad", ControlPart::Down));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::LEFT), "dpad", ControlPart::Left));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::RIGHT), "dpad", ControlPart::Right));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::A), "a", ControlPart::Press));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::B), "b", ControlPart::Press));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::START), "start", ControlPart::Press));
+    EXPECT_TRUE(is(touchSourceFor(GbButton::SELECT), "select", ControlPart::Press));
+
+    Controls moved = kDefaultControls;
+    ASSERT_TRUE(kirpich::systems::assignKey(moved, GbButton::A, SDL_SCANCODE_Q));
+    ASSERT_TRUE(kirpich::systems::assignPad(moved, GbButton::START, PadButton::ShoulderL, ControllerType::Standard));
+    EXPECT_EQ(controlRowsOf(kirpich::systems::actionMapFor(moved)),
+              controlRowsOf(kirpich::systems::actionMapFor(kDefaultControls)));
+}
+
+// The on-screen Select moves between fields, as the pad's Select does, and no other on-screen control does.
+TEST(Controls, TheOnScreenSelectMovesBetweenFieldsAndNoOtherControlDoes) {
+    std::set<Row> nextField;
+    for (const Row& row : controlRowsOf(kirpich::systems::actionMapFor(kDefaultControls))) {
+        if (std::get<0>(row) == retropp::actionId(Action::NextField)) nextField.insert(row);
+    }
+    EXPECT_EQ(nextField, (std::set<Row>{controlRow(Action::NextField, {"select"})}));
 }
 
 // A shoulder the player makes a Game Boy button is that button alone; the other keeps its step.

@@ -409,9 +409,11 @@ An absent document is an ordinary first run and leaves the tables empty. A corru
 | the screens | `installStatsScreens` (`src/systems/stats_screens.cpp`), from `src/main.cpp` |
 | `beginSession`, `bankApplicationTime` | `src/main.cpp` |
 | `loadStats`, `loadStatsHeart`, `loadStatsTwoPlayer` | `bootGame` (`src/systems/boot.cpp`) |
-| `saveStats`, `saveStatsHeart`, `saveStatsTwoPlayer` | `src/main.cpp`, on a submitted top score, in the exit guard, and from the settings screen's statistics reset |
+| `saveStats`, `saveStatsHeart`, `saveStatsTwoPlayer` | `src/main.cpp`, on a submitted top score, in the exit guard, as the program leaves the screen, and from the settings screen's statistics reset |
 
 The exit guard is a `RunLoop::exitAction`. Every way of ending the run routes through it — the settings screen's `desktop` and `yes` answers, the window's close button, and the platform's quit gesture — so it is the one place a round in progress is closed before the program tears down. The `title` answer ends the round and not the run: it closes the round through `SettingsWiring::leaveRound` ([settings.md](settings.md#the-screens)).
+
+The statistics also go down as the program leaves the screen, through the platform's suspend action the host registers beside the exit guard: Android puts a program away and may end it without the exit guard ever running. On the desktop the action never runs.
 
 `softReset` (`src/systems/boot.cpp`) carries `StatsState` across the reset chord, whole. The session's stamp is part of what survives: zeroing it would leave the next reading measuring from the clock's origin. The reset closure abandons an open match before it resets, so the match block that survives is closed.
 

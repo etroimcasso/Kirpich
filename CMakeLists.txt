@@ -37,10 +37,13 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 # ── Platform detection ────────────────────────────────────────────────────────
+# Android is checked before UNIX, which the NDK's toolchain also sets.
 if(APPLE)
     set(KIRPICH_PLATFORM "macos")
 elseif(WIN32)
     set(KIRPICH_PLATFORM "windows")
+elseif(ANDROID)
+    set(KIRPICH_PLATFORM "android")
 elseif(UNIX)
     set(KIRPICH_PLATFORM "linux")
 else()
@@ -72,6 +75,13 @@ if(MSVC)
     add_compile_options(/Zc:__cplusplus /W4 /permissive-)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
+    # Clang 19 and later raise -Wmissing-designated-field-initializers under -Wextra for a designated
+    # initializer that leaves a defaulted field unnamed. The port's initializers name the fields that
+    # matter and leave the engine's defaulted ones to their defaults on purpose, so the warning is off
+    # where a compiler raises it (the NDK's Clang among them).
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "19.0")
+        add_compile_options(-Wno-missing-designated-field-initializers)
+    endif()
 endif()
 
 # ── ccache (Linux + macOS; MSVC does not integrate) ───────────────────────────
@@ -116,7 +126,9 @@ if(KIRPICH_BUILD_AUDIO_CHECK)
     add_subdirectory(tools/audio_check)
 endif()
 
+# The suite runs on the desktop targets. It is not built for Android: its cases are found by running
+# the test binary on the build machine as it is built, and an Android executable cannot run there.
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT ANDROID)
     add_subdirectory(tests)
 endif()

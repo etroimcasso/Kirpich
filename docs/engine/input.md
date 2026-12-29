@@ -7,8 +7,10 @@ How the game reads input, how the player's controls become the bindings the engi
 | File | Holds |
 |---|---|
 | `src/systems/input.h` / `.cpp` | The `kirpich::systems` input surface — `JoypadState` and `kTypedPerTick`, `PointerState` and `pointerState`, `InputSystem`, `keyRepeatFire` and its constants, `heldActions`, `defaultActionMap`. |
+| `src/state/platform.h` | What the platform is like where a law depends on it — `kWindowIsTheScreen`, `kFingerIsThePointer` and `kControlsOnTheScreen`, each true on Android and false on the desktop, read by the laws that depend on them as a defaulted last parameter. |
 | `src/state/controls.h` / `.cpp` | The player's controls — `GbButton`, `ButtonBinding`, `Controls`, `kDefaultControls`, `kCancelKey`, `kNextFieldKey` — and their save document. |
-| `src/systems/controls.h` / `.cpp` | What a Game Boy button means to the game — `actionsFor`, `actionMapFor`, `actionsOnKey` — and the two rebinding calls, `assignKey` and `assignPad`. |
+| `src/systems/controls.h` / `.cpp` | What a Game Boy button means to the game — `actionsFor`, `touchSourceFor`, `actionMapFor`, `actionsOnKey` — and the two rebinding calls, `assignKey` and `assignPad`. |
+| `src/systems/touch_controls.h` / `.cpp` | `touchControlsFor`, the Game Boy's buttons drawn on the screen for a finger ([The buttons on the screen](#the-buttons-on-the-screen)). |
 | `src/systems/controls_screen.h` / `.cpp` | The Controls screen's logic: the press capture, the binding, and the release guard. |
 | `src/systems/text_field.h` / `.cpp` | `TextField`, the field the pad and the typed text write together, and `textFieldFrame`, a frame of input on one. |
 | `src/render/components/text_field.h` / `.cpp` | A field's picture ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
@@ -17,7 +19,7 @@ How the game reads input, how the player's controls become the bindings the engi
 | `src/systems/selector.h` / `.cpp` | `changeSelector` with `selectorPress` or `selectorClick`: the whole input of every option row. Left and Right step its options with an end stop at each end, a press of several options - the rotation editor's Up and Down - clamps at the end, a click on one of its arrows steps that way, up and down arrows included where a row has them, and a click on its words cycles to the next. Its picture is `src/render/components/selector.h` ([declarative-screens.md](declarative-screens.md#the-components-any-screen-can-use)). |
 | `src/systems/text_input.h` / `.cpp` | `textFieldFocused`, whether the host declares text input this tick. |
 | `include/kirpich/action.h` | The `Action` enum — the game's input vocabulary: the five piece-control actions, Start and Select, the six menu actions, `NextField`, `LeaveField`, `Undo` and `Redo`. |
-| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_number_entry.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's and the mouse's way through the frame. |
+| `tests/test_input.cpp`, `tests/test_controls.cpp`, `tests/test_touch_controls.cpp`, `tests/test_controls_screen.cpp`, `tests/test_text_field.cpp`, `tests/test_number_entry.cpp`, `tests/test_text_input.cpp`, `tests/test_game_state_dispatcher.cpp` | The behavioral tests; the last pins the typed text's and the mouse's way through the frame. |
 
 The engine (Polyrhythm) owns physical polling, debounce, and per-tick sampling; it delivers input as action state keyed by the game's own `Action` enum. This layer turns that per-tick state into the held/pressed pair the game logic reads and hosts the shared key-repeat core.
 
@@ -112,6 +114,7 @@ bool loadControls(retropp::SaveStore&, Controls&);   // false and untouched when
 namespace kirpich::systems {
 
 std::span<const Action> actionsFor(GbButton);                // the button's actions
+retropp::VirtualControl touchSourceFor(GbButton);            // the button's on-screen control
 retropp::ActionMap      actionMapFor(const Controls&);       // the map the engine samples
 retropp::ActionSet      actionsOnKey(const Controls&, SDL_Scancode);  // the actions behind one key
 
@@ -134,9 +137,9 @@ Each button stands for a fixed set of actions — `actionsFor` is the one table:
 | Start | `Start` |
 | Select | `Select` |
 
-`actionMapFor` binds each button's key and controller button to every action in its row, so a rebound button carries its gameplay action and its menu action together — 26 rows for eight buttons. Three more rows serve the text fields ([Typed text](#typed-text)): `NextField`, the move between a field screen's rows, on `kNextFieldKey` (Tab) and on Select's controller button; and `LeaveField`, the way out of a field, on `kCancelKey` (Escape), which in play pauses and unpauses as Start does ([gameplay.md](gameplay.md#pausing)). Select's *key* does not carry `NextField`: by default it is Backspace, which deletes in a field and must not walk back into one from the row beside it.
+`actionMapFor` binds each button's key, controller button and on-screen control ([The buttons on the screen](#the-buttons-on-the-screen)) to every action in its row, so a rebound button carries its gameplay action and its menu action together — 39 rows for eight buttons. Four more rows serve the text fields ([Typed text](#typed-text)): `NextField`, the move between a field screen's rows, on `kNextFieldKey` (Tab), on Select's controller button and on the on-screen Select; and `LeaveField`, the way out of a field, on `kCancelKey` (Escape), which in play pauses and unpauses as Start does ([gameplay.md](gameplay.md#pausing)). Select's *key* does not carry `NextField`: by default it is Backspace, which deletes in a field and must not walk back into one from the row beside it.
 
-The last two are `Undo` and `Redo`, on a controller's left and right shoulders (`kUndoPad`, `kRedoPad`), 31 rows in all. The icon editor reads them ([player-profile.md](player-profile.md#the-icon-editor)). They are not the player's to rebind, but a shoulder the player binds to a Game Boy button is that button alone: `actionMapFor` leaves the step off it.
+The last two are `Undo` and `Redo`, on a controller's left and right shoulders (`kUndoPad`, `kRedoPad`), 45 rows in all. The icon editor reads them ([player-profile.md](player-profile.md#the-icon-editor)). They are not the player's to rebind, but a shoulder the player binds to a Game Boy button is that button alone: `actionMapFor` leaves the step off it.
 
 `kDefaultControls`:
 
@@ -179,6 +182,44 @@ A change to the controls is a new map handed over the same way; the engine appli
 A captured key goes to `assignKey`, a captured controller button to `assignPad` with `CapturedSource::device.family`, and Escape cancels; a press of the kind the chosen column cannot take asks for another press, since the engine keeps its answer until it is asked again.
 
 **A rebind changes what a held key means mid-press.** The pressed edge is per action, so after a binding hands over a new map, a key still held from the binding reads on the next tick as a fresh press of whatever it is now bound to. The screen ignores input after every binding, and after a confirmed restore of the defaults, until nothing is held. Anything else that rebinds while a key may be down has the same exposure.
+
+### The buttons on the screen
+
+Where the buttons are drawn on the screen — `kControlsOnTheScreen` (`src/state/platform.h`), true on Android — a finger presses them. They are the engine's on-screen controls for the Game Boy's picture (`retropp::VirtualControls`, `retropp/virtual_controls.h`): a D-pad, the round A and B, and the Select and Start pills with their labels under them, in the engine's default look, below the picture on a tall screen and beside it on a wide one.
+
+```cpp
+namespace kirpich::systems {
+
+retropp::VirtualControl  touchSourceFor(GbButton);                                 // systems/controls.h
+retropp::VirtualControls touchControlsFor(bool onScreen = kControlsOnTheScreen);  // systems/touch_controls.h
+
+}
+```
+
+`touchSourceFor` is the one table of which control a button is, by the keys the engine's Game Boy controls carry:
+
+| Button | Control |
+|---|---|
+| Up / Down / Left / Right | `{"dpad", ControlPart::Up}` / `Down` / `Left` / `Right` |
+| A / B | `{"a"}` / `{"b"}` |
+| Start / Select | `{"start"}` / `{"select"}` |
+
+`actionMapFor` binds every action of a button to its control beside its key and its controller button, so the on-screen A rotates a piece and confirms a menu as the X key does. The table is the same for every set of controls: the Controls screen rebinds keys and controller buttons, never these.
+
+`touchControlsFor` is the value the host keeps beside the platform: the engine's Game Boy layout (`retropp::presets::gameBoy`) with none of its own rows, since the map binds the controls. With `onScreen` the buttons are shown while a finger is the active device and pressed by a finger; without it they are neither drawn nor pressed, so a touchscreen on the desktop stays the pointer alone. The host hands the value over once, after the map, updates it at the top of every tick, and draws it last in `submit` ([rendering.md](rendering.md#the-host--srcmaincpp)):
+
+```cpp
+retropp::VirtualControls touchControls = kirpich::systems::touchControlsFor();
+platform.actions(kirpich::systems::actionMapFor(controls));
+platform.virtualControls(touchControls);
+
+loop.simTick([&](const retropp::InputState& in) {
+    touchControls.update(in, renderer);   // which button a finger holds, for the frame that draws them
+    // …
+});
+```
+
+A rebinding hands over a new map whose control rows are the same, so the controls are never handed over again. The buttons sit in the room around the picture, which the frame reaches only where they are on the screen ([rendering.md](rendering.md#the-host--srcmaincpp)), and a finger on one lies off the picture, so the screens that take the pointer read it as off the screen ([The pointer](#the-pointer)).
 
 ## Using the snapshot
 
@@ -350,6 +391,8 @@ The engine gives the cursor in viewport pixels, whatever size the window is and 
 
 `clicked` and `rightClicked` are the engine's own edges, where `pressed` is derived here: the mouse has no counterpart in the original game whose timing would have to be kept. The system's arrow stays visible.
 
+On a touchscreen the first finger is the mouse: the engine moves the cursor with it, holds the left button while it is down, and leaves the cursor where it lifted, so every screen that takes the mouse takes a finger with no code of its own. The right button, the wheel and hover have no finger. Where the pointer is a finger — `kFingerIsThePointer` (`src/state/platform.h`), true on Android — a screen is treated as having the mouse over the picture from the frame it opens, so the back arrow and everything else drawn while the mouse is here is there before the first tap ([declarative-screens.md](declarative-screens.md#a-back-arrow)).
+
 A screen that takes the mouse can show it a back arrow, and the rule for whether the mouse is here at all comes with it ([declarative-screens.md](declarative-screens.md#a-back-arrow)); and one with a way on can show it a forward arrow too ([declarative-screens.md](declarative-screens.md#a-forward-arrow)).
 
 What reads it: the title screen ([menu-screens.md](menu-screens.md#title-and-copyright-screens)), the config screen and the difficulty screens' pickers ([menu-screens.md](menu-screens.md#the-mouse)), the two-player music and height screens ([two-player.md](two-player.md#the-setup-screens)), the connect screens ([two-player.md](two-player.md#the-mouse)), the profile, its edit menu and the name screen ([player-profile.md](player-profile.md#the-screens)), the icon editor ([player-profile.md](player-profile.md#the-icon-editor)), the icon library ([player-profile.md](player-profile.md#the-icon-library)), the settings screen and the About page above it ([settings.md](settings.md#input-and-the-mouse), [settings.md](settings.md#the-about-page)), the Display and Palette screens ([settings.md](settings.md#input)), the DMG screen ([settings.md](settings.md#the-dmg-screen)), the palette editor ([settings.md](settings.md#the-mouse-on-the-palette-editor)), the rotation screen and the rotation editor ([settings.md](settings.md#the-rotation-screen), [settings.md](settings.md#the-rotation-editor)), the Controls screen ([settings.md](settings.md#the-controls-screen)), the enhancement screens and the statistics screens ([settings.md](settings.md#the-screens-the-opener-rows-lead-to), [statistics.md](statistics.md)), the achievements screen ([achievements.md](achievements.md)), the top-score name entry ([high-score-state.md](high-score-state.md#typing-and-the-mouse)), the game-over screen and the notice of what a round earned, which a left click anywhere leaves as A does ([gameplay.md](gameplay.md), [achievements.md](achievements.md)), and the settings hint on a paused round, one-player or two-player ([gameplay.md](gameplay.md#pausing)), the yes/no question every guarded action asks through ([declarative-screens.md](declarative-screens.md#a-question)).
@@ -360,6 +403,7 @@ What reads it: the title screen ([menu-screens.md](menu-screens.md#title-and-cop
 - **The key-repeat timing** is the three constants in `src/systems/input.h`, each pinned in the tests — change a constant and its test together. The firing rule itself is `keyRepeatFire`. The parts that differ per site (the piece shift's idle re-arm and wall-charge retry, each site's direction priority) live with those systems, not here — see the contract §4b.
 - **The default controls** are `kDefaultControls` in `src/state/controls.h`. `tests/test_input.cpp` and `tests/test_controls.cpp` pin the map they produce, so change the defaults and those tests together.
 - **What a button does** is its row in `actionsFor` (`src/systems/controls.cpp`).
+- **Which on-screen control a button is** is its row in `touchSourceFor` beside it; **where the controls sit and how they look** is the layout `touchControlsFor` returns (`src/systems/touch_controls.cpp`), whose places and look are the engine's preset's until it edits them.
 - **A new action** is an enumerator in `include/kirpich/action.h`; add it to the `heldActions` walk and to the `actionsFor` row of the button that should press it.
 - **A new controls field** changes the save document's shape: raise `kControlsSchemaVersion`, register a migration from the previous version in `loadControls`, and update `encodeControls` / `decodeControls` together.
 - **The buttons that undo and redo** are `kUndoPad` and `kRedoPad` in `src/state/controls.h`.
@@ -373,5 +417,5 @@ What reads it: the title screen ([menu-screens.md](menu-screens.md#title-and-cop
 
 ```
 cmake --build build
-ctest --test-dir build -R '^(Input|Controls|ControlsScreen|TextField|NumberEntry|TextInput)\.|^GameStateDispatcher\.(TypedText|Pointer)'
+ctest --test-dir build -R '^(Input|Controls|TouchControls|ControlsScreen|TextField|NumberEntry|TextInput)\.|^GameStateDispatcher\.(TypedText|Pointer)'
 ```

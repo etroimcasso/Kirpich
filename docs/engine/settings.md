@@ -94,15 +94,19 @@ constexpr FullscreenAspect fullscreenAspectOf(std::uint8_t byte) noexcept;
 
 `hideSinglePlayerStats` keeps the player's one-player figures from other players: while it is set, the profile another copy receives carries them as zeros and says they are hidden ([player-profile.md](player-profile.md#hiding-the-one-player-figures)). It hides nothing on the player's own screens. It is set on the edit profile menu, `hide my 1p stats`, not on the settings screen, and it is off by default.
 
-Three settings lock while another makes them meaningless:
+One law says what fullscreen means, and three settings lock while another makes them meaningless:
 
 ```cpp
-constexpr bool windowScaleLocked(const Settings&) noexcept;   // fullscreen: there is no window
-constexpr bool scalingLocked(const Settings&) noexcept;       // windowed: the window fits its picture
-constexpr bool aspectLocked(const Settings&, bool twoPlayerPicture = false) noexcept;  // square pixels either way
+constexpr bool fullscreenInForce(const Settings&, bool windowIsScreen = kWindowIsTheScreen) noexcept;  // asked for, or the window is the screen
+constexpr bool windowScaleLocked(const Settings&, bool windowIsScreen = kWindowIsTheScreen) noexcept;   // fullscreen: there is no window
+constexpr bool scalingLocked(const Settings&, bool windowIsScreen = kWindowIsTheScreen) noexcept;       // windowed: the window fits its picture
+constexpr bool aspectLocked(const Settings&, bool twoPlayerPicture = false,
+                            bool windowIsScreen = kWindowIsTheScreen) noexcept;                         // square pixels either way
 ```
 
 A locked setting keeps its value, the Display screen draws its row dimmed and takes no change on it, and the picture ignores it. The aspect locks fullscreen at `INTEGER`, and while the two-player picture is up, which the Display screen reaches from a two-player pause. In a window the scaling is locked, so it never locks the aspect: a one-player window can be wide whatever the scaling holds. [How the host applies them](#applying-a-change) is below.
+
+`fullscreenInForce` is what every display law means by fullscreen: the player's `fullscreen` setting, or a window that is the screen — `kWindowIsTheScreen` (`src/state/platform.h`), true on Android and false on the desktop. Where it holds, the picture is fullscreen whatever the stored setting says, the Fullscreen row reads `on` and is locked, the Window Size row is locked, and the Scaling and Aspect rows lock and unlock as they do fullscreen; the setting itself is left as it is. Each law takes the fact as a defaulted last parameter, so a test exercises either answer on any platform.
 
 The DMG look's five parts and its contrast lock the same way while the look is `OFF`, and the palette locks while the look draws its tint:
 
@@ -377,6 +381,7 @@ kirpich::systems::installSettingsHandlers(
                         [&](const AchievementState& a) { kirpich::saveAchievements(a, saves); },
                     .leaveRound = [&] { /* close out the round being left */ },
                     .exit       = [&] { loop.exitRequest(); },
+                    .padConnected = [&] { return !platform.connectedGamepads().empty(); },  // the Controls row, where the window is the screen
                 });
 ```
 
@@ -624,11 +629,12 @@ The notes stand only while the page shown holds their row. A note takes ten cell
 
 ```cpp
 // src/systems/settings_screen.h
-[[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings,
-                                     bool overTwoPlayerRound) noexcept;
+[[nodiscard]] bool settingsRowLocked(SettingsRow row, const Settings& settings, bool overTwoPlayerRound,
+                                     bool controlsLocked) noexcept;
+[[nodiscard]] bool controlsRowLocked(const SettingsWiring& wiring, bool windowIsScreen = kWindowIsTheScreen);
 ```
 
-Two rows lock, because what they open cannot act: `PALETTE` while the palette is locked, and `GHOST_PIECE` while the screen is over a two-player round (`settingsOverTwoPlayerRound`, `src/systems/picture.h`), where the host's rule decides the shadow ([two-player.md](two-player.md#the-rules)).
+Three rows lock, because what they open cannot act: `PALETTE` while the palette is locked, `GHOST_PIECE` while the screen is over a two-player round (`settingsOverTwoPlayerRound`, `src/systems/picture.h`), where the host's rule decides the shadow ([two-player.md](two-player.md#the-rules)), and `CONTROLS` while `controlsLocked` holds. `controlsRowLocked` answers it: the window is the screen (`kWindowIsTheScreen`, `src/state/platform.h` — Android) and no controller is connected (`SettingsWiring::padConnected`, which the host answers from `platform.connectedGamepads()`; unset, none is). There a player may have no keyboard and no controller, and the Controls screen binds only a key or a controller button, so it would wait for a press that cannot come. On the desktop it never locks. The screen's logic reads it through the wiring, and the host hands it to `SettingsScreen` as `controlsLocked`.
 
 Every place comes from `src/render/screens/settings/layout.h`, which derives it from the cell grid in `src/systems/settings_screen.h` through `optionPixels`; the hit tests above read the same constants. The host draws the screen in its run of declarative screens, ahead of the background map and the object buffer, which it does not draw while the screen is up:
 
@@ -682,9 +688,9 @@ A row's mouse band is the screen's whole width and the row's whole pitch, the li
 
 The Palette screen reads Left and Right held, after the mouse and ahead of its table, through `keyRepeatFire` on `GameFlowState::keyRepeatTimer` (`src/systems/input.h`): a press steps at once, a hold steps again 23 frames later and every 9 after that, Left read ahead of Right, and a held direction is the whole frame's input. `openPaletteSettings` zeroes the timer, so a direction still held from the screen before waits out the whole repeat rather than stepping at once.
 
-A move cues TINK; an end stop moves nothing and makes no sound. Each row is a selector, and its options and lock come from one place both the picture and the logic read: `displayRowOptions(s, row, twoPlayerPicture)` gives the row's index, count and lock, and `withDisplayRowOption(s, row, index)` the settings reading another option (`src/render/screens/display_settings/row_options.h`). A value change goes through `changeSettings(game, wiring, next)` (`src/systems/settings_screen.h`), which stores the settings, cues TINK and fires `apply` then `save`. A change that lands on the value already held is an end stop: nothing is written, nothing is cued, and neither seam fires. Right turns fullscreen on, steps the size up, sets the scaling to `INTEGER` and sets the aspect to `WIDE`; Left does the opposite. The size runs from `kMinWindowScale` to `kMaxWindowScale`.
+A move cues TINK; an end stop moves nothing and makes no sound. Each row is a selector, and its options and lock come from one place both the picture and the logic read: `displayRowOptions(s, row, twoPlayerPicture, windowIsScreen)` gives the row's index, count and lock — `windowIsScreen` defaults to `kWindowIsTheScreen` —, and `withDisplayRowOption(s, row, index)` the settings reading another option (`src/render/screens/display_settings/row_options.h`). A value change goes through `changeSettings(game, wiring, next)` (`src/systems/settings_screen.h`), which stores the settings, cues TINK and fires `apply` then `save`. A change that lands on the value already held is an end stop: nothing is written, nothing is cued, and neither seam fires. Right turns fullscreen on, steps the size up, sets the scaling to `INTEGER` and sets the aspect to `WIDE`; Left does the opposite. The size runs from `kMinWindowScale` to `kMaxWindowScale`.
 
-Every Display row stays in the walk. A locked row — the size fullscreen, the scaling in a window, the aspect fullscreen at `INTEGER` and over a two-player pause (`windowScaleLocked`, `scalingLocked`, `aspectLocked`) — takes no change: Left and Right on it change nothing, cue nothing and fire neither seam. It unlocks the moment the row that locks it changes, at the value it held.
+Every Display row stays in the walk. A locked row — the size fullscreen, the scaling in a window, the aspect fullscreen at `INTEGER` and over a two-player pause (`windowScaleLocked`, `scalingLocked`, `aspectLocked`), and where the window is the screen the fullscreen row itself, reading `on` — takes no change: Left and Right on it change nothing, cue nothing and fire neither seam. It unlocks the moment the row that locks it changes, at the value it held.
 
 The Display screen's cursor position and whether the mouse is over it are `DisplaySettingsState` (`src/state/display_settings_state.h`), a `GameContext` member of its own: it is the screen's state, not the player's and not the game's. The Palette screen has one row, so its state is whether the mouse is over it alone: `PaletteSettingsState` (`src/render/screens/palette_settings/palette_settings_state.h`), `GameContext::paletteSettings`.
 
@@ -737,7 +743,7 @@ Layers PaletteSettingsScreen(const PaletteSettingsState& ui, const Settings& s, 
                              bool blinkOn, const TileAtlas& atlas);
 ```
 
-`twoPlayerPicture` is whether the two-player picture is up, which locks the aspect row. Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling` and `aspect` rows on map rows 5, 8, 11 and 14, the cursor, the down page arrow — `PageArrows` named `display`, always shown, saying the DMG screen is below — and the back arrow while the mouse is over the picture (`BackButton`, `render/components/back_button.h`). Each row is the shared `Selector` over its options in the order Left and Right step them: `fullscreen` reads `off` then `on`, `wndw size` the sizes from `kMinWindowScale` to `kMaxWindowScale`, `scaling` `fit` then `integer`, and `aspect` `square` then `wide`. The first two are laid out by `optionRowLayout`; the scaling and aspect rows by `wideOptionRowLayout`, because `integer` and `square` are longer than the standard value field. A locked row is its selector locked. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece preview, both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the rotation screen is above and the down arrow that the palette editor is below — and the back arrow while the mouse is over the picture, and carries the swatch as its `regions`.
+`twoPlayerPicture` is whether the two-player picture is up, which locks the aspect row. Each returns two layers: a backdrop of tiles at depth 0, and a sprite layer of everything else. The Display screen's sprite layer holds the `display` heading, the `fullscreen`, `wndw size`, `scaling` and `aspect` rows on map rows 5, 8, 11 and 14, the cursor, the down page arrow — `PageArrows` named `display`, always shown, saying the DMG screen is below — and the back arrow while the mouse is over the picture (`BackButton`, `render/components/back_button.h`). Each row is the shared `Selector` over its options in the order Left and Right step them: `fullscreen` reads `off` then `on` (`on`, and locked, where the window is the screen), `wndw size` the sizes from `kMinWindowScale` to `kMaxWindowScale`, `scaling` `fit` then `integer`, and `aspect` `square` then `wide`. The first two are laid out by `optionRowLayout`; the scaling and aspect rows by `wideOptionRowLayout`, because `integer` and `square` are longer than the standard value field. A locked row is its selector locked. The Palette screen's holds the `palette` heading, the `palette` row, the cursor, the piece preview, both page arrows — `PageArrows` named `palette`, always shown, the up arrow saying the rotation screen is above and the down arrow that the palette editor is below — and the back arrow while the mouse is over the picture, and carries the swatch as its `regions`.
 
 They are built from shared components, each returning the primitives it is:
 
@@ -1639,9 +1645,9 @@ struct DisplayFill {
 };
 inline constexpr retropp::PixelAspect kWidePixelAspect{8, 5};
 
-// `picture` defaults to systems::Picture::GAME_BOY in all three.
-constexpr bool               drawsWide(const Settings&, systems::Picture picture) noexcept;  // WIDE and not aspectLocked
-constexpr DisplayFill        displayFillFor(const Settings&, systems::Picture picture) noexcept;
+// `picture` defaults to systems::Picture::GAME_BOY in all three; `windowIsScreen` to kWindowIsTheScreen.
+constexpr bool               drawsWide(const Settings&, systems::Picture picture, bool windowIsScreen) noexcept;  // WIDE and not aspectLocked
+constexpr DisplayFill        displayFillFor(const Settings&, systems::Picture picture, bool windowIsScreen) noexcept;
 constexpr retropp::PixelSize windowPictureFor(const Settings&, systems::Picture picture) noexcept;  // 160 × 144 or 256 × 144
 ```
 
@@ -1652,8 +1658,11 @@ constexpr retropp::PixelSize windowPictureFor(const Settings&, systems::Picture 
 | fullscreen, `INTEGER`, any aspect | `Integer` | `PixelAspect::GameBoy` |
 | fullscreen, `FIT`, `SQUARE` | `Fractional` | `PixelAspect::GameBoy` |
 | fullscreen, `FIT`, `WIDE` | `Fractional` | `kWidePixelAspect` (8:5) |
+| the window is the screen, any stored `fullscreen` | as the fullscreen rows above | |
 
 In the two-player picture every row reads as its `SQUARE` one, whatever the aspect holds.
+
+Where the window is the screen (`kWindowIsTheScreen`, Android), `applyWindow`'s two calls change nothing — the window cannot be sized and never leaves fullscreen — and the fill reads the picture as fullscreen through `fullscreenInForce`, so the stored `fullscreen` setting, which a player there never changes, is not what decides it: the defaults fill the screen at `fit` with the handheld's pixel.
 
 The engine ignores the pixel aspect at whole multiples, so under `Integer` it is set to the Game Boy's own and the state stays definite. A wide window is sized to its picture, so the fractional fit fills it exactly: the height a whole multiple, the width 1.6 times that. On a 1920 × 1080 screen, `integer` draws 1120 × 1008 with bars on all four sides, `fit` with `square` draws 1200 × 1080 with bars of 360 pixels at each side, and `fit` with `wide` fills the whole screen. A 16:10 screen gets bars above and below at `wide`, and an ultrawide one bars at the sides.
 
@@ -1685,3 +1694,5 @@ Why the dot grid needs the output grid, and what else that grid changes while it
 A player can leave fullscreen without the game's involvement. The host listens for the platform's `ENTER_FULLSCREEN` / `LEAVE_FULLSCREEN` reports, adopts the value, puts it into effect with `applySettings(settings)`, and writes it out. The window is sized again as it comes back, because the picture may have changed while it was fullscreen. It listens rather than asking each frame, because the state changes a handful of times in a session.
 
 The fullscreen shortcut (Alt+Enter or Cmd+Enter) sets the same setting. The Display screen reads `settings` every frame, so its `fullscreen` row says what the player is looking at whichever way it changed, with no code of its own for either.
+
+Where the window is the screen it reports itself fullscreen as it opens, so the watch may adopt `true` into the setting; every law already reads the picture as fullscreen there, and nothing changes.

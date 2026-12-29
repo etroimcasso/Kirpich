@@ -20,6 +20,8 @@ The game reads its input as actions — rotate, shift, soft drop, and a separate
 
 Each button has exactly one key and one controller button. The engine's action map is built from the eight bindings, so there is one place a binding is written and every action reads it.
 
+**On a touchscreen each button is also an on-screen control.** On Android the Game Boy's buttons are drawn on the screen while a finger is in use, and each control carries every action its button does, through the same table: the on-screen A rotates and confirms. The on-screen controls are not rebindable — this screen binds keys and controller buttons — and the on-screen Select moves between a screen's text fields as a controller's Select does ([`android.md`](android.md#the-buttons-on-the-screen)).
+
 **Tab moves between a screen's text fields.** The move between rows is an action of its own, `NextField`, on Tab and on whichever controller button Select is bound to. The request: *"use the Actions system the engine provides to define a field move action just for that, and assign it to tab and the same button as select"*. Select's key is left out, because by default it is Backspace: in a field it deletes, and on the row beside a field it would walk back in. Tab is not one of the eight bindings and is not shown on the controls screen.
 
 ## The defaults
@@ -43,6 +45,8 @@ Alt+Enter (Cmd+Enter on macOS) toggles fullscreen, and Enter is also a Game Boy 
 ## The settings page
 
 The first settings page reads **Display**, **Palette**, **Controls** and **Exit Game**. Display opens a screen holding fullscreen and the window size; Palette opens a screen holding the palette selector, a swatch of the palette's four colors, and the seven pieces drawn in it, so a player sees the game's own art in the palette before leaving. Controls opens the controls screen.
+
+On Android, **Controls** is dimmed and opens nothing while no controller is connected. The controls screen binds a key or a controller button, and a player with neither — a phone with its touchscreen alone — would tap a cell and wait for a press that cannot come, with no way out of the wait. Connecting a controller brings the row back, and the screen then works as it does anywhere.
 
 ## The controls screen
 

@@ -26,10 +26,10 @@ namespace kirpich::render {
 [[nodiscard]] bool settingsScreenShown(kirpich::GameState state) noexcept;
 
 // The settings screen on the page holding ScreenUiState::settingsRow. `overTwoPlayerRound` is whether it is over a
-// paused two-player round (systems::settingsOverTwoPlayerRound), where the ghost row is locked; `blinkOn` is the
-// cursor's blink phase.
+// paused two-player round (systems::settingsOverTwoPlayerRound), where the ghost row is locked; `controlsLocked` is
+// whether the Controls row is (systems::controlsRowLocked); `blinkOn` is the cursor's blink phase.
 [[nodiscard]] Layers SettingsScreen(const kirpich::ScreenUiState& ui, const kirpich::Settings& s,
-                                    bool overTwoPlayerRound, bool blinkOn, const TileAtlas& atlas,
-                                    std::uint8_t ramp);
+                                    bool overTwoPlayerRound, bool controlsLocked, bool blinkOn,
+                                    const TileAtlas& atlas, std::uint8_t ramp);
 
 }  // namespace kirpich::render

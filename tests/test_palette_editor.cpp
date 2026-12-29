@@ -1480,7 +1480,7 @@ TEST(PaletteEditor, EveryScreensPageArrowsArePageArrows) {
     };
     using kirpich::render::PageArrows;
     const auto settingsLayers =
-        kirpich::render::SettingsScreen(ui, kirpich::Settings{}, false, true, kAtlas, kPlayerRamp);
+        kirpich::render::SettingsScreen(ui, kirpich::Settings{}, false, false, true, kAtlas, kPlayerRamp);
     kirpich::render::Sprites settingsArrows;
     for (const retropp::Sprite& s : std::get<retropp::SpriteContent>(settingsLayers.at(1).content).sprites) {
         if (s.key.value.starts_with("settings-page")) settingsArrows.push_back(s);

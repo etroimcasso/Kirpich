@@ -84,6 +84,10 @@ struct ExtractionResult {
 // Extract everything Kirpich requires from `romPath` — the four graphics and the sound driver
 // image — to the paths the presence check requires (spelled out in src/assets/presence.cpp).
 //
+// `romPath` is what the file dialog handed back (file_dialog.h): a filesystem path on the desktop and a
+// content URI (content://…) on Android. The file is read through SDL, which opens either; a refusal names
+// it as it was given.
+//
 // The ROM is identified first — exact size and SHA-1 — and anything else is refused with a message
 // naming the expected ROM; nothing is written on refusal. Every output is prepared in memory before
 // the first file is written, so a failure partway cannot leave a half-populated install. Every run

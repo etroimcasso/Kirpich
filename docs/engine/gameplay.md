@@ -83,6 +83,11 @@ void state0CUnknown(GameContext& game);
 // Put a two-player pause, or the end of one, into effect when either copy has changed it.
 void applyTwoPlayerPause(GameContext& game, const NowNanos& now = {});
 
+// Whether a one-player round is in play — the round Start pauses — and the pause entered as the program comes
+// back to the screen, exactly as Start enters it; anything else is left as it is.
+[[nodiscard]] bool onePlayerRoundInPlay(const GameContext& game) noexcept;
+void pauseOnePlayerRoundInPlay(GameContext& game, const NowNanos& now = {});
+
 // Start a field wipe, then fill every visible field cell with `fill`.
 void fillPlayingFieldAndWipe(GameContext& game, std::uint8_t fill);
 
@@ -142,6 +147,8 @@ Start pauses and unpauses, and so does Escape on the keyboard (`Action::LeaveFie
 
 `handleStartSelect` is shared with the two-player round. There either copy may pause, only the copy that paused may unpause, and the pause does not switch maps: `applyTwoPlayerPause` prints PAUSE over the panel of the screen in play (`printTwoPlayerPause`) and erases it on the unpause. What the player sees is the one-player paused screen all the same, drawn over the round. [`two-player.md`](two-player.md#the-pause) covers how the two copies keep one pause between them.
 
+Coming back to the screen pauses a round too. `onePlayerRoundInPlay(game)` is whether a one-player round is in play — `NORMAL_GAMEPLAY`, not paused, no demo running — and `pauseOnePlayerRoundInPlay(game, now)` pauses it exactly as Start does, `now` being the moment the round stopped being played, and leaves anything else as it is. The host registers it as the platform's resume action with the time the program left the screen, so on a device that puts a program away a player comes back to the pause and the time away is not played time; a two-player round is left alone, since its pause is a message to the other copy. On the desktop the action never runs.
+
 ## The endings
 
 A Type A round that finishes above 100 000 points earns a rocket ending instead of the plain game-over screen. `gameOverCurtain` looks the tier up with `rocketSpriteForScore` (see [`scoring.md`](scoring.md)), stages the sprite, and advances to the bonus scene; below the lowest tier, and in every Type B round, it goes to the game-over screen. In a two-player round the curtain hands off to the round-end jingle instead (`TWO_PLAYER_END_JINGLE`, with the transfer flag set to `$1B`).
@@ -170,3 +177,4 @@ Topping out is where a round ends: `initGameOver` closes the round's recording a
 | Where the two-player pause word sits | `kTwoPlayerPauseRow` / `kTwoPlayerPauseCol` beside `printTwoPlayerPause` |
 | Where a round's piece slots start | the templates `activePieceSprite()` / `previewPieceSprite()` in `src/data/scene_sprites.h`, copied by `loadSpriteTemplate` |
 | Who may pause a two-player round | the two-player branch of `handleStartSelect` |
+| What coming back to the screen pauses | `onePlayerRoundInPlay` in the same file; the host's `resumeAction` in `src/main.cpp` |

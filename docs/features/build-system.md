@@ -1,6 +1,6 @@
 # Build System
 
-**Date:** 2026-05-15; documented 2026-08-04
+**Date:** 2026-05-15; documented 2026-08-04; revised 2026-12-28 (the Android build)
 **Status:** Delivered — extended as new source lands
 
 The CMake project that compiles the port, its dependencies, and its tests across macOS, Linux,
@@ -12,7 +12,7 @@ how-to-modify guide lives in [`../engine/build.md`](../engine/build.md).
 One CMake project (`kirpich`, C++20) produces three targets — a static library holding all port
 code except `main()`, the game executable, and a GoogleTest runner — and pulls its dependencies in
 two ways: the Polyrhythm engine as a git submodule, and spdlog and GoogleTest via `FetchContent`.
-Ninja is the generator the project is developed against; CMake 3.28 is the floor.
+Ninja is the generator the project is developed against; CMake 3.28 is the floor. The same project configures for Android under the NDK's toolchain file, where the executable becomes the library an APK carries.
 
 The build is deliberately plain. It leans on CMake and the engine's own build for everything they
 already do well, and adds only the few decisions below where a default would have been wrong.
@@ -71,6 +71,12 @@ because MSVC otherwise reports `__cplusplus` as `199711L` regardless of the stan
 sources build clean under these, and that is the bar held going forward. The engine and its
 vendored third-party trees emit their own warnings; those are not the port's to fix.
 
+Clang 19 and later raise `-Wmissing-designated-field-initializers` under `-Wextra` for a designated initializer that leaves a defaulted field unnamed. The port's initializers do that on purpose — they name the fields that matter and leave the engine's defaulted ones to their defaults — and spelling every defaulted field would be churn against the engine's own aggregate defaults, so that one warning is turned off where a compiler raises it. The NDK's Clang 19 raised it 290 times across 69 port files before; with the flag the Android build carries no warning from a port source.
+
+### The program is declared once, for every platform
+
+The game is declared with the engine's `retropp_add_program(kirpich PACKAGE com.kirpich.kirpich LABEL "Kirpich" SOURCES main.cpp)` rather than `add_executable`. On macOS, Windows and Linux it is the executable it always was; on Android it is the shared library SDL's activity loads, linked with the engine's entry and export list, stripped, and packaged as an APK with install and start targets beside it. The package is the macOS bundle identifier, so one identity names the player's files on every platform, and on Android it names the directory they live in. Three things follow from the declaration: the artifact name `Kirpich` applies only off Android, where the activity loads the library by the target's name; the port's own dead strip and symbol strip apply only off Android, where the engine's declaration already makes the library lean; and the platform detection checks `ANDROID` before `UNIX`, which the NDK's toolchain also sets. The test runner is not built for Android, because `gtest_discover_tests` runs the binary on the build machine to list its cases and an Android executable cannot run there; the suite runs on the five desktop targets.
+
 ### The engine is a guarded submodule, and the port never declares SDL3
 
 The engine is brought in with `add_subdirectory(engine)` behind a guard that checks for
@@ -113,25 +119,25 @@ against the files the setup script wrote. It applies only to a binary still insi
 everything else resolves the player's own data directory, which is where a distributable reads and
 writes. A distributable build turns the option off. The toggle is a build-system control but its
 behavior belongs to the asset story; see [`asset-acquisition.md`](asset-acquisition.md) and
-[`distributable-build.md`](distributable-build.md).
+[`distributable-build.md`](distributable-build.md). It is off by default on Android, where the project tree cannot be reached from the device and its path does not belong in the APK.
 
 ## Implementation details
 
 **Files:**
 
 - `CMakeLists.txt` — project setup, C++ standard, Release default, executable output directory,
-  platform detection, compiler floors, warning flags, ccache, `compile_commands.json`, the engine
-  submodule guard and `SDL_DIALOG` opt-in, then `src/` and `tests/`.
+  platform detection (Android before UNIX), compiler floors, warning flags (the Clang 19 one off), ccache, `compile_commands.json`, the engine
+  submodule guard and `SDL_DIALOG` opt-in, then `src/` and, off Android, `tests/`.
 - `cmake/Dependencies.cmake` — spdlog and GoogleTest via `FetchContent`; SDL3 deliberately absent.
-- `src/CMakeLists.txt` — `kirpich-lib` (static, `main.cpp` excluded), the `kirpich` executable, the
-  `KIRPICH_DEV_ASSET_ROOT` option, and the dead-strip and symbol-strip configuration a non-Debug
-  build carries.
+- `src/CMakeLists.txt` — `kirpich-lib` (static, `main.cpp` excluded), the `kirpich` program declared
+  with `retropp_add_program`, the `KIRPICH_DEV_ASSET_ROOT` option (off on Android), and the dead-strip and symbol-strip configuration a non-Debug
+  desktop build carries.
 - `tests/CMakeLists.txt` — globbed GoogleTest runner registered with CTest.
 
 **Targets:** `kirpich-lib` (static library), `kirpich` (executable), `kirpich-tests` (test runner).
 
 The build compiles clean and the test suite passes on all five supported targets — Linux x64,
-macOS ARM64, Linux ARM64, Windows x64, and Windows ARM64. See [`ci.md`](ci.md).
+macOS ARM64, Linux ARM64, Windows x64, and Windows ARM64. See [`ci.md`](ci.md). It also configures and builds for Android (`arm64-v8a`, API 24) from macOS, by hand from the lines in [`../engine/build.md`](../engine/build.md#android); the APK is not yet a job or a download.
 
 ## Open questions
 

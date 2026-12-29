@@ -376,8 +376,8 @@ A screen that takes the mouse can give it what B does: an arrow at the top left,
 ```cpp
 inline constexpr int kBackButtonX = 4, kBackButtonY = 4;                    // the same spot on every screen
 constexpr bool backButtonAt(int x, int y) noexcept;                         // the corner it has: 20 x 16 pixels
-constexpr bool mouseHereOnOpening(const PointerState&) noexcept;            // as a screen opens
-constexpr bool mouseHereNow(bool wasHere, const PointerState&) noexcept;    // every frame after
+constexpr bool mouseHereOnOpening(const PointerState&, bool fingerIsThePointer = kFingerIsThePointer) noexcept;         // as a screen opens
+constexpr bool mouseHereNow(bool wasHere, const PointerState&, bool fingerIsThePointer = kFingerIsThePointer) noexcept; // every frame after
 constexpr bool backButtonClicked(const PointerState&) noexcept;             // the left button, on the arrow
 constexpr bool mouseGoesBack(const PointerState&) noexcept;                 // that, or the right button anywhere
 ```
@@ -391,7 +391,7 @@ if (mouseGoesBack(game.joypad.pointer)) leave(game);
 BackButton(ui.mouseHere, atlas, ramp)                                       // in the screen's sprite layer
 ```
 
-A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. Every port screen outside play that takes the mouse and has a way back draws one, the DMG screen excepted, and so do the cartridge's one-player selection screens, from the game type to the level, height and rise ([menu-screens.md](menu-screens.md#the-mouse)).
+A mouse that has never moved is reported over the picture at the corner, (0, 0). It does not count as here until it moves, so the arrow does not stand on a screen nobody has brought a mouse to. Where the pointer is a finger (`kFingerIsThePointer`, `src/state/platform.h`, true on Android) both predicates answer true whatever the pointer reports: a touchscreen has no hover, so the arrow is drawn from the frame a screen opens and stays. Every screen's `mouseHere` goes through these two, so the touchscreen's reading reaches all of them from one place. Keep the top left 20 × 16 pixels clear of anything else the mouse can press. The right button is the same as the arrow on every screen that has one. Every port screen outside play that takes the mouse and has a way back draws one, the DMG screen excepted, and so do the cartridge's one-player selection screens, from the game type to the level, height and rise ([menu-screens.md](menu-screens.md#the-mouse)).
 
 ### A forward arrow
 

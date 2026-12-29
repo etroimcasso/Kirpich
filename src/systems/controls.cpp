@@ -55,6 +55,21 @@ std::span<const Action> actionsFor(GbButton button) noexcept {
     return {};
 }
 
+retropp::VirtualControl touchSourceFor(GbButton button) {
+    using retropp::ControlPart;
+    switch (button) {
+        case GbButton::UP:     return {"dpad", ControlPart::Up};
+        case GbButton::DOWN:   return {"dpad", ControlPart::Down};
+        case GbButton::LEFT:   return {"dpad", ControlPart::Left};
+        case GbButton::RIGHT:  return {"dpad", ControlPart::Right};
+        case GbButton::A:      return {"a"};
+        case GbButton::B:      return {"b"};
+        case GbButton::START:  return {"start"};
+        case GbButton::SELECT: return {"select"};
+    }
+    return {};
+}
+
 retropp::ActionMap actionMapFor(const Controls& controls) {
     retropp::ActionMap map;
     for (std::size_t i = 0; i < kGbButtonCount; ++i) {
@@ -63,12 +78,15 @@ retropp::ActionMap actionMapFor(const Controls& controls) {
         for (const Action action : actionsFor(button)) {
             map.bind(action, binding.key);
             map.bind(action, binding.pad);
+            map.bind(action, touchSourceFor(button));
         }
     }
-    // The pad's Select moves between fields; its key does not, because by default that key is Backspace,
-    // which deletes in a field and must not walk back into one.
+    // The pad's Select and the on-screen Select move between fields, since neither types anything; Select's
+    // key does not, because by default that key is Backspace, which deletes in a field and must not walk
+    // back into one.
     map.bind(Action::NextField, kNextFieldKey);
     map.bind(Action::NextField, controls[GbButton::SELECT].pad);
+    map.bind(Action::NextField, touchSourceFor(GbButton::SELECT));
     map.bind(Action::LeaveField, kCancelKey);
     // A shoulder the player has made a Game Boy button is that button and nothing more, so one press never
     // both undoes and does something else.

@@ -260,7 +260,7 @@ void moveCursor(GameContext& game, int delta) {
 // row open nothing and cue nothing.
 void openRowScreen(GameContext& game, const SettingsWiring& wiring) {
     const SettingsRow row = game.screens.settingsRow;
-    if (settingsRowLocked(row, wiring.current(), settingsOverTwoPlayerRound(game))) {
+    if (settingsRowLocked(row, wiring.current(), settingsOverTwoPlayerRound(game), controlsRowLocked(wiring))) {
         return;
     }
     const auto openCarousel = [&game](GameState loop) {
@@ -385,16 +385,23 @@ void dispatch(GameContext& game, const SettingsWiring& wiring, std::span<const B
 
 }  // namespace
 
-bool settingsRowLocked(SettingsRow row, const Settings& settings, bool overTwoPlayerRound) noexcept {
+bool controlsRowLocked(const SettingsWiring& wiring, bool windowIsScreen) {
+    return windowIsScreen && !(wiring.padConnected && wiring.padConnected());
+}
+
+bool settingsRowLocked(SettingsRow row, const Settings& settings, bool overTwoPlayerRound,
+                       bool controlsLocked) noexcept {
     switch (row) {
         case SettingsRow::PALETTE:     return paletteLocked(settings);
         case SettingsRow::GHOST_PIECE: return overTwoPlayerRound;
+        case SettingsRow::CONTROLS:    return controlsLocked;
         default:                       return false;
     }
 }
 
-SettingsRowReach settingsRowReach(SettingsRow row, const Settings& settings, bool overTwoPlayerRound) noexcept {
-    if (settingsRowLocked(row, settings, overTwoPlayerRound)) {
+SettingsRowReach settingsRowReach(SettingsRow row, const Settings& settings, bool overTwoPlayerRound,
+                                  bool controlsLocked) noexcept {
+    if (settingsRowLocked(row, settings, overTwoPlayerRound, controlsLocked)) {
         return {};
     }
     switch (row) {

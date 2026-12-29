@@ -142,6 +142,8 @@ inline constexpr const ShadeRamp& kDmgGreenRamp = kShadeRamps[kDmgGreenRampIndex
 [[nodiscard]] retropp::PostProcessStageId registerDmgModeStage(retropp::Renderer& renderer);
 [[nodiscard]] std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(
     const kirpich::Settings& s, retropp::PostProcessStageId stage);
+void putDmgLook(retropp::FrameDrawState& frame, const retropp::ScreenSpaceEffect& look,
+                retropp::PixelSize picture, retropp::Canvas canvas);
 ```
 
 The constants belong to the look, not to the player: the settings say which parts are drawn and where the wheel stands, and these say how strong a part is and how far the wheel turns.
@@ -187,6 +189,10 @@ return retropp::ScreenSpaceEffect{
 ```
 
 The four colors are filled whether or not the tint is on; `tintOn` decides whether the shader uses them. The designated initializers follow the cbuffer's order, which is the order the build reflects the fields in.
+
+### `putDmgLook(frame, look, picture, canvas)`
+
+Puts the look into the frame, called after the frame is placed in the picture (`placeInPicture`, [rendering.md](rendering.md#the-picture--srcsystemspictureh-srcrenderpictureh)), which would otherwise move it with the screen. Under `Canvas::Picture` the frame is the picture alone and the look is a whole-frame effect, `frame.postEffects`. Under `Canvas::Output` the frame covers the whole screen, and the look goes in one frame region, keyed `"dmg-look"`, shaped over the picture — `ShapePoints::rectangle({0, 0}, picture.width, picture.height)` — at `RegionMeasure::Shape`, so the stage's `uv` runs across the picture and `uViewportW` / `uViewportH` read the picture's size, as under `Canvas::Picture`, and the room around the picture, and the on-screen buttons drawn there, stay as they are. The stage's history is kept inside the region.
 
 ### `evaluationGridFor(settings)` and `dmgDrawsInsidePixels(settings)`
 
@@ -236,14 +242,18 @@ const retropp::PostProcessStageId dmgStage = kirpich::render::registerDmgModeSta
 Every frame the render callback submits goes through one closure, so the look is on every screen or on none, the DMG screen included. It covers the whole picture, the opponent's side and the margins of two-player play with it:
 
 ```cpp
-const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+const auto submit = [&renderer, &settings, &game, &touchControls,
+                     dmgStage](retropp::FrameDrawState& frame) {
     // ... the frame placed in the picture that is up - see rendering.md
     if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-        frame.postEffects.push_back(*look);
+        kirpich::render::putDmgLook(frame, *look, picture.size(), renderer.canvas());
     }
+    touchControls.draw(frame, renderer);
     renderer.renderFrame(frame);
 };
 ```
+
+The canvas is `Canvas::Picture` on the desktop and `Canvas::Output` on Android, where the on-screen buttons sit in the room around the picture ([rendering.md](rendering.md#the-host--srcmaincpp)).
 
 While the look is on, the engine composes every frame, since a trail can still be fading on a screen where nothing moves. The effect is content the frame declares, read from the settings at each submission the way the ghost piece is, and the renderer keeps no state for it. What the renderer does keep — the evaluation grid — is set in `applySettings`.
 

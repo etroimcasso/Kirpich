@@ -43,4 +43,19 @@ std::optional<retropp::ScreenSpaceEffect> dmgModeEffect(const kirpich::Settings&
     };
 }
 
+void putDmgLook(retropp::FrameDrawState& frame, const retropp::ScreenSpaceEffect& look,
+                retropp::PixelSize picture, retropp::Canvas canvas) {
+    if (canvas == retropp::Canvas::Picture) {
+        frame.postEffects.push_back(look);
+        return;
+    }
+    frame.regions.push_back(retropp::Region{
+        .key     = "dmg-look",
+        .shape   = retropp::ShapePoints::rectangle({0.0f, 0.0f}, static_cast<float>(picture.width),
+                                                   static_cast<float>(picture.height)),
+        .effects = {look},
+        .measure = retropp::RegionMeasure::Shape,
+    });
+}
+
 }  // namespace kirpich::render

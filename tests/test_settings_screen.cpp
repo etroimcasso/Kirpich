@@ -157,7 +157,8 @@ Sprites drawn(const GameContext& game, const Settings& settings, const TileAtlas
               std::uint8_t ramp = 0) {
     const auto layers = kirpich::render::SettingsScreen(game.screens, settings,
                                                         kirpich::systems::settingsOverTwoPlayerRound(game),
-                                                        game.screens.cursorVisible, atlas, ramp);
+                                                        /*controlsLocked=*/false, game.screens.cursorVisible, atlas,
+                                                        ramp);
     const auto sprites = std::get<retropp::SpriteContent>(layers.at(1).content).sprites;
     return Sprites(sprites.begin(), sprites.end());
 }
@@ -553,8 +554,8 @@ TEST(SettingsScreen, OnlyTheRowsThatOpenAScreenCarryAnArrow) {
 
         EXPECT_FALSE(arrowAt(sprites, kLeftArrowX, y)) << "row " << int{i} << " left";
         EXPECT_EQ(arrowAt(sprites, kRightArrowX, y), opens(row)) << "row " << int{i};
-        EXPECT_EQ(kirpich::systems::settingsRowReach(row, probe.settings, false).right, opens(row));
-        EXPECT_FALSE(kirpich::systems::settingsRowReach(row, probe.settings, false).left);
+        EXPECT_EQ(kirpich::systems::settingsRowReach(row, probe.settings, false, false).right, opens(row));
+        EXPECT_FALSE(kirpich::systems::settingsRowReach(row, probe.settings, false, false).left);
     }
 }
 
@@ -649,17 +650,37 @@ TEST(SettingsScreen, TheGhostRowIsLockedOverATwoPlayerRound) {
     }
 }
 
-// (7a-iv) The two rows that lock, each on its own condition, and no other row on either.
-TEST(SettingsScreen, OnlyThePaletteAndGhostRowsLock) {
+// (7a-iv) The three rows that lock, each on its own condition, and no other row on any.
+TEST(SettingsScreen, OnlyThePaletteGhostAndControlsRowsLock) {
     Settings tinted;
     tinted.dmg.enabled = kirpich::DmgEnabled::ALL;
     for (std::uint8_t i = 0; i < kirpich::kSettingsRowCount; ++i) {
         const auto row = static_cast<SettingsRow>(i);
         using kirpich::systems::settingsRowLocked;
-        EXPECT_FALSE(settingsRowLocked(row, Settings{}, false)) << "row " << int{i};
-        EXPECT_EQ(settingsRowLocked(row, Settings{}, true), row == SettingsRow::GHOST_PIECE);
-        EXPECT_EQ(settingsRowLocked(row, tinted, false), row == SettingsRow::PALETTE);
+        EXPECT_FALSE(settingsRowLocked(row, Settings{}, false, false)) << "row " << int{i};
+        EXPECT_EQ(settingsRowLocked(row, Settings{}, true, false), row == SettingsRow::GHOST_PIECE);
+        EXPECT_EQ(settingsRowLocked(row, tinted, false, false), row == SettingsRow::PALETTE);
+        EXPECT_EQ(settingsRowLocked(row, Settings{}, false, true), row == SettingsRow::CONTROLS);
     }
+}
+
+// (7a-iv) Where the window is the screen, the Controls row is locked while no controller is connected and live
+// while one is.
+TEST(SettingsScreen, TheControlsRowLocksWhereTheWindowIsTheScreenWithNoPad) {
+    using kirpich::systems::controlsRowLocked;
+    SettingsWiring wiring;
+    EXPECT_TRUE(controlsRowLocked(wiring, /*windowIsScreen=*/true)) << "no controller asked about is none";
+    wiring.padConnected = [] { return false; };
+    EXPECT_TRUE(controlsRowLocked(wiring, /*windowIsScreen=*/true));
+    EXPECT_FALSE(controlsRowLocked(wiring, /*windowIsScreen=*/false)) << "the desktop never locks it";
+}
+
+TEST(SettingsScreen, TheControlsRowIsLiveWhereTheWindowIsTheScreenWithAPad) {
+    using kirpich::systems::controlsRowLocked;
+    SettingsWiring wiring;
+    wiring.padConnected = [] { return true; };
+    EXPECT_FALSE(controlsRowLocked(wiring, /*windowIsScreen=*/true));
+    EXPECT_FALSE(controlsRowLocked(wiring, /*windowIsScreen=*/false));
 }
 
 // (7a-ii) While the DMG look draws its tint the palette row is locked: its label is drawn dimmed, it

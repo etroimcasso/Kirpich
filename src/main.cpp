@@ -130,6 +130,7 @@
 #include "state/custom_palettes.h"
 #include "state/high_score_persistence.h"
 #include "state/custom_rotations.h"
+#include "state/platform.h"  // kControlsOnTheScreen, kWindowIsTheScreen
 #include "state/player_profile.h"
 #include "state/settings.h"
 #include "state/stats_persistence.h"
@@ -149,6 +150,7 @@
 #include "systems/gameplay.h"
 #include "systems/high_scores.h"
 #include "systems/input.h"
+#include "systems/touch_controls.h"
 #include "systems/launch_scenes.h"
 #include "systems/line_clear.h"
 #include "systems/link_discovery.h"
@@ -320,15 +322,25 @@ int main(int /*argc*/, char* /*argv*/[]) {
     // How the picture fills the screen at launch, so the first frame is drawn the way the settings ask.
     const kirpich::render::DisplayFill startupFill = kirpich::render::displayFillFor(settings);
 
+    // Where the window is the screen (Android), the system bars are its chrome: they are hidden from the first
+    // frame, and the screen follows the device as it turns. On the desktop the window keeps its own chrome.
+    // Where the Game Boy's buttons are on the screen (Android), the frame covers the whole screen, with the
+    // picture centered on a wide one and at the top of a tall one, so the buttons sit in the room beside or
+    // below it. On the desktop the frame is the picture alone. Under the whole-screen frame an object partly
+    // past the picture's edge draws its overhang in the room.
     const retropp::EngineConfig config{
         .identity     = identity,
-        .window       = {.title = "Kirpich"},
+        .window       = {.title                      = "Kirpich",
+                         .suppressNativeWindowChrome = kirpich::kWindowIsTheScreen,
+                         .orientations               = retropp::Orientations::Any},
         .viewport     = kViewport,
         .timing       = retropp::TimingProfile::GameBoy,
         .enhancements = {.windowScale = settings.windowScale,
                          .fullscreen  = settings.fullscreen,
                          .scale       = startupFill.scale,
-                         .pixelAspect = startupFill.aspect},
+                         .pixelAspect = startupFill.aspect,
+                         .canvas = kirpich::kControlsOnTheScreen ? retropp::Canvas::Output : retropp::Canvas::Picture,
+                         .picturePlacement = retropp::PicturePlacement::Auto},
         // The grid the renderer evaluates on: the output grid while the DMG look draws its dot grid
         // or its texture, the viewport grid otherwise (src/render/dmg_mode.h).
         .evaluationGrid = kirpich::render::evaluationGridFor(settings),
@@ -648,6 +660,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
         // Submitted rather than performed: the engine ends the run at the next frame boundary, so
         // the frame the player answered on finishes drawing first.
         .exit = [&loop] { loop.exitRequest(); },
+        // Where the window is the screen the Controls row waits for a controller (controlsRowLocked).
+        .padConnected = [&platform] { return !platform.connectedGamepads().empty(); },
     };
     kirpich::systems::installSettingsHandlers(dispatcher, settingsWiring);
 
@@ -1009,8 +1023,28 @@ int main(int /*argc*/, char* /*argv*/[]) {
         return retropp::ExitVerdict::Proceed;
     });
 
+    // Leaving the screen and coming back, which happens on Android and never on the desktop. As the program
+    // leaves, the statistics go down, since the system may end a program it has put away without the exit
+    // above. As it comes back, a one-player round in play is paused, as Start pauses it, so a player who looked
+    // away comes back to the pause; its played time stops at the moment it left. A two-player round is left
+    // alone: its pause is a message to the other copy.
+    std::uint64_t leftScreenAt = 0;
+    platform.suspendAction([&leftScreenAt, nowNanos, persistStats] {
+        leftScreenAt = nowNanos();
+        persistStats();
+    });
+    platform.resumeAction([&game, &leftScreenAt] {
+        kirpich::systems::pauseOnePlayerRoundInPlay(game, [&leftScreenAt] { return leftScreenAt; });
+    });
+
     // ── Input ────────────────────────────────────────────────────────────────
+    // The map carries every button's on-screen control beside its key and controller button, and the platform
+    // is handed the controls those rows name. Both are handed over on every platform; the controls are shown and
+    // pressed only where the buttons are on the screen (touchControlsFor). A rebinding hands over a new map
+    // whose control rows are the same, so the controls are never handed over again.
+    retropp::VirtualControls touchControls = kirpich::systems::touchControlsFor();
     platform.actions(kirpich::systems::actionMapFor(controls));
+    platform.virtualControls(touchControls);
 
     // ── The loop ─────────────────────────────────────────────────────────────
     // Counted once per simulation tick and handed to the sprite bridge, where it goes into every
@@ -1038,6 +1072,9 @@ int main(int /*argc*/, char* /*argv*/[]) {
     bool fillOwed = false;
 
     loop.simTick([&](const retropp::InputState& in) {
+        // Which on-screen button a finger holds and whether they are shown, for the frame that draws them.
+        touchControls.update(in, renderer);
+
         if (fillOwed) {
             fillOwed = false;
             applyFill(settings);
@@ -1208,16 +1245,20 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // Every frame goes out through here. It is placed in the picture in force, so no screen knows which
     // one that is: at the left in the Game Boy's picture and for a two-player round, centered for every
-    // other two-player screen (src/render/picture.h). The DMG look goes over it, on every screen or
-    // on none, the DMG screen included.
-    const auto submit = [&renderer, &settings, &game, dmgStage](retropp::FrameDrawState& frame) {
+    // other two-player screen (src/render/picture.h). The DMG look goes over the picture, on every screen
+    // or on none, the DMG screen included. The on-screen buttons go in last, after the placing, which
+    // would otherwise move them with the screen; they sit in the room around the picture, which the look
+    // leaves as it is (putDmgLook).
+    const auto submit = [&renderer, &settings, &game, &touchControls,
+                         dmgStage](retropp::FrameDrawState& frame) {
         const retropp::ViewportResolution picture = renderer.viewport();
         kirpich::render::placeInPicture(
             frame, picture,
             kirpich::render::screenOffsetX(picture, kirpich::systems::twoPlayerRoundOnScreen(game)));
         if (const auto look = kirpich::render::dmgModeEffect(settings, dmgStage)) {
-            frame.postEffects.push_back(*look);
+            kirpich::render::putDmgLook(frame, *look, picture.size(), renderer.canvas());
         }
+        touchControls.draw(frame, renderer);
         renderer.renderFrame(frame);
     };
 
@@ -1371,7 +1412,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
             retropp::FrameDrawState screen;
             screen.layers = kirpich::render::SettingsScreen(
                 game.screens, settings, kirpich::systems::settingsOverTwoPlayerRound(game),
-                game.screens.cursorVisible, tiles, paletteIndex);
+                kirpich::systems::controlsRowLocked(settingsWiring), game.screens.cursorVisible, tiles,
+                paletteIndex);
             submit(screen);
             return;
         }
