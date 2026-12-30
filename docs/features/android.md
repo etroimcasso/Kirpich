@@ -14,6 +14,7 @@ The request, 2026-12-28: *"I wanna get the controls set up for touch on android 
 - The game installs and starts as an application named Kirpich, the picture filling the screen at the player's scaling, the system bars hidden, the screen turning as the device does.
 - The first start asks for the ROM through the system's own file picker, extracts the graphics and the sound driver into the application's files, and goes on to the first-launch question and the copyright screen, as everywhere else.
 - Every screen outside play takes a finger as it takes the mouse: a tap is a click, the back arrow and the selection screens' arrows are shown from the frame a screen opens.
+- The device's keyboard rises while a text field or a number entry is being written — a username, an address, a password, a palette's channel — and goes when it closes.
 - On the Display screen, **Fullscreen** reads **On** and is dimmed, **Wndw Size** is dimmed, and **Scaling** and **Aspect** are live and lock as they do fullscreen on the desktop.
 - The Game Boy's buttons on the screen while a finger is in use — the D-pad, A and B, Select and Start — below the picture with the device upright and beside it turned, each doing everything its button does: A rotates a piece and confirms a menu.
 - **Controls** on the settings screen is dimmed while no controller is connected.
@@ -75,7 +76,6 @@ The buttons sit in the room beside or below the picture, which is the engine's o
 ## Open questions / future work
 
 - **The buttons' design.** Their places, sizes, colors and art, and whether a player may move them.
-- **A keyboard counts as a controller.** On Android the engine counts a keyboard with arrow keys as a connected controller — an emulator's own keyboard among them — so such a keyboard brings the **Controls** row back.
 - **Shipping.** A signed, versioned APK with an icon, built by a job and offered as a download, with the packaging check reading the archive's entries. Waits on the engine's release pieces for an APK — a signing identity, a version, an icon — and on a runner with the SDK.
 - **Two-player play on a device.** Built and live, not verified on Android until the engine's networking is there; an emulator sits behind its own network and cannot be found by a search or dialed from outside.
 - **The icon editor's import and export** still read and write through the standard library, so on Android they refuse the picker's URI. The first start is the one file the game must read; the editor's two are later work.

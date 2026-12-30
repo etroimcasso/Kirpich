@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-29
 
+- **Android support** 🟡 → 🟡 — a keyboard with arrow keys is a keyboard, not a controller, so **Controls** stays dimmed with no controller connected, and the device's keyboard rises while a text field or a number entry is being written.
 - **Android support** 🟡 → 🟡 — an object partly past the picture's edge is cut there, as on the handheld, and the room around the picture holds the on-screen buttons alone. The whole-screen frame is the canvas on every platform; on the desktop the screen is the picture with bars around it, as before.
 
 ## 2026-12-28
