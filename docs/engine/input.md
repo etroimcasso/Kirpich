@@ -251,6 +251,8 @@ dispatcher.tick(game, held, in.textEntered(), mouse);   // pointerInScreen(point
 
 `textFieldFocused` joins the answer of each screen that has a field or an entry: `connectFieldFocused` (`src/render/screens/connect/connect.h`), `rotationEditorNaming` (`src/render/screens/rotation_editor/rotation_editor.h`), `profileNaming` (`src/render/screens/profile/profile.h`), which covers the name screen over the edit profile menu and over the notice that a username is required, `paletteEditorEntering` (`src/render/screens/palette_editor/palette_editor.h`), and `topScoreNaming` (`src/systems/high_scores.h`), which holds for the whole of the top-score name entry. A screen that gains a field or an entry adds its own there.
 
+On Android the device's keyboard rises on the first tick that declares text input and goes on the first tick without it, so it is up while a field or an entry is being written; what the player types on it arrives as any typed text does, its Backspace as `'\b'` and its Enter as the Return key.
+
 `GameStateDispatcher::tick` copies the text into `JoypadState::typed` after the sample, its first `kTypedPerTick` bytes, so a handler reads it with the buttons. It is UTF-8 in the order it was typed, each Backspace as `'\b'` in its place; a held key's repeats arrive as repeated characters. It is empty on a tick with nothing typed, on every tick the host did not declare, and on every demo tick.
 
 ### A text field
