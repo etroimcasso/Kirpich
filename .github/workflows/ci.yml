@@ -218,6 +218,9 @@ jobs:
       - name: Test
         run: |
           set -o pipefail   # see the Linux job
+          # Emptied first, so the upload carries this run's results alone, never a file an earlier job on
+          # this machine left in the folder.
+          rm -rf "$GITHUB_WORKSPACE/ci-output"
           mkdir -p "$GITHUB_WORKSPACE/ci-output"
           ctest --test-dir "$GITHUB_WORKSPACE/build" --output-on-failure \
             2>&1 | tee "$GITHUB_WORKSPACE/ci-output/macos-test-results.txt"
@@ -525,17 +528,19 @@ jobs:
           adb shell chown -R "$OWNER" "$DATA/ci-assets"
           adb shell chcon -R "$LABEL" "$DATA/ci-assets"
 
+      # The results go to a folder of this job's own: the macOS job shares this machine's workspace and
+      # uploads ci-output/, which would otherwise carry both jobs' files.
       - name: Test
         run: |
           set -o pipefail   # see the Linux job
-          mkdir -p "$GITHUB_WORKSPACE/ci-output"
+          mkdir -p "$GITHUB_WORKSPACE/ci-output-android"
           ctest --test-dir "$GITHUB_WORKSPACE/build-android" --output-on-failure \
-            2>&1 | tee "$GITHUB_WORKSPACE/ci-output/android-test-results.txt"
+            2>&1 | tee "$GITHUB_WORKSPACE/ci-output-android/android-test-results.txt"
           # gtest's own report of the cases run on the device, which ctest counts as one row: the
           # counts run, passed and skipped, and each skipped case by name.
           awk '/^\[==========\] .* ran\./ { found = 1 } found' \
             "$GITHUB_WORKSPACE/build-android/android/logs/kirpich-tests.Sweep.log" \
-            >> "$GITHUB_WORKSPACE/ci-output/android-test-results.txt"
+            >> "$GITHUB_WORKSPACE/ci-output-android/android-test-results.txt"
 
       - name: The emulator is cleared and stops
         if: ${{ always() }}
@@ -548,7 +553,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-test-results
-          path: ci-output/
+          path: ci-output-android/
 
   # ── Windows ARM64 (Mac Mini VM) ──────────────────────────────────────────────
   # LAST in the ARM64 chain, deliberately: it is the slowest of the four, and putting it earlier
