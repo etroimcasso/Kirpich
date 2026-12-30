@@ -516,8 +516,15 @@ jobs:
           ROM="$HOME/ci-assets/kirpich/tetris.gb"
           if [ ! -f "$ROM" ]; then echo "the ROM is not provisioned at $ROM"; exit 1; fi
           adb install -r "$GITHUB_WORKSPACE/build-android/android/kirpich-tests.apk"
-          adb root
-          adb wait-for-device
+          # adb root restarts the emulator's adb service as root and can report the restart as a closed
+          # connection, so it is asked again until the service answers as root.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            adb root || true
+            adb wait-for-device
+            if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then break; fi
+            sleep 3
+          done
+          if [ "$(adb shell id -u | tr -d '\r')" != "0" ]; then echo "adb does not run as root on the emulator"; exit 1; fi
           DATA=/data/data/com.kirpich.tests
           # The app reads only files that are its own: its owner, and its data directory's SELinux label,
           # which carries the app's own categories.
