@@ -3,6 +3,10 @@
 // A player's icon as a picture file: a 16 x 16 PNG any picture program opens. The icon editor's `export icon`
 // writes one and its `import icon` reads one (render/screens/icon_editor/icon_editor.h).
 //
+// The file is named by what the platform's file dialog hands back (file_dialog.h): a filesystem path on the desktop,
+// a content URI (content://…) on Android. It is read and written through SDL, which takes the name as UTF-8 and
+// opens either.
+//
 // Written, it is an indexed PNG with five palette entries - the four shades as the greys of kIconFileGreys,
 // darkest first, and a transparent fifth for kTransparentPixel - so a program shows it as it looks in the
 // game's grayscale palette, and the game reads it back pixel for pixel.
@@ -43,15 +47,16 @@ inline constexpr std::uint8_t kIconFileGreys[] = {0, 85, 170, 255};
 // decoded.
 [[nodiscard]] std::optional<ProfileIcon> iconFromPng(std::span<const std::uint8_t> png);
 
-// `path` with `.png` on the end, unless it ends in `.png` already in any case.
+// `path` with `.png` on the end, unless it ends in `.png` already in any case or is a content URI, which is
+// answered as it is: it names a document the picker has made already, and any other name is another document.
 [[nodiscard]] std::filesystem::path withPngSuffix(std::filesystem::path path);
 
 // Write `icon` as a PNG at `path`, as it is given, replacing what is there. Answers whether the whole file was
-// written; a failure is logged with the path.
+// written and closed; a failure is logged with the path and SDL's reason.
 bool writeIconFile(const std::filesystem::path& path, const ProfileIcon& icon);
 
 // Read the icon in the PNG at `path`, or nothing when the file cannot be read or holds no icon; a failure is
-// logged with the path.
+// logged with the path, and a file that cannot be read with SDL's reason.
 [[nodiscard]] std::optional<ProfileIcon> readIconFile(const std::filesystem::path& path);
 
 }  // namespace kirpich::assets

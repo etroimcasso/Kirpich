@@ -13,6 +13,7 @@ The request, 2026-12-28: *"I wanna get the controls set up for touch on android 
 
 - The game installs and starts as an application named Kirpich, the picture filling the screen at the player's scaling, the system bars hidden, the screen turning as the device does.
 - The first start asks for the ROM through the system's own file picker, extracts the graphics and the sound driver into the application's files, and goes on to the first-launch question and the copyright screen, as everywhere else.
+- The icon editor's **Import Icon** and **Export Icon** open the same picker, offering PNG files, and read or write the file it hands back.
 - Every screen outside play takes a finger as it takes the mouse: a tap is a click, the back arrow and the selection screens' arrows are shown from the frame a screen opens.
 - The device's keyboard rises while a text field or a number entry is being written — a username, an address, a password, a palette's channel — and goes when it closes.
 - On the Display screen, **Fullscreen** reads **On** and is dimmed, **Wndw Size** is dimmed, and **Scaling** and **Aspect** are live and lock as they do fullscreen on the desktop.
@@ -36,9 +37,9 @@ The fact is a constant fixed by the build, `kWindowIsTheScreen`, in a header of 
 
 The engine makes the first finger the pointer: the cursor follows it, the left button is held while it is down, and the cursor stays where it lifted. So every screen that takes the mouse already takes a finger. What a touchscreen lacks is hover — the mouse moving over the picture before it clicks — and every screen draws the back arrow, and the selection screens their arrows, only while the mouse is here, which a finger would not be until the first tap. The request: *"on android, the 'mouse present' UI interfaces should be visible, since the finger touch IS the mouse, basically."* Every such flag in the game goes through two predicates, `mouseHereOnOpening` and `mouseHereNow`, and where the pointer is a finger (`kFingerIsThePointer`, the second fact in the platform header) both answer true, so a screen opens with the mouse here and keeps it there. The right button has no finger; the back arrow and B are the ways back.
 
-### The ROM is read through SDL
+### A chosen file is read and written through SDL
 
-Android's picker answers with a `content://` URI, not a path, and the C++ standard library cannot open one; SDL's file functions open a URI on Android and a path everywhere else. The extractor reads the file through `SDL_LoadFile`, the third place the port calls SDL directly where the engine has no opinion, beside the dialog and the fullscreen shortcut. A filter's extension becomes a MIME type on Android, so `gb`, which has none, adds nothing and the picker shows every file — the right outcome for a ROM ([`asset-acquisition.md`](asset-acquisition.md)).
+Android's picker answers with a `content://` URI, not a path, and the C++ standard library cannot open one; SDL's file functions open a URI on Android and a path everywhere else. So every file the player chooses goes through SDL: the extractor reads the ROM through `SDL_LoadFile`, and the icon editor reads an imported icon through `SDL_LoadFile` and writes an exported one through `SDL_IOFromFile`. These are places the port calls SDL directly where the engine has no opinion, beside the dialog and the fullscreen shortcut. A filter's extension becomes a MIME type on Android, so `gb`, which has none, adds nothing and the picker shows every file — the right outcome for a ROM ([`asset-acquisition.md`](asset-acquisition.md)) — and `png` becomes `image/png`, so the editor's picker offers PNG files. For an export the picker makes the document before it answers, and the URI names it, so `.png` is never added to a URI: that would name another document ([`player-profile.md`](player-profile.md)).
 
 ### The Controls row waits for a controller
 
@@ -74,7 +75,7 @@ A case that reads a platform fact through a screen — whether a finger is the p
 | The display laws | `src/state/settings.h` — `fullscreenInForce`, `windowScaleLocked`, `scalingLocked`, `aspectLocked`; `src/render/display_fill.h` — `drawsWide`, `displayFillFor`; `src/render/screens/display_settings/row_options.h` — `displayRowOptions`, the Fullscreen row |
 | The mouse here | `src/systems/back_button.h` — `mouseHereOnOpening`, `mouseHereNow` |
 | The Controls row | `src/systems/settings_screen.{h,cpp}` — `controlsRowLocked`, `SettingsWiring::padConnected`, `settingsRowLocked`'s fourth parameter; `src/render/screens/settings/screen.{h,cpp}` — `SettingsScreen`'s `controlsLocked` |
-| The ROM read | `src/assets/extract.cpp` — `SDL_LoadFile` |
+| The files the player chooses | `src/assets/extract.cpp` — `extractFromRom`, through `SDL_LoadFile`; `src/assets/icon_file.cpp` — `readIconFile` through `SDL_LoadFile`, `writeIconFile` through `SDL_IOFromFile`, and `withPngSuffix`, which leaves a URI as it is ([`../engine/player-profile.md`](../engine/player-profile.md#import-and-export)) |
 | Away and back | `src/systems/gameplay.{h,cpp}` — `onePlayerRoundInPlay`, `pauseOnePlayerRoundInPlay`; `src/main.cpp` — `platform.suspendAction`, `platform.resumeAction`, the window's chrome hidden and its orientation free where the window is the screen |
 | The build on Android | [`../engine/build.md`](../engine/build.md#android) |
 | The suite on Android | `tests/CMakeLists.txt` — `com.kirpich.tests` and the row `kirpich-tests.Sweep`; `tests/android/main.cpp`; the CI job `build-android` on an emulator ([`ci.md`](ci.md#android-runs-the-suite-on-an-emulator)) |
@@ -84,4 +85,3 @@ A case that reads a platform fact through a screen — whether a finger is the p
 - **The buttons' design.** Their places, sizes, colors and art, and whether a player may move them; the engine's defaults stand for now.
 - **Shipping.** A signed, versioned APK with an icon, offered as a download, with the packaging check reading the archive's entries. Waits on the engine's release pieces for an APK — a signing identity, a version, an icon. The CI job already builds the APK and runs the suite on an emulator.
 - **Two-player play on a device.** Built and live, not verified on Android until the engine's networking is there; an emulator sits behind its own network and cannot be found by a search or dialed from outside.
-- **The icon editor's import and export** still read and write through the standard library, so on Android they refuse the picker's URI. The first start is the one file the game must read; the editor's two are later work.

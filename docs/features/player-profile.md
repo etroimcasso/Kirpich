@@ -185,6 +185,8 @@ Two kinds of grayscale picture that carry transparency, one with an alpha channe
 
 Both rows open the platform's own file dialog over the game's window, the same one the first start uses to ask for the ROM, so it looks like every other file dialog on that machine. The first start's dialog waits for its answer with nothing else running; the editor cannot, because the game would stop drawing, so the dialog is opened and asked each frame whether it has an answer, and the editor takes no press while it is up. The two are one dialog, shared, rather than one blocking and one not.
 
+On Android the dialog is the system's picker, which answers with a content URI rather than a path, so the file is read and written through SDL, which opens either, as the first start reads the ROM ([`android.md`](android.md)).
+
 ### A failed import says so
 
 A file that holds no icon the game can read - not a PNG, not 16 × 16, or a kind it does not read - shows a notice: the warning icon of the dropped-link notice, with **Could Not Read** over **That Icon** beside it, and any press or click returns to the menu. Logging it and leaving the menu as it was would have told the player nothing. A failed export shows nothing; it is logged.

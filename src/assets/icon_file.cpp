@@ -5,11 +5,14 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdlib>
-#include <fstream>
 #include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_stdinc.h>
 
 #include <retropp/image.h>  // loadPngFromMemory
 
@@ -108,6 +111,9 @@ std::string utf8(const std::filesystem::path& path) {
     return {text.begin(), text.end()};
 }
 
+// Whether `name` is a content URI, which Android's document picker answers with in place of a path.
+bool isContentUri(std::string_view name) { return name.starts_with("content://"); }
+
 }  // namespace
 
 std::vector<std::uint8_t> iconPng(const ProfileIcon& icon) {
@@ -164,6 +170,9 @@ std::optional<ProfileIcon> iconFromPng(std::span<const std::uint8_t> png) {
 }
 
 std::filesystem::path withPngSuffix(std::filesystem::path path) {
+    if (isContentUri(utf8(path))) {
+        return path;
+    }
     std::string extension = utf8(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -173,28 +182,41 @@ std::filesystem::path withPngSuffix(std::filesystem::path path) {
     return path;
 }
 
+// Both files go through SDL, which takes the name as UTF-8 and opens what the platform's file dialog hands back: a
+// filesystem path on the desktop, a content URI on Android, which the C++ standard library cannot open.
+
 bool writeIconFile(const std::filesystem::path& path, const ProfileIcon& icon) {
     const std::vector<std::uint8_t> bytes = iconPng(icon);
-    std::ofstream file{path, std::ios::binary | std::ios::trunc};
-    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    file.close();
-    if (!file.good()) {
-        spdlog::error("The icon could not be written to {}", utf8(path));
+    const std::string               name  = utf8(path);
+    SDL_IOStream* const             file  = SDL_IOFromFile(name.c_str(), "wb");
+    if (file == nullptr) {
+        spdlog::error("The icon could not be written to {}: {}", name, SDL_GetError());
+        return false;
+    }
+    // Closing flushes what is buffered, so a file is written only when the close succeeds too.
+    const bool whole  = SDL_WriteIO(file, bytes.data(), bytes.size()) == bytes.size();
+    const bool closed = SDL_CloseIO(file);
+    if (!whole || !closed) {
+        spdlog::error("The icon could not be written to {}: {}", name, SDL_GetError());
         return false;
     }
     return true;
 }
 
 std::optional<ProfileIcon> readIconFile(const std::filesystem::path& path) {
-    std::ifstream file{path, std::ios::binary};
-    if (!file) {
-        spdlog::error("The icon file {} could not be opened", utf8(path));
+    const std::string name = utf8(path);
+    std::size_t       size = 0;
+    void* const       data = SDL_LoadFile(name.c_str(), &size);
+    if (data == nullptr) {
+        spdlog::error("The icon file {} could not be read: {}", name, SDL_GetError());
         return std::nullopt;
     }
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto* const               first = static_cast<const std::uint8_t*>(data);
+    const std::vector<std::uint8_t> bytes{first, first + size};
+    SDL_free(data);
     std::optional<ProfileIcon> icon = iconFromPng(bytes);
     if (!icon) {
-        spdlog::error("{} holds no 16 x 16 icon the game can read", utf8(path));
+        spdlog::error("{} holds no 16 x 16 icon the game can read", name);
     }
     return icon;
 }

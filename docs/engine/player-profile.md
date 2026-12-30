@@ -620,12 +620,14 @@ inline constexpr std::uint8_t kIconFileGreys[] = {0, 85, 170, 255};
 
 std::vector<std::uint8_t>  iconPng(const ProfileIcon&);
 std::optional<ProfileIcon> iconFromPng(std::span<const std::uint8_t> png);   // nothing: not an icon it reads
-std::filesystem::path      withPngSuffix(std::filesystem::path);             // `.png` added unless it ends in it, in any case
+std::filesystem::path      withPngSuffix(std::filesystem::path);             // `.png` added unless it ends in it, in any case, or is a content URI
 bool                       writeIconFile(const std::filesystem::path&, const ProfileIcon&);   // replaces; false logged
 std::optional<ProfileIcon> readIconFile(const std::filesystem::path&);                        // nothing logged
 
 }
 ```
+
+**The name.** Both file functions take what the dialog hands back: a filesystem path on the desktop, a `content://` URI on Android ([assets.md](assets.md#the-dialog)). `readIconFile` reads it through `SDL_LoadFile` and `writeIconFile` writes it through `SDL_IOFromFile` in `"wb"`, each taking the name as UTF-8, so either opens; the C++ standard library opens only the path. A write answers `true` when every byte is written and the file closes, which flushes it. A failure is logged with the name and, when SDL could not open, read, write or close the file, SDL's reason. `withPngSuffix` answers a content URI as it is: it names a document the picker has made already, and any other name is another document.
 
 **The dialog.** Each row opens the platform's own file dialog over the game's window, through the shared `FileDialog` ([assets.md](assets.md#the-dialog)): `import icon` one titled `Import an icon` for a file to read, `export icon` one titled `Export the icon` for a file to write, each offering PNG files alone (`PNG image`). The dialog proposes its own folder and, for a file to write, its own name. SDL answers it later and perhaps on another thread, so the editor does not wait on it: the row sets `IconEditorState::file` to `IMPORTING` or `EXPORTING`, with the screen-change cue, and every frame after that asks the wiring's `pollFile` once and reads no press and no click. The menu stays drawn under the platform's window.
 
@@ -981,7 +983,8 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 - **The file dialog is polled, never waited on, inside the run loop.** Waiting on it would stop the frame; the first-start picker waits only because nothing else is running yet.
 - **An import is a step, and comes with the menu down.** `undo` takes it back from the canvas; the icon it kept stays in the library.
 - **An exported icon's greys are not the winner pictures'.** `kIconFileGreys` is what a picture program shows; `kWinnerPicturePaletteGreys` is the game's.
-- **A path typed without `.png` gets one.** `withPngSuffix` adds it to whatever else the name ends in, so `mine.gif` is written as `mine.gif.png`.
+- **A path typed without `.png` gets one.** `withPngSuffix` adds it to whatever else the name ends in, so `mine.gif` is written as `mine.gif.png`. A content URI is written as it is, since another name would be another document.
+- **A chosen file is opened through SDL, never the standard library.** On Android the dialog answers with a content URI, which `std::ifstream` and `std::ofstream` cannot open.
 - **The kept icons' sheets follow the icons, not the screens.** Every change to `CustomIcons` goes through the host's closure, which saves the document and calls `syncCustomIconSheets`; a change that skips it leaves the grid drawing stale sheets.
 - **An icon's sheet has to be uploaded before a frame asks for it.** The two-player screens leave the face out when a side has an icon of its own, and `ProfileIcon` draws nothing with no upload, so the boxes would be empty. The host uploads the player's own when it is loaded or saved, and the other player's on the tick it arrives.
 - **The document is a fixed length.** A change to its shape needs a new `kProfileSchemaVersion` and a migration from the one before, as the settings' does ([settings.md](settings.md#the-save-document)).
@@ -1026,6 +1029,7 @@ std::optional<RaisedArmPixels> raisedArmFromSheet(const retropp::LoadedImage& sh
 | Which menu rows are dimmed and stepped over | `connectMenuRowSelectable` in `src/render/screens/connect/connect.h`; the editor's menu dims and never steps over, through `iconMenuRowCanAct` in its `icon_editor.cpp` |
 | The file dialogs' titles and file types | the `openFile` closure and `kIconFileFilters` (PNG alone) in `src/main.cpp` |
 | How an icon is written and read as a PNG | `kIconFileGreys`, `iconPng` and `iconFromPng` in `src/assets/icon_file.{h,cpp}` |
+| How the chosen file is opened, read and written | `readIconFile`, `writeIconFile` and `withPngSuffix` in `src/assets/icon_file.cpp` |
 | The import notice's words | `kImportFailedLines` in the editor's `layout.h`, which checks that the first fits; where they stand is `WarningNotice`'s (`src/render/components/warning_notice.h`) |
 | How a transparent pixel is shown on the canvas | `kTransparentCell`, `kCheckerSide` and `kCheckerColors` in `src/render/solid_cells.h`; the cursor's ring, `ringColor` in the editor's `canvas.cpp` |
 | What the shoulders look like | `kMarioShouldersArt`, `kLuigiShouldersArt`, `kLuigiArmsUpShouldersArt` and `shouldersFromFace` in `src/render/shoulders_pixels.h`; which picture a pose wears, `shouldersArt` there and `WinnerShoulders` in `src/render/two_player_names.cpp`; the saved file's palette, `kWinnerPicturePaletteGreys` in `src/assets/winner_pictures.h` |
