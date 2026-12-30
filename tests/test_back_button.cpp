@@ -10,6 +10,7 @@
 #include "render/tile_atlas.h"
 #include "systems/back_button.h"
 #include "systems/input.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -18,19 +19,20 @@ using kirpich::systems::PointerState;
 }  // namespace
 
 // A mouse that has never moved is reported over the picture at the corner, and is not here until it moves.
+// Where the pointer is a finger, the mouse is here whatever the pointer says.
 TEST(BackButton, TheMouseIsHereFromItsFirstMoveUntilItLeaves) {
     using kirpich::systems::mouseHereNow;
     const PointerState corner{.onScreen = true};
-    EXPECT_FALSE(mouseHereNow(false, corner));
+    EXPECT_EQ(mouseHereNow(false, corner), kirpich::kFingerIsThePointer);
     EXPECT_TRUE(mouseHereNow(false, {.cursor = {50, 50}, .onScreen = true, .moved = true}));
     EXPECT_TRUE(mouseHereNow(true, corner)) << "lying still, wherever it is";
-    EXPECT_FALSE(mouseHereNow(true, {}));
-    EXPECT_FALSE(mouseHereNow(true, {.moved = true})) << "moving somewhere else";
+    EXPECT_EQ(mouseHereNow(true, {}), kirpich::kFingerIsThePointer);
+    EXPECT_EQ(mouseHereNow(true, {.moved = true}), kirpich::kFingerIsThePointer) << "moving somewhere else";
 
     using kirpich::systems::mouseHereOnOpening;
-    EXPECT_FALSE(mouseHereOnOpening(corner));
+    EXPECT_EQ(mouseHereOnOpening(corner), kirpich::kFingerIsThePointer);
     EXPECT_TRUE(mouseHereOnOpening({.cursor = {50, 50}, .onScreen = true}));
-    EXPECT_FALSE(mouseHereOnOpening({.cursor = {50, 50}}));
+    EXPECT_EQ(mouseHereOnOpening({.cursor = {50, 50}}), kirpich::kFingerIsThePointer);
 }
 
 // Where the pointer is a finger, the mouse is here as a screen opens wherever the cursor was left, even off the

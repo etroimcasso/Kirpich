@@ -24,6 +24,7 @@
 #include "systems/game_context.h"
 #include "systems/list_screen.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -338,7 +339,8 @@ TEST(ListScreen, TitleSitsOnTheSharedHeadingRowAndNothingElseIsDrawn) {
     const Sprites sprites = drawn(game, wiring);
     // "list" is four cells, centered in twenty: column 8.
     EXPECT_TRUE(shows(sprites, "list", 64, kTitleY));
-    EXPECT_EQ(sprites.size(), 4u + 2u + 2u + 1u) << "the title, two rows of two digits, and the cursor";
+    EXPECT_EQ(sprites.size(), 4u + 2u + 2u + 1u + (kirpich::kFingerIsThePointer ? 1u : 0u))
+        << "the title, two rows of two digits, the cursor and, where a finger is the pointer, the back arrow";
 }
 
 // ── The mouse ─────────────────────────────────────────────────────────────────────────────────────
@@ -420,7 +422,7 @@ TEST(ListScreen, TheMouseGoesBack) {
         probe.rows        = 3;
         const auto wiring = probe.wiring();
         open(game);
-        EXPECT_FALSE(keyed(drawn(game, wiring), "back-button"));
+        EXPECT_EQ(keyed(drawn(game, wiring), "back-button"), kirpich::kFingerIsThePointer);
 
         mouse(game, wiring, mouseAt(60, 100));
         EXPECT_TRUE(keyed(drawn(game, wiring), "back-button"));

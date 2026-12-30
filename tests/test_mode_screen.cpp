@@ -20,6 +20,7 @@
 #include "systems/game_context.h"
 #include "systems/mode_screen.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -160,7 +161,7 @@ TEST(ModeScreen, TheMouseTogglesAndReturns) {
     kirpich::systems::openSettings(game);
     kirpich::systems::openModeScreen(game);
     press(game, {});
-    EXPECT_FALSE(keyed(drawn(game, wiring), "back-button"));
+    EXPECT_EQ(keyed(drawn(game, wiring), "back-button"), kirpich::kFingerIsThePointer);
 
     game.screens.cursorVisible = false;
     game.joypad.pointer        = mouseAt(kLabelX, kEnableY);

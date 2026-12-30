@@ -126,9 +126,9 @@ if(KIRPICH_BUILD_AUDIO_CHECK)
     add_subdirectory(tools/audio_check)
 endif()
 
-# The suite runs on the desktop targets. It is not built for Android: its cases are found by running
-# the test binary on the build machine as it is built, and an Android executable cannot run there.
+# The suite runs on every target: on the desktop as one ctest row per case, on Android as one row
+# that runs the whole suite on the connected device or emulator (tests/CMakeLists.txt).
 include(CTest)
-if(BUILD_TESTING AND NOT ANDROID)
+if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

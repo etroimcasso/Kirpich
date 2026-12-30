@@ -1,13 +1,13 @@
 # Continuous Integration
 
-**Date:** 2026-12-15
+**Date:** 2026-12-29
 **Status:** Complete
 
-Every push to a `ci/**` branch is built and tested on five self-hosted targets — Linux x64, macOS ARM64, Linux ARM64, Windows x64 and Windows ARM64 — and a sixth job runs the parsers' own tests.
+Every push to a `ci/**` branch is built and tested on six self-hosted targets — Linux x64, macOS ARM64, Linux ARM64, Android on an emulator, Windows x64 and Windows ARM64 — and a seventh job runs the parsers' own tests.
 
 ## Concept
 
-A branch squashes onto `main` once all six jobs are green, so `main` holds only source that built and passed on every platform. Each platform runs the whole test suite, and the count each reports is the same.
+A branch squashes onto `main` once all seven jobs are green, so `main` holds only source that built and passed on every platform. Each platform runs the whole test suite, and the count of cases each runs is the same: on the desktop one ctest row a case, on Android one row that runs every case on the emulator, whose own count gtest reports.
 
 ## Design decisions
 
@@ -25,6 +25,7 @@ The runners are self-hosted because two things last between runs on a machine th
 | Linux x64 | `[self-hosted, Linux, X64, beefserve]` | GCC ≥ 13 | Ninja |
 | macOS ARM64 | `[self-hosted, macOS, ARM64, ericmacmini]` | Apple Clang | Ninja |
 | Linux ARM64 | `[self-hosted, Linux, ARM64, linmac-arm64]` | GCC ≥ 13 | Ninja |
+| Android (arm64 emulator) | `[self-hosted, macOS, ARM64, ericmacmini]` | the NDK's Clang | Ninja |
 | Windows x64 | `[self-hosted, X64, Windows, Windows_X64]` | ClangCL (VS 2022) | Visual Studio 17 2022, x64 |
 | Windows ARM64 | `[self-hosted, ARM64, Windows, WINMACARM64]` | ClangCL (VS 2022 + ARM64 tools) | Visual Studio 17 2022, ARM64 |
 
@@ -46,21 +47,25 @@ A leftover clone can lack the revision a branch records, and the update fails wi
 
 ### The ARM64 jobs run in sequence
 
-The three ARM64 targets — macOS native plus a Linux VM and a Windows VM — share one Apple Silicon host. That host does not have the memory to run three concurrent C++ builds, so the jobs are serialized with `needs:`:
+The four ARM64 targets — macOS native, a Linux VM, the Android emulator and a Windows VM — share one Apple Silicon host. That host does not have the memory to run them at once, so the jobs are serialized with `needs:`:
 
 ```yaml
 build-linux-arm64:
   needs: build-macos
   if: ${{ always() }}
 
-build-windows-arm64:
+build-android:
   needs: build-linux-arm64
+  if: ${{ always() }}
+
+build-windows-arm64:
+  needs: build-android
   if: ${{ always() }}
 ```
 
-macOS runs first (native, no VM overhead). When it finishes — pass *or* fail — the Linux ARM64 job runs, then the Windows ARM64 job.
+macOS runs first (native, no VM overhead). When it finishes — pass *or* fail — the Linux ARM64 job runs, then the Android job, then the Windows ARM64 job.
 
-**All three ARM64 jobs are serial, and Windows ARM64 is last because it is the slowest.** Putting the longest job anywhere but the end would park the two shorter ones behind it, so their results — and their artifacts — would arrive later than they need to. Ordering shortest-to-longest gets every result out as early as that job can produce it. This ordering is deliberate: a future change that reshuffles the chain should keep Windows ARM64 at the end.
+**All four ARM64 jobs are serial, and Windows ARM64 is last because it is the slowest.** Putting the longest job anywhere but the end would park the shorter ones behind it, so their results — and their artifacts — would arrive later than they need to. Ordering shortest-to-longest gets every result out as early as that job can produce it. This ordering is deliberate: a future change that reshuffles the chain should keep Windows ARM64 at the end.
 
 Two properties are non-negotiable:
 
@@ -95,9 +100,15 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 `parser-tests` runs `python3 -m unittest discover -s tools/asm_parser -p 'test_parse_*.py'` on the Linux x64 machine. The parsers are standard-library Python and are no part of the build, so the job needs neither the engine nor a compiler. The cases that read the disassembly skip, because it is never on a runner.
 
+### Android runs the suite on an emulator
+
+The Android job builds the tree with the NDK into `$GITHUB_WORKSPACE/build-android`, with the SDK, the NDK, the system image and a JDK 21 where the engine's own Android job finds them on the same machine; a missing piece fails the job, naming it. It checks that the game's APK carries no `assets/` entry. The suite is its own APK there, `com.kirpich.tests` (`tests/CMakeLists.txt`), and one ctest row, `kirpich-tests.Sweep`, installs it and runs every case on the emulator; the job appends gtest's own report of the cases, their count and any skipped by name, to its results.
+
+The emulator is the job's own, `kirpich_ci_api35` — an arm64 Android 15 image, written on the first run and kept — started with no window and no snapshot on port 5580, and `ANDROID_SERIAL` keeps every `adb` call on it whatever else is running on the machine. The cases that read the ROM find it under the test app's data directory (below), and the job uninstalls the test app and stops the emulator as it ends, pass or fail.
+
 ### Every build job uploads its binary
 
-Each of the five build jobs uploads something runnable beside its test results: `linux-kirpich`, `linux-arm64-kirpich`, `windows-kirpich` and `windows-arm64-kirpich` hold the executable, and `macos-kirpich` the disk image, built by the same script the release uses. An `.app` handed to the upload action directly would arrive as the files under it, with no bundle around them and no executable bit.
+Each of the six build jobs uploads something runnable beside its test results: `linux-kirpich`, `linux-arm64-kirpich`, `windows-kirpich` and `windows-arm64-kirpich` hold the executable, `macos-kirpich` the disk image, built by the same script the release uses, and `android-kirpich` the APK, signed with the build tree's own debug key. An `.app` handed to the upload action directly would arrive as the files under it, with no bundle around them and no executable bit.
 
 The upload sits immediately after the build step rather than at the end of the job, so a red test run still produces a binary to investigate with. It carries `if-no-files-found: error`: where the binary lands is a detail of the build's layout, and a change to it should fail the job rather than upload nothing.
 
@@ -140,7 +151,7 @@ Each runner has one workspace and one fixed build directory per platform, so two
 - Linux and macOS: `$GITHUB_WORKSPACE/build` — the same `cmake -S . -B build` a developer runs locally. It persists in the runner's own work folder between runs (and across reboots, which `/tmp` does not survive), so builds stay warm.
 - Windows: `C:\kirpich-ci-build` — the one exception. A dependency tree nested under `C:\actions-runner\_work\Kirpich\Kirpich\build\...` runs past the 260-character path limit, so Windows builds at a short root path instead.
 
-After every run, each Unix job leaves a staged copy of the **entire build directory** at `/tmp/kirpich-build` — run the game as `/tmp/kirpich-build/Kirpich`, or open `/tmp/kirpich-build/Kirpich.app` on macOS. The workspace itself lives under the runner's service account, and `/tmp` is where anyone on the machine can launch the fresh build by hand. It is the whole directory, never just the binary, so everything the build placed beside the executable comes with it. Windows needs no copy: `C:\kirpich-ci-build\Release\Kirpich.exe` is already at an accessible fixed path.
+After every run, each Unix job leaves a staged copy of the **entire build directory** at `/tmp/kirpich-build` — run the game as `/tmp/kirpich-build/Kirpich`, or open `/tmp/kirpich-build/Kirpich.app` on macOS. The Android job, which runs on the macOS machine, stages its tree beside it at `/tmp/kirpich-android-build`. The workspace itself lives under the runner's service account, and `/tmp` is where anyone on the machine can launch the fresh build by hand. It is the whole directory, never just the binary, so everything the build placed beside the executable comes with it. Windows needs no copy: `C:\kirpich-ci-build\Release\Kirpich.exe` is already at an accessible fixed path.
 
 Because the build sits inside the workspace on Unix, those jobs' checkout steps set `clean: false`: the checkout action's default `git clean -ffdx` would delete the persisted `build/` on every run and silently turn every build cold. Windows builds outside the workspace and keeps the default.
 
@@ -179,19 +190,20 @@ The Windows runs reuse their build directory, and a cache written by another gen
 
 `Release` on every platform: bounded build times, and what is tested is optimized as what ships is.
 
-### No job reads the ROM
+### The cases that read the ROM
 
-The workflow builds and tests without one: every test runs on the port's own data and fixtures. Reading the player's ROM is checked by hand on each platform, through the game itself.
+The extractor's cases and the sound's read the ROM, decode it into a scratch directory of their own and compare what comes out with the fixtures. Each runner holds a copy outside the workspace, at one fixed path per platform family — `$HOME/ci-assets/kirpich/tetris.gb` on Linux and macOS, `C:\ci-assets\kirpich\tetris.gb` on Windows. It is never committed, never uploaded and never placed in the workspace, and `.gitignore` bans ROM extensions tree-wide. A case that reads it fails when it is absent, naming the path it looked for, rather than skipping: a skip would report green while verifying nothing. Nothing derived from it leaves the runner. Reading the player's ROM through the file picker is checked by hand on each platform, through the game itself.
 
-Each runner holds a copy outside the workspace for work that does need one, at one fixed path per platform family — `$HOME/ci-assets/kirpich/tetris.gb` on Linux and macOS, `C:\ci-assets\kirpich\tetris.gb` on Windows. It is never committed, never uploaded and never placed in the workspace, and `.gitignore` bans ROM extensions tree-wide. A job that reads it fails when it is absent, naming the path it looked for, rather than skipping: a skip would report green while verifying nothing. Nothing derived from it leaves the runner.
+On Android the cases run inside the test app, which reads only its own files, so the job copies the runner's ROM into the app's data directory at `ci-assets/kirpich/tetris.gb` after installing it, owned by the app and labeled as the app's own, where the suite's main points `HOME` (`tests/android/main.cpp`). A missing ROM fails that step. The uninstall at the end of the job takes the copy away with everything the cases wrote.
 
 ### A runner is left able to reach the file picker
 
-The game asks for a ROM when it finds no assets, through a dialog that is a different implementation on each platform — Cocoa on macOS, the XDG portal over DBus on Linux, the Windows shell dialog — and no unattended job can exercise one. A person checks each, on that machine, with no assets present. So no job may leave extracted assets behind, neither in `assets/gfx/default/` in the checkout nor in the runner account's own Kirpich data directory: with either populated the picker never opens, and the check becomes impossible.
+The game asks for a ROM when it finds no assets, through a dialog that is a different implementation on each platform — Cocoa on macOS, the XDG portal over DBus on Linux, the Windows shell dialog — and no unattended job can exercise one. A person checks each, on that machine, with no assets present. So no job may leave extracted assets behind, neither in `assets/gfx/default/` in the checkout nor in the runner account's own Kirpich data directory: with either populated the picker never opens, and the check becomes impossible. The Android job never installs the game on its emulator, only the test app, which it uninstalls.
 
 ## Implementation details
 
-- `.github/workflows/ci.yml` — six jobs: `build-linux`, `parser-tests`, `build-macos`, `build-windows-msvc`, `build-linux-arm64` and `build-windows-arm64`.
+- `.github/workflows/ci.yml` — seven jobs: `build-linux`, `parser-tests`, `build-macos`, `build-windows-msvc`, `build-linux-arm64`, `build-android` and `build-windows-arm64`.
+- `tests/CMakeLists.txt`, `tests/android/main.cpp` — the suite as an Android program: its APK, the files it carries, its device row and its main.
 - `ci/runner-setup/linux/deps-install.sh`, `ci/runner-setup/macos/deps-install.sh`, `ci/runner-setup/windows/deps-install.ps1` — provisioning, one script per platform family.
 - `CMakeLists.txt` — the `ccache` probe.
 - `.github/workflows/release-artifacts.yml` — the release builds, which are [`distributable-build.md`](distributable-build.md)'s.

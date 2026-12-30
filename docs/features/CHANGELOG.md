@@ -10,6 +10,8 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-29
 
+- **Continuous Integration** ✅ → ✅ — a seventh job builds the Android APK and runs the whole suite on an emulator, between the Linux and the Windows ARM64 jobs on the Apple Silicon machine.
+- **Android support** 🟡 → 🟡 — the suite runs on Android, every case expecting what that platform does.
 - **Android support** 🟡 → 🟡 — a keyboard with arrow keys is a keyboard, not a controller, so **Controls** stays dimmed with no controller connected, and the device's keyboard rises while a text field or a number entry is being written.
 - **Android support** 🟡 → 🟡 — an object partly past the picture's edge is cut there, as on the handheld, and the room around the picture holds the on-screen buttons alone. The whole-screen frame is the canvas on every platform; on the desktop the screen is the picture with bars around it, as before.
 

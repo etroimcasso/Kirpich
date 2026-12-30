@@ -44,6 +44,7 @@
 #include "systems/palette_settings_screen.h"
 #include "systems/rotation_walk.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -329,7 +330,7 @@ TEST(RotationScreen, OpeningResetsTheStateAndEntersTheScreen) {
     kirpich::systems::openRotationScreen(game);
 
     EXPECT_EQ(game.flow.gameState, GameState::PALETTE_ROTATION);
-    EXPECT_EQ(game.rotationScreen, RotationScreenState{});
+    EXPECT_EQ(game.rotationScreen, RotationScreenState{.mouseHere = kirpich::kFingerIsThePointer});
     EXPECT_EQ(game.rotationScreen.row, RotationScreenRow::SELECTOR);
     EXPECT_FALSE(game.rotationScreen.previewing);
     EXPECT_EQ(game.rotationScreen.previewLevel, 0);
@@ -699,7 +700,8 @@ TEST(RotationScreen, TheEditorItemOpensTheEditor) {
         EXPECT_EQ(s.game.flow.gameState, GameState::ROTATION_EDITOR);
         EXPECT_EQ(s.sound(), SquareSfxId::CHANGE_SCREEN);
         kirpich::RotationEditorState want;
-        want.preset = kirpich::systems::RotationChoice{.mode = PaletteRotation::CUSTOM, .slot = 4};
+        want.preset    = kirpich::systems::RotationChoice{.mode = PaletteRotation::CUSTOM, .slot = 4};
+        want.mouseHere = kirpich::kFingerIsThePointer;
         EXPECT_EQ(s.game.rotationEditor, want);
         EXPECT_EQ(probe.settings, before);
         EXPECT_EQ(probe.rotations, rotations);
@@ -1018,7 +1020,7 @@ TEST(RotationScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
 
     Probe   probe;
     Session session{probe};
-    ASSERT_FALSE(session.ui().mouseHere) << "a mouse that has never moved";
+    ASSERT_EQ(session.ui().mouseHere, kirpich::kFingerIsThePointer) << "a mouse that has never moved";
     mouseFrame(session, moveTo(60, 120));
     EXPECT_TRUE(session.ui().mouseHere) << "its first move";
 }

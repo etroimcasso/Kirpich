@@ -38,8 +38,16 @@
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
+#include "state/platform.h"
 
 namespace {
+
+// A screen's state as it opens on this platform: where a finger is the pointer, the mouse is here from the first frame.
+template <typename State>
+State asOpened(State state) {
+    state.mouseHere = kirpich::kFingerIsThePointer;
+    return state;
+}
 
 namespace sys    = kirpich::systems;
 namespace layout = kirpich::render::icon_library;
@@ -229,7 +237,7 @@ TEST(IconLibrary, OpensOnTheSetsScreen) {
     const auto wiring  = player.wiring();
     sys::openIconLibrary(game, wiring);
     EXPECT_EQ(game.flow.gameState, GameState::ICON_LIBRARY);
-    EXPECT_EQ(game.iconLibrary, IconLibraryState{});
+    EXPECT_EQ(game.iconLibrary, asOpened(IconLibraryState{}));
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
@@ -238,7 +246,7 @@ TEST(IconLibrary, OpensOnTheSetsScreen) {
 TEST(IconLibrary, OpensOnTheSetThatHoldsTheIcon) {
     Player player{3, 4};
     player.has(player.kept.icons[2]);
-    EXPECT_EQ(opened(player.wiring()).iconLibrary, (IconLibraryState{.library = IconLibraryChoice::CUSTOM}))
+    EXPECT_EQ(opened(player.wiring()).iconLibrary, asOpened(IconLibraryState{.library = IconLibraryChoice::CUSTOM}))
         << "a kept icon";
     player.has(player.icons[1]);
     EXPECT_EQ(opened(player.wiring()).iconLibrary.library, IconLibraryChoice::BUILT_IN) << "a built-in icon";
@@ -249,7 +257,7 @@ TEST(IconLibrary, OpensOnTheSetThatHoldsTheIcon) {
     player.has(player.kept.icons[0]);
     player.profile.iconEdited = false;
     EXPECT_EQ(opened(player.wiring()).iconLibrary.library, IconLibraryChoice::BUILT_IN) << "an icon nothing shows";
-    EXPECT_EQ(opened({}).iconLibrary, IconLibraryState{}) << "nothing wired";
+    EXPECT_EQ(opened({}).iconLibrary, asOpened(IconLibraryState{})) << "nothing wired";
 }
 
 // ── The sets screen ─────────────────────────────────────────────────────────────────────────────
@@ -283,7 +291,7 @@ TEST(IconLibrary, AOrStartOpensTheSetsGrid) {
         game.screens.cursorVisible = false;
         frame(game, w, {press});
         EXPECT_EQ(game.iconLibrary,
-                  (IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::CUSTOM, .cursor = 3}));
+                  asOpened(IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::CUSTOM, .cursor = 3}));
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
         EXPECT_TRUE(game.screens.cursorVisible);
         EXPECT_TRUE(player.saved.empty());
@@ -292,7 +300,7 @@ TEST(IconLibrary, AOrStartOpensTheSetsGrid) {
         frame(game, w, {Action::MenuUp});
         frame(game, w, {press});
         EXPECT_EQ(game.iconLibrary,
-                  (IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::BUILT_IN}))
+                  asOpened(IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::BUILT_IN}))
             << "the built-in set does not hold it";
     }
 }
@@ -522,7 +530,7 @@ TEST(IconLibrary, AsksBeforeReplacingADrawnIcon) {
         EXPECT_EQ(game.iconLibrary.question, IconLibraryQuestion::REPLACE);
         EXPECT_FALSE(game.iconLibrary.answerYes) << "it opens on no";
         frame(game, w, {no});
-        EXPECT_EQ(game.iconLibrary, (IconLibraryState{.view = IconLibraryView::GRID, .cursor = 1}))
+        EXPECT_EQ(game.iconLibrary, asOpened(IconLibraryState{.view = IconLibraryView::GRID, .cursor = 1}))
             << "the grid, its cursor where it was";
         EXPECT_EQ(game.flow.gameState, GameState::ICON_LIBRARY);
         EXPECT_EQ(player.profile, before);
@@ -633,11 +641,11 @@ TEST(IconLibrary, TheBackArrowGoesBack) {
     Player      player;
     const auto  w    = player.wiring();
     GameContext game = onGrid(w);
-    EXPECT_FALSE(game.iconLibrary.mouseHere);
+    EXPECT_EQ(game.iconLibrary.mouseHere, kirpich::kFingerIsThePointer);
     frame(game, w, {}, over(1));
     EXPECT_TRUE(game.iconLibrary.mouseHere);
     frame(game, w);
-    EXPECT_FALSE(game.iconLibrary.mouseHere) << "gone from the window";
+    EXPECT_EQ(game.iconLibrary.mouseHere, kirpich::kFingerIsThePointer) << "gone from the window";
     frame(game, w, {}, clickAt(8, 8));
     expectOnTheSets(game, IconLibraryChoice::BUILT_IN);
     frame(game, w, {}, clickAt(8, 8));
@@ -855,7 +863,7 @@ TEST(IconLibrary, OpensTheCustomGridOnAnIcon) {
     sys::openCustomIconsAt(game, w, player.kept.icons[27]);
     EXPECT_EQ(game.flow.gameState, GameState::ICON_LIBRARY);
     EXPECT_EQ(game.iconLibrary,
-              (IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::CUSTOM, .cursor = 27}));
+              asOpened(IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::CUSTOM, .cursor = 27}));
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     EXPECT_TRUE(game.screens.cursorVisible);
 
@@ -883,7 +891,8 @@ TEST(IconLibrary, StartOnAKeptIconAsksToDeleteIt) {
     const CustomIcons before = player.kept;
     const auto        w      = player.wiring();
     GameContext       game   = onGrid(w, 1, IconLibraryChoice::CUSTOM);
-    const IconLibraryState onIt{.view = IconLibraryView::GRID, .library = IconLibraryChoice::CUSTOM, .cursor = 1};
+    const IconLibraryState onIt =
+        asOpened(IconLibraryState{.view = IconLibraryView::GRID, .library = IconLibraryChoice::CUSTOM, .cursor = 1});
 
     for (const Action no : {Action::Confirm, Action::Back}) {
         frame(game, w, {Action::Start});

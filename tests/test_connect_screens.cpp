@@ -48,6 +48,7 @@
 #include "systems/text_field.h"
 #include "systems/text_input.h"
 #include "two_player_test_support.h"  // standInProfile
+#include "state/platform.h"
 
 namespace {
 
@@ -296,7 +297,7 @@ TEST(ConnectScreens, OpeningTheMenuResetsTheScreens) {
     game.connect.hostKeyed = true;
     sys::openConnectMenu(game);
     EXPECT_EQ(game.flow.gameState, GameState::CONNECT_MENU);
-    EXPECT_EQ(game.connect, kirpich::ConnectState{});
+    EXPECT_EQ(game.connect, kirpich::ConnectState{.mouseHere = kirpich::kFingerIsThePointer});
     EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
 }
@@ -361,12 +362,12 @@ TEST(ConnectScreens, TheMenusBackArrowIsTheMouses) {
             .has_value();
     };
     GameContext game = atMenu();
-    EXPECT_FALSE(arrow(game));
+    EXPECT_EQ(arrow(game), kirpich::kFingerIsThePointer);
     const sys::PointerState here{.cursor = {80, 60}, .onScreen = true, .moved = true};
     frame(game, {}, {}, {}, here);
     EXPECT_TRUE(arrow(game));
     frame(game, {});
-    EXPECT_FALSE(arrow(game)) << "gone from the window";
+    EXPECT_EQ(arrow(game), kirpich::kFingerIsThePointer) << "gone from the window";
 
     game.joypad.pointer = here;
     sys::openConnectMenu(game);
@@ -3223,7 +3224,8 @@ TEST(ConnectScreens, TheSearchScreenShowsAFoundRoomsCount) {
     r::Layers none;
     const auto plain = pictureOf(game, none);
     expectDrawn(plain, r::Glyphs("wins 4", 24, 72, 8, kAtlas, kRamp), "a game's wins");
-    EXPECT_FALSE(named(plain, r::Glyphs("room 3 of 8", 24, 72, 8, kAtlas, kRamp)[8].key.value).has_value())
+    // A space draws no glyph, so the room line's last glyph, its 8, is the one that would stand past the wins.
+    EXPECT_FALSE(named(plain, r::Glyphs("room 3 of 8", 24, 72, 8, kAtlas, kRamp).back().key.value).has_value())
         << "no room line past the wins";
 }
 

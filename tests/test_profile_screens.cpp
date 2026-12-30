@@ -45,8 +45,16 @@
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
 #include "systems/text_field.h"
 #include "systems/text_input.h"
+#include "state/platform.h"
 
 namespace {
+
+// A screen's state as it opens on this platform: where a finger is the pointer, the mouse is here from the first frame.
+template <typename State>
+State asOpened(State state) {
+    state.mouseHere = kirpich::kFingerIsThePointer;
+    return state;
+}
 
 namespace sys = kirpich::systems;
 using kirpich::Action;
@@ -261,7 +269,7 @@ TEST(ProfileScreens, TheMenuRowOpensTheProfileAfresh) {
         frame(game, {}, {press});
         EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
         EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
-        EXPECT_EQ(game.profileScreen, ProfileScreenState{});
+        EXPECT_EQ(game.profileScreen, asOpened(ProfileScreenState{}));
         EXPECT_TRUE(game.screens.cursorVisible);
         EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
     }
@@ -301,7 +309,7 @@ TEST(ProfileScreens, NothingElseActsOnTheProfile) {
         GameContext game = atProfile();
         frame(game, {}, {press});
         EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
-        EXPECT_EQ(game.profileScreen, ProfileScreenState{});
+        EXPECT_EQ(game.profileScreen, asOpened(ProfileScreenState{}));
         EXPECT_EQ(game.audioCues.square, SquareSfxId::NONE);
     }
 }
@@ -468,7 +476,7 @@ TEST(ProfileScreens, TheEditMenusBackArrowIsTheMouses) {
         return named(contentOf(game.profileScreen, game.flow.gameState), "back-button").has_value();
     };
     GameContext game = atEditProfile(EditProfileRow::ICON_LIBRARY);
-    EXPECT_FALSE(arrow(game)) << "no mouse";
+    EXPECT_EQ(arrow(game), kirpich::kFingerIsThePointer) << "no mouse";
     frame(game, w, {}, {}, mouseAt(60));
     EXPECT_TRUE(arrow(game));
     frame(game, w, {}, {}, {.cursor = {6, 6}, .onScreen = true, .clicked = true});
@@ -585,7 +593,7 @@ TEST(ProfileScreens, TheProfilesBackArrowIsTheMouses) {
         return named(contentOf(game.profileScreen, game.flow.gameState), "back-button").has_value();
     };
     GameContext game = atProfile();
-    EXPECT_FALSE(arrow(game));
+    EXPECT_EQ(arrow(game), kirpich::kFingerIsThePointer);
     frame(game, {}, {}, {}, mouseAt(60));
     EXPECT_TRUE(arrow(game));
     sys::PointerState still = mouseAt(60);
@@ -595,7 +603,7 @@ TEST(ProfileScreens, TheProfilesBackArrowIsTheMouses) {
     EXPECT_EQ(game.flow.gameState, GameState::PROFILE);
     EXPECT_TRUE(arrow(game));
     frame(game, {});
-    EXPECT_FALSE(arrow(game)) << "gone from the window";
+    EXPECT_EQ(arrow(game), kirpich::kFingerIsThePointer) << "gone from the window";
 
     GameContext opened;
     opened.joypad.pointer = still;
@@ -612,7 +620,7 @@ TEST(ProfileScreens, TheMouseBacksOutOfTheNameScreen) {
         Player      player;
         const auto  w    = player.wiring();
         GameContext game = required ? atRequiredName(w) : atNameScreen(w);
-        EXPECT_FALSE(game.profileScreen.mouseHere);
+        EXPECT_EQ(game.profileScreen.mouseHere, kirpich::kFingerIsThePointer);
         frame(game, w, {}, "abc", mouseAt(64));
         EXPECT_TRUE(game.profileScreen.mouseHere);
         EXPECT_TRUE(game.profileScreen.naming) << "the mouse does nothing else there";
@@ -685,7 +693,7 @@ TEST(ProfileScreens, TheNoticeOpensAfresh) {
     game.audioCues             = sys::AudioCues{};
     sys::openUsernameRequired(game);
     EXPECT_EQ(game.flow.gameState, GameState::USERNAME_REQUIRED);
-    EXPECT_EQ(game.profileScreen, ProfileScreenState{});
+    EXPECT_EQ(game.profileScreen, asOpened(ProfileScreenState{}));
     EXPECT_EQ(game.audioCues.square, SquareSfxId::CHANGE_SCREEN);
     EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
@@ -704,7 +712,7 @@ TEST(ProfileScreens, BackFromTheNoticeReturnsToTheTitle) {
         GameContext still = atNotice();
         frame(still, player.wiring(), {press});
         EXPECT_EQ(still.flow.gameState, GameState::USERNAME_REQUIRED);
-        EXPECT_EQ(still.profileScreen, ProfileScreenState{});
+        EXPECT_EQ(still.profileScreen, asOpened(ProfileScreenState{}));
         EXPECT_EQ(still.audioCues.square, SquareSfxId::NONE);
     }
 }

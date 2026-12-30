@@ -320,7 +320,7 @@ jobs:
 
   # ── Linux ARM64 (Mac Mini VM) ────────────────────────────────────────────────
   # Second ARM64 job. `needs: build-macos` serializes the Apple Silicon host, which cannot hold
-  # three concurrent C++ builds. `if: always()` so an upstream failure never leaves this untested.
+  # concurrent C++ builds. `if: always()` so an upstream failure never leaves this untested.
   build-linux-arm64:
     name: Linux (Mac Mini VM, ARM64)
     runs-on: [self-hosted, Linux, ARM64, linmac-arm64]
@@ -398,13 +398,165 @@ jobs:
           name: linux-arm64-test-results
           path: ci-output/
 
+  # ── Android (ericmacmini, emulator) ──────────────────────────────────────────
+  # Third ARM64 job: the Mac builds the Android tree with the NDK, boots an arm64 emulator with no
+  # window, and runs the whole suite on it as one ctest row (tests/CMakeLists.txt). The toolchain is
+  # the one the engine's own Android job uses on this machine; the emulator is this job's own,
+  # kirpich_ci_api35 on port 5580, and ANDROID_SERIAL keeps every adb call on it.
+  build-android:
+    name: Android (ericmacmini, emulator)
+    runs-on: [self-hosted, macOS, ARM64, ericmacmini]
+    needs: build-linux-arm64
+    if: ${{ always() }}
+    env:
+      ANDROID_SERIAL: emulator-5580
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The build lives at $GITHUB_WORKSPACE/build-android and persists between runs; see the
+          # Linux x64 job.
+          clean: false
+
+      - name: Init engine submodule
+        env:
+          ENGINE_PAT: ${{ secrets.ENGINE_PAT }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          # See the macOS job.
+          git submodule sync --recursive -- engine
+          if ! git -c "url.https://x-access-token:${ENGINE_PAT}@github.com/.insteadOf=https://github.com/" \
+                 submodule update --init --recursive -- engine; then
+            git submodule deinit -f -- engine
+            rm -rf "$GITHUB_WORKSPACE/.git/modules/engine"
+            git submodule sync --recursive -- engine
+            git -c "url.https://x-access-token:${ENGINE_PAT}@github.com/.insteadOf=https://github.com/" \
+              submodule update --init --recursive -- engine
+          fi
+
+      # The SDK, the NDK, the emulator, the system image and the JDK, where the engine's guide installs
+      # them; the step is red, naming the piece, when one is missing.
+      - name: The Android SDK and JDK are in scope
+        run: |
+          ANDROID_HOME="$HOME/Library/Android/sdk"
+          JAVA_HOME=$(/usr/libexec/java_home -v 21)
+          for piece in "$ANDROID_HOME/platform-tools/adb" "$ANDROID_HOME/emulator/emulator" \
+                       "$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+                       "$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a" "$JAVA_HOME/bin/javac"; do
+            if [ ! -e "$piece" ]; then echo "missing: $piece"; exit 1; fi
+          done
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          cmake -S "$GITHUB_WORKSPACE" -B "$GITHUB_WORKSPACE/build-android" \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 -DANDROID_HOME="$ANDROID_HOME" \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build "$GITHUB_WORKSPACE/build-android" --parallel
+
+      # The game's APK carries no file of the game's: everything the cartridge holds is extracted from
+      # the player's own ROM at the first start.
+      - name: The APK carries no assets
+        run: |
+          if unzip -l "$GITHUB_WORKSPACE/build-android/android/kirpich.apk" | grep -q ' assets/'; then
+            unzip -l "$GITHUB_WORKSPACE/build-android/android/kirpich.apk"
+            echo "kirpich.apk carries an assets/ entry"; exit 1
+          fi
+
+      # See the Linux x64 job for what this artifact is and is not. The APK is signed with the build
+      # tree's own debug key, which installs on a device by hand and is not a release.
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-kirpich
+          path: build-android/android/kirpich.apk
+          if-no-files-found: error
+
+      # See the macOS job's twin step. The macOS job's own build is staged at /tmp/kirpich-build on
+      # this machine, so this one goes beside it.
+      - name: Stage build for manual testing
+        run: rm -rf /tmp/kirpich-android-build && cp -R "$GITHUB_WORKSPACE/build-android" /tmp/kirpich-android-build
+
+      # An arm64 Android 15 emulator, written on the first run and kept, started with no window and no
+      # snapshot, and ready once Android reports its boot complete.
+      - name: The emulator boots
+        run: |
+          AVD="$HOME/.android/avd"
+          mkdir -p "$AVD/kirpich_ci_api35.avd"
+          printf '%s\n' 'avd.ini.encoding=UTF-8' "path=$AVD/kirpich_ci_api35.avd" \
+            'path.rel=avd/kirpich_ci_api35.avd' 'target=android-35' > "$AVD/kirpich_ci_api35.ini"
+          printf '%s\n' 'avd.ini.encoding=UTF-8' 'AvdId=kirpich_ci_api35' 'abi.type=arm64-v8a' 'hw.cpu.arch=arm64' \
+            'image.sysdir.1=system-images/android-35/google_apis/arm64-v8a/' 'tag.id=google_apis' \
+            'target=android-35' 'hw.lcd.width=1080' 'hw.lcd.height=2400' 'hw.lcd.density=420' \
+            'hw.ramSize=2048' 'disk.dataPartition.size=6G' 'hw.gpu.enabled=yes' 'hw.gpu.mode=auto' \
+            > "$AVD/kirpich_ci_api35.avd/config.ini"
+          nohup emulator -avd kirpich_ci_api35 -port 5580 -no-window -no-audio -no-boot-anim -no-snapshot \
+            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell getprop ro.build.version.release
+
+      # The cases that read the ROM look for it at ci-assets/kirpich/tetris.gb under HOME, which on the
+      # device is the suite's data directory (tests/android/main.cpp). It goes from the runner's fixed
+      # path into that directory, after an install has made it, and nowhere else; the uninstall at the
+      # end takes it away with everything the cases wrote. A missing ROM fails here, never skips.
+      - name: The ROM is on the emulator
+        run: |
+          ROM="$HOME/ci-assets/kirpich/tetris.gb"
+          if [ ! -f "$ROM" ]; then echo "the ROM is not provisioned at $ROM"; exit 1; fi
+          adb install -r "$GITHUB_WORKSPACE/build-android/android/kirpich-tests.apk"
+          adb root
+          adb wait-for-device
+          DATA=/data/data/com.kirpich.tests
+          # The app reads only files that are its own: its owner, and its data directory's SELinux label,
+          # which carries the app's own categories.
+          OWNER=$(adb shell stat -c %u:%g "$DATA" | tr -d '\r')
+          LABEL=$(adb shell stat -c %C "$DATA" | tr -d '\r')
+          adb shell mkdir -p "$DATA/ci-assets/kirpich"
+          adb push "$ROM" "$DATA/ci-assets/kirpich/tetris.gb"
+          adb shell chown -R "$OWNER" "$DATA/ci-assets"
+          adb shell chcon -R "$LABEL" "$DATA/ci-assets"
+
+      - name: Test
+        run: |
+          set -o pipefail   # see the Linux job
+          mkdir -p "$GITHUB_WORKSPACE/ci-output"
+          ctest --test-dir "$GITHUB_WORKSPACE/build-android" --output-on-failure \
+            2>&1 | tee "$GITHUB_WORKSPACE/ci-output/android-test-results.txt"
+          # gtest's own report of the cases run on the device, which ctest counts as one row: the
+          # counts run, passed and skipped, and each skipped case by name.
+          awk '/^\[==========\] .* ran\./ { found = 1 } found' \
+            "$GITHUB_WORKSPACE/build-android/android/logs/kirpich-tests.Sweep.log" \
+            >> "$GITHUB_WORKSPACE/ci-output/android-test-results.txt"
+
+      - name: The emulator is cleared and stops
+        if: ${{ always() }}
+        run: |
+          adb uninstall com.kirpich.tests || true
+          adb emu kill || true
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: ci-output/
+
   # ── Windows ARM64 (Mac Mini VM) ──────────────────────────────────────────────
-  # LAST in the ARM64 chain, deliberately: it is the slowest of the three, and putting it earlier
+  # LAST in the ARM64 chain, deliberately: it is the slowest of the four, and putting it earlier
   # would park the shorter jobs behind it. Keep it at the end if this chain is ever reshuffled.
   build-windows-arm64:
     name: Windows clang-cl (Mac Mini VM, ARM64)
     runs-on: [self-hosted, ARM64, Windows, WINMACARM64]
-    needs: build-linux-arm64
+    needs: build-android
     if: ${{ always() }}
 
     steps:

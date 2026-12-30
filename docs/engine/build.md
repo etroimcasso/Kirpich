@@ -41,7 +41,7 @@ scripts/setup-dev-assets.sh
 |---|---|
 | `kirpich-lib` | Static library holding everything except `main()`. Links `retropp::engine` and `spdlog::spdlog_header_only` publicly, so anything linking it sees both surfaces. Consumers must whole-archive it — see [Linking `kirpich-lib`](#linking-kirpich-lib). |
 | `kirpich` | The program: `main.cpp` plus `kirpich-lib`. An executable named `Kirpich` on macOS, Windows and Linux; on Android the shared library SDL's activity loads, `libkirpich.so`, packaged as an APK ([Android](#android)). |
-| `kirpich-tests` | GoogleTest runner, registered with CTest. Not built for Android, where its cases cannot be listed: the discovery runs the binary on the build machine. |
+| `kirpich-tests` | GoogleTest runner, registered with CTest: one row a case on the desktop. On Android it is its own APK, `com.kirpich.tests`, and one row, `kirpich-tests.Sweep`, that runs every case on the connected device or emulator ([Android](#android)). |
 
 `main()` is deliberately kept out of the library so the tests can link the whole port
 without pulling in a second entry point.
@@ -78,7 +78,7 @@ as one opaque binary.
 | Option | Default | Effect |
 |---|---|---|
 | `KIRPICH_DEV_ASSET_ROOT` | `ON`; `OFF` on Android | Defines `KIRPICH_PROJECT_ROOT` to the source directory, which `main()` uses to resolve the asset root to the project tree — for a binary still inside that tree. Turn it **off for a distributable**: the definition disappears and every build resolves the per-user data directory, which is where a player's extracted assets live either way. Off by default on Android, where the project tree cannot be reached from the device and its path does not belong in the APK. |
-| `BUILD_TESTING` | `ON` | Standard CTest option. Off skips the `tests/` subdirectory entirely, and so does an Android configure whatever it holds. |
+| `BUILD_TESTING` | `ON` | Standard CTest option. Off skips the `tests/` subdirectory entirely. |
 
 `CMAKE_BUILD_TYPE` defaults to `Release` when neither it nor a multi-config generator sets
 one, so an unconfigured build is optimized rather than an unoptimized debug build.
@@ -113,9 +113,26 @@ What differs on Android, and where each is described:
 - **The ROM comes back as a content URI**, which the extractor reads through SDL — [assets.md](assets.md#the-dialog).
 - **The Controls row is locked while no controller is connected** — [settings.md](settings.md#rows-and-pages).
 - **Leaving the screen writes the statistics, and coming back pauses a one-player round** — [statistics.md](statistics.md#where-each-call-is-wired), [gameplay.md](gameplay.md#pausing).
-- **The suite is not built, and the development asset root is off** — the two options above.
+- **The development asset root is off** — the option above.
+- **The suite runs on the device**, as below.
 
 A Release build writes its log into the app's files, `/data/data/com.kirpich.kirpich/files/kirpich.log`, which `adb root` reads on an emulator and nothing reads on a device; a Debug configure keeps the console logger, and the port's lines appear in `adb logcat -s stdout:* stderr:* retropp:*` beside the engine's. A ROM reaches an emulator with `adb push <rom> /sdcard/Download/`, where the picker finds it.
+
+The suite builds as `build-android/android/kirpich-tests.apk`, the package `com.kirpich.tests`, carrying `tests/fixtures/` and `src/vm/` in its assets for the cases that read them; its main (`tests/android/main.cpp`) unpacks them into `/data/data/com.kirpich.tests/unpacked/` before the first case and points `HOME` at `/data/data/com.kirpich.tests`. The cases that read the ROM look for it under `HOME` at `ci-assets/kirpich/tetris.gb`, so on an emulator the ROM goes into the app's data directory after an install, owned by the app and carrying its data directory's SELinux label:
+
+```sh
+adb install -r build-android/android/kirpich-tests.apk
+adb root && adb wait-for-device
+DATA=/data/data/com.kirpich.tests
+adb shell mkdir -p $DATA/ci-assets/kirpich
+adb push <rom> $DATA/ci-assets/kirpich/tetris.gb
+adb shell chown -R $(adb shell stat -c %u:%g $DATA) $DATA/ci-assets
+adb shell chcon -R $(adb shell stat -c %C $DATA) $DATA/ci-assets
+ctest --test-dir build-android --output-on-failure
+adb uninstall com.kirpich.tests                     # takes the ROM's copy away with it
+```
+
+ctest's one row reinstalls the APK, keeping its data, starts it, and reads its output from the system log into `build-android/android/logs/kirpich-tests.Sweep.log`, where gtest's own report of the cases is: their count, each failure and each skipped case by name. Running the row takes CMake 3.29 or later, and with more than one device attached `ANDROID_SERIAL` names the one.
 
 ## Dependencies
 

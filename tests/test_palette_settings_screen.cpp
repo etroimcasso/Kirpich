@@ -40,6 +40,7 @@
 #include "systems/palette_settings_screen.h"
 #include "systems/palette_walk.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -723,7 +724,7 @@ TEST(PaletteSettingsScreen, UpOpensTheRotationScreen) {
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
     EXPECT_EQ(game.flow.timer1, kBlinkFrames);
     EXPECT_TRUE(game.screens.cursorVisible);
-    EXPECT_EQ(game.rotationScreen, kirpich::RotationScreenState{});
+    EXPECT_EQ(game.rotationScreen, kirpich::RotationScreenState{.mouseHere = kirpich::kFingerIsThePointer});
     EXPECT_EQ(game.rotationScreen.row, kirpich::RotationScreenRow::SELECTOR);
     EXPECT_FALSE(game.rotationScreen.previewing);
     EXPECT_EQ(game.rotationScreen.previewLevel, 0);
@@ -1026,7 +1027,7 @@ TEST(PaletteSettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
 
     game.joypad.pointer = {};
     kirpich::systems::openPaletteSettings(game);
-    ASSERT_FALSE(game.paletteSettings.mouseHere) << "a mouse that has never moved";
+    ASSERT_EQ(game.paletteSettings.mouseHere, kirpich::kFingerIsThePointer) << "a mouse that has never moved";
     mouseFrame(game, wiring, custom, {.cursor = {60, 100}, .onScreen = true, .moved = true});
     EXPECT_TRUE(game.paletteSettings.mouseHere) << "its first move";
 }

@@ -40,6 +40,7 @@
 #include "systems/game_context.h"
 #include "systems/input.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -174,8 +175,10 @@ struct Probe {
     Controls                               lastApplied{};
     Controls                               lastSaved{};
 
+    // A controller is connected, so the Controls row opens its screen on every platform - where the window is the
+    // screen it waits for one (controlsRowLocked).
     SettingsWiring settingsWiring() {
-        return SettingsWiring{.settings = &settings};
+        return SettingsWiring{.settings = &settings, .padConnected = [] { return true; }};
     }
 
     ControlsWiring controlsWiring() {
@@ -279,7 +282,7 @@ TEST(ControlsScreen, OpeningResetsTheScreenAndArmsTheBlink) {
 
     kirpich::systems::openControlsSettings(game);
 
-    EXPECT_EQ(game.controlsScreen, ControlsScreenState{});
+    EXPECT_EQ(game.controlsScreen, ControlsScreenState{.mouseHere = kirpich::kFingerIsThePointer});
     EXPECT_EQ(game.controlsScreen.row, ControlsRow::UP);
     EXPECT_EQ(game.controlsScreen.column, ControlsColumn::KEYBOARD);
     EXPECT_TRUE(game.screens.cursorVisible);
@@ -1056,7 +1059,7 @@ TEST(ControlsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
 
     Probe       probe;
     GameContext game = openControls(probe);
-    ASSERT_FALSE(game.controlsScreen.mouseHere);
+    ASSERT_EQ(game.controlsScreen.mouseHere, kirpich::kFingerIsThePointer);
     mouseFrame(game, probe, moveTo(60, 100));
     EXPECT_TRUE(game.controlsScreen.mouseHere);
 }

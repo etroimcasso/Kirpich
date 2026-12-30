@@ -51,8 +51,16 @@
 #include "systems/palette_settings_screen.h"
 #include "systems/settings_screen.h"
 #include "systems/text_input.h"
+#include "state/platform.h"
 
 namespace {
+
+// A screen's state as it opens on this platform: where a finger is the pointer, the mouse is here from the first frame.
+template <typename State>
+State asOpened(State state) {
+    state.mouseHere = kirpich::kFingerIsThePointer;
+    return state;
+}
 
 namespace layout = kirpich::render::palette_editor;
 
@@ -303,7 +311,7 @@ TEST(PaletteEditor, OpeningResetsTheStateAndSeedsThePreset) {
     game.screens.cursorVisible = false;
 
     kirpich::systems::openPaletteEditor(game, &p);
-    EXPECT_EQ(game.paletteEditor, (PaletteEditorState{.preset = 4}));
+    EXPECT_EQ(game.paletteEditor, asOpened(PaletteEditorState{.preset = 4}));
     EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(game.flow.timer1, kBlinkFrames);
     EXPECT_EQ(game.flow.gameState, GameState::PALETTE_EDITOR);
@@ -861,8 +869,8 @@ TEST(PaletteEditor, TheMousesRowsChannelsAndArrows) {
 TEST(PaletteEditor, TheBackArrow) {
     Probe   probe;
     Session s(probe);
-    EXPECT_FALSE(s.ui().mouseHere);
-    EXPECT_FALSE(named(spritesOf(draw(s.ui(), probe.palettes)), "back-button"));
+    EXPECT_EQ(s.ui().mouseHere, kirpich::kFingerIsThePointer);
+    EXPECT_EQ(named(spritesOf(draw(s.ui(), probe.palettes)), "back-button").has_value(), kirpich::kFingerIsThePointer);
 
     s.moveTo(120, 20);
     EXPECT_TRUE(s.ui().mouseHere);
@@ -879,7 +887,7 @@ TEST(PaletteEditor, TheBackArrow) {
     EXPECT_FALSE(named(spritesOf(draw(asking, probe.palettes)), "back-button"));
 
     s.pointer({.cursor = {120, 20}, .onScreen = false});
-    EXPECT_FALSE(s.ui().mouseHere) << "off the picture";
+    EXPECT_EQ(s.ui().mouseHere, kirpich::kFingerIsThePointer) << "off the picture";
 
     s.clickAt(8, 8);
     EXPECT_EQ(s.game.flow.gameState, GameState::PALETTE_SETTINGS);

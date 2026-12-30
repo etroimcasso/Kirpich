@@ -34,6 +34,7 @@
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/high_scores.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -1259,7 +1260,8 @@ TEST(HighScoresMouse, TheArrowsTurnThePickedCell) {
     game.selectionScreens.mouseHere = false;
     game.joypad.pointer = {.cursor = {cellX(0), kNameTop - 8 + 2}, .onScreen = true, .clicked = true};
     kirpich::systems::enterTopScore(game);
-    EXPECT_EQ(namedEntry(game).name[0], CharTile::LETTER_A) << "no arrows while the mouse is not here";
+    EXPECT_EQ(namedEntry(game).name[0], kirpich::kFingerIsThePointer ? CharTile::LETTER_B : CharTile::LETTER_A)
+        << "no arrows while the mouse is not here - and a finger is always here, so its click turns the cell";
 }
 
 // The right button is B; a click that acts is the frame's input, and one that lands on nothing is not.
@@ -1297,7 +1299,7 @@ TEST(HighScoresMouse, TheMouseIsHereFromItsFirstMove) {
 
     game.joypad.pointer = {.cursor = {80, 80}, .onScreen = true};
     kirpich::systems::enterTopScore(game);
-    EXPECT_FALSE(game.selectionScreens.mouseHere) << "a mouse lying still is not here yet";
+    EXPECT_EQ(game.selectionScreens.mouseHere, kirpich::kFingerIsThePointer) << "a mouse lying still is not here yet";
 
     game.joypad.pointer = {.cursor = {81, 80}, .onScreen = true, .moved = true};
     kirpich::systems::enterTopScore(game);
@@ -1309,7 +1311,7 @@ TEST(HighScoresMouse, TheMouseIsHereFromItsFirstMove) {
 
     game.joypad.pointer = {};
     kirpich::systems::enterTopScore(game);
-    EXPECT_FALSE(game.selectionScreens.mouseHere);
+    EXPECT_EQ(game.selectionScreens.mouseHere, kirpich::kFingerIsThePointer);
 }
 
 // The two arrows stand a cell over and under the picked cell, on the row of the entry's rank, and are
