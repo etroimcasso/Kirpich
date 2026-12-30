@@ -33,7 +33,7 @@ constexpr std::string_view kStorage  = "/data/data/com.kirpich.tests/files";
 constexpr std::string_view kUnpacked = KIRPICH_PROJECT_ROOT;
 
 // The trees the APK carries, at their paths relative to the repository root.
-constexpr const char* kTrees[] = {"tests/fixtures", "src/vm"};
+constexpr const char* kTrees[] = {"tests/fixtures", "src/vm", "app-icon/linux"};
 
 struct Listing {
     std::string               dir;

@@ -6,6 +6,12 @@
 	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+	<!-- The icon, from app-icon/macos/ in Resources: macOS 26 and later draw it from Assets.car by its name,
+	     earlier releases read Kirpich.icns. -->
+	<key>CFBundleIconFile</key>
+	<string>Kirpich</string>
+	<key>CFBundleIconName</key>
+	<string>Kirpich</string>
 	<key>CFBundleIdentifier</key>
 	<string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
 	<key>CFBundleInfoDictionaryVersion</key>
