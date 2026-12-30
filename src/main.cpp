@@ -1055,8 +1055,8 @@ int main(int /*argc*/, char* /*argv*/[]) {
 
     // Alt+Enter, and Cmd+Enter on macOS — what people reach for without being told. It cannot be an
     // action binding: the engine's action map has no modifier concept, so the two keys are read from
-    // SDL directly, which is what this port does where the engine has no opinion (the other place is
-    // the first-start file dialog). Either modifier is accepted everywhere rather than one per
+    // SDL directly, which is what this port does where the engine has no opinion (DESIGN.md § 8 names
+    // every place). Either modifier is accepted everywhere rather than one per
     // platform — nothing else in the game wants that combination. It sets the same setting the
     // screen's row sets and is written out the same way, so a player who goes fullscreen by chord and
     // quits comes back fullscreen. Held across ticks so the chord fires on the press, not every frame

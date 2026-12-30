@@ -286,6 +286,12 @@ TEST(IconFile, APathGetsPngUnlessItEndsInIt) {
     EXPECT_EQ(withPngSuffix("mine.png.bak"), std::filesystem::path{"mine.png.bak.png"});
 }
 
+TEST(IconFile, AContentUriIsAnsweredAsItIs) {
+    const std::filesystem::path uri{"content://com.android.externalstorage.documents/document/primary%3ADownload%2Fmine"};
+    EXPECT_EQ(withPngSuffix(uri), uri) << "the picker's document, under its own name";
+    EXPECT_EQ(withPngSuffix("content/mine"), std::filesystem::path{"content/mine.png"}) << "a folder named content";
+}
+
 TEST(IconFile, AFileWrittenReadsBack) {
     const TempDir dir{"written"};
     const auto    path = dir.path() / "icon.png";
@@ -298,6 +304,14 @@ TEST(IconFile, AFileWrittenReadsBack) {
     std::ifstream file{path, std::ios::binary};
     const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     EXPECT_EQ(bytes, iconPng(blankProfileIcon())) << "the file is the PNG, as it is";
+}
+
+TEST(IconFile, ANameOutsideAsciiIsWrittenAndReadBack) {
+    const TempDir dir{"outside-ascii"};
+    const auto    path = dir.path() / std::filesystem::path{u8"кирпич.png"};
+    ASSERT_TRUE(kirpich::assets::writeIconFile(path, everyShade()));
+    EXPECT_TRUE(std::filesystem::exists(path)) << "the file has the name it was given";
+    EXPECT_EQ(kirpich::assets::readIconFile(path), everyShade());
 }
 
 TEST(IconFile, WhatCannotBeWrittenOrReadAnswersSo) {

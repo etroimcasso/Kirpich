@@ -254,7 +254,7 @@ nobody read is dropped by the next open, and a `FileDialog` destroyed while the 
 is still up is safe: the answer arrives and is thrown away. The path is read from SDL's UTF-8, so a
 name with letters outside ASCII survives on Windows too.
 
-On Android the dialog is the system's document picker. A filter is turned into a MIME type by its extension, so `gb`, which has none, adds nothing and `*` shows every file, which is what a ROM wants; the title is not shown. The answer is a `content://` URI — text the C++ standard library cannot open — so whatever reads a chosen file reads it through SDL ([Extraction](#extraction)).
+On Android the dialog is the system's document picker. A filter is turned into a MIME type by its extension, so `gb`, which has none, adds nothing and `*` shows every file, which is what a ROM wants, and `png` becomes `image/png`; the title is not shown. For a file to write, the picker makes the document before it answers. The answer is a `content://` URI — text the C++ standard library cannot open — so whatever reads or writes a chosen file goes through SDL: the extraction ([Extraction](#extraction)) and the icon editor's import and export ([player-profile.md](player-profile.md#import-and-export)).
 
 `FileDialogEnd` keeps the three ways a dialog can end apart because SDL reports a failure and a
 cancellation through the same callback, and telling a player whose dialog broke that they declined
