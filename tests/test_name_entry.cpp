@@ -27,6 +27,7 @@
 #include "systems/name_entry.h"
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
 #include "systems/text_field.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -145,7 +146,7 @@ TEST(NameEntry, ItOpensOnTheFieldsRowNotEntered) {
     EXPECT_EQ(entry.field.place, 0u);
     EXPECT_EQ(entry.field.entry, sys::TextFieldEntry::IN_ORDER);
     EXPECT_EQ(entry.field.wheel, sys::kNameWheel);
-    EXPECT_FALSE(entry.mouseHere);
+    EXPECT_EQ(entry.mouseHere, kirpich::kFingerIsThePointer);
     EXPECT_EQ(game.flow.keyRepeatTimer, 0);
     EXPECT_TRUE(game.screens.cursorVisible);
     EXPECT_EQ(game.flow.timer1, sys::kScreenBlinkFrames);
@@ -347,7 +348,7 @@ TEST(NameEntry, AClickOnNothingDoesNothing) {
 
 TEST(NameEntry, TheBackArrowShowsWhileTheMouseIsHere) {
     Screen s;
-    EXPECT_FALSE(s.entry.mouseHere);
+    EXPECT_EQ(s.entry.mouseHere, kirpich::kFingerIsThePointer);
     s.hover(80, 40);
     EXPECT_TRUE(s.entry.mouseHere);
 }

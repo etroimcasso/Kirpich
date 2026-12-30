@@ -44,6 +44,7 @@
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"  // kScreenBlinkFrames
 #include "systems/yes_no_question.h"  // stackedAnswerAt
+#include "state/platform.h"
 
 namespace {
 
@@ -674,13 +675,13 @@ TEST(IconEditor, TheMouseIsHereOnceItMoves) {
     game.joypad.pointer = {.onScreen = true};
     sys::openIconEditor(game, {});
     mouse(game, {}, {.onScreen = true});
-    EXPECT_FALSE(game.iconEditor.mouseHere);
+    EXPECT_EQ(game.iconEditor.mouseHere, kirpich::kFingerIsThePointer);
     mouse(game, {}, over(1, 1));
     EXPECT_TRUE(game.iconEditor.mouseHere);
     mouse(game, {}, {.onScreen = true});
     EXPECT_TRUE(game.iconEditor.mouseHere) << "moved to the corner, it still is";
     mouse(game, {}, {});
-    EXPECT_FALSE(game.iconEditor.mouseHere) << "gone";
+    EXPECT_EQ(game.iconEditor.mouseHere, kirpich::kFingerIsThePointer) << "gone";
 
     game.joypad.pointer = over(8, 8);
     sys::openIconEditor(game, {});

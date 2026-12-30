@@ -75,7 +75,7 @@ Clang 19 and later raise `-Wmissing-designated-field-initializers` under `-Wextr
 
 ### The program is declared once, for every platform
 
-The game is declared with the engine's `retropp_add_program(kirpich PACKAGE com.kirpich.kirpich LABEL "Kirpich" SOURCES main.cpp)` rather than `add_executable`. On macOS, Windows and Linux it is the executable it always was; on Android it is the shared library SDL's activity loads, linked with the engine's entry and export list, stripped, and packaged as an APK with install and start targets beside it. The package is the macOS bundle identifier, so one identity names the player's files on every platform, and on Android it names the directory they live in. Three things follow from the declaration: the artifact name `Kirpich` applies only off Android, where the activity loads the library by the target's name; the port's own dead strip and symbol strip apply only off Android, where the engine's declaration already makes the library lean; and the platform detection checks `ANDROID` before `UNIX`, which the NDK's toolchain also sets. The test runner is not built for Android, because `gtest_discover_tests` runs the binary on the build machine to list its cases and an Android executable cannot run there; the suite runs on the five desktop targets.
+The game is declared with the engine's `retropp_add_program(kirpich PACKAGE com.kirpich.kirpich LABEL "Kirpich" SOURCES main.cpp)` rather than `add_executable`. On macOS, Windows and Linux it is the executable it always was; on Android it is the shared library SDL's activity loads, linked with the engine's entry and export list, stripped, and packaged as an APK with install and start targets beside it. The package is the macOS bundle identifier, so one identity names the player's files on every platform, and on Android it names the directory they live in. Three things follow from the declaration: the artifact name `Kirpich` applies only off Android, where the activity loads the library by the target's name; the port's own dead strip and symbol strip apply only off Android, where the engine's declaration already makes the library lean; and the platform detection checks `ANDROID` before `UNIX`, which the NDK's toolchain also sets. The test runner is declared the same way on Android, as its own APK, `com.kirpich.tests`: `gtest_discover_tests` runs the binary on the build machine to list its cases, which an Android build cannot, so there the suite is one ctest row, `kirpich-tests.Sweep`, that installs the APK on the connected device or emulator and runs every case there. The files the cases read from the checkout — `tests/fixtures/` and the routines' sources in `src/vm/` — ride in its assets, and its main (`tests/android/main.cpp`) unpacks them before the first case.
 
 ### The engine is a guarded submodule, and the port never declares SDL3
 
@@ -102,7 +102,7 @@ configure-time double-provider error above.
 
 `tests/CMakeLists.txt` globs `*.cpp` with `CONFIGURE_DEPENDS`, so adding a test file requires no
 CMake edit — it is picked up on the next build. Cases register with CTest individually through
-`gtest_discover_tests`, so `ctest` lists them by name rather than as one opaque binary.
+`gtest_discover_tests`, so `ctest` lists them by name rather than as one opaque binary. On Android the suite is one row that runs every case on the device, and gtest's report of them is in `build-android/android/logs/kirpich-tests.Sweep.log`.
 
 ### ccache and compile_commands.json, for free where they help
 
@@ -127,17 +127,18 @@ behavior belongs to the asset story; see [`asset-acquisition.md`](asset-acquisit
 
 - `CMakeLists.txt` — project setup, C++ standard, Release default, executable output directory,
   platform detection (Android before UNIX), compiler floors, warning flags (the Clang 19 one off), ccache, `compile_commands.json`, the engine
-  submodule guard and `SDL_DIALOG` opt-in, then `src/` and, off Android, `tests/`.
+  submodule guard and `SDL_DIALOG` opt-in, then `src/` and `tests/`.
 - `cmake/Dependencies.cmake` — spdlog and GoogleTest via `FetchContent`; SDL3 deliberately absent.
 - `src/CMakeLists.txt` — `kirpich-lib` (static, `main.cpp` excluded), the `kirpich` program declared
   with `retropp_add_program`, the `KIRPICH_DEV_ASSET_ROOT` option (off on Android), and the dead-strip and symbol-strip configuration a non-Debug
   desktop build carries.
-- `tests/CMakeLists.txt` — globbed GoogleTest runner registered with CTest.
+- `tests/CMakeLists.txt` — globbed GoogleTest runner registered with CTest; on Android its APK, the files it carries, and its one device row.
+- `tests/android/main.cpp` — the suite's main on Android: `--env` arguments, `HOME`, and the files unpacked from the APK.
 
 **Targets:** `kirpich-lib` (static library), `kirpich` (executable), `kirpich-tests` (test runner).
 
-The build compiles clean and the test suite passes on all five supported targets — Linux x64,
-macOS ARM64, Linux ARM64, Windows x64, and Windows ARM64. See [`ci.md`](ci.md). It also configures and builds for Android (`arm64-v8a`, API 24) from macOS, by hand from the lines in [`../engine/build.md`](../engine/build.md#android); the APK is not yet a job or a download.
+The build compiles clean and the test suite passes on all six supported targets — Linux x64,
+macOS ARM64, Linux ARM64, Android (`arm64-v8a`, API 24, built from macOS and run on an emulator), Windows x64, and Windows ARM64. See [`ci.md`](ci.md) and, for Android by hand, [`../engine/build.md`](../engine/build.md#android). The APK is not yet a download.
 
 ## Open questions
 

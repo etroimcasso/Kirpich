@@ -1550,7 +1550,11 @@ TEST(LinkTransport, AKnockoutsEndByALeavingPlayerReachesEveryMember) {
     ASSERT_TRUE(r.seat("room knockout", 1, *bob));
     ASSERT_TRUE(r.host.transport.startRoomMatch(r.host.game));  // the host against ann
     r.host.transport.reportResult(r.host.game, true);           // ann is out: host, bob, ann
-    ASSERT_TRUE(drainAllUntil({&r.host, &ann, bob.get()}, [&] { return ann.game.room.lastMatch.has_value(); }));
+    // The match's end can arrive before the SEATs that fill the standings again behind the ROOM: the wait holds until
+    // all three have.
+    ASSERT_TRUE(drainAllUntil({&r.host, &ann, bob.get()}, [&] {
+        return ann.game.room.lastMatch.has_value() && ann.game.room.standings.size() == 3;
+    }));
     EXPECT_TRUE(ann.game.room.standings.at(2).eliminated);
     EXPECT_EQ(ann.game.room.phase, RoomPhase::PLAYING);
 

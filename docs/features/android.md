@@ -50,7 +50,7 @@ Android puts a program away and may end it without the exit guard ever running, 
 
 ### The buttons on the screen
 
-The buttons are the engine's on-screen controls for the Game Boy's picture, at its places and in its default look, for a first look at them on a device; their places, sizes, colors and art are a design of their own. Each Game Boy button is one control — the D-pad's four directions, and the round A and B and the Select and Start pills — and the port's one controls table binds every action a button stands for to its control, beside its key and its controller button, so a control does on the screen what its button does on a pad. The engine's own preset rows, which bind a control to one action, are not used. The controls are not rebindable: the Controls screen rebinds keys and controller buttons. The on-screen Select moves between a field screen's rows as a pad's Select does, since neither types anything.
+The buttons are the engine's on-screen controls for the Game Boy's picture, at its places and in its default look: *"we're just using the default onscreen controls for now"*. Their places, sizes, colors and art are a design of their own, later. Each Game Boy button is one control — the D-pad's four directions, and the round A and B and the Select and Start pills — and the port's one controls table binds every action a button stands for to its control, beside its key and its controller button, so a control does on the screen what its button does on a pad. The engine's own preset rows, which bind a control to one action, are not used. The controls are not rebindable: the Controls screen rebinds keys and controller buttons. The on-screen Select moves between a field screen's rows as a pad's Select does, since neither types anything.
 
 They are shown while a finger is the active device and hidden while a key or a controller is, the engine's default, so a player who picks up a controller gets the whole screen back. On the desktop they are neither shown nor pressed, and a touchscreen there stays the pointer.
 
@@ -58,6 +58,11 @@ They are shown while a finger is the active device and hidden while a key or a c
 
 The buttons sit in the room beside or below the picture, which is the engine's output canvas: the canvas is the whole screen, with the picture centered on a wide screen and at the top of a tall one. It is the canvas on every platform. Everything the game draws stays in the picture — every layer and the DMG look, which reads the picture's edges — and an object partly past the picture's edge is cut there, as on the handheld. The room holds the buttons alone, over the finished picture and its effects, so the look never tints them, and is black where there are none: on the desktop, where no buttons are drawn, a player sees the picture with bars around it, every pixel as the picture canvas draws it.
 
+### The suite runs on an emulator, and each case expects its platform's answer
+
+The whole suite runs on Android as it does on the desktop: built as its own APK, installed on an emulator by CI and run there, every case in one process. The request: *"What we need now is a CI run for android. The engine has its own that you can base yours on, as it'll end up sharing the toolchain anyway"* — so the job is the engine's own Android job's shape, on the same machine and toolchain.
+
+A case that reads a platform fact through a screen — whether a finger is the pointer, whether the window is the screen — gets that platform's answer, since the facts are fixed by the build. On Android that is the opposite of the desktop's for 67 cases: a screen's back arrow is drawn from its opening, the Display screen's window rows are locked, a document that asks for a window is drawn fullscreen. The ruling: *"make each test expect its platform's answer"*. Each such case reads the fact it depends on and expects what that platform does, so every target checks its own behavior through the real screens. The cases that open the Controls screen wire a connected controller, since on Android the screen waits for one. Two alternatives were set aside: making the facts values a case could set, which would have put a switch into the game for the suite's sake, and skipping the 68 on Android, which would leave Android's own answers unchecked there.
 ## Implementation details
 
 | Piece | Where |
@@ -72,10 +77,11 @@ The buttons sit in the room beside or below the picture, which is the engine's o
 | The ROM read | `src/assets/extract.cpp` — `SDL_LoadFile` |
 | Away and back | `src/systems/gameplay.{h,cpp}` — `onePlayerRoundInPlay`, `pauseOnePlayerRoundInPlay`; `src/main.cpp` — `platform.suspendAction`, `platform.resumeAction`, the window's chrome hidden and its orientation free where the window is the screen |
 | The build on Android | [`../engine/build.md`](../engine/build.md#android) |
+| The suite on Android | `tests/CMakeLists.txt` — `com.kirpich.tests` and the row `kirpich-tests.Sweep`; `tests/android/main.cpp`; the CI job `build-android` on an emulator ([`ci.md`](ci.md#android-runs-the-suite-on-an-emulator)) |
 
 ## Open questions / future work
 
-- **The buttons' design.** Their places, sizes, colors and art, and whether a player may move them.
-- **Shipping.** A signed, versioned APK with an icon, built by a job and offered as a download, with the packaging check reading the archive's entries. Waits on the engine's release pieces for an APK — a signing identity, a version, an icon — and on a runner with the SDK.
+- **The buttons' design.** Their places, sizes, colors and art, and whether a player may move them; the engine's defaults stand for now.
+- **Shipping.** A signed, versioned APK with an icon, offered as a download, with the packaging check reading the archive's entries. Waits on the engine's release pieces for an APK — a signing identity, a version, an icon. The CI job already builds the APK and runs the suite on an emulator.
 - **Two-player play on a device.** Built and live, not verified on Android until the engine's networking is there; an emulator sits behind its own network and cannot be found by a search or dialed from outside.
 - **The icon editor's import and export** still read and write through the standard library, so on Android they refuse the picker's URI. The first start is the one file the game must read; the editor's two are later work.

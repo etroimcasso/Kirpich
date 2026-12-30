@@ -28,6 +28,7 @@
 #include "systems/game_state_dispatcher.h"
 #include "systems/input.h"        // heldActions
 #include "systems/menu_screens.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -136,6 +137,8 @@ TEST(MenuScreens, ConfigInitVectors) {
     EXPECT_EQ(viaState.link.staged, 0);
     viaBody.link.serialEnabled = false;
     viaBody.link.staged = 0;
+    // The opening also finds the mouse, which the body alone does not: where a finger is the pointer it is here.
+    viaBody.selectionScreens.mouseHere = kirpich::kFingerIsThePointer;
     EXPECT_EQ(viaState, viaBody);
 }
 
@@ -1090,7 +1093,7 @@ TEST(MenuScreensMouse, TheDifficultyScreensFindTheMouseAsTheyOpen) {
         GameContext away;
         away.selectionScreens.mouseHere = true;
         init(away, {});
-        EXPECT_FALSE(away.selectionScreens.mouseHere);
+        EXPECT_EQ(away.selectionScreens.mouseHere, kirpich::kFingerIsThePointer);
     }
 }
 
@@ -1106,7 +1109,7 @@ TEST(MenuScreensMouse, OpeningTheConfigScreenFindsTheMouse) {
 
     game.joypad.pointer = {};
     kirpich::systems::initConfigScreen(game);
-    EXPECT_FALSE(game.selectionScreens.mouseHere);
+    EXPECT_EQ(game.selectionScreens.mouseHere, kirpich::kFingerIsThePointer);
 }
 
 // The forward arrow is Start from either box, with whatever the cursors are on - nothing has to be chosen first.
@@ -1154,7 +1157,7 @@ TEST(MenuScreensMouse, TheBackArrowGoesBackASection) {
     EXPECT_TRUE(here.selectionScreens.mouseHere);
     here.joypad.pointer = {};
     kirpich::systems::selectGameType(here);
-    EXPECT_FALSE(here.selectionScreens.mouseHere);
+    EXPECT_EQ(here.selectionScreens.mouseHere, kirpich::kFingerIsThePointer);
 }
 
 // In two-player play the music screen has no arrows: a click in either corner does nothing.

@@ -28,6 +28,7 @@
 #include "systems/game_context.h"
 #include "systems/game_state_dispatcher.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -144,7 +145,8 @@ TEST(CarouselScreen, OpeningShowsTheFirstOptionsScreen) {
     }
     EXPECT_TRUE(arrowAt(sprites, kRightArrowX, kEnableY)) << "on is reachable, so the right arrow is";
     EXPECT_FALSE(arrowAt(sprites, kLeftArrowX, kEnableY)) << "off has no left arrow";
-    EXPECT_EQ(sprites.size(), expected + 1) << "nothing is drawn but these and the right arrow";
+    EXPECT_EQ(sprites.size(), expected + 1 + (kirpich::kFingerIsThePointer ? 1u : 0u))
+        << "nothing is drawn but these, the right arrow and, where a finger is the pointer, the back arrow";
 }
 
 // (2) Right turns the shown option on and left turns it off - the flag, the sound, the seam, the value and the
@@ -388,7 +390,7 @@ TEST(CarouselScreen, TheBackArrowIsDrawnOnlyWhileTheMouseIsHere) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     open(game);
-    EXPECT_FALSE(keyed(drawn(game, wiring), "back-button"));
+    EXPECT_EQ(keyed(drawn(game, wiring), "back-button"), kirpich::kFingerIsThePointer);
 
     press(game, {});
     game.joypad.pointer = mouseAt(60, 100);
@@ -397,7 +399,7 @@ TEST(CarouselScreen, TheBackArrowIsDrawnOnlyWhileTheMouseIsHere) {
 
     game.joypad.pointer = kirpich::systems::PointerState{};
     kirpich::systems::carouselScreen(game, wiring, SettingsWiring{});
-    EXPECT_FALSE(keyed(drawn(game, wiring), "back-button"));
+    EXPECT_EQ(keyed(drawn(game, wiring), "back-button"), kirpich::kFingerIsThePointer);
 }
 
 // (9) The right button anywhere over the picture, and a click on the back arrow, return to the settings screen as B

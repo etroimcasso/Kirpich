@@ -24,6 +24,7 @@
 #include "systems/game_context.h"
 #include "systems/page_screen.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -337,7 +338,7 @@ TEST(PageScreen, TheMouseGoesBack) {
         Probe       probe{2};
         const auto  wiring = probe.wiring();
         open(game);
-        EXPECT_FALSE(keyed(drawn(game, probe), "back-button"));
+        EXPECT_EQ(keyed(drawn(game, probe), "back-button"), kirpich::kFingerIsThePointer);
 
         mouse(game, wiring, mouseAt(60, 100));
         EXPECT_TRUE(keyed(drawn(game, probe), "back-button"));

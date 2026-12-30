@@ -38,6 +38,7 @@
 #include "systems/display_settings_screen.h"
 #include "systems/game_context.h"
 #include "systems/settings_screen.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -233,11 +234,24 @@ TEST(DisplaySettingsScreen, TheCursorWalksEveryRowAndStopsAtTheTop) {
 }
 
 // Right turns fullscreen on and left turns it off, each change cued and reaching both seams in order.
-// Pressing into the value already held is an end stop and fires nothing.
+// Pressing into the value already held is an end stop and fires nothing. Where the window is the screen the
+// row reads on and is locked: neither direction changes the document, cues anything or fires a seam.
 TEST(DisplaySettingsScreen, FullscreenTogglesAndFiresBothSeams) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openDisplay(wiring);
+
+    if (kirpich::kWindowIsTheScreen) {
+        for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
+            press(game, {direction});
+            kirpich::systems::displaySettingsScreen(game, wiring);
+            EXPECT_FALSE(probe.settings.fullscreen) << "the locked row leaves the document alone";
+            EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+            EXPECT_EQ(probe.applied, 0) << "a locked row fires nothing";
+            EXPECT_EQ(probe.saved, 0);
+        }
+        return;
+    }
 
     press(game, {Action::MenuRight});
     kirpich::systems::displaySettingsScreen(game, wiring);
@@ -263,7 +277,8 @@ TEST(DisplaySettingsScreen, FullscreenTogglesAndFiresBothSeams) {
         << "the fullscreen row leaves the size alone";
 }
 
-// The size row steps through every scale the build offers, both ways, and stops at both ends.
+// The size row steps through every scale the build offers, both ways, and stops at both ends. Where the
+// window is the screen there is no window to size, and the row is locked.
 TEST(DisplaySettingsScreen, SizeStepsEveryScaleAndStopsAtBothEnds) {
     Probe       probe;
     const auto  wiring = probe.wiring();
@@ -272,6 +287,17 @@ TEST(DisplaySettingsScreen, SizeStepsEveryScaleAndStopsAtBothEnds) {
     press(game, {Action::MenuDown});
     kirpich::systems::displaySettingsScreen(game, wiring);
     ASSERT_EQ(game.displaySettings.row, DisplaySettingsRow::WINDOW_SCALE);
+
+    if (kirpich::kWindowIsTheScreen) {
+        for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
+            press(game, {direction});
+            kirpich::systems::displaySettingsScreen(game, wiring);
+            EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale) << "the locked size does not move";
+            EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
+            EXPECT_EQ(probe.applied, 0) << "a locked row fires nothing";
+        }
+        return;
+    }
 
     for (int scale = kirpich::kDefaultWindowScale; scale < kirpich::kMaxWindowScale; ++scale) {
         press(game, {Action::MenuRight});
@@ -371,9 +397,17 @@ TEST(DisplaySettingsScreen, ScalingTogglesAndFiresBothSeams) {
     EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::WIDE);
 
     // In a window the scaling is locked: neither direction changes it, nothing is cued, and neither
-    // seam fires.
+    // seam fires. Where the window is the screen a document that asks for a window is drawn fullscreen,
+    // and the scaling stays open.
     probe.settings.fullscreen = false;
     const int appliedBefore = probe.applied;
+    if (kirpich::kWindowIsTheScreen) {
+        press(game, {Action::MenuRight});
+        kirpich::systems::displaySettingsScreen(game, wiring);
+        EXPECT_EQ(probe.settings.scaling, kirpich::FullscreenScaling::INTEGER);
+        EXPECT_EQ(probe.applied, appliedBefore + 1);
+        return;
+    }
     for (const Action direction : {Action::MenuRight, Action::MenuLeft}) {
         press(game, {direction});
         kirpich::systems::displaySettingsScreen(game, wiring);
@@ -436,14 +470,16 @@ TEST(DisplaySettingsScreen, AspectTogglesAndFiresBothSeams) {
     }
 
     // In a window the scaling is locked and never reaches the aspect, so the aspect is open even while
-    // the scaling holds integer.
+    // the scaling holds integer. Where the window is the screen the document is drawn fullscreen, and
+    // integer keeps the aspect locked.
     probe.settings.fullscreen = false;
     probe.settings.aspect     = kirpich::FullscreenAspect::SQUARE;
     press(game, {Action::MenuRight});
     kirpich::systems::displaySettingsScreen(game, wiring);
-    EXPECT_EQ(probe.settings.aspect, kirpich::FullscreenAspect::WIDE)
+    EXPECT_EQ(probe.settings.aspect, kirpich::kWindowIsTheScreen ? kirpich::FullscreenAspect::SQUARE
+                                                                 : kirpich::FullscreenAspect::WIDE)
         << "a window's aspect is open at integer";
-    EXPECT_EQ(probe.applied, 3);
+    EXPECT_EQ(probe.applied, kirpich::kWindowIsTheScreen ? 2 : 3);
 }
 
 // A locked row is drawn dimmed - its label and value faded, in the same places - with no arrows,
@@ -485,6 +521,28 @@ TEST(DisplaySettingsScreen, LockedRowsAreDimmedAndArrowless) {
         EXPECT_EQ(label->palette, kAtlas.palettes[kPlayerRamp].fontSprite) << "fit draws it bright";
         EXPECT_TRUE(named(open, aspect == FullscreenAspect::SQUARE ? "aspect-right"
                                                                    : "aspect-left"));
+    }
+
+    // Where the window is the screen a document that asks for a window is drawn as the fullscreen one is,
+    // and the window's own rows are locked - Fullscreen reading on, Wndw Size dimmed - whatever it holds.
+    if (kirpich::kWindowIsTheScreen) {
+        for (const FullscreenScaling scaling : {FullscreenScaling::FIT, FullscreenScaling::INTEGER}) {
+            const auto windowed = contentOf(draw(
+                Settings{.fullscreen = false, .shadeRamp = kPlayerRamp, .scaling = scaling, .aspect = FullscreenAspect::SQUARE}));
+            const auto drawnFullscreen = contentOf(draw(
+                Settings{.fullscreen = true, .shadeRamp = kPlayerRamp, .scaling = scaling, .aspect = FullscreenAspect::SQUARE}));
+            ASSERT_EQ(windowed.size(), drawnFullscreen.size());
+            for (std::size_t i = 0; i < windowed.size(); ++i) {
+                EXPECT_EQ(windowed[i].key.value, drawnFullscreen[i].key.value);
+                EXPECT_EQ(windowed[i].tile, drawnFullscreen[i].tile) << windowed[i].key.value;
+                EXPECT_EQ(windowed[i].palette, drawnFullscreen[i].palette) << windowed[i].key.value;
+            }
+            EXPECT_FALSE(named(windowed, "fullscreen-left"));
+            EXPECT_FALSE(named(windowed, "fullscreen-right"));
+            EXPECT_FALSE(named(windowed, "wndw size-left"));
+            EXPECT_FALSE(named(windowed, "wndw size-right"));
+        }
+        return;
     }
 
     // In a window: the scaling row dimmed and arrowless whatever it holds, the aspect row bright with
@@ -709,7 +767,7 @@ TEST(DisplaySettingsScreen, TheTextStandsOnTheSettingsPagesCells) {
 
     expectText(content, "display", kHeadingX, kHeadingY);
     expectText(content, "fullscreen", kLabelX, kFirstLineY);
-    expectText(content, "off", kValueX, kFirstLineY);
+    expectText(content, kirpich::kWindowIsTheScreen ? "on" : "off", kValueX, kFirstLineY);
     expectText(content, "wndw size", kLabelX, kSecondLineY);
     expectText(content, "4x", kValueX, kSecondLineY);
     expectText(content, "scaling", kLabelX, kThirdLineY);
@@ -736,6 +794,21 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
     };
 
     auto [left, right] = arrows(Settings{.fullscreen = false, .shadeRamp = kPlayerRamp}, "fullscreen");
+    if (kirpich::kWindowIsTheScreen) {
+        // The Fullscreen and Wndw Size rows are locked where the window is the screen: no arrows, whatever
+        // the document holds.
+        EXPECT_FALSE(left);
+        EXPECT_FALSE(right);
+        for (const Settings& held : {Settings{.fullscreen = true, .shadeRamp = kPlayerRamp},
+                                     Settings{.windowScale = kirpich::kMinWindowScale, .shadeRamp = kPlayerRamp},
+                                     Settings{.windowScale = kirpich::kMaxWindowScale, .shadeRamp = kPlayerRamp}}) {
+            for (const std::string_view row : {std::string_view{"fullscreen"}, std::string_view{"wndw size"}}) {
+                std::tie(left, right) = arrows(held, row);
+                EXPECT_FALSE(left) << row;
+                EXPECT_FALSE(right) << row;
+            }
+        }
+    } else {
     EXPECT_FALSE(left) << "off cannot go further off";
     ASSERT_TRUE(right);
     EXPECT_EQ(right->tile, selector.cell);
@@ -764,6 +837,7 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
         Settings{.windowScale = kirpich::kMinWindowScale + 1, .shadeRamp = kPlayerRamp}, "wndw size");
     EXPECT_TRUE(left);
     EXPECT_TRUE(right);
+    }
 
     // The wide rows: the left arrow on column 10, the right arrow on the same column as every other
     // row's.
@@ -805,7 +879,7 @@ TEST(DisplaySettingsScreen, ArrowsStandOnlyWhereTheValueCanMove) {
 // outside the screen - the fullscreen shortcut - is what the screen shows.
 TEST(DisplaySettingsScreen, TheScreenDrawsTheSettingsItIsHanded) {
     Settings s{.fullscreen = false, .shadeRamp = kPlayerRamp};
-    expectText(contentOf(draw(s)), "off", kValueX, kFirstLineY);
+    expectText(contentOf(draw(s)), kirpich::kWindowIsTheScreen ? "on" : "off", kValueX, kFirstLineY);
 
     s.fullscreen = true;
     expectText(contentOf(draw(s)), "on", kValueX, kFirstLineY);
@@ -942,7 +1016,7 @@ TEST(DisplaySettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openDisplay(wiring);
-    EXPECT_FALSE(game.displaySettings.mouseHere) << "a mouse that has never moved";
+    EXPECT_EQ(game.displaySettings.mouseHere, kirpich::kFingerIsThePointer) << "a mouse that has never moved";
 
     game.joypad.pointer = moveTo(60, 100);
     kirpich::systems::openDisplaySettings(game);
@@ -950,11 +1024,11 @@ TEST(DisplaySettingsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
 
     game.joypad.pointer = {};
     kirpich::systems::openDisplaySettings(game);
-    ASSERT_FALSE(game.displaySettings.mouseHere);
+    ASSERT_EQ(game.displaySettings.mouseHere, kirpich::kFingerIsThePointer);
     mouseFrame(game, wiring, moveTo(60, 20));
     EXPECT_TRUE(game.displaySettings.mouseHere) << "its first move";
     mouseFrame(game, wiring, {.cursor = {60, 20}, .onScreen = false});
-    EXPECT_FALSE(game.displaySettings.mouseHere) << "off the picture";
+    EXPECT_EQ(game.displaySettings.mouseHere, kirpich::kFingerIsThePointer) << "off the picture";
 }
 
 // The back arrow and the right button each go back to the settings screen on its Display row, as B does.
@@ -994,12 +1068,24 @@ TEST(DisplaySettingsScreen, TheMouseMovesTheCursorOntoARow) {
 }
 
 // A click on a row's words cycles it to its next option, from the last back to the first; a click on one of its
-// arrows steps it that way, and on the arrow's column at the end of the range does nothing.
+// arrows steps it that way, and on the arrow's column at the end of the range does nothing. Where the window is the
+// screen the Fullscreen and Wndw Size rows are locked, and a click on either changes nothing.
 TEST(DisplaySettingsScreen, AClickOnTheWordsCyclesTheRowAndAnArrowStepsIt) {
     Probe       probe;
     const auto  wiring = probe.wiring();
     GameContext game   = openDisplay(wiring);
 
+    if (kirpich::kWindowIsTheScreen) {
+        for (const int y : {kFirstLineY, kSecondLineY}) {
+            for (const int x : {kLabelX, kValueX, kLeftArrowX, kRightArrowX}) {
+                mouseFrame(game, wiring, clickAt(x, y));
+                EXPECT_FALSE(probe.settings.fullscreen) << x << "," << y;
+                EXPECT_EQ(probe.settings.windowScale, kirpich::kDefaultWindowScale) << x << "," << y;
+                EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE) << x << "," << y;
+            }
+        }
+        EXPECT_EQ(probe.applied, 0);
+    } else {
     mouseFrame(game, wiring, clickAt(kLabelX, kFirstLineY));
     EXPECT_TRUE(probe.settings.fullscreen);
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::TINK);
@@ -1021,6 +1107,7 @@ TEST(DisplaySettingsScreen, AClickOnTheWordsCyclesTheRowAndAnArrowStepsIt) {
     EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::NONE);
     mouseFrame(game, wiring, clickAt(kValueX, kSecondLineY));
     EXPECT_EQ(probe.settings.windowScale, kirpich::kMinWindowScale) << "the words, round to the first";
+    }
 
     probe.settings.fullscreen = true;  // the scaling opens fullscreen
     mouseFrame(game, wiring, clickAt(kWideValueX, kThirdLineY));

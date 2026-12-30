@@ -38,6 +38,7 @@
 #include "systems/settings_screen.h"
 #include "systems/stats.h"
 #include "systems/achievements.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -706,7 +707,7 @@ TEST(StatsPages, TheArrowsTurnThePagesAndTheMouseLeaves) {
     screen.game.flow.gameState = GameState::STATS_MENU;
     screen.open(StatsBranch::MODE_B);
     screen.game.screens.statsPickerRow = 1;
-    EXPECT_FALSE(layer_test::keyed(screen.sprites(), "back-button"));
+    EXPECT_EQ(layer_test::keyed(screen.sprites(), "back-button"), kirpich::kFingerIsThePointer);
 
     screen.game.joypad.pointer = layer_test::mouseAt(100, 100);  // the mouse arrives
     screen.step({});

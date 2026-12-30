@@ -12,6 +12,7 @@
 #include "render/display_fill.h"
 #include "state/settings.h"
 #include "systems/picture.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -34,15 +35,18 @@ constexpr PixelSize kGameBoy{160, 144};
 // fractional fit with the 8:5 pixel when wide, whatever the scaling holds - the scaling never reaches a
 // window. Fullscreen at integer is whole multiples whatever the aspect says;
 // fullscreen at fit is the fractional fit, with the Game Boy's pixel for square and the 8:5 pixel for
-// wide. A window holds 160 x 144 per step, or 256 x 144 wide.
+// wide. A window holds 160 x 144 per step, or 256 x 144 wide. Where the window is the screen, a document
+// that asks for a window is drawn fullscreen.
 TEST(DisplayFill, TheSettingsChooseTheFill) {
     const DisplayFill whole{.scale = ScaleMode::Integer, .aspect = PixelAspect::GameBoy};
     const DisplayFill wide{.scale = ScaleMode::Fractional, .aspect = PixelAspect{8, 5}};
+    const DisplayFill fitSquareFill{.scale = ScaleMode::Fractional, .aspect = PixelAspect::GameBoy};
+    constexpr bool    screen = kirpich::kWindowIsTheScreen;
 
     for (const FullscreenScaling scaling : {FullscreenScaling::FIT, FullscreenScaling::INTEGER}) {
         const Settings square{
             .fullscreen = false, .scaling = scaling, .aspect = FullscreenAspect::SQUARE};
-        EXPECT_EQ(displayFillFor(square), whole)
+        EXPECT_EQ(displayFillFor(square), screen && scaling == FullscreenScaling::FIT ? fitSquareFill : whole)
             << "a square window is whole multiples: scaling " << static_cast<int>(scaling);
         EXPECT_EQ(kirpich::render::windowPictureFor(square), (PixelSize{160, 144}));
     }
@@ -54,9 +58,9 @@ TEST(DisplayFill, TheSettingsChooseTheFill) {
 
     const Settings integerWindow{
         .fullscreen = false, .scaling = FullscreenScaling::INTEGER, .aspect = FullscreenAspect::WIDE};
-    EXPECT_EQ(displayFillFor(integerWindow), wide)
+    EXPECT_EQ(displayFillFor(integerWindow), screen ? whole : wide)
         << "the scaling never reaches a window, so integer does not lock its aspect";
-    EXPECT_EQ(kirpich::render::windowPictureFor(integerWindow), (PixelSize{256, 144}));
+    EXPECT_EQ(kirpich::render::windowPictureFor(integerWindow), screen ? (PixelSize{160, 144}) : (PixelSize{256, 144}));
 
     for (const FullscreenAspect aspect : {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
         const Settings integer{
@@ -75,7 +79,8 @@ TEST(DisplayFill, TheSettingsChooseTheFill) {
     EXPECT_EQ(displayFillFor(fitWide),
               (DisplayFill{.scale = ScaleMode::Fractional, .aspect = PixelAspect{8, 5}}));
 
-    EXPECT_EQ(displayFillFor(Settings{}), whole) << "the defaults open a window";
+    EXPECT_EQ(displayFillFor(Settings{}), screen ? fitSquareFill : whole)
+        << "the defaults open a window, or fit the screen where the window is the screen";
 }
 
 // (2) Wide is a 16:9 picture, through the engine's own fit: no bars on a 16:9 screen, bars above and
@@ -99,7 +104,7 @@ TEST(DisplayFill, SquareAtFitKeepsTheGameBoysShape) {
 }
 
 // (4) The two-player picture in a window: 256 x 144 per step of square pixels, whatever the aspect and
-// the scaling hold.
+// the scaling hold. Where the window is the screen it is drawn as fullscreen is: at fit, the fractional fill.
 TEST(DisplayFill, ATwoPlayerWindowHoldsTheWiderPicture) {
     for (const FullscreenAspect aspect : {FullscreenAspect::SQUARE, FullscreenAspect::WIDE}) {
         for (const FullscreenScaling scaling : {FullscreenScaling::FIT, FullscreenScaling::INTEGER}) {
@@ -107,8 +112,11 @@ TEST(DisplayFill, ATwoPlayerWindowHoldsTheWiderPicture) {
             EXPECT_FALSE(kirpich::render::drawsWide(window, Picture::TWO_PLAYER));
             EXPECT_EQ(kirpich::render::windowPictureFor(window, Picture::TWO_PLAYER),
                       (PixelSize{256, 144}));
+            const ScaleMode fill = kirpich::kWindowIsTheScreen && scaling == FullscreenScaling::FIT
+                                       ? ScaleMode::Fractional
+                                       : ScaleMode::Integer;
             EXPECT_EQ(displayFillFor(window, Picture::TWO_PLAYER),
-                      (DisplayFill{.scale = ScaleMode::Integer, .aspect = PixelAspect::GameBoy}));
+                      (DisplayFill{.scale = fill, .aspect = PixelAspect::GameBoy}));
         }
     }
 }

@@ -52,6 +52,7 @@
 #include "systems/palette_walk.h"
 #include "systems/settings_screen.h"
 #include "systems/text_field.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -419,7 +420,8 @@ TEST(RotationEditor, OpeningResetsTheStateAndSeedsThePreset) {
 
     kirpich::systems::openRotationEditor(game, &r);
     RotationEditorState want;
-    want.preset = slot(4);
+    want.preset    = slot(4);
+    want.mouseHere = kirpich::kFingerIsThePointer;
     EXPECT_EQ(game.rotationEditor, want);
     EXPECT_EQ(game.flow.gameState, GameState::ROTATION_EDITOR);
     EXPECT_TRUE(game.screens.cursorVisible);
@@ -2158,7 +2160,7 @@ TEST(RotationEditor, TheBackArrowIsDrawnWhileTheMouseIsHere) {
 
     Probe   probe;
     Session s(probe);
-    ASSERT_FALSE(s.ui().mouseHere);
+    ASSERT_EQ(s.ui().mouseHere, kirpich::kFingerIsThePointer);
     mouseFrame(s, moveTo(100, 20));
     EXPECT_TRUE(s.ui().mouseHere) << "its first move";
 }

@@ -43,6 +43,7 @@
 #include "systems/picture.h"
 #include "systems/settings_screen.h"
 #include "systems/title_screens.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -141,6 +142,9 @@ struct Probe {
             .saveStats  = [this](const kirpich::StatsState&) { ++savedStats; },
             .saveAchievements =
                 [this](const kirpich::AchievementState&) { ++savedAchievements; },
+            // A controller is connected, so the Controls row opens its screen on every platform - where the
+            // window is the screen it waits for one (controlsRowLocked).
+            .padConnected = [] { return true; },
         };
     }
 };
@@ -334,7 +338,8 @@ TEST(SettingsScreen, DrawnLayoutIsExact) {
     };
     const std::size_t expected = glyphs("settings 1") + glyphs("display") + glyphs("palette") +
                                  glyphs("controls") + glyphs("exit game") + 3 /* arrows */ +
-                                 1 /* cursor */ + 2 /* page arrows */;
+                                 1 /* cursor */ + 2 /* page arrows */ +
+                                 (kirpich::kFingerIsThePointer ? 1u : 0u) /* the back arrow, a finger here */;
     EXPECT_EQ(sprites.size(), expected);
     EXPECT_FALSE(anyAt(sprites, kValueX, kFirstY)) << "no row carries a value";
 }
@@ -744,7 +749,7 @@ TEST(SettingsScreen, TheControlsRowOpensItsScreen) {
 
         EXPECT_EQ(game.flow.gameState, GameState::CONTROLS_SETTINGS) << "action " << int(act);
         EXPECT_EQ(game.audioCues.square, kirpich::SquareSfxId::CHANGE_SCREEN);
-        EXPECT_EQ(game.controlsScreen, kirpich::ControlsScreenState{});
+        EXPECT_EQ(game.controlsScreen, kirpich::ControlsScreenState{.mouseHere = kirpich::kFingerIsThePointer});
         EXPECT_TRUE(game.screens.cursorVisible);
         EXPECT_EQ(game.flow.timer1, kirpich::systems::kScreenBlinkFrames);
         EXPECT_EQ(probe.applied, 0);
@@ -1542,8 +1547,9 @@ TEST(SettingsScreen, TheBackArrowIsDrawnOnlyWhileTheMouseIsHere) {
     ASSERT_EQ(arrow.size(), 1u);
 
     openFrom(game, wiring, GameState::TITLE_SCREEN);
-    EXPECT_FALSE(game.screens.settingsMouseHere);
-    EXPECT_FALSE(has(drawn(game, probe.settings), arrow)) << "no mouse, no arrow";
+    EXPECT_EQ(game.screens.settingsMouseHere, kirpich::kFingerIsThePointer);
+    EXPECT_EQ(has(drawn(game, probe.settings), arrow), kirpich::kFingerIsThePointer)
+        << "no mouse, no arrow - but a finger is here from the opening";
 
     press(game, {});
     game.joypad.pointer = mouseAt(60, 20);
@@ -1554,8 +1560,8 @@ TEST(SettingsScreen, TheBackArrowIsDrawnOnlyWhileTheMouseIsHere) {
 
     game.joypad.pointer = PointerState{};  // off the picture
     kirpich::systems::settingsScreen(game, wiring);
-    EXPECT_FALSE(game.screens.settingsMouseHere);
-    EXPECT_FALSE(has(drawn(game, probe.settings), arrow));
+    EXPECT_EQ(game.screens.settingsMouseHere, kirpich::kFingerIsThePointer);
+    EXPECT_EQ(has(drawn(game, probe.settings), arrow), kirpich::kFingerIsThePointer);
 
     // Already over the picture as the screen opens: the arrow is there from the first frame.
     GameContext here;

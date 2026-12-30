@@ -25,6 +25,7 @@
 #include "state/display_state.h"
 #include "systems/game_context.h"
 #include "systems/gameplay.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -281,10 +282,10 @@ TEST(PauseSettingsHint, ThePauseKeepsWhetherTheMouseIsHere) {
     EXPECT_TRUE(game.screens.pauseMouseHere) << "lying still";
     game.joypad.pointer = {};
     (void)sys::handleStartSelect(game);
-    EXPECT_FALSE(game.screens.pauseMouseHere) << "off the picture";
+    EXPECT_EQ(game.screens.pauseMouseHere, kirpich::kFingerIsThePointer) << "off the picture";
     game.joypad.pointer = {.onScreen = true};
     (void)sys::handleStartSelect(game);
-    EXPECT_FALSE(game.screens.pauseMouseHere) << "a mouse never moved, at the corner";
+    EXPECT_EQ(game.screens.pauseMouseHere, kirpich::kFingerIsThePointer) << "a mouse never moved, at the corner";
 
     GameContext still = pausedRound();
     still.joypad.pointer = {.cursor = {80, 72}, .onScreen = true};

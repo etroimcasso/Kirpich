@@ -41,6 +41,7 @@
 #include "systems/screen_stack.h"
 #include "systems/settings_screen.h"
 #include "systems/stats_screens.h"
+#include "state/platform.h"
 
 namespace {
 
@@ -823,7 +824,7 @@ TEST(AchievementsScreen, TheBackArrowIsDrawnWhileTheMouseIsHere) {
     EXPECT_TRUE(opened.achievementScreen.mouseHere);
 
     GameContext game = openFromChooser();
-    ASSERT_FALSE(game.achievementScreen.mouseHere);
+    ASSERT_EQ(game.achievementScreen.mouseHere, kirpich::kFingerIsThePointer) << "a finger is here from the opening";
     mouseFrame(game, moveTo(70, 130));
     EXPECT_TRUE(game.achievementScreen.mouseHere);
 }
