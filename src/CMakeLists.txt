@@ -11,6 +11,7 @@ add_library(kirpich-lib STATIC
     assets/extract.cpp
     assets/png_writer.cpp
     assets/winner_pictures.cpp
+    assets/window_icon.cpp
     data/charmap.cpp
     data/gravity.cpp
     data/scoring.cpp
@@ -298,6 +299,28 @@ elseif(WIN32)
     if(MSVC)
         target_link_options(kirpich PRIVATE /ENTRY:mainCRTStartup)
     endif()
+endif()
+
+# ── The application's icon ────────────────────────────────────────────────────
+# Made from app-icon/Kirpich.icon and app-icon/kirpich-icon.png by scripts/make-app-icons.sh, which runs on a Mac
+# with Xcode; the build uses what it made and needs neither. Each platform takes it its own way:
+#   macOS    Assets.car and Kirpich.icns in the bundle's Resources, named by the Info.plist's CFBundleIconName and
+#            CFBundleIconFile (cmake/KirpichBundleInfo.plist.in)
+#   Windows  the executable's first icon resource, which SDL gives the window and the taskbar
+#   Linux    a picture baked into the binary and set on the window (src/main.cpp, assets/window_icon.h). The bake
+#            scans the program's own sources, main.cpp alone, which register nothing else; it is not run over
+#            kirpich-lib, whose graphics are the player's and must never be copied beside the binary.
+#   Android  none yet: the engine's APK has no place for one
+if(APPLE)
+    set(kirpich_icon_resources
+        "${CMAKE_SOURCE_DIR}/app-icon/macos/Assets.car"
+        "${CMAKE_SOURCE_DIR}/app-icon/macos/Kirpich.icns")
+    target_sources(kirpich PRIVATE ${kirpich_icon_resources})
+    set_source_files_properties(${kirpich_icon_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+elseif(WIN32)
+    target_sources(kirpich PRIVATE "${CMAKE_SOURCE_DIR}/app-icon/windows/kirpich.rc")
+elseif(KIRPICH_PLATFORM STREQUAL "linux")
+    retropp_autoembed_assets(kirpich)
 endif()
 
 # The shipped binary carries only what it runs.

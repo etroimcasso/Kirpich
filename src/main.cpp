@@ -58,6 +58,12 @@
 #include <retropp/viewport.h>
 #include <retropp/vm.h>
 #include <retropp/windowed_host.h>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <stdexcept>
+
+#include <retropp/asset_policy.h>
+#include <retropp/data_library.h>
+#endif
 
 #include <kirpich/action.h>
 #include <kirpich/serial_role.h>
@@ -67,6 +73,9 @@
 #include "assets/first_start.h"
 #include "assets/icon_file.h"
 #include "assets/winner_pictures.h"
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "assets/window_icon.h"
+#endif
 #include "render/background.h"
 #include "render/components/back_button.h"
 #include "render/components/forward_button.h"
@@ -365,6 +374,22 @@ int main(int /*argc*/, char* /*argv*/[]) {
     retropp::SdlPlatform platform;
     retropp::Renderer    renderer{platform.device(), platform.sdlWindow()};
     retropp::RunLoop     loop{clock};
+
+#if defined(__linux__) && !defined(__ANDROID__)
+    // On Linux an executable carries no icon, so the window is given the game's (assets/window_icon.h); macOS shows
+    // the bundle's and Windows the executable's. The picture is baked into the binary, scanned on Linux alone
+    // (src/CMakeLists.txt), and a window left without it only logs why.
+    {
+        retropp::DataLibrary& data = retropp::DataLibrary::instance();
+        const retropp::DataId icon =
+            data.registerData("app-icon/linux/kirpich-window-icon.png", retropp::AssetPolicy::Embed);
+        try {
+            kirpich::assets::setWindowIcon(platform.sdlWindow(), data.data(icon));
+        } catch (const std::runtime_error& error) {
+            spdlog::warn("The window icon could not be read, so the window has none: {}", error.what());
+        }
+    }
+#endif
 
     // The icon editor's file dialog, over the game's window, and what the last one opened was asked for, kept for
     // its answer. Both outlive the dispatcher, whose editor polls the dialog a tick at a time while it is up.

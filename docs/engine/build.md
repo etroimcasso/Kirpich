@@ -85,6 +85,43 @@ one, so an unconfigured build is optimized rather than an unoptimized debug buil
 
 `compile_commands.json` is always exported, for clangd and IDE include resolution.
 
+## The application's icon
+
+The icon has two sources in `app-icon/`: `Kirpich.icon`, an Icon Composer document, and `kirpich-icon.png`, the same icon as a 1024 × 1024 picture. `scripts/make-app-icons.sh` makes each desktop platform's icon from them, and the build uses what it made, so building needs nothing beyond the requirements above:
+
+| Platform | What the script makes | How the build uses it |
+|---|---|---|
+| macOS | `app-icon/macos/Assets.car` and `Kirpich.icns`, from `Kirpich.icon` through actool | both in `Kirpich.app/Contents/Resources`, named by `CFBundleIconName` and `CFBundleIconFile` in `cmake/KirpichBundleInfo.plist.in`: macOS 26 and later draw the icon from `Assets.car`, earlier releases read `Kirpich.icns` |
+| Windows | `app-icon/windows/kirpich.ico`, the picture at 16, 24, 32, 48, 64, 128 and 256 pixels | `app-icon/windows/kirpich.rc` in the executable's sources makes it the first icon resource, which Explorer shows for the file and SDL gives the window and the taskbar |
+| Linux | `app-icon/linux/kirpich-window-icon.png`, the picture at 256 pixels | baked into the binary and set on the window at startup (`src/main.cpp`, `src/assets/window_icon.h`), since an executable carries no icon there |
+
+Android has none: the engine's APK takes no icon yet, so the launcher shows the system's default.
+
+To change the icon, replace the two sources, run the script on a Mac with Xcode installed — actool comes with Xcode, not with the command line tools — and commit what it changes:
+
+```sh
+scripts/make-app-icons.sh
+```
+
+On Linux the bake reads the program's own sources, `main.cpp`, and is run on Linux alone (`retropp_autoembed_assets(kirpich)` in `src/CMakeLists.txt`); its `registerData` call, with `AssetPolicy::Embed`, is behind the same `__linux__` test. Running the bake over `kirpich-lib` instead would also copy beside the binary the graphics its atlases load from the player's files. `setWindowIcon` decodes the picture with the engine's PNG decoder and sets it through `SDL_SetWindowIcon`; a picture that cannot be read, or a desktop that refuses it, is logged and the window goes on without one. It is never called on macOS, where it would replace the Dock's icon while the game runs.
+
+```cpp
+namespace kirpich::assets {                                    // src/assets/window_icon.h
+
+struct WindowIcon {                                            // defaulted ==
+    int                       width  = 0;
+    int                       height = 0;
+    std::vector<std::uint8_t> rgba;                            // SDL_PIXELFORMAT_RGBA32, rows from the top
+};
+
+std::optional<WindowIcon> windowIconFromPng(std::span<const std::uint8_t> png);   // truecolor or paletted
+bool                      setWindowIcon(SDL_Window*, std::span<const std::uint8_t> png);   // false logged
+
+}
+```
+
+`windowIconFromPng` reads a truecolor PNG, with or without alpha and 16-bit channels by their high byte, or a paletted one through its palette and the palette's alphas; it answers nothing for bytes that are not a PNG, for a grayscale PNG and for an index past the palette.
+
 ## Android
 
 Android is a configure of the same tree under the NDK's toolchain file, run from macOS or Linux into a build directory of its own. The machine needs the Android SDK with an NDK, the build tools and a platform, a JDK 17 or later, and `adb` with a device or an emulator; the engine's own guide covers setting them up (`engine/docs/guide/environment-setup.md`, its Android section).
@@ -118,7 +155,7 @@ What differs on Android, and where each is described:
 
 A Release build writes its log into the app's files, `/data/data/com.kirpich.kirpich/files/kirpich.log`, which `adb root` reads on an emulator and nothing reads on a device; a Debug configure keeps the console logger, and the port's lines appear in `adb logcat -s stdout:* stderr:* retropp:*` beside the engine's. A ROM reaches an emulator with `adb push <rom> /sdcard/Download/`, where the picker finds it.
 
-The suite builds as `build-android/android/kirpich-tests.apk`, the package `com.kirpich.tests`, carrying `tests/fixtures/` and `src/vm/` in its assets for the cases that read them; its main (`tests/android/main.cpp`) unpacks them into `/data/data/com.kirpich.tests/unpacked/` before the first case and points `HOME` at `/data/data/com.kirpich.tests`. The cases that read the ROM look for it under `HOME` at `ci-assets/kirpich/tetris.gb`, so on an emulator the ROM goes into the app's data directory after an install, owned by the app and carrying its data directory's SELinux label:
+The suite builds as `build-android/android/kirpich-tests.apk`, the package `com.kirpich.tests`, carrying `tests/fixtures/`, `src/vm/` and `app-icon/linux/` in its assets for the cases that read them; its main (`tests/android/main.cpp`) unpacks them into `/data/data/com.kirpich.tests/unpacked/` before the first case and points `HOME` at `/data/data/com.kirpich.tests`. The cases that read the ROM look for it under `HOME` at `ci-assets/kirpich/tetris.gb`, so on an emulator the ROM goes into the app's data directory after an install, owned by the app and carrying its data directory's SELinux label:
 
 ```sh
 adb install -r build-android/android/kirpich-tests.apk
@@ -168,7 +205,8 @@ src/
   assets/           required-asset manifest, presence check, first-start flow
 tests/              GoogleTest cases; fixtures/ holds test assets
 tools/              port-time tooling (parsers, the ROM extractor)
-scripts/            developer and packaging scripts
+scripts/            developer and packaging scripts, and the icon's (make-app-icons.sh)
+app-icon/           the application's icon: its two sources and each platform's form of it
 assets/gfx/default/ canonical graphics location; contents gitignored
 engine/             Polyrhythm submodule
 docs/               these pages, plus features/ and contracts/
