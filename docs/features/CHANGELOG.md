@@ -10,6 +10,7 @@ are written. `../FEATURES.md` holds current status; this file holds history.
 
 ## 2026-12-30
 
+- **Application icon** 🟡 → 🟡 — on macOS the bundle carries the icon's `.icns` alone, without the asset catalog, so macOS 26 shows the flat picture.
 - **Application icon** ⬜ → 🟡 — Kirpich has its own icon on macOS, drawn with its glass on macOS 26 and later, on Windows on the executable, the window and the taskbar, and on Linux on the window. Android shows the system's default until the engine can give an APK an icon.
 - **Android support** 🟡 → 🟡 — the icon editor's **Import Icon** and **Export Icon** read and write the file the system's picker hands back.
 
