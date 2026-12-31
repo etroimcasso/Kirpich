@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Make the application's icon for each desktop platform from its two sources in app-icon/:
 #
-#   Kirpich.icon       the Icon Composer document, compiled by actool into app-icon/macos/
+#   Kirpich.icon       the Icon Composer document, compiled by actool into app-icon/macos/Kirpich.icns
 #   kirpich-icon.png   the 1024 x 1024 picture, scaled into app-icon/windows/kirpich.ico and app-icon/linux/
 #
 # Runs on a Mac with Xcode installed: actool ships with Xcode, not with the command line tools, and sips with macOS.
@@ -17,8 +17,8 @@ icon="$root/app-icon"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# macOS: the asset catalog macOS 26 and later draw the icon from, and the .icns earlier releases read. Both are named
-# Kirpich, as the bundle's Info.plist names them (cmake/KirpichBundleInfo.plist.in).
+# macOS: the .icns, named Kirpich as the bundle's Info.plist names it (cmake/KirpichBundleInfo.plist.in). actool also
+# writes an asset catalog, Assets.car, which is left out: the bundle carries the .icns alone.
 mkdir -p "$work/macos" "$icon/macos"
 xcrun actool "$icon/Kirpich.icon" \
     --compile "$work/macos" \
@@ -30,7 +30,7 @@ xcrun actool "$icon/Kirpich.icon" \
     --minimum-deployment-target 11.0 \
     --output-partial-info-plist "$work/partial-info.plist" \
     --output-format human-readable-text >/dev/null
-cp "$work/macos/Assets.car" "$work/macos/Kirpich.icns" "$icon/macos/"
+cp "$work/macos/Kirpich.icns" "$icon/macos/"
 
 # Windows: one .ico holding the picture at every size Explorer and the taskbar ask for, each stored as a PNG.
 sizes=(16 24 32 48 64 128 256)
@@ -59,5 +59,5 @@ PYTHON
 mkdir -p "$icon/linux"
 sips -z 256 256 "$icon/kirpich-icon.png" --out "$icon/linux/kirpich-window-icon.png" >/dev/null
 
-echo "Made app-icon/macos/Assets.car, app-icon/macos/Kirpich.icns, app-icon/windows/kirpich.ico and"
+echo "Made app-icon/macos/Kirpich.icns, app-icon/windows/kirpich.ico and"
 echo "app-icon/linux/kirpich-window-icon.png."

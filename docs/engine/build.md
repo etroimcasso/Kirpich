@@ -91,7 +91,7 @@ The icon has two sources in `app-icon/`: `Kirpich.icon`, an Icon Composer docume
 
 | Platform | What the script makes | How the build uses it |
 |---|---|---|
-| macOS | `app-icon/macos/Assets.car` and `Kirpich.icns`, from `Kirpich.icon` through actool | both in `Kirpich.app/Contents/Resources`, named by `CFBundleIconName` and `CFBundleIconFile` in `cmake/KirpichBundleInfo.plist.in`: macOS 26 and later draw the icon from `Assets.car`, earlier releases read `Kirpich.icns` |
+| macOS | `app-icon/macos/Kirpich.icns`, from `Kirpich.icon` through actool; the asset catalog actool also writes is left out | in `Kirpich.app/Contents/Resources`, named by `CFBundleIconFile` in `cmake/KirpichBundleInfo.plist.in` |
 | Windows | `app-icon/windows/kirpich.ico`, the picture at 16, 24, 32, 48, 64, 128 and 256 pixels | `app-icon/windows/kirpich.rc` in the executable's sources makes it the first icon resource, which Explorer shows for the file and SDL gives the window and the taskbar |
 | Linux | `app-icon/linux/kirpich-window-icon.png`, the picture at 256 pixels | baked into the binary and set on the window at startup (`src/main.cpp`, `src/assets/window_icon.h`), since an executable carries no icon there |
 
